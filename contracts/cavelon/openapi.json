@@ -15109,6 +15109,18 @@
               }
             ],
             "title": "Mode"
+          },
+          "null_means": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "no_limit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Means"
           }
         },
         "type": "object",
@@ -16617,6 +16629,22 @@
             },
             "type": "array",
             "title": "Needs A Person When",
+            "default": []
+          },
+          "withheld_surfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld Surfaces",
+            "default": []
+          },
+          "withheld_operations": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldOperation"
+            },
+            "type": "array",
+            "title": "Withheld Operations",
             "default": []
           }
         },
@@ -18175,6 +18203,18 @@
           "key": {
             "type": "string",
             "title": "Key"
+          },
+          "null_means": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "no_limit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Means"
           }
         },
         "type": "object",
@@ -20498,17 +20538,38 @@
             "default": {}
           },
           "max_knowledge_bases": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Max Knowledge Bases",
             "default": 10
           },
           "max_documents_per_kb": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Max Documents Per Kb",
             "default": 2000
           },
           "max_storage_bytes": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Max Storage Bytes",
             "default": 0
           },
@@ -20523,12 +20584,26 @@
             "default": 0
           },
           "max_agents": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Max Agents",
             "default": 20
           },
           "max_tools": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Max Tools",
             "default": 50
           },
@@ -20892,9 +20967,7 @@
             "title": "Commercial Model"
           },
           "knowledge_bases": {
-            "additionalProperties": {
-              "type": "integer"
-            },
+            "additionalProperties": true,
             "type": "object",
             "title": "Knowledge Bases",
             "default": {}
@@ -20932,17 +21005,13 @@
             "default": {}
           },
           "agents": {
-            "additionalProperties": {
-              "type": "integer"
-            },
+            "additionalProperties": true,
             "type": "object",
             "title": "Agents",
             "default": {}
           },
           "tools": {
-            "additionalProperties": {
-              "type": "integer"
-            },
+            "additionalProperties": true,
             "type": "object",
             "title": "Tools",
             "default": {}
@@ -21949,6 +22018,21 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "waiting"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience"
           }
         },
         "type": "object",
@@ -22074,6 +22158,22 @@
               }
             ],
             "title": "Reader Chat User Id"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "off",
+                  "waiting"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience"
           }
         },
         "additionalProperties": false,
@@ -29168,6 +29268,41 @@
         },
         "type": "object",
         "title": "AgentDefinitionUpdate"
+      },
+      "WithheldOperation": {
+        "properties": {
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "surface": {
+            "type": "string",
+            "title": "Surface"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "method",
+          "path",
+          "surface"
+        ],
+        "title": "WithheldOperation"
       },
       "TestRunBatchPass": {
         "properties": {

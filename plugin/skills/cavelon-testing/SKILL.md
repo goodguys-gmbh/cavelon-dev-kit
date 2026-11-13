@@ -138,11 +138,12 @@ failed assertions; fix and rerun those before calling the suite passed.
 A test run never waits for a person and never approves anything. A run that
 reaches an Approval node ends there: its trace records that the approval was
 reached (`test_approval_reached`), with the approval's title and instructions,
-and the judge grades the step against those. So write the criteria about what
-the person would see: that the approval was reached, who approves, the facts
-and the recommendation in the instructions. The branches after the decision
-(approved, rejected, expired) are never reached by a test; a person checks them
-on a draft solution by deciding a real approval, and you never decide one.
+and the scored answer may instead show the preceding agent's structured output.
+For a required approver, gate on the selected role in the answer's approver field
+or memo row. Check the approval span for routing evidence. The branches after
+the decision (approved, rejected, expired) are never reached by a test; a
+person checks them on a draft solution by deciding a real approval, and you
+never decide one.
 Who may decide (`approvers`, `forbid_self_approval`) is enforced when a person
 decides, not in a test: with tiers by amount, write one case per tier that
 reaches the approval, and leave the refusals to the instance.
@@ -197,6 +198,24 @@ deploy; without `--suite`, every suite that has it, the others skipped as
 counts for publishing: run that one before asking for activation. `--tags`
 runs the cases carrying one of the tags and never counts for publishing.
 
+### Experience: what the agents learned
+
+Where agents learn from finished runs (`experience_config`), a test run hands
+their stages the released insights as any run does. `--experience off` runs
+without them; `--experience waiting` adds the insights that still wait for a
+person's review, to try one before a real run receives it. Either is a
+measurement: it votes for no release gate or readiness and is no baseline, so
+never take it as the run that lets a solution activate. No test run writes
+or counts anything on an insight. `test run --wait` and `cavelon trace <run>`
+show what the agents held and what the stages were handed; `handed 0` while
+the agents hold insights usually means `scope_path` keeps them apart and the
+cases' inputs carry other values than the real runs that filed them.
+
+One run with and one without proves nothing, since a model varies from call to
+call: compare a run profile with repetitions both ways. To check what an agent
+proposes at an Approval, use a trigger case with `expect_status:
+reaches_approval` and an output assertion on the proposal; no judge is needed.
+
 ## Database query tools
 
 Test edited package SQL before apply with `cavelon db test-run <slug> --draft
@@ -225,11 +244,12 @@ the Admin. Then:
   groups, and queries bind their identity. The override is on each run
   request: never edit a saved suite just to choose a test reader.
 - A person chooses the test identity in the Admin or with their personal
-  access token. With the matching published `needs_a_person_when`, the kit
+  access token. When `needs_a_person_when` matches and no unconditional restriction applies, the kit
   refuses an API key on `test run --as-chat-user` and on `db test-run` for
   a query with `end_user.*` parameters before execution (`key_needs_a_person`,
   exit 5). Ordinary key query tests, unrestricted readers and a suite's
-  reader already saved by a person remain usable in CI. `whoami` and
+  reader already saved by a person remain usable in CI if the credential may
+  send the operation. A role-withheld operation exits 7 before execution. `whoami` and
   `api describe` show the instance's condition. Do not parse its reason or
   refuse an unknown conditional operation; generic API calls and instances
   that omit the list leave authority to the server.

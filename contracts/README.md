@@ -6,6 +6,59 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,
+`MetaPrincipal.withheld_operations` and their `WithheldOperation` schema
+from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit
+`0ecabd15a0d30463c0a0437a9f2b9be4dc3b9a20`), with prose removed.
+The published entry calls its nullable operation identifier `operation`.
+The kit matches its method and path. The fake server can omit either list.
+
+On 2026-12-01 three fields of the v3 package schema were selected from the
+instance's schema publisher, `app/services/package_config_schemas.py`.
+The webhook and email_received trigger definitions use the published
+[`_document_handling()`](https://github.com/goodguys-gmbh/ChatFlow/blob/a7f2ef8f0ff5bca8c40fd60bd9da08f7bac8ed19/app/services/package_config_schemas.py)
+from ChatFlow #7427. The Save Document step's `kb_name` comes from
+[`_ACCEPTED_NODE_KEYS["document_save"]`](https://github.com/goodguys-gmbh/ChatFlow/blob/bd0fe55286039e344a68f9db078cc87242d1aecb/app/services/package_config_schemas.py)
+in ChatFlow #7489.
+
+On 2026-12-01 four entries in `meta-error-catalog.json` were selected from
+the [source of the instance's `/meta/error-catalog` at ChatFlow #7562](https://github.com/goodguys-gmbh/ChatFlow/blob/8a1566ce453c9a4c013c39c6fd637d318bf4fa8a/app/services/instance_meta.py#L197-L227).
+The package entry `web_source_kb_not_in_package` comes from
+`agent_graph_package.PREVIEW_BLOCKER_CODES`. The catalog reads the registered
+rules in `agent_graph_rules/rules/filing.py` and `experience.py` for
+`filing_tool_without_knowledge_base`, `learning_agent_outside_workflow` and
+`learning_agent_without_approval`. Both Experience codes share the published
+rule's explanation and hint. The usual snapshot scrub keeps the first
+paragraph of each rule's explanation.
+
+On 2026-11-30 `PackageAgent.experience_config` in the package schema was typed
+as instance release 2026.11.19 publishes it (goodguys-gmbh/ChatFlow#7525): an
+object without other keys, `enabled`, `scope_path` (at most 200 characters,
+the `$.run_state.`/`$.trigger_payload.` root pattern) and `focus` (at most
+500), or null. Everything else stays as recorded.
+
+On 2026-11-26 the Experience contracts were selected from the instance's
+source on ChatFlow main (goodguys-gmbh/ChatFlow epic #7154), without running an
+instance: `TestRunCreate.experience` (`on`, `off`, `waiting`) and
+`TestRunBrief.experience`, without prose, and `PackageAgent.experience_config`,
+an open object like the other agent configs. Everything else stays as
+recorded. The fake server records the choice in a run's `config` and, when a
+test sets `runExperienceStamp`, the stamp's `experience`; by default it plays an
+instance older than Experience, whose runs record neither, and a test edits the
+OpenAPI to drop `experience`.
+
+On 2026-11-11 the capacity-limit contracts were selectively refreshed from the
+instance build of goodguys-gmbh/ChatFlow#6507 (its OpenAPI generator, without
+running an instance): the five capacity fields of `TenantDetailResponse` may
+be `null` (no limit), the `knowledge_bases`, `agents` and `tools` rows of
+`TenantQuotaUsage` take any field (a `null` limit, `change`, `zero_means`),
+and `LimitChange`/`QuotaChange` take `null_means`. The capabilities'
+`tenant_quotas.changes` take the five capacity changes as that build publishes
+them for a tenant not on Processing-Step terms. Everything else stays as
+recorded. The fake server also plays an older instance without any of it
+(`capacityContract: false`), which publishes no capacity change and says
+nothing about a row's 0.
+
 On 2026-11-10 the run-batch contracts were selected from an unreleased
 instance build's own OpenAPI generator, without running an instance:
 `GET /api/v1/test-suites/{suite_id}/batches/{batch_id}` with

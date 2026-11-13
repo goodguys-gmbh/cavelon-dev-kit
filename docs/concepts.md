@@ -313,6 +313,28 @@ every solution's package; `apply` says so when the folder holds one, and
 `validate` warns about such a file in a solution's folder
 (`tenant_wide_section`). The tenant's full configuration always carries them.
 
+Tools, knowledge bases, skills and guardrails are tenant rows too: a
+solution's import that changes one changes it at once for every solution that
+uses it, also when the import only adds a draft. The preview names them
+(`changed_tools`, `changed_knowledge_bases`, `changed_skills`,
+`changed_guardrails`) and lists each active solution they reach under
+"reaches active", with the published workflow steps that name a changed tool
+or knowledge base. What a solution's import (without
+`--include-tenant-wide`) may write is narrower on a recent instance:
+
+- **Web sources** only into a knowledge base its package carries
+  (`web_source_kb_not_in_package` otherwise), and never into a knowledge base
+  that is neither in the package nor on the instance (`reference_missing`).
+- **Tool bindings** always apply to the platform tool of that slug, also
+  where the tenant has a tool of its own by the same name. A binding for a
+  platform builtin tool sets its configuration for every solution, so a
+  solution's import refuses it; a whole-tenant import (or
+  `--include-tenant-wide`) carries it, which restores a full export.
+
+A solution's export leaves out the rehearsal suites the Admin's Harness
+Architect leaves behind (tagged `rehearsal`), so `pull` returns fewer suites
+for a solution the Architect has tried.
+
 A package never contains a secret's value. It names the **variables**
 (`{{var:name}}`) and **secrets** (`{{secret:name}}`) the solution needs, in
 `required_variables` and `required_secrets`, and `apply` lists which of them
@@ -332,6 +354,32 @@ Secrets, instead of the command. Setting a
 variable takes the same permission ("may set variables"): with a Builder's
 token `variables set` is refused and names who sets it, and `apply` says so
 under "needs variables".
+
+### Moving knowledge-base filing between workspaces
+
+Check the target instance's package schema and its `concepts/agent-graph` docs
+before moving a filing workflow. Format level 1 supports names in a trigger's
+`config.document_handling.target_kb_names`, a Tool Call step's
+`config.config_overrides.knowledge_base_names` and a Save Document step's
+`config.kb_name`. Older instances can ignore names in open objects or reject
+an unknown Save Document config key.
+
+Review existing `skills[].tool_assignments[].config_overrides.knowledge_base_names`
+before the next ordinary apply to an instance supporting level 2. A name
+that used to be ignored now binds the skill's tool to that knowledge base.
+If neither the package nor the target workspace has the named base, preview
+blocks the import. Level 3 resolves
+`realtime_config.tool_assignments[].config_overrides.knowledge_base_names` too. These voice
+assignments are tenant-wide and travel in a full configuration or a
+solution import that includes tenant-wide settings.
+
+Where the target supports names, import resolves them to local IDs and gives
+them precedence over exported IDs beside them. An ID-only package still works
+in its original workspace while those knowledge bases exist. A target that
+checks the IDs refuses a foreign ID with `reference_missing` because no
+local knowledge base has that ID. Pull again from a source that exports names,
+or identify the intended knowledge base in the target and use the name or ID
+that its import supports.
 
 ## Database query tools
 
@@ -693,7 +741,12 @@ same content.
 `--mode overwrite` (the default) creates and updates; `--mode replace` also
 deletes what the package does not hold. A preview that reaches an active
 solution, deletes something, or goes to `env/prod` says to show it to a person
-before confirming, and the Cavelon skills make the agent do so.
+before confirming, and the Cavelon skills make the agent do so. On an instance
+whose preview does not yet name `changed_skills` and `changed_guardrails`, an
+empty "reaches active" says nothing about skills, guardrails, tools,
+knowledge bases, tool bindings or web sources the import changes (an older
+preview follows only agents' assignments), so such a preview needs a person
+too.
 
 Other commands that delete or overwrite follow the same pattern: `limits set`,
 `models set-limit`, `variables delete`, `secrets delete`, `loop cancel`,
@@ -894,19 +947,54 @@ A person stores either with `cavelon login`. In CI, set `CAVELON_URL` and
 `whoami` shows the instance's unconditional `needs_a_person` operations and
 its optional `needs_a_person_when` conditions separately. `api list` and
 `api describe` show each operation's condition too; `api list --usable`
-keeps conditionally restricted operations available for ordinary requests.
+keeps conditionally restricted operations available for ordinary requests
+when the credential passes the unconditional access checks.
 The kit displays the reason without interpreting its wording. Unknown
 conditional operations are advisory, and generic API requests leave the
 decision to the instance.
 
-For a matching published restriction, the dedicated `db test-run` refuses
-an API key on a query with `end_user.*` parameters, and `test run
---as-chat-user` refuses a key choosing that identity for one run. Both exit
-5 with `key_needs_a_person` before sending the execution request. A person
-chooses the identity in the Admin or with their personal access token.
-Ordinary query tests, unrestricted reader requests and runs using a suite's
-saved reader remain usable in CI. Omitted conditional metadata leaves the
-decision to the server; token and session behavior stays as before.
+When the acting role withholds a surface, `/meta/principal` lists the
+affected operations in `withheld_operations`. For each listed method and
+path, `api list` reports `may_send: false` with the reason “withheld from
+this role”. `api list --usable` leaves it out of both the operation list
+and the tag counts. A surface name alone marks no routes.
+
+MCP tool descriptions check their declared operations with the principal
+for the current tenant or, for tenantless tools, the tenantless principal.
+A tool that needs a withheld operation says “Not for this credential”.
+For tools with alternative modes, the description identifies which mode
+is unavailable. For workflows that resolve routes from arguments, switch
+tenant or Platform mode, or can work from a cache, check the selected
+operation with `api describe` in the acting context. An unmarked tool
+description alone cannot establish access to every step.
+
+When only package import is withheld, `apply` can still preview. Explicit
+confirmation and automatic import both stop before sending the import request.
+For `artifacts_export`, starting a job and retrieving an existing job use
+different operations. The tool description names each unavailable mode.
+
+Activation checks the changes the solution needs. An active solution can be
+made default even when activation is withheld. If ownership and readiness show
+that a draft requires a separate, withheld default change, the kit stops before
+either mutation. When the instance leaves ownership or the route effect uncertain,
+the preview explains that the solution may become active without becoming the
+default. Confirmation permits that partial outcome. The result reports whether
+activation completed and whether the instance identifies the solution as default.
+
+`limits set` checks the principal that will send the change. Without OpenAPI,
+a capability can name a partially filled path. A matching published operation
+identifier and compatible template establish which route it uses. If that
+identity is uncertain, the preview says so and the instance decides access.
+
+When `needs_a_person_when` matches and no unconditional restriction applies,
+`db test-run` refuses an API key on a query with `end_user.*` parameters,
+and `test run --as-chat-user` refuses a key choosing that identity for one
+run. Both exit 5 with `key_needs_a_person` before execution. A person chooses
+the identity in the Admin or with their personal access token. A role-withheld
+operation takes precedence and exits 7. Ordinary query tests, unrestricted
+readers and a suite's saved reader remain usable in CI when the credential
+may send the operation. Instances that omit conditional metadata decide
+conditional access on the server.
 
 ## Platform mode
 

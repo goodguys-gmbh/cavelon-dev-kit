@@ -17,7 +17,7 @@ import { callStable, workflowOperation } from "../invoke.js";
 import { readAll } from "../io.js";
 import { schemaErrors } from "../openapi.js";
 import { readPrincipal } from "../principal.js";
-import { principalOf } from "../access.js";
+import { accessOf, principalOf, withheldRefusal } from "../access.js";
 import {
   permissionsNamed,
   SECRETS_IN_ADMIN,
@@ -143,6 +143,7 @@ export const variablesList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "variables_list",
+  operations: ["GET /api/v1/variables"],
   options: { limit: LIMIT_OPTION, cursor: CURSOR_OPTION, env: ENV_OPTION },
   examples: ["cavelon variables list", "cavelon variables list --env prod --json"],
   async run(ctx, input) {
@@ -168,6 +169,7 @@ export const variablesGet: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "variables_get",
+  operations: ["GET /api/v1/variables/{name}"],
   positionals: [{ name: "name", description: "The variable's name, as {{var:<name>}} uses it.", required: true }],
   options: { env: ENV_OPTION },
   async run(ctx, input) {
@@ -318,7 +320,10 @@ async function refuseWhereAdminOnly(ctx: Context, verb: "set" | "delete", name: 
   const principal = await ctx.client().then(principalOf, () => undefined);
   // An instance that publishes needs_a_person lets only a person in the Admin set a secret: who else may, does it there.
   const inAdmin = Array.isArray(principal?.needs_a_person);
-  if (secretsInAdminOnly(principal, verb === "set" ? "PUT" : "DELETE") !== true) return { inAdmin };
+  const method = verb === "set" ? "PUT" : "DELETE";
+  const withheld = withheldRefusal(accessOf(principal), `${method} /api/v1/secrets/{name}`);
+  if (withheld) throw withheld;
+  if (secretsInAdminOnly(principal, method) !== true) return { inAdmin };
   const credential = principal!.kind === "api_key" ? "A tenant API key" : "A personal access token";
   throw new CavelonError(ExitCode.needsAction, {
     code: "secret_needs_a_person",
@@ -489,6 +494,7 @@ export const secretsList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "secrets_list",
+  operations: ["GET /api/v1/secrets"],
   options: {
     missing: { type: "boolean", description: "Only the secrets that are not set." },
     limit: LIMIT_OPTION,

@@ -97,6 +97,7 @@ export interface CredentialAccess {
   needsAPerson: OperationNeedingAPerson[];
   /** Null where conditional guidance is not published; never an unconditional refusal. */
   needsAPersonWhen: OperationNeedingAPerson[] | null;
+  withheldOperations: ReadonlySet<string>;
   principal: MetaPrincipal;
 }
 
@@ -119,6 +120,7 @@ export function accessOf(principal: MetaPrincipal | undefined): CredentialAccess
     scopes: principal.api_key ? [...principal.api_key.scopes] : null,
     needsAPerson: principal.needs_a_person ?? [],
     needsAPersonWhen: principal.needs_a_person_when ?? null,
+    withheldOperations: new Set((principal.withheld_operations ?? []).map(o => `${o.method.toUpperCase()} ${o.path}`)),
     principal,
   };
 }
@@ -163,6 +165,7 @@ export interface OperationAccess {
   allowed: boolean | null;
   /** What it needs that the credential does not hold, in words: each a permission, or "a or b". */
   missing?: string[];
+  withheld?: "withheld from this role";
   /** Where a person runs it, the instance's reason. */
   person?: string;
   /** Advisory condition from the instance; does not change `allowed`. */
@@ -171,7 +174,7 @@ export interface OperationAccess {
 
 /**
  * Whether the credential may send `METHOD /template`: refused where the
- * instance lists it among those a person runs, or where the published
+ * instance withholds it from the role, lists it among those a person runs, or where the published
  * permissions hold none the operation needs; unknown otherwise.
  */
 export function operationAccess(access: CredentialAccess | undefined, operation: string): OperationAccess {
@@ -183,7 +186,14 @@ export function operationAccess(access: CredentialAccess | undefined, operation:
 function unconditionalOperationAccess(access: CredentialAccess, operation: string): OperationAccess {
   const [method, template] = operation.split(" ");
   const person = access.needsAPerson.find((o) => o.method === method && (o.path === template || pathMatches(o.path, template!)));
-  if (person) return { allowed: false, person: person.reason || "a person runs it" };
+  const withheld = access.withheldOperations.has(operation);
+  if (withheld || person) {
+    return {
+      allowed: false,
+      ...(withheld && { withheld: "withheld from this role" }),
+      ...(person && { person: person.reason || "a person runs it" }),
+    };
+  }
   const needs = OPERATION_PERMISSIONS[operation];
   if (!needs || !access.permissions) return { allowed: null };
   const held = (need: string | AnyOf) => (typeof need === "string" ? [need] : need).some((p) => access.permissions!.includes(p));
@@ -200,13 +210,15 @@ function conditionalPersonOperation(access: CredentialAccess | undefined, operat
 
 /** Called only when a dedicated command has recognized its identity-bound input. */
 export function requirePersonForIdentityChoice(access: CredentialAccess | undefined, operation: string, choice: string): void {
+  const withheld = withheldRefusal(access, operation);
+  if (withheld) throw withheld;
   if (access?.kind !== "api_key") return;
   const restriction = conditionalPersonOperation(access, operation);
   if (!restriction) return;
   throw new CavelonError(ExitCode.needsAction, {
     code: "key_needs_a_person",
     message: `A tenant API key cannot ${choice}. Nothing was sent.`,
-    hint: `A person makes this identity choice in the Admin or with their own personal access token. The instance's condition: ${restriction.reason || "this request binds a person's identity"}. Ordinary query tests and runs using a suite's saved reader remain available.`,
+    hint: `A person makes this identity choice in the Admin or with their own personal access token. The instance's condition: ${restriction.reason || "this request binds a person's identity"}. Ordinary query tests and runs using a suite's saved reader still require access to their operations.`,
     details: { credential: "api_key", needs_a_person_when: true, reason: restriction.reason, method: restriction.method, path: restriction.path, sent: false },
   });
 }
@@ -242,12 +254,24 @@ export function credentialWords(access: CredentialAccess | undefined): string {
 /** Who acts instead, where this credential may not: a sentence for a hint. */
 export function whoInstead(access: CredentialAccess | undefined, refused: OperationAccess): string {
   if (refused.person) return `A person does it, in the Admin or with their own token: the instance says ${JSON.stringify(refused.person)}.`;
+  if (refused.withheld) return "A person with a role that can use this operation does it.";
   const needs = allOf(refused.missing ?? []);
   if (access?.kind === "api_key") {
     return `An API key's scopes grant its permissions, and this one's (${access.scopes?.join(", ") || "none"}) hold no ${needs}: a person with ${needs} does it, or a tenant administrator issues a key that may.`;
   }
   const ceiling = access?.principal.token?.ceiling_role;
   return `A person whose role holds ${needs} does it, in the Admin or with their own token${ceiling ? ` (this token acts at most as ${ceiling})` : ""}.`;
+}
+
+/** Local preflights share the exact operation key and reason used in discovery. */
+export function withheldRefusal(access: CredentialAccess | undefined, operation: string, mark = operationAccess(access, operation)): CavelonError | undefined {
+  if (!mark.withheld) return undefined;
+  return new CavelonError(ExitCode.unauthorized, {
+    code: "forbidden",
+    message: `${operation} is ${mark.withheld}.`,
+    hint: whoInstead(access, mark),
+    details: { operation, reason: mark.withheld, sent: false },
+  });
 }
 
 /** The permissions a refusal names ("Missing one of permissions: a, b", "Missing permission: a"); empty when it names none. */

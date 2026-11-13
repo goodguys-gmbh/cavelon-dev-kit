@@ -88,8 +88,10 @@ for a public widget), **propose the change; the person decides.**
   operator. Where it publishes a `change` (the run caps), `limits set` sends it
   only with a personal access token in Platform mode of the role it names, and
   otherwise refuses naming the role and the Admin page; `--tenant <tenant>`
-  then sets one tenant's own run cap. Without a `change` it cannot be changed
-  at runtime. Tell the person who changes it and where, and design within it
+  then sets one tenant's own run cap, or a capacity limit (`max_agents`,
+  `max_tools`, `max_knowledge_bases`, `max_documents_per_kb`,
+  `max_storage_bytes`: `none` is no limit, `0` allows none). Without a
+  `change` it cannot be changed at runtime. Tell the person who changes it and where, and design within it
   meanwhile; never ask for an operator's token. A docs page marked "Platform
   page" describes such an operator's task: this token can read it, not do it.
 - A rate limit only goes down to what the operator allows; above the ceiling
@@ -340,6 +342,46 @@ personal access token holding `playground.use` reaches the draft; without
   nothing. Without such a tool the
   agent answers from memory; `cavelon validate` warns
   (`knowledge_base_without_search_tool`).
+- **File a document from a webhook or email workflow.** On an instance that
+  supports package format level 1, use the same name in three places for a
+  workflow that receives one document per run.
+
+  1. In `package/knowledge_bases.yaml`, declare the active filing target
+     `- {name: Inbox, accepts_email_attachments: true, filing_access: kb_readers, default_acl_groups: []}`.
+     Every reader of Inbox can read the filings. For a restricted mailbox,
+     choose the groups with the person, set `filing_access: default_groups`
+     and list at least one group in `default_acl_groups`. Resolve reader
+     conflicts from `cavelon validate` (`kb_filing_access_invalid`) before apply.
+  2. In `registry_entities.triggers[]`, set the `webhook` or `email_received`
+     trigger's `config.document_handling` to
+     `{persistence: workflow_decides, target_kb_names: [Inbox]}`.
+     For a webhook, also set `config.accept_attachments: true` so it accepts
+     the multipart upload. For email, bind an active inbound mailbox to the
+     Email received trigger. It supplies the message's supported attachments.
+  3. Set the Trigger Start node's `config.trigger_slug` to that trigger's
+     slug. Connect it by a `pipeline` edge to a Save Document step
+     (`document_save`) with `config: {kb_name: Inbox}`.
+     For a Tool Call step on `save_document`, set its
+     `config.config_overrides.knowledge_base_names` to `[Inbox]` and pass the
+     document's `document_id` and `kb_id: Inbox` in the call's input. The tool
+     accepts the name of a KB its own assignment allows.
+
+  Have a person enable **Knowledge Base Ingestion** in **Settings → Documents**
+  for the tenant. If `apply` reports `publication.target: draft` for an already
+  active solution, review the revised graph with `cavelon publish --harness <solution>`
+  and follow the preview's confirmation instructions to publish it. Until then,
+  live webhook and email deliveries use the previously published graph.
+  Once the solution and trigger are active, deliver one file
+  the tenant accepts, as a multipart file field or an email attachment.
+  Check that it appears in Inbox. Use the target's package schema and apply
+  preview to check the configuration. See `cavelon docs get reference/trigger-payloads`
+  for the delivery contract and `cavelon docs get reference/builtin-tools` for tool inputs.
+  An agent can also pin its own `save_document` tool assignment with
+  `config_overrides.knowledge_base_names`. A skill's
+  `knowledge_base_assignments` scopes reading. At level 2, a previously ignored
+  `knowledge_base_names` on the skill's **tool assignment** binds on the next
+  ordinary apply, or blocks if the KB is missing. At level 3, names on the
+  realtime (voice) agent's tool assignments bind tenant-wide.
 - **The model comes from the tenant.** Set an agent's `llm_model` and
   `llm_provider` to a row of `cavelon models list` (MODEL_ID, PROVIDER); the
   models differ per instance and tenant, and the preview blocks one the tenant
@@ -359,6 +401,28 @@ personal access token holding `playground.use` reaches the draft; without
   anyone else. Read the approval node in the schema and the human-in-the-loop
   docs for the shape. A test only shows the approval is reached; a person
   decides once per branch.
+- **An agent that learns from finished runs (Experience)** carries
+  `experience_config` where the package schema lists it: `enabled: true`,
+  optionally `scope_path` ("keep apart by", at most 200 characters, starting
+  with `$.run_state.` or `$.trigger_payload.`; the import refuses any other
+  root) and `focus` (what to learn, at most 500 characters). No other key is
+  accepted. Leaving the field out keeps the target agent's setting; `{}`
+  switches it off. The insights themselves never travel: a package, a clone or
+  a pull carries the setting and starts with none. It does nothing while the
+  tenant's own Experience switch is off, and takes effect when the solution
+  is published. Keep the `slug` of an agent that learns: insights are stored
+  under the solution and the agent's slug, so an agent applied under a new
+  slug starts with none, and nothing in the apply result says so. The earlier
+  insights stay on the instance under the old slug and return to an agent
+  applied with that slug again; renaming the agent (`name`) changes nothing.
+  In the apply preview, `learning_agent_outside_workflow` means the agent
+  learns nothing. Connect it with a pipeline, condition or error edge, or
+  switch learning off. With `learning_agent_without_approval`, it can learn
+  only from its own failed attempts. To learn from a person's corrections,
+  give it a path to a downstream Approval in the same solution. A called
+  solution cannot hold an Approval, so move the agent into the caller's
+  workflow if it should learn from that review. Leave releasing, rewording
+  or widening an insight to a person in the Admin.
 
 ## Variables and secrets the solution needs
 

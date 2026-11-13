@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseDocument } from "yaml";
 import { CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE, capacityCodeIn, capacityHint, MODEL_ENDPOINT_BUSY } from "../capacity.js";
@@ -8,13 +10,14 @@ import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../error
 import { drivenByAgent } from "../agent-env.js";
 import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_HELP, personApproves, personRoute, shellTokenRequired } from "../confirm-token.js";
 import { actingTarget, targetLine, targetText } from "../acting.js";
-import { clip, keyValues } from "../format.js";
+import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
+import { cacheDir, realPath, within } from "../paths.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
-import { defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
 import {
   digest,
@@ -45,7 +48,7 @@ import { KIT_ERROR_CODES } from "../kit-codes.js";
 import { confirmationPointer } from "../change-confirmation.js";
 import { pairOrderHint, pairOrderPointer } from "../pair-order.js";
 import { readPackage, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
-import { blockerDetails, blockerLines, changeLines, fieldChanges, locateBlockers, notApplied, notAppliedLines, tenantWideReport } from "../preview-report.js";
+import { blockerDetails, blockerLines, changeLines, locateBlockers, notApplied, notAppliedLines, readChanges, tenantWideReport } from "../preview-report.js";
 import { readPrincipal } from "../principal.js";
 import { hasManagedFields, packageToSend, packageToWrite, type ManagedFields, type SentPackage } from "../managed-fields.js";
 import { liveFields, previewLiveFields, ruleFields, rulesChange, rulesChangeLines, rulesWarning, type RulesChange } from "../engagement.js";
@@ -60,7 +63,7 @@ import { cavelonCommand, personCommand, printedCommand, spoken } from "../printe
 import { secretStep, variableSetCommand } from "./values.js";
 import { maySetSecrets, SECRET_SETTER, SECRET_SETTER_IN_ADMIN, secretsInAdminOnly, VARIABLE_SETTER } from "../secret-access.js";
 import { publicationNotice } from "./publication.js";
-import { ACTIVATOR, accessFor, accessOf, mayActivate, operationAccess, principalOf, type CredentialAccess } from "../access.js";
+import { ACTIVATOR, accessFor, accessOf, mayActivate, operationAccess, principalOf, withheldRefusal, type CredentialAccess } from "../access.js";
 
 /**
  * The repository loop (plan 04, "Working with a coding agent"): `pull` brings
@@ -79,6 +82,7 @@ interface Harness {
   name: string;
   status: string;
   channel_count?: number | null;
+  is_default?: boolean;
 }
 
 /** The solution folder a command needs; without one, the `init` that makes it, in the tenant this command was given. */
@@ -338,6 +342,7 @@ export const pull: CommandSpec = {
     "overwrite or remove a package file that changed since the last pull or apply and is not committed, unless force.",
   idempotent: true,
   mcpTool: "pull",
+  operations: [`GET ${EXPORT_ROUTE}`],
   options: {
     harness: { type: "string", value: "<harness>", description: "The solution to export, by name, slug or id; its slug is recorded in cavelon.yaml when it names none." },
     force: { type: "boolean", description: "Overwrite package files that have uncommitted changes since the last pull or apply." },
@@ -664,7 +669,20 @@ interface Preview {
   impact?: {
     changed_tools?: string[];
     changed_knowledge_bases?: string[];
-    active_harnesses?: Array<{ harness_slug?: string; name?: string; tools?: string[]; knowledge_bases?: string[]; sandboxes?: string[] }>;
+    /** Recent instances: they follow skills, guardrails, new bindings, workflow steps and web sources to the solutions they reach. */
+    changed_skills?: string[];
+    changed_guardrails?: string[];
+    active_harnesses?: Array<{
+      harness_slug?: string;
+      name?: string;
+      tools?: string[];
+      knowledge_bases?: string[];
+      skills?: string[];
+      guardrails?: string[];
+      /** The published workflow steps that name one of the entry's tools or knowledge bases. */
+      nodes?: string[];
+      sandboxes?: string[];
+    }>;
     sandbox_writers?: Array<{ name?: string; sandbox_id?: string; writer_expires_at?: string }>;
   };
   loop_budgets?: Array<{ node_slug?: string; harness_slug?: string; limits?: Record<string, unknown>; worst_case_cost?: unknown }>;
@@ -779,24 +797,48 @@ function sectionsChanging(p: Preview, sections: string[]): string[] | undefined 
   if (changesNothing(p)) return [];
   const s = p.summary ?? {};
   const counted = new Set([s.creates, s.updates, s.deletes].flatMap((map) => Object.entries(map ?? {}).filter(([, n]) => n > 0).map(([kind]) => kind)));
-  const objects = fieldChanges(p.changes).map((c) => c.object);
-  const found = sections.filter((section) => counted.has(section) || objects.some((o) => o === section || o.startsWith(`${section}:`) || o.startsWith(`${section}.`) || o.startsWith(`${section}[`)));
+  const diff = readChanges(p.changes).sections;
+  const found = sections.filter((section) => counted.has(section) || diff.has(section));
   return found.length ? found : undefined;
 }
 
 /**
  * A preview that would change nothing: its summary counts nothing to create,
- * update or delete, and it lists no field change. An instance whose preview
+ * update or delete, and it lists no object or field change. An instance whose preview
  * publishes no summary is taken to change something.
  */
 function changesNothing(p: Preview): boolean {
   if (importWritesQueries(p)) return false;
   const s = p.summary;
   if (!s || typeof s !== "object") return false;
-  return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && fieldChanges(p.changes).length === 0;
+  return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && !readChanges(p.changes).sections.size;
 }
 
-export function previewText(p: Preview, context: PreviewContext = {}): string {
+/** A whole-solution seed collects even ignored files, so only store reports outside the solution. */
+async function saveImportWarnings(ctx: Context, root: string, warnings: string[]): Promise<string | undefined> {
+  // POSIX mode bits cannot restrict a Windows file's inherited ACL.
+  if (process.platform === "win32") return undefined;
+  const dir = path.join(await realPath(cacheDir(ctx.io.env)), "import-warnings");
+  if (within(await realPath(root), dir, true)) return undefined;
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const stat = await lstat(dir);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) return undefined;
+  const file = path.join(dir, `${randomUUID()}.json`);
+  await writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  return file;
+}
+
+async function humanImportWarnings(ctx: Context, root: string, warnings?: string[]): Promise<string | undefined> {
+  if (!warnings?.length) return undefined;
+  const { text, shortened } = importWarningLines(warnings);
+  if (ctx.json || !shortened) return text;
+  const file = await saveImportWarnings(ctx, root, warnings).catch(() => undefined);
+  if (file) return `${text}\n  Full warnings: open ${file}`;
+  // A completed import cannot be replayed to recover its warnings.
+  return warnings.map(warning => `\n  - ${warning}`).join("");
+}
+
+export function previewText(p: Preview, context: PreviewContext = {}, warnings = p.warnings?.length ? importWarningLines(p.warnings).text : undefined): string {
   const lines: Array<[string, unknown]> = [["ready", p.ready ? "yes" : "no"]];
   const publication = publicationNotice(p.publication, context.live);
   if (publication) lines.push(["publication", publication]);
@@ -806,23 +848,32 @@ export function previewText(p: Preview, context: PreviewContext = {}): string {
     const text = counts(map);
     if (text) lines.push([label, text]);
   }
-  if (lines.length === 1) lines.push(["changes", "none"]);
-  const changes = fieldChanges(p.changes);
-  if (changes.length) lines.push(["field changes", changeLines(changes)]);
+  const changes = readChanges(p.changes);
+  if (lines.length === 1) lines.push(["changes", changes.sections.size ? list([...changes.sections]) : "none"]);
+  if (changes.fields.length) lines.push(["field changes", changeLines(changes.fields)]);
   for (const rules of context.rules ?? []) lines.push([rules.pointer.split("/").pop()!.replace(/_/g, " "), rulesChangeLines(rules)]);
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) lines.push(["blockers", blockerLines(details)]);
   else if (p.blockers?.length) lines.push(["blockers", p.blockers.map((b) => `\n  - ${clip(b, 300)}`).join("")]);
-  if (p.warnings?.length) lines.push(["warnings", p.warnings.slice(0, 10).map((w) => `\n  - ${clip(w, 300)}`).join("") + (p.warnings.length > 10 ? `\n  … ${p.warnings.length - 10} more` : "")]);
+  lines.push(["warnings", warnings]);
   const ignored = [...(p.ignored?.sections ?? []), ...(p.ignored?.fields ?? [])];
   if (ignored.length) lines.push(["ignored", list(ignored)]);
   const skipped = notApplied(p.ignored?.not_applied, context.disk?.package, context.harness, mayActivate(context.access));
   if (skipped.length) lines.push(["not applied", notAppliedLines(skipped)]);
   const impact = p.impact ?? {};
   const active = (impact.active_harnesses ?? []).map((h) => {
-    const via = [...(h.tools ?? []), ...(h.knowledge_bases ?? []), ...(h.sandboxes ?? [])];
-    return `${h.name ?? h.harness_slug} (${h.harness_slug})${via.length ? ` through ${list(via, 5)}` : ""}`;
+    const via = [...(h.tools ?? []), ...(h.knowledge_bases ?? []), ...(h.skills ?? []), ...(h.guardrails ?? []), ...(h.sandboxes ?? [])];
+    const steps = h.nodes?.length ? `; workflow step${h.nodes.length === 1 ? "" : "s"} ${list(h.nodes, 5)}` : "";
+    return `${h.name ?? h.harness_slug} (${h.harness_slug})${via.length ? ` through ${list(via, 5)}` : ""}${steps}`;
   });
+  // Tenant rows every solution that uses them shares: they change at once, also when the import only adds a draft.
+  const changed = [
+    ["tools", impact.changed_tools],
+    ["knowledge bases", impact.changed_knowledge_bases],
+    ["skills", impact.changed_skills],
+    ["guardrails", impact.changed_guardrails],
+  ].filter((entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].length > 0);
+  if (changed.length) lines.push(["changes shared", changed.map(([what, names]) => `${what} ${list(names, 5)}`).join("; ")]);
   if (active.length) lines.push(["reaches active", active.map((a) => `\n  - ${a}`).join("")]);
   if (impact.sandbox_writers?.length) lines.push(["busy sandboxes", list(impact.sandbox_writers.map((w) => w.name ?? w.sandbox_id ?? "?"))]);
   for (const budget of p.loop_budgets ?? []) {
@@ -838,7 +889,7 @@ function previewReport(p: Preview, context: PreviewContext): Record<string, unkn
   const out: Record<string, unknown> = {};
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) out.blocker_details = details;
-  const changes = fieldChanges(p.changes);
+  const changes = readChanges(p.changes).fields;
   if (changes.length) out.field_changes = changes;
   const skipped = notApplied(p.ignored?.not_applied, context.disk?.package, context.harness, mayActivate(context.access));
   if (skipped.length) out.not_applied = skipped;
@@ -1037,9 +1088,13 @@ function personApplyCommand(stored: Pick<StoredPreview, "preview_id" | "env">): 
   return personCommand("apply", ...(stored.env ? ["--env", stored.env] : []), "--confirm", stored.preview_id);
 }
 
+const IMPORT_OPERATION = "POST /api/v1/agent-graph/import";
+
 /** The published restriction belongs to this credential, not to every token on the instance. */
-function importNeedsAPerson(access: CredentialAccess | undefined): CavelonError | undefined {
-  const { person } = operationAccess(access, "POST /api/v1/agent-graph/import");
+function importRefusal(access: CredentialAccess | undefined, mark = operationAccess(access, IMPORT_OPERATION)): CavelonError | undefined {
+  const withheld = withheldRefusal(access, IMPORT_OPERATION, mark);
+  if (withheld) return withheld;
+  const { person } = mark;
   if (!person) return undefined;
   return new CavelonError(ExitCode.needsAction, {
     code: "import_needs_a_person",
@@ -1087,7 +1142,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     });
   }
   if (stored.tenant_id && session.tokenKind !== "api_key") client.target.tenantId = stored.tenant_id;
-  const refusal = importNeedsAPerson(await accessFor(client));
+  const refusal = importRefusal(accessOf(await readPrincipal(client).catch(() => undefined)));
   if (refusal) throw refusal;
   const driven = drivenByAgent(ctx);
   // The preview's query writes are guarded even on a draft; only the person's yes permits asking for the instance's nonce.
@@ -1113,9 +1168,13 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     );
   }
   // Do not interrupt the person for a preview already known to be stale.
-  if (driven && (queries || stored.person_reason !== null)) {
+  // An older kit could record a routine decision without accounting for shared writes.
+  const savedReason = stored.person_reason === null
+    ? importWriteReason(stored.preview as Preview, stored.request.package, stored.request.mode) ?? null
+    : stored.person_reason;
+  if (driven && (queries || savedReason !== null)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
-    const reason = stored.person_reason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
+    const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
     await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
@@ -1156,7 +1215,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       ["created", counts(summary?.creates) || undefined],
       ["updated", counts(summary?.updates) || undefined],
       ["deleted", counts(summary?.deletes) || undefined],
-      ["warnings", Array.isArray(result.warnings) && result.warnings.length ? (result.warnings as string[]).map((w) => `\n  - ${clip(w, 300)}`).join("") : undefined],
+      ["warnings", await humanImportWarnings(ctx, project.root, Array.isArray(result.warnings) ? result.warnings : undefined)],
       ["set secrets", still.secrets.length ? indented(still.secrets) + "\n  (a person runs these; never the agent)" : undefined],
       ["set variables", still.variables.length ? indented(still.variables) : undefined],
     ]);
@@ -1298,6 +1357,37 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
     Array.isArray(preview.impact?.active_harnesses));
 }
 
+const SHARED_ROWS = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings", "web_sources"] as const;
+
+/** A recent active-solution report follows skills, guardrails, bindings, workflow steps and web sources. */
+function importWriteReason(preview: Preview, pkg: Record<string, unknown>, mode: string): string | undefined {
+  const impact = preview.impact;
+  const summary = preview.summary;
+  const changes = readChanges(preview.changes);
+  const deletes = changes.deletes || Boolean(counts(summary?.deletes));
+  const deletion = deletes || mode === "replace" ? "deletes" : undefined;
+  if (Array.isArray(impact?.active_harnesses) && Array.isArray(impact.changed_skills) && Array.isArray(impact.changed_guardrails)) return deletion;
+
+  const countMaps = [summary?.creates, summary?.updates, summary?.deletes];
+  const rows = SHARED_ROWS.filter((section) => {
+    if (changes.sections.has(section) || countMaps.some(map => (map?.[section] ?? 0) > 0)) return true;
+    if (section === "web_sources") return Array.isArray(pkg.web_sources) && pkg.web_sources.length > 0;
+    return section !== "tool_bindings" && Boolean(impact?.[`changed_${section}`]?.length);
+  });
+  const hasEvidence = rows.length > 0;
+  // The instance caps its change list. An unrelated listed write cannot fill in a missing count map.
+  if (!hasEvidence && countMaps.some(map => !map)) {
+    rows.push(...SHARED_ROWS.filter(section => Array.isArray(pkg[section]) && pkg[section].length > 0));
+  }
+  if (!rows.length) return deletion;
+  const labels = rows.map((s) => s.replace(/_/g, " "));
+  const named = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  const reason = `${hasEvidence ? "changes" : "may change"} ${named} that other solutions may use, and this instance's preview does not say which active solutions that reaches`;
+  if (deletes) return `deletes rows and ${reason}`;
+  if (mode === "replace") return `may delete rows in replace mode and ${reason}`;
+  return reason;
+}
+
 /**
  * Whether a preview needs a person's look before it is confirmed, and why; naming the active solutions it reaches. Tenant-wide
  * sections it imports come first: they change every solution of the tenant, active or not.
@@ -1305,11 +1395,11 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
 function personReason(
   preview: Preview,
   harness: Harness | undefined,
-  mode: string,
   env: string | undefined,
   shared: string[] = [],
   sharedReaches: string[] = [],
   live: string[] = [],
+  writeReason?: string,
 ): string | undefined {
   if (shared.length) {
     const reaching = sharedReaches.length ? `, reaching the active solution${sharedReaches.length === 1 ? "" : "s"} ${list(sharedReaches, 5)}` : "";
@@ -1321,7 +1411,7 @@ function personReason(
   // A graph draft keeps live traffic on the published version; these persona fields do not wait for a publication.
   if (live.length && harness?.status === "active") return `changes ${list(live, 5)}, which visitors of the active solution ${harness.slug} see at once, without a publication`;
   if (preview.impact?.active_harnesses?.length) return "reaches an active solution";
-  if (counts(preview.summary?.deletes) || mode === "replace") return "deletes";
+  if (writeReason) return writeReason;
   if (env === "prod") return "goes to env/prod";
   if (importWritesQueries(preview)) return QUERY_IMPORT_REASON;
   return undefined;
@@ -1340,6 +1430,7 @@ export const apply: CommandSpec = {
     "secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent.\n" +
     "Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm\n" +
     "command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5).\n" +
+    "A role-withheld import stays previewable. Manual and automatic import refuse it before sending (exit 7).\n" +
     "Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work.\n" +
     "Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person.\n" +
     "Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and\n" +
@@ -1353,7 +1444,7 @@ export const apply: CommandSpec = {
   readOnly: false,
   destructive: true,
   mcpTool: "apply",
-  operations: ["POST /api/v1/agent-graph/import"],
+  operationModes: { preview: [`POST ${PREVIEW_ROUTE}`], "import confirmation": [IMPORT_OPERATION] },
   options: {
     env: ENV_OPTION,
     harness: HARNESS_OPTION,
@@ -1441,7 +1532,7 @@ export const apply: CommandSpec = {
     for (const warning of queries.warnings) ctx.warn(warning);
 
     const client = await ctx.client();
-    const preview = await callStable<Preview>(ctx, "POST", "/api/v1/agent-graph/import/preview", "previewing imports", {
+    const preview = await callStable<Preview>(ctx, "POST", PREVIEW_ROUTE, "previewing imports", {
       body: request,
       timeoutMs: 120_000,
     });
@@ -1506,11 +1597,16 @@ export const apply: CommandSpec = {
           ? `tenant-wide: ${sharedLeftOut.join(", ")} left out (\`${cavelonCommand("apply", "--include-tenant-wide")}\` imports them, for every solution of the tenant${reachText ? `; they would reach ${reachText}` : ""})`
           : undefined;
     const access = await accessFor(await ctx.client());
-    const refusal = importNeedsAPerson(access);
-    if (refusal) data.import_access = { allowed: false, needs_a_person: (refusal.details as { reason: string }).reason, hint: refusal.hint };
+    const mark = operationAccess(access, IMPORT_OPERATION);
+    const refusal = importRefusal(access, mark);
+    if (refusal) {
+      data.import_access = { allowed: false, ...(mark.person && { needs_a_person: mark.person }), ...(mark.withheld && { reason: mark.withheld }), hint: refusal.hint };
+    }
+    const refusalLines = refusal ? [...(mark.withheld ? [refusal.message] : []), refusal.hint] : [];
     const commands = setCommands(preview, undefined, secretsInAdminOnly(access?.principal) === true);
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
+    const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
     Object.assign(data, previewReport(preview, context));
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
     if (!preview.ready) {
@@ -1535,13 +1631,13 @@ export const apply: CommandSpec = {
       return {
         data,
         text: [
-          previewText(preview, context),
+          await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
           ...(pair ? [`hint: ${pair.hint}`] : []),
           ...(sharedHint ? [`hint: ${sharedHint}`] : []),
           ...(queryHint ? [`hint: ${queryHint}`] : []),
-          ...(refusal ? [refusal.hint] : []),
+          ...refusalLines,
           `The preview has blockers; fix them and run \`${cavelonCommand("apply")}\` again.`,
         ].join("\n"),
         exitCode: ExitCode.validation,
@@ -1555,7 +1651,7 @@ export const apply: CommandSpec = {
         data,
         text: [
           `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
-          previewText(preview, context),
+          await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
           "Nothing to import: the instance already holds what the package files say. No preview was stored.",
@@ -1565,7 +1661,7 @@ export const apply: CommandSpec = {
     if (!preview.preview_id) {
       ctx.warn("This instance's preview returns no preview id, so `apply --confirm` cannot import exactly it; update the instance.");
     }
-    const reason = personReason(preview, harness, mode, envFile?.name, sharedImported, reaches, livePointers);
+    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode));
     if (preview.preview_id) {
       const stored: StoredPreview = {
         preview_id: preview.preview_id,
@@ -1614,14 +1710,14 @@ export const apply: CommandSpec = {
           : cavelonCommand("apply", "--confirm", preview.preview_id);
     const text = [
       `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
-      previewText(preview, context),
+      await describePreview(),
       ...(sharedLine ? [sharedLine] : []),
       "",
       targetLine(acting),
       ...(preview.preview_id ? [`preview id: ${preview.preview_id}`] : []),
-      ...(reason ? [`This ${reason}: show this preview to a person before confirming.`] : []),
+      ...(reason && !mark.withheld ? [`This ${reason}: show this preview to a person before confirming.`] : []),
       ...(confirmLine ? [`Import exactly this: ${confirmLine}`] : []),
-      ...(refusal ? [refusal.hint] : []),
+      ...refusalLines,
     ].join("\n");
     return { data, text };
   },
@@ -1953,9 +2049,9 @@ export interface SolutionState {
   latest_test_run?: { id: string | null; status: string | null; passed: number | null; failed: number | null; total: number | null; at: string | null } | null;
   /**
    * Whether it is the tenant's default route, and which solution is: `is_default` null when the
-   * instance does not say. Undefined when the solution list could not be read.
+   * instance does not say. `known` records whether the current owner (or its absence) is known.
    */
-  default_route?: { is_default: boolean | null; current: { id: string; slug: string; name: string } | null };
+  default_route?: { is_default: boolean | null; known: boolean; change_refusal?: string; current: { id: string; slug: string; name: string } | null };
   /** The secrets readiness names as not set, and whether this credential may set them (null: the instance does not say). */
   /** `set_in_admin`: whether only a person signed in to the Admin sets them; null where the instance does not say. */
   missing_secrets?: { names: string[]; may_set: boolean | null; set_in_admin?: boolean | null };
@@ -1981,13 +2077,9 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
   }
   if (!harness) return { harness: null, unavailable: `This tenant has no solution "${ref}".` };
   const state: SolutionState = { harness: { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status } };
-  try {
-    const route = await readDefaultRoute(ctx);
-    const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-    state.default_route = { is_default: route.known ? route.current?.id === harness.id : null, current };
-  } catch (error) {
-    ctx.warn(`Could not read the tenant's default route: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const route = await defaultRouteFor(ctx, harness);
+  const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
+  state.default_route = { is_default: route.isDefault, known: route.known, current };
   try {
     const readiness = await callStable<Readiness>(ctx, "GET", "/api/v1/harnesses/{harness_id}/readiness", "reading readiness", {
       params: { harness_id: [harness.id] },
@@ -1998,7 +2090,10 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
     const secrets = missingSecrets(readiness.blockers ?? []);
     const principal = await principalOf(await ctx.client());
     if (secrets.length) state.missing_secrets = { names: secrets, may_set: maySetSecrets(principal), set_in_admin: secretsInAdminOnly(principal) };
-    if (harness.status !== "active") state.may_activate = mayActivate(accessOf(principal));
+    const access = accessOf(principal);
+    if (harness.status !== "active") state.may_activate = mayActivate(access);
+    const defaultRefusal = withheldRefusal(access, `POST ${DEFAULT_ROUTE}`);
+    if (defaultRefusal) state.default_route.change_refusal = defaultRefusal.message;
     if ("latest_test_run" in readiness) {
       const run = readiness.latest_test_run;
       const summary = run?.summary ?? {};
@@ -2055,10 +2150,11 @@ export function solutionStateLines(state: SolutionState): Array<[string, unknown
 function defaultRouteText(harness: { slug: string; name: string; status: string }, route: NonNullable<SolutionState["default_route"]>, may: boolean | null): string {
   if (route.is_default === null) return "unknown (this instance does not say which solution is the default)";
   if (route.is_default) return "yes: the tenant's chat and widget answer with it where a conversation names no solution";
-  const now = route.current ? named(route.current) : "no solution";
-  if (harness.status !== "active" && may === false) return `no: ${now} answers the tenant's chat and widget; only an active solution can be the default, and to activate it ${ACTIVATOR}`;
+  const owner = route.known ? `${route.current ? named(route.current) : "no solution"} answers the tenant's chat and widget` : "the current default is unknown";
+  if (harness.status !== "active" && may === false) return `no: ${owner}; only an active solution can be the default, and to activate it ${ACTIVATOR}`;
+  if (route.change_refusal) return `no: ${owner}. ${route.change_refusal}`;
   const how = harness.status === "active" ? cavelonCommand("harness", "default", harness.slug) : cavelonCommand("activate", "--harness", harness.slug, "--make-default");
-  return `no: ${now} answers the tenant's chat and widget; preview a change with ${how}`;
+  return `no: ${owner}; preview a change with ${how}`;
 }
 
 function checkLine(c: ReadinessCheck): string {
@@ -2100,18 +2196,21 @@ async function defaultRouteAfterActivation(
   ctx: Context,
   harness: Harness,
   input: Parameters<CommandSpec["run"]>[1],
+  defaultRefusal: CavelonError | undefined,
   defaultConfirmed = false,
-): Promise<{ data: Record<string, unknown>; lines: string[]; failed?: boolean; exitCode?: ExitCodeValue }> {
+): Promise<{ data: Record<string, unknown>; lines: string[]; failed?: boolean; refusal?: CavelonError; exitCode?: ExitCodeValue }> {
   const make = boolOption(input, "make-default");
-  let route;
-  try {
-    route = await readDefaultRoute(ctx);
-  } catch (error) {
-    ctx.warn(`Could not read the tenant's default route: ${error instanceof Error ? error.message : String(error)}`);
-    return { data: {}, lines: [] };
-  }
+  const route = await defaultRouteFor(ctx, harness);
   const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-  if (route.current?.id === harness.id) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
+  if (route.isDefault) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
+  if (defaultRefusal) {
+    return {
+      data: { default_route: { is_default: route.isDefault, known: route.known, current, changed: false, error: defaultRefusal.toJSON() } },
+      lines: [...(route.isDefault === null ? ["The instance does not say whether this solution is already the default."] : []), defaultRefusal.message],
+      ...(make && { exitCode: defaultRefusal.exitCode }),
+      ...(make && route.isDefault === false && { refusal: defaultRefusal }),
+    };
+  }
   const commands = defaultCommands(harness.slug);
   // An activation whose preview named the default route too was confirmed with it, by one token.
   const gate =
@@ -2129,7 +2228,7 @@ async function defaultRouteAfterActivation(
       const code = error instanceof CavelonError ? error.code : undefined;
       ctx.warn(`The default route was not changed: ${said}`);
       return {
-        data: { default_route: { is_default: false, changed: false, current, error: { code: code ?? null, message: said } } },
+        data: { default_route: { is_default: route.isDefault, changed: false, current, error: { code: code ?? null, message: said } } },
         lines: [`The default route stays ${current ? named(current) : "as it was"}: ${said}`],
         failed: true,
       };
@@ -2139,11 +2238,11 @@ async function defaultRouteAfterActivation(
       lines: [`Default route: ${named(harness)}${current ? ` (was ${named(current)})` : ""}.`],
     };
   }
-  if (!route.known && !make) return { data: { default_route: { is_default: null, known: false } }, lines: [] };
+  if (!route.known && !make) return { data: { default_route: { is_default: route.isDefault, known: false } }, lines: [] };
   if (gate) {
     const confirm = cavelonCommand("activate", "--harness", harness.slug, "--make-default", "--confirm");
     return {
-      data: { default_route: { is_default: false, known: route.known, current, preview: commands.preview, confirm: gate.confirm(confirm), ...gate.fields } },
+      data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: gate.confirm(confirm), ...gate.fields } },
       lines: [defaultChangeLine(harness, route), gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Show this to a person; with their yes: ${gate.confirm(confirm)}`],
       ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
     };
@@ -2152,7 +2251,7 @@ async function defaultRouteAfterActivation(
     `Not the default route: ${current ? `the tenant's chat and widget answer with ${named(current)}` : "the tenant has none"} where a conversation names no solution.`,
     `Ask the person whether ${named(harness)} should answer there; that changes live traffic. Preview: ${commands.preview}`,
   ];
-  return { data: { default_route: { is_default: false, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
+  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
 }
 
 /** What already answers to a solution once it is active: its channels and the active triggers that start its runs. */
@@ -2195,6 +2294,8 @@ function reachText(harness: Harness, reach: Reach): string {
   return lines.join("\n");
 }
 
+const ACTIVATE_ROUTE = "/api/v1/harnesses/{harness_id}/activate";
+
 export const activate: CommandSpec = {
   name: "activate",
   summary: "Activate a solution through the readiness gate (never by force); says whether it is the tenant's default route.",
@@ -2214,7 +2315,10 @@ export const activate: CommandSpec = {
   readOnly: false,
   idempotent: true,
   mcpTool: "activate",
-  operations: ["POST /api/v1/harnesses/{harness_id}/activate"],
+  operationModes: {
+    "draft activation": [`POST ${ACTIVATE_ROUTE}`],
+    "default route change": [`POST ${DEFAULT_ROUTE}`],
+  },
   options: {
     harness: HARNESS_OPTION,
     env: ENV_OPTION,
@@ -2245,21 +2349,26 @@ export const activate: CommandSpec = {
     }
     const client = await ctx.client();
     const principal = await readPrincipal(client);
+    const access = accessOf(principal);
+    const defaultRefusal = withheldRefusal(access, `POST ${DEFAULT_ROUTE}`);
+    const harness = await findHarness(ctx, ref, source);
+    if (harness.status === "active") {
+      const route = await defaultRouteAfterActivation(ctx, harness, input, defaultRefusal);
+      if (route.refusal) throw route.refusal;
+      return {
+        data: { activated: false, already_active: true, harness, ...route.data },
+        text: [`${harness.name} (${harness.slug}) is already active.`, ...route.lines].join("\n"),
+        ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
+      };
+    }
+    const withheld = withheldRefusal(access, `POST ${ACTIVATE_ROUTE}`);
+    if (withheld) throw withheld;
     if (principal?.kind === "personal_access_token" && principal.token && !principal.token.may_activate) {
       throw new CavelonError(ExitCode.unauthorized, {
         code: "token_activation_refused",
         message: `The personal access token "${principal.token.name}" was not created with "may activate", so it cannot activate solutions.`,
         hint: "A person activates the solution in the Admin, or creates a token with \"may activate\" on /account/access-tokens.",
       });
-    }
-    const harness = await findHarness(ctx, ref, source);
-    if (harness.status === "active") {
-      const route = await defaultRouteAfterActivation(ctx, harness, input);
-      return {
-        data: { activated: false, already_active: true, harness, ...route.data },
-        text: [`${harness.name} (${harness.slug}) is already active.`, ...route.lines].join("\n"),
-        ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
-      };
     }
     const readiness = await callStable<Readiness>(ctx, "GET", "/api/v1/harnesses/{harness_id}/readiness", "reading readiness", {
       params: { harness_id: [harness.id] },
@@ -2299,11 +2408,22 @@ export const activate: CommandSpec = {
       };
     }
     const reach = await reachOf(ctx, harness);
-    const needsPerson = Boolean(reach.channels) || Boolean(reach.triggers?.length) || reach.channels === null || reach.triggers === null || routeEffect.takes_default_route !== false;
+    const activationNeedsPerson = Boolean(reach.channels) || Boolean(reach.triggers?.length) || reach.channels === null || reach.triggers === null || routeEffect.takes_default_route !== false;
+    const route = make && (activationNeedsPerson || defaultRefusal) ? await defaultRouteFor(ctx, harness) : undefined;
+    // Activation can itself take the default. Refuse the combined plan only when a separate POST is known to be necessary.
+    if (make && defaultRefusal && routeEffect.takes_default_route === false && route?.isDefault === false) throw defaultRefusal;
+    const partialWarning = make && defaultRefusal && route?.isDefault !== true
+      ? `This solution may become active without becoming the default. If a separate default change is needed, this credential cannot send it. ${defaultRefusal.message}`
+      : undefined;
     let defaultConfirmed = false;
-    if (needsPerson) {
+    if (activationNeedsPerson || partialWarning) {
       // With --make-default, one preview and one token cover the activation and the default route.
-      const route = make ? await readDefaultRoute(ctx).catch(() => undefined) : undefined;
+      const routeLine: string[] = [];
+      if (partialWarning) {
+        routeLine.push(partialWarning);
+      } else if (route && route.current?.id !== harness.id && !defaultRefusal) {
+        routeLine.push(defaultChangeLine(harness, route));
+      }
       const change = {
         harness: harness.id,
         activate: true,
@@ -2311,17 +2431,17 @@ export const activate: CommandSpec = {
         triggers: reach.triggers?.map((t) => t.id) ?? null,
         ...routeEffect,
         ...(make ? { make_default: true, from: route?.current?.id ?? null } : {}),
+        ...(partialWarning && { may_activate_without_default: true }),
       };
       const words = ["activate", "--harness", harness.slug, ...(make ? ["--make-default"] : []), "--confirm"];
       const gate = await confirmation(ctx, input, "activate", change, {
         person: {
-          what: [reachText(harness, reach), previewRouteText(harness, routeEffect), ...(make && route && route.current?.id !== harness.id ? [defaultChangeLine(harness, route)] : [])].join("\n"),
+          what: [reachText(harness, reach), previewRouteText(harness, routeEffect), ...routeLine].join("\n"),
           words,
         },
       });
       if (!gate.confirmed) {
         const confirm = gate.confirm(cavelonCommand(...words));
-        const routeLine = make && route && route.current?.id !== harness.id ? [defaultChangeLine(harness, route)] : [];
         return {
           data: {
             activated: false,
@@ -2329,10 +2449,10 @@ export const activate: CommandSpec = {
             harness,
             reach: { channels: reach.channels, triggers: reach.triggers },
             checks,
-            warnings,
+            warnings: partialWarning ? [...warnings, partialWarning] : warnings,
             readiness,
             ...routeEffect,
-            ...(make ? { default_route: { current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false } } : {}),
+            ...(make ? { default_route: { is_default: route?.isDefault ?? null, current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false, ...(defaultRefusal && { change_refusal: defaultRefusal.message }) } } : {}),
             confirm,
             ...gate.fields,
           },
@@ -2350,17 +2470,19 @@ export const activate: CommandSpec = {
       }
       defaultConfirmed = make;
     }
-    const activated = await callStable<ActivationResponse>(ctx, "POST", "/api/v1/harnesses/{harness_id}/activate", "activating solutions", {
+    const activated = await callStable<ActivationResponse>(ctx, "POST", ACTIVATE_ROUTE, "activating solutions", {
       params: { harness_id: [harness.id] },
       body: { force: false },
     });
-    const route = await defaultRouteAfterActivation(ctx, activated, input, defaultConfirmed);
     const actualEffect = actualRouteEffect(activated);
+    // A reported takeover establishes ownership even if the activation response omits is_default.
+    const routeTarget = actualEffect.took_default_route === true && activated.is_default === undefined ? { ...activated, is_default: true } : activated;
+    const finalRoute = await defaultRouteAfterActivation(ctx, routeTarget, input, defaultRefusal, defaultConfirmed);
     return {
-      data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...route.data },
-      text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...route.lines].join("\n"),
+      data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...finalRoute.data },
+      text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...finalRoute.lines].join("\n"),
       // Activated, but the default route the person asked for did not change.
-      ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
+      ...(finalRoute.failed ? { exitCode: ExitCode.failure } : finalRoute.exitCode ? { exitCode: finalRoute.exitCode } : {}),
     };
   },
 };

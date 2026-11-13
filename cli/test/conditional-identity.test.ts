@@ -83,6 +83,19 @@ describe("conditional identity restrictions", () => {
     expect(sent()).toEqual([]);
   });
 
+  it("reports the role refusal when an identity-bound request is also withheld", async () => {
+    await login(sb, server.url, server.addToken({
+      kind: "key", tenantIds: [tenant], needsAPersonWhen: restrictions,
+      withheldOperations: restrictions.map(r => ({ ...r, surface: "restricted" })),
+    }), ["--tenant", tenant]);
+    for (const args of [queryCommand(), runCommand()]) {
+      const result = await cli(sb, args);
+      expect.soft(result.json()).toMatchObject({ error: { code: "forbidden", message: expect.stringContaining("withheld from this role"), details: { sent: false } } });
+      expect.soft(result.stdout).not.toContain("remain available");
+    }
+    expect(sent().length).toBe(0);
+  });
+
   it.each(["query", "reader"])("MCP refuses the known %s case before its outbound execution request", async kind => {
     const result = await mcpCall(kind === "query" ? "db_test_run" : "test_run", kind === "query" ? { query: query.slug, value: ["order_no=A-10023", "email=reader@example.com"] } : { suite: ["Smoke"], as_chat_user: reader });
     expect(result.isError).toBe(true);
@@ -183,7 +196,7 @@ describe("conditional identity restrictions", () => {
     expect(toolFor(spec, COMMANDS, accessOf(principal)).description).toMatch(/^Not for this credential/);
     // Other workflows may need every listed operation, rather than choosing one mode.
     const savedOnly = { ...principal, permissions: ["database_connectors.test"] } as unknown as MetaPrincipal;
-    expect(toolFor({ ...spec, operationsAreAlternatives: false }, COMMANDS, accessOf(savedOnly)).description).toMatch(/^Not for this credential/);
+    expect(toolFor({ ...spec, operationModes: undefined, operations: Object.values(spec.operationModes!).flat() }, COMMANDS, accessOf(savedOnly)).description).toMatch(/^Not for this credential/);
   });
 
   it.each(["end_user.id", "end_user.external_subject", "end_user.email", "end_user.future_field"])("detects published %s parameter sources regardless of supplied values", async source => {

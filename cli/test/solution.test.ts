@@ -1,9 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { shellWord } from "../src/shell.js";
+import * as localState from "../src/local-state.js";
+import { archiveFrom } from "../src/tar.js";
 import { CONTRACTS, modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -79,6 +81,8 @@ beforeEach(() => {
   server.state.configs.clear();
   server.state.previewExtras = {};
   server.state.previewBlockers = [];
+  server.state.importWarnings = [];
+  server.state.catalogWithout = [];
   server.state.importRequirementsChanged = null;
   server.state.requests.length = 0;
   server.state.ready = true;
@@ -857,6 +861,118 @@ describe("validate", () => {
     expect(text.stdout).toMatch(/error package_schema_invalid {2}package\/agents\.yaml:\d+ agents\[0\]\.temperature: must be number/);
   });
 
+  it("checks an agent's experience_config against the schema's typed keys", async () => {
+    const dir = await initSolution();
+    await cli(sb, ["pull"], { cwd: dir });
+    const agentsFile = path.join(dir, "package", "agents.yaml");
+    const pulled = read(agentsFile);
+    // A flow mapping on the agent's own indentation, whatever the pulled file's layout.
+    const withExperience = (flow: string) => pulled.replace(/^(\s*)temperature: 0\.2$/m, (line, indent: string) => `${line}\n${indent}experience_config: { ${flow} }`);
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_path: "$.trigger_payload.mailbox", focus: "Invoices from statements"'));
+    const ok = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(ok.code, ok.stdout).toBe(0);
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_paht: "$.trigger_payload.mailbox"'));
+    const misspelled = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(misspelled.code).toBe(3);
+    const findings = misspelled.json<{ findings: Array<{ code: string; path: string; message: string }> }>().findings;
+    expect(findings.find((f) => f.path.startsWith("agents[0].experience_config"))).toMatchObject({ code: "package_schema_invalid" });
+    expect(JSON.stringify(findings)).toContain("scope_paht");
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_path: "$.input.mailbox"'));
+    const root = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(root.code).toBe(3);
+    expect(root.json<{ findings: Array<{ code: string; path: string }> }>().findings.find((f) => f.path.startsWith("agents[0].experience_config"))).toMatchObject({
+      code: "package_schema_invalid",
+    });
+  });
+
+  it("checks webhook and email filing targets and the Save Document step against the target schema", async () => {
+    const dir = await initSolution();
+    await cli(sb, ["pull"], { cwd: dir });
+    const registry = path.join(dir, "package", "registry_entities.yaml");
+    const trigger = (trigger_type: string, config: Record<string, unknown>, slug = trigger_type) => ({
+      slug, trigger_type, harness_slug: "support", config,
+    });
+    const save = (kb_name: string) => ({ slug: "file", node_type: "document_save", harness_slug: "support", config: { kb_name } });
+    const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
+    writeFileSync(path.join(dir, "package", "knowledge_bases.yaml"), stringify([
+      { name: "Inbox", accepts_email_attachments: true, filing_access: "kb_readers", default_acl_groups: [] },
+    ]));
+    const filing = { persistence: "workflow_decides", target_kb_names: ["Inbox"] };
+    writeFileSync(registry, stringify({
+      triggers: [
+        trigger("webhook", { accept_attachments: true, document_handling: filing }),
+        trigger("email_received", { document_handling: filing }),
+        trigger("email_received", { document_handling: { persistence: "always_to_kb", target_kb_names: ["Inbox"], target_kb_ids: [kbId] } }, "automatic"),
+        trigger("webhook", { document_handling: { persistence: "run_only" } }, "temporary"),
+      ],
+      orchestration_nodes: [save("Inbox")],
+    }));
+    const ok = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(ok.code, ok.stdout).toBe(0);
+
+    writeFileSync(registry, stringify({
+      triggers: [
+        trigger("webhook", { document_handling: { persistence: "always", target_kb_ids: [42] } }),
+        trigger("email_received", { document_handling: { target_kb_names: [""] } }),
+      ],
+      orchestration_nodes: [save("")],
+    }));
+    const bad = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(bad.code).toBe(3);
+    const { findings } = bad.json<{ findings: Array<{ code: string; path: string }> }>();
+    expect(findings.filter((f) => f.code === "package_schema_invalid").map((f) => f.path)).toEqual(expect.arrayContaining([
+      "registry_entities.triggers[0].config.document_handling.persistence",
+      "registry_entities.triggers[0].config.document_handling.target_kb_ids[0]",
+      "registry_entities.triggers[1].config.document_handling.target_kb_names[0]",
+      "registry_entities.orchestration_nodes[0].config.kb_name",
+    ]));
+  });
+
+  it("accepts ID-only filing on an older schema and reports the unknown Save Document key", async () => {
+    const own = sandbox();
+    server.state.packageSchemaEdit = (schema) => {
+      const { $defs } = schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> };
+      $defs.TriggerConfig_webhook!.properties.document_handling = { type: "object" };
+      delete $defs.TriggerConfig_email_received!.properties.document_handling;
+      delete $defs.NodeConfig_document_save!.properties.kb_name;
+    };
+    try {
+      await login(own, server.url, token);
+      const dir = folder();
+      expect((await cli(own, ["init", "--instance", server.url, "--tenant", tenant, "--harness", "support"], { cwd: dir })).code).toBe(0);
+      expect((await cli(own, ["pull"], { cwd: dir })).code).toBe(0);
+      const registry = path.join(dir, "package", "registry_entities.yaml");
+      const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
+      const byId = { persistence: "workflow_decides", target_kb_ids: [kbId] };
+      const write = (config: Record<string, string>, document_handling: Record<string, unknown> = byId) => writeFileSync(registry, stringify({
+        triggers: ["webhook", "email_received"].map((trigger_type) => ({
+          slug: trigger_type, trigger_type, harness_slug: "support",
+          config: { document_handling },
+        })),
+        orchestration_nodes: [{ slug: "file", node_type: "document_save", harness_slug: "support", config }],
+      }));
+      write({ kb_id: kbId });
+      const ok = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(ok.code, ok.stdout).toBe(0);
+      // Older trigger schemas leave the contents open, even though a recent schema rejects this name.
+      write({ kb_id: kbId }, { target_kb_names: [""] });
+      const open = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(open.code, open.stdout).toBe(0);
+      write({ kb_name: "Inbox" });
+      const bad = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(bad.code).toBe(3);
+      expect(bad.json()).toMatchObject({ findings: expect.arrayContaining([expect.objectContaining({
+        code: "package_schema_invalid", path: "registry_entities.orchestration_nodes[0].config", message: 'field "kb_name" is not allowed here',
+      })]) });
+    } finally {
+      server.state.packageSchemaEdit = null;
+      own.cleanup();
+    }
+  });
+
   it("reads package files saved with a byte-order mark and CRLF line ends", async () => {
     const dir = await initSolution();
     await cli(sb, ["pull"], { cwd: dir });
@@ -1083,6 +1199,77 @@ describe("validate", () => {
       expect((await cli(sb, ["validate", "--offline", "--json"], { cwd: dir })).json()).toMatchObject({ valid: true, warning_count: 0 });
     } finally {
       server.state.models = [];
+    }
+  });
+
+  it("reports a knowledge base that accepts email attachments without readers (kb_filing_access_invalid)", async () => {
+    const dir = await initSolution();
+    await cli(sb, ["pull"], { cwd: dir });
+    const kbFile = path.join(dir, "package", "knowledge_bases.yaml");
+    const write = (entries: Array<Record<string, unknown>>) => writeFileSync(kbFile, stringify(entries));
+    const findings = async () => {
+      const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+      const json = result.json<{ valid: boolean; findings: Array<{ code: string; severity: string; file: string; line: number; message: string; hint: string; docs: string }> }>();
+      return { code: result.code, valid: json.valid, filing: json.findings.filter((f) => f.code === "kb_filing_access_invalid") };
+    };
+
+    // Stated in full: the preview would block it, so validate says so before apply.
+    write([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: [], filing_access: "default_groups" }]);
+    const blocked = await findings();
+    expect(blocked.code).toBe(3);
+    expect(blocked.valid).toBe(false);
+    expect(blocked.filing).toEqual([expect.objectContaining({ severity: "error", file: "package/knowledge_bases.yaml" })]);
+    expect(read(kbFile).split("\n")[blocked.filing[0]!.line - 1]).toMatch(/accepts_email_attachments: true/);
+    expect(blocked.filing[0]!.message).toBe(
+      'The knowledge base "Inbox" accepts email attachments, but no one may read them: name a group in default_acl_groups, or set filing_access: kb_readers so every reader of the knowledge base may.',
+    );
+    expect(blocked.filing[0]!.hint).toMatch(/filing_access: kb_readers/);
+    expect(blocked.filing[0]!.docs).toMatch(/concepts\/agent-graph#what-a-solutions-package-may-change$/);
+
+    // A group, or kb_readers without groups, names the readers.
+    write([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: ["front-desk"], filing_access: "default_groups" }]);
+    expect((await findings()).filing).toEqual([]);
+    write([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: [], filing_access: "kb_readers" }]);
+    expect((await findings()).filing).toEqual([]);
+    // Without email attachments nothing is filed: no readers needed.
+    write([{ name: "Inbox", accepts_email_attachments: false, default_acl_groups: [], filing_access: "default_groups" }]);
+    expect((await findings()).filing).toEqual([]);
+
+    // kb_readers together with groups breaks the other constraint, whether or not it takes attachments.
+    write([{ name: "Inbox", default_acl_groups: ["front-desk"], filing_access: "kb_readers" }]);
+    const both = await findings();
+    expect(both.filing).toEqual([expect.objectContaining({ severity: "error" })]);
+    expect(both.filing[0]!.message).toMatch(/names no default_acl_groups: remove the groups, or set filing_access to default_groups\.$/);
+
+    // A left-out field keeps an existing knowledge base's value: only a new one is sure to be blocked, so a warning.
+    write([{ name: "Inbox", accepts_email_attachments: true }]);
+    const left = await findings();
+    expect(left.code).toBe(0);
+    expect(left.filing).toEqual([expect.objectContaining({ severity: "warning" })]);
+    expect(left.filing[0]!.message).toMatch(/leaves default_acl_groups and filing_access out: an existing knowledge base keeps its values, a new one is blocked by the import\.$/);
+    write([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: [] }]);
+    expect((await findings()).filing[0]).toMatchObject({ severity: "warning", message: expect.stringMatching(/leaves filing_access out: an existing knowledge base keeps its value,/) });
+
+    const explained = await cli(sb, ["explain", "kb_filing_access_invalid", "--json"], { cwd: dir });
+    expect(explained.json()).toMatchObject({ code: "kb_filing_access_invalid", kind: "kit" });
+  });
+
+  it("stays silent on kb_filing_access_invalid where the instance's package schema has no filing fields", async () => {
+    // A sandbox of its own: the shared one has cached the full schema.
+    const own = sandbox();
+    server.state.packageSchemaEdit = (schema) => {
+      delete (schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> }).$defs.PackageKnowledgeBase!.properties.filing_access;
+    };
+    try {
+      await login(own, server.url, token);
+      const dir = folder();
+      expect((await cli(own, ["init", "--instance", server.url, "--tenant", tenant, "--harness", "support"], { cwd: dir })).code).toBe(0);
+      writeFileSync(path.join(dir, "package", "knowledge_bases.yaml"), stringify([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: [] }]));
+      const result = await cli(own, ["validate", "--json"], { cwd: dir });
+      expect(result.json<{ findings: Array<{ code: string }> }>().findings.filter((f) => f.code === "kb_filing_access_invalid")).toEqual([]);
+    } finally {
+      server.state.packageSchemaEdit = null;
+      own.cleanup();
     }
   });
 
@@ -1725,12 +1912,330 @@ describe("apply", () => {
     expect(result.stdout).toMatch(/show this preview to a person before confirming/);
   });
 
+  it("names the shared rows a change reaches, with the skills, guardrails and workflow steps of each active solution", async () => {
+    const dir = await pulled();
+    server.state.previewExtras = {
+      impact: {
+        changed_tools: ["crm"],
+        changed_knowledge_bases: [],
+        changed_skills: ["faq"],
+        changed_guardrails: ["no-pii"],
+        active_harnesses: [{ harness_slug: "billing", name: "Billing", tools: ["crm"], knowledge_bases: [], skills: ["faq"], guardrails: ["no-pii"], nodes: ["lookup-order"], sandboxes: [] }],
+        sandbox_writers: [],
+      },
+    };
+    const result = await cli(sb, ["apply"], { cwd: dir });
+    expect(result.code, result.stdout).toBe(0);
+    expect(result.stdout).toMatch(/changes shared: tools crm; skills faq; guardrails no-pii/);
+    expect(result.stdout).toMatch(/reaches active:\s*\n\s+- Billing \(billing\) through crm, faq, no-pii; workflow step lookup-order/);
+    expect(result.stdout).toMatch(/show this preview to a person before confirming/);
+    const json = (await cli(sb, ["apply", "--json"], { cwd: dir })).json<{ impact: { changed_skills: string[]; active_harnesses: Array<{ nodes: string[] }> } }>();
+    expect(json.impact.changed_skills).toEqual(["faq"]);
+    expect(json.impact.active_harnesses[0]!.nodes).toEqual(["lookup-order"]);
+  });
+
+  it("on an instance whose preview does not follow skills, guardrails, bindings and web sources, leaves a change to them to a person", async () => {
+    const dir = await pulled();
+    const older = { changed_tools: [], changed_knowledge_bases: [], active_harnesses: [], sandbox_writers: [] };
+    server.state.previewExtras = { impact: older, summary: { creates: { tool_bindings: 1 }, updates: { skills: 2 }, deletes: {}, references: {} } };
+    const result = await cli(sb, ["apply"], { cwd: dir });
+    expect(result.code, result.stdout).toBe(0);
+    expect(result.stdout).toContain(
+      "This changes skills and tool bindings that other solutions may use, and this instance's preview does not say which active solutions that reaches: show this preview to a person before confirming.",
+    );
+    expect((await cli(sb, ["apply", "--json"], { cwd: dir })).json<{ show_to_person: boolean }>().show_to_person).toBe(true);
+
+    // Web sources, which the preview does not count, are read from the package.
+    writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Handbook", source_type: "website", config: { url: "https://example.com/help" } }]));
+    server.state.previewExtras = { impact: older, summary: { creates: { agents: 1 }, updates: {}, deletes: {}, references: {} } };
+    expect((await cli(sb, ["apply"], { cwd: dir })).stdout).toMatch(/This changes web sources that other solutions may use/);
+
+    // A recent instance follows them, so an empty list means none is reached.
+    server.state.previewExtras = { impact: { ...older, changed_skills: ["faq"], changed_guardrails: [] }, summary: { creates: { tool_bindings: 1 }, updates: { skills: 2 }, deletes: {}, references: {} } };
+    expect((await cli(sb, ["apply", "--json"], { cwd: dir })).json<{ show_to_person: boolean }>().show_to_person).toBe(false);
+  });
+
+  it("requires a person to confirm a shared update when the preview omits impact", async () => {
+    const dir = await pulled();
+    const agent = { cwd: dir, env: { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") } };
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 } } };
+    const preview = (await cli(sb, ["apply", "--json"], agent)).json<{ preview_id: string }>();
+    expect(preview.preview_id).toEqual(expect.any(String));
+
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.preview_id, "--json"], agent);
+    expect(confirmed.code).toBe(5);
+    expect(confirmed.json()).toMatchObject({ error: { code: "confirm_needs_person" } });
+    expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
+    expect(preview).toMatchObject({ show_to_person: true, needs_person: "terminal" });
+  });
+
+  it.each([
+    ["a shared diff without counts", { summary: undefined, changes: { "skills:faq": { description: ["before", "after"] } } }],
+    ["a shared diff with an unrelated count", { summary: { creates: { agents: 1 } }, changes: { "skills:faq": { description: ["before", "after"] } } }],
+    ["shared rows with neither counts nor a diff", { summary: undefined }],
+    ["a changed skill without an active solution list", { impact: { changed_skills: ["faq"], changed_guardrails: [] }, summary: { updates: { skills: 1 } } }],
+  ] as const)("asks about unknown reach for %s", async (_label, report) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, ...report };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+  });
+
+  const agentEdit = { section: "agents", key: "helper", action: "update", fields: [{ field: "temperature", old: 0.2, new: 0.5 }] };
+
+  it.each([
+    { section: "tool_bindings", action: "create", fields: [] },
+    { section: "skills", action: "update", fields: [{ field: "description" }] },
+    { section: "tools", action: "update", fields: [{ field: "webhook_config" }] },
+    { section: "guardrails", action: "create", fields: [] },
+    { section: "knowledge_bases", action: "delete", fields: [] },
+    { section: "web_sources", action: "update", fields: [] },
+  ])("requires review for a listed $section $action alongside a displayable agent edit", async (row) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: undefined, changes: [agentEdit, { ...row, key: "example" }] };
+    const result = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    const preview = result.json<{ preview_id: string; field_changes: unknown[] }>();
+    expect(preview.field_changes).toEqual([{ object: "agents:helper", ...agentEdit.fields[0] }]);
+    expect(preview).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+    const saved = await localState.loadPreview(dir, preview.preview_id);
+    expect(saved?.person_reason).toContain(`changes ${row.section.replace(/_/g, " ")} that other solutions may use`);
+    if (row.action === "delete") expect(saved?.person_reason).toContain("deletes rows");
+  });
+
+  it.each([
+    { summary: { creates: { agents: 1 }, deletes: {} } },
+    { summary: { creates: {}, updates: { agents: 1 } } },
+  ])("accounts for carried shared rows outside the bounded list when a count map is absent ($summary)", async ({ summary }) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: { active_harnesses: [] }, summary, changes: [agentEdit] };
+    const result = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    const preview = result.json<{ preview_id: string }>();
+    expect(preview).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+    expect((await localState.loadPreview(dir, preview.preview_id))?.person_reason).toContain("may change");
+  });
+
+  it("keeps an agent-only edit routine when the count maps account for the carried rows", async () => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: { creates: {}, updates: { agents: 1 }, deletes: {} }, changes: [agentEdit] };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: false });
+  });
+
+  it("keeps a listed binding creation with no field values as a changing preview", async () => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: {}, changes: [{ section: "tool_bindings", key: "search", action: "create", fields: [] }] };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+  });
+
+  it("rechecks a previous release's routine decision using the saved preview", async () => {
+    const dir = await pulled();
+    const agent = { cwd: dir, env: { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") } };
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 } } };
+    const { preview_id } = (await cli(sb, ["apply", "--json"], agent)).json<{ preview_id: string }>();
+    const record = await localState.loadPreview(dir, preview_id);
+    if (!record) throw new Error("Missing preview fixture");
+    // The previous release recorded null on this response. The updated kit must use the original evidence.
+    const legacy = vi.spyOn(localState, "loadPreview").mockResolvedValue({ ...record, person_reason: null });
+    try {
+      server.state.importRequirementsChanged = {};
+      const confirmed = await cli(sb, ["apply", "--confirm", preview_id, "--json"], agent);
+      expect(confirmed.json()).toMatchObject({ error: { code: "confirm_needs_person" } });
+      expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
+    } finally {
+      legacy.mockRestore();
+    }
+  });
+
+  it("shows a web source's refusal at its line in web_sources", async () => {
+    const dir = await pulled();
+    writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Other team's KB", source_type: "website" }]));
+    const message = "Web source for knowledge base 'Other team's KB': a solution's import adds web sources only to the knowledge bases it carries.";
+    server.state.previewBlockers = [message];
+    server.state.previewExtras = {
+      blocker_details: [{ code: "web_source_kb_not_in_package", message, path: "web_sources[0].knowledge_base_name", hint: "Add the knowledge base to the package, or import with include_tenant_wide." }],
+    };
+    const result = await cli(sb, ["apply"], { cwd: dir });
+    expect(result.code).toBe(3);
+    expect(result.stdout).toMatch(/- web_source_kb_not_in_package {2}package\/web_sources\.yaml:1 web_sources\[0\]\.knowledge_base_name: Web source for knowledge base/);
+    expect(result.stdout).toContain("more: cavelon explain web_source_kb_not_in_package");
+  });
+
+  it("locates a web source blocked by a knowledge base being cleared", async () => {
+    const dir = await pulled();
+    writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Old", source_type: "website" }]));
+    const message = "A web source is for knowledge base 'Old', which is being deleted, cleared or prepared. An import changes nothing on it: remove the web source, or import again when that is done.";
+    const detail = { code: "import_blocked", message, path: "web_sources[0].knowledge_base_name", hint: "Correct what the message names in the package or the target, and preview again." };
+    server.state.previewBlockers = [message];
+    server.state.previewExtras = { blocker_details: [detail] };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.code).toBe(3);
+    expect(text.stdout).toContain(`import_blocked  package/web_sources.yaml:1 ${detail.path}: ${message}`);
+    expect(text.stdout).toContain(`hint: ${detail.hint}`);
+    const json = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(json.code).toBe(3);
+    expect(json.json()).toMatchObject({ blockers: [message], blocker_details: [{ ...detail, file: "package/web_sources.yaml", line: 1 }] });
+  });
+
+  // ChatFlow's two-condition filing warning: either fix alone leaves the KB unable to accept a document.
+  const filingWarning = "Agent 'filer' tool 'save_document': (1) 'Documents into this KB' is off for knowledge base 'Posteingang'; " +
+    "(2) knowledge base 'Posteingang' has no default access groups; a document generated or uploaded in the run cannot be filed there " +
+    "(only an already-placed document passes, and it keeps its placement). In the package: (1) set knowledge_bases[0].accepts_email_attachments to true; " +
+    '(2) give knowledge_bases[0].default_acl_groups at least one group, or set knowledge_bases[0].filing_access to "kb_readers" ' +
+    "so every reader of the knowledge base reads what is filed. (agents[0].tool_assignments[0].config_overrides.knowledge_base_names)";
+
+  function warningReport(stdout: string): string {
+    const file = stdout.match(/Full warnings: open (.+\.json)/)?.[1];
+    expect(file, stdout).toBeDefined();
+    return file!;
+  }
+
+  it.skipIf(process.platform === "win32")("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
+    const dir = await pulled();
+    const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];
+    const imported = [...warnings, "Only the completed import reports this warning."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    const preview = await cli(sb, ["apply"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+    const confirmed = await cli(sb, ["apply", "--confirm", id], { cwd: dir });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain("  - Additional warning 9.\n  … 1 more");
+    expect(confirmed.stdout).not.toContain("Only the completed import reports this warning.");
+    const again = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir });
+    expect(again.code).toBe(4);
+    expect(again.json()).toMatchObject({ error: { code: "preview_applied" } });
+    const seed = Buffer.from((await archiveFrom(dir, 64 * 1024 * 1024)).bytes);
+    expect(seed.includes("cavelon.yaml")).toBe(true);
+    expect(seed.includes("Only the completed import reports this warning.")).toBe(false);
+    for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+      expect(result.stdout).toContain("(agents[0].tool_assignments[0].config_overrides.knowledge_base_names)");
+      const file = warningReport(result.stdout);
+      expect(seed.includes(path.basename(file))).toBe(false);
+      expect(path.dirname(file)).toBe(realpathSync.native(path.join(sb.env.CAVELON_CACHE_DIR!, "import-warnings")));
+      expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
+      expect(statSync(file).mode & 0o077).toBe(0);
+      expect(JSON.parse(read(file))).toEqual(full);
+    }
+    expect(server.state.requests.filter((r) => r.path === "/api/v1/agent-graph/import")).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32").each(["preview", "confirmation"])("cuts at whole graphemes at both ends of a long warning in text %s", async (phase) => {
+    const dir = await pulled();
+    // The first cuts crossed surrogate pairs in the original renderer. The second cuts cross grapheme clusters.
+    const emoji = "A".repeat(79) + "🚀" + "B".repeat(120) + "📁" + "C".repeat(192);
+    const combining = "D".repeat(79) + "e\u0301" + "E".repeat(120) + "👩🏿‍🚀" + "F".repeat(215);
+    const warnings = [emoji, combining];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = warnings;
+    const args = ["apply"];
+    if (phase === "confirmation") {
+      const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+      args.push("--confirm", preview.json<{ preview_id: string }>().preview_id);
+    }
+    const result = await cli(sb, args, { cwd: dir });
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n").filter((line) => /^ {2}- [AD]/.test(line));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.length).toBeLessThanOrEqual(304);
+      expect(line).not.toMatch(/[\uD800-\uDFFF]/u);
+    }
+    expect(lines[1]).toBe("  - " + "D".repeat(79) + " … " + "F".repeat(215));
+  });
+
+  it("prints every preview and import warning in full on Windows without writing a report", async () => {
+    const dir = await pulled();
+    const cache = folder("relocated-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
+    const warnings = [filingWarning, ...Array.from({ length: 10 }, (_, i) => `Preview warning ${i + 1}.`)];
+    const imported = [...warnings, "First reported at import."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    await onPlatform("win32", async () => {
+      const preview = await cli(sb, ["apply"], options);
+      expect(preview.code, preview.stderr).toBe(0);
+      const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+      const confirmed = await cli(sb, ["apply", "--confirm", id], options);
+      expect(confirmed.code, confirmed.stderr).toBe(0);
+      for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+        expect(result.stdout).toContain(full.map(w => `  - ${w}`).join("\n"));
+        expect(result.stdout).not.toContain("Full warnings: open");
+      }
+      expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
+    });
+  });
+
+  it("keeps preview and confirmed warnings complete in JSON without writing a report", async () => {
+    const dir = await pulled();
+    const cache = folder("json-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
+    server.state.previewExtras = { warnings: [filingWarning] };
+    server.state.importWarnings = [filingWarning, "Reported at import."];
+    const preview = await cli(sb, ["apply", "--json"], options);
+    expect(preview.code).toBe(0);
+    const data = preview.json<{ preview_id: string; warnings: string[] }>();
+    expect(data.warnings).toEqual([filingWarning]);
+    const result = await cli(sb, ["apply", "--confirm", data.preview_id, "--json"], options);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({ result: { warnings: server.state.importWarnings } });
+    expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
+  });
+
+  it("prints complete warnings if the report cannot be saved after import", async () => {
+    const dir = await pulled();
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    const cache = folder("unavailable-cache");
+    const file = path.join(cache, "import-warnings");
+    writeFileSync(file, "existing file");
+    server.state.importWarnings = [filingWarning];
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain(filingWarning);
+    expect(read(file)).toBe("existing file");
+  });
+
+  it.each(["cache inside the solution", "report directory linked into the solution"])("prints all warnings for a %s", async (location) => {
+    const dir = await pulled();
+    const cache = location === "cache inside the solution" ? path.join(dir, "custom-cache") : folder("linked-cache");
+    if (location === "report directory linked into the solution") symlinkSync(dir, path.join(cache, "import-warnings"), "junction");
+    server.state.previewExtras = { warnings: [filingWarning] };
+    const result = await cli(sb, ["apply"], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(filingWarning);
+    expect(result.stdout).not.toContain("Full warnings: open");
+    expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toEqual([]);
+    expect(existsSync(path.join(dir, "custom-cache", "import-warnings"))).toBe(false);
+  });
+
+  it("leaves out the warnings heading when an instance omits warnings", async () => {
+    const dir = await pulled();
+    server.state.previewExtras = { warnings: undefined };
+    server.state.importWarnings = undefined;
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const result = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain("warnings:");
+  });
+
   it("stops at blockers and at local validation errors, before importing", async () => {
     const dir = await pulled();
     server.state.previewBlockers = ["Tool crm needs a connection."];
+    server.state.previewExtras = { warnings: undefined };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.stdout).toContain("  - Tool crm needs a connection.");
+    expect(text.stdout).not.toContain("warnings:");
     const blocked = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(blocked.code).toBe(3);
     expect(blocked.json<{ blockers: string[] }>().blockers).toEqual(["Tool crm needs a connection."]);
+    expect(blocked.json()).not.toHaveProperty("blocker_details");
     expect(readdirSync(path.join(dir, ".cavelon")).includes("previews")).toBe(false);
 
     server.state.previewBlockers = [];
@@ -1762,6 +2267,28 @@ describe("apply", () => {
 });
 
 describe("explain", () => {
+  it.each(["recent", "older"])("looks up the four package and graph codes against a %s catalog", async (version) => {
+    const dir = await initSolution();
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: path.join(dir, "cache") } };
+    const entries = [
+      { code: "web_source_kb_not_in_package", kind: "api", area: "package" },
+      { code: "filing_tool_without_knowledge_base", kind: "rule", rule: "filing_tool_names_a_knowledge_base" },
+      { code: "learning_agent_outside_workflow", kind: "rule", rule: "learning_agent_can_be_taught" },
+      { code: "learning_agent_without_approval", kind: "rule", rule: "learning_agent_can_be_taught" },
+    ];
+    if (version === "older") server.state.catalogWithout = entries.map((entry) => entry.code);
+    for (const entry of entries) {
+      const result = await cli(sb, ["explain", entry.code, "--json"], options);
+      if (version === "older") {
+        expect(result.code).toBe(1);
+        expect(result.json()).toMatchObject({ error: { code: "code_unknown", message: expect.stringContaining(entry.code) } });
+      } else {
+        expect(result.code).toBe(0);
+        expect(result.json()).toMatchObject({ ...entry, message: expect.any(String), hint: expect.any(String) });
+      }
+    }
+  });
+
   it("looks a rule code and an API error code up in the catalog", async () => {
     const dir = await initSolution();
     const rule = await cli(sb, ["explain", "agent_pipeline_fanout_unsupported", "--json"], { cwd: dir });

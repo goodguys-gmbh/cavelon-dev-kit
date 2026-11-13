@@ -72,6 +72,7 @@ beforeEach(() => {
   server.state.requests.length = 0;
   server.state.ready = true;
   server.state.harnessesWithoutDefault = false;
+  server.state.singleHarnessWithoutDefault = false;
   for (const h of server.state.harnesses) h.status = h.slug === "default" ? "active" : "draft";
   makeDefault("default");
 });
@@ -285,6 +286,7 @@ describe("the default route", () => {
 
   it("activate says nothing of the default route where the instance does not mark it", async () => {
     server.state.harnessesWithoutDefault = true;
+    server.state.singleHarnessWithoutDefault = true;
     const dir = await initSolution();
     const activated = await cli(sb, ["activate", "--json"], { cwd: dir });
     expect(activated.code).toBe(0);

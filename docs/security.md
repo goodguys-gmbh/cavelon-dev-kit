@@ -127,7 +127,8 @@ Over MCP, `cavelon` limits it further:
   `limits_set`, `models_set_limit`, `trigger_identity`, `harness_default`,
   `activate` where it previews, `deactivate`, `api` outside its known routine
   operations, and `apply` where its preview needs a person (it changes the
-  tenant-wide sections, reaches an active solution, deletes, goes to
+  tenant-wide sections, reaches an active solution, changes shared rows on an
+  instance whose preview does not follow them, deletes, goes to
   `env/prod`, or writes saved database queries). When the agent confirms one
   with its token, `cavelon` asks you in your agent client's own dialog (MCP elicitation: **Make this change**,
   yes or no), without first asking for a separate chat yes, and changes
@@ -354,7 +355,7 @@ your requested work; critical previews are presented in the approval step.
 | `harness rollback` | `harness_rollback` | restores an earlier pinned published graph as a new version | preview and fresh person approval, exact version/revision/waiting-run checks; pending draft is retained in a pinned recovery snapshot before being cleared |
 | `harness default` | `harness_default` | which solution the tenant's chat and widget answer with | preview, always, and your yes |
 | `harness new`, `harness clone` | `harness_new`, `harness_clone` | a new draft solution | at once (a draft answers no live traffic) |
-| `apply` | `apply` | imports the package into a solution | preview; confirmed with the preview's id, and your yes when the preview changes tenant-wide sections, reaches an active solution, deletes, goes to `env/prod` or writes saved database queries; eligible routine imports combine the steps under YOLO |
+| `apply` | `apply` | imports the package into a solution | confirm the preview id. Your approval is required when the import changes tenant-wide sections, reaches an active solution, may change shared rows whose active reach is unknown, deletes rows, goes to `env/prod` or writes saved database queries. YOLO combines the steps for eligible routine imports. |
 | `kb upload` | `kb_upload` | adds documents to a knowledge base | at once; with `--replace` on an instance that cannot replace a document itself, a preview of what it would deactivate |
 | `test run` | `test_run` | runs test suites, which spends budget | at once |
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |
@@ -429,6 +430,7 @@ your requested work; critical previews are presented in the approval step.
 | `~/.config/cavelon/setup.json` | `%APPDATA%\cavelon\setup.json` | what `cavelon setup` changed in your coding agents' settings, so `setup --remove` undoes exactly that; never a token |
 | `~/.cache/cavelon/<instance>/<version>/` | `%LOCALAPPDATA%\cavelon\cache\…` | what the instance publishes: OpenAPI, error catalog and package schema; the capabilities once per tenant, as they carry its limits (`capabilities.<hash>.json`, named by a SHA-256 prefix of the tenant); and the docs index once per token and tenant (`llms.<hash>.txt`, named by a SHA-256 prefix of the two, never the token). Files `0600`, folders `0700` |
 | `~/.cache/cavelon/update-check.json` | `%LOCALAPPDATA%\cavelon\cache\update-check.json` | when the latest release was last looked up, its number, and when `cavelon` last said so |
+| `~/.cache/cavelon/import-warnings/` | Terminal output only | complete warning arrays from shortened text previews and confirmed imports on Linux and macOS, kept until you delete them |
 
 `CAVELON_CONFIG_DIR` and `CAVELON_CACHE_DIR` move them; `XDG_CONFIG_HOME` and
 `XDG_CACHE_HOME` are honoured.

@@ -131,7 +131,7 @@ Show who the token acts as, in which tenant, and where the token came from.
 cavelon whoami
 ```
 
-Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance leaves ordinary requests usable; an omitted list stays unknown.
+Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance applies where ordinary requests are otherwise allowed. An omitted list stays unknown.
 
 ### cavelon use
 
@@ -324,7 +324,7 @@ Preview the package files against the instance and print a preview id; --confirm
 cavelon apply [options]
 ```
 
-Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call. An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step. The preview shows what changes, which active solutions it reaches, what the target still needs (secrets and variables with the command that sets each, grants, runtime bindings, trigger identities), loop budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent. Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5). Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work. Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person. Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and imports nothing: one whose target changed on the instance since, one whose package files changed since (what they hold, not their formatting; --allow-stale imports what the preview showed anyway), and one older than a day. So does an import its own check refuses when it applies, naming each blocker. --discard &lt;id\|all&gt; forgets stored previews; `cavelon status` lists them with when each expires. A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with every solution's package, and apply says so.
+Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call. An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step. The preview shows what changes, which active solutions it reaches, what the target still needs (secrets and variables with the command that sets each, grants, runtime bindings, trigger identities), loop budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent. Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5). A role-withheld import stays previewable. Manual and automatic import refuse it before sending (exit 7). Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work. Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person. Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and imports nothing: one whose target changed on the instance since, one whose package files changed since (what they hold, not their formatting; --allow-stale imports what the preview showed anyway), and one older than a day. So does an import its own check refuses when it applies, naming each blocker. --discard &lt;id\|all&gt; forgets stored previews; `cavelon status` lists them with when each expires. A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with every solution's package, and apply says so.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -732,7 +732,7 @@ Start test-suite runs; returns operation ids.
 cavelon test run [options]
 ```
 
-Without --suite, runs every suite of the solution (--harness, or cavelon.yaml's harness), except suites that never vote in readiness, such as a campaign's question checks: they are listed as skipped, and --suite runs one. --profile runs one of each suite's run profiles, by its key, in place of the whole suite: without --suite, every suite that has it, the others listed as skipped. Where a suite's gate names a profile, only a run of that profile counts for publishing. --tags runs the cases carrying one of the tags. An instance older than run profiles refuses both before anything is sent. An unavailable request schema also refuses both; whole-suite runs keep their fallback. With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors), 5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs starts a batch: --wait waits for every pass of it and judges each, and its operation id is the batch's. --as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries; it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with `cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries. Where the instance publishes the matching needs_a_person_when restriction, an API key cannot choose this reader (exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key can still run a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.
+Without --suite, runs every suite of the solution (--harness, or cavelon.yaml's harness), except suites that never vote in readiness, such as a campaign's question checks: they are listed as skipped, and --suite runs one. --profile runs one of each suite's run profiles, by its key, in place of the whole suite: without --suite, every suite that has it, the others listed as skipped. Where a suite's gate names a profile, only a run of that profile counts for publishing. --tags runs the cases carrying one of the tags. An instance older than run profiles refuses both before anything is sent. An unavailable request schema also refuses both; whole-suite runs keep their fallback. --experience off runs the cases without what the solution's agents learned from earlier runs (Experience); --experience waiting hands them the insights that wait for review too. Such a run is a measurement: it votes for no release gate or readiness and is no baseline. --experience on (the default) sends nothing. An instance older than Experience refuses off and waiting before anything is sent. A waited run's result says what the agents held and what the run's stages were handed. With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors), 5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs starts a batch: --wait waits for every pass of it and judges each, and its operation id is the batch's. --as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries; it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with `cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries. Where the instance publishes the matching needs_a_person_when restriction, an API key cannot choose this reader (exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key with access to the run operation can use a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -741,6 +741,7 @@ Without --suite, runs every suite of the solution (--harness, or cavelon.yaml's 
 | `--as-chat-user <id>` | Read knowledge and identity-bound queries as this tenant's Chat User; needs knowledge_bases.view and end_users.read. | yes |
 | `--profile <profile>` | Run this run profile of each suite (its key), in place of the whole suite. | yes |
 | `--tags <tag>` | Run only the cases carrying one of these tags. Repeatable. | yes |
+| `--experience <mode>` | on (default), off (without what the agents learned) or waiting (with the insights that wait for review too); off and waiting measure, no gate vote. | yes |
 | `--wait` | Wait for the work to finish (see `cavelon wait`). | CLI only |
 | `--timeout <duration>` | Stop waiting after this long (90s, 5m; default 90s). The work goes on; run wait again to resume. | yes |
 | `--idempotency-key <key>` | Send an Idempotency-Key with each start. | yes |
@@ -751,6 +752,7 @@ Examples:
 cavelon test run --suite smoke --wait --timeout 10m
 cavelon test run --harness support --json
 cavelon test run --profile s0 --wait
+cavelon test run --profile s2 --experience off --wait
 ```
 
 ### cavelon wait
@@ -1281,7 +1283,7 @@ Test a saved query, or validate and test unsaved package SQL with --draft; show 
 cavelon db test-run <query> [options]
 ```
 
-With --draft, reads the tool slug from package/, validates first and tests without saving or applying. Needs database_connectors.manage with the Owner's personal access token or the Admin; an API key cannot run a draft. Needs the tenant Owner's permission (database_connectors.test); it reads the customer's own data. Give each parameter with --value name=value, those the platform fills from the signed-in visitor (end_user.*) too: that is how an identity-scoped query is checked for one customer. A list parameter takes a JSON array (--value 'skus=["X-1","X-2"]'), one to max_items items of its type; the instance checks each item and names a refused one by position, never its value. The instance records the run (counts only; a list by its item count) and audits it with your name. Where the instance publishes the matching needs_a_person_when restriction, the kit refuses an API key on an end_user.* query before sending (exit 5): a person tests it in the Admin or with their personal access token. Ordinary queries remain usable with an API key. On an older instance that omits the restriction, the server decides. The rows come back once and are never stored. A failed run names its code; `cavelon explain <code>` says more. A write query's test is a dry run that rolls back; it still needs the connection to allow writes. The result reports kind, dry_run, rolled_back, affected_rows and committed only where published; an omitted value stays unknown. Never retry an ambiguous write outcome. A read stored-procedure query (SQL Server) shows the procedure's first result set; the instance refuses its run (exit 4) while the connection's last test found write privileges or the procedure's definition writes or cannot be read, and a run whose procedure ended the connector's transaction comes back with a notice saying so and whether the query was switched off.
+With --draft, reads the tool slug from package/, validates first and tests without saving or applying. Needs database_connectors.manage with the Owner's personal access token or the Admin; an API key cannot run a draft. Needs the tenant Owner's permission (database_connectors.test); it reads the customer's own data. Give each parameter with --value name=value, those the platform fills from the signed-in visitor (end_user.*) too: that is how an identity-scoped query is checked for one customer. A list parameter takes a JSON array (--value 'skus=["X-1","X-2"]'), one to max_items items of its type; the instance checks each item and names a refused one by position, never its value. The instance records the run (counts only; a list by its item count) and audits it with your name. Where the instance publishes the matching needs_a_person_when restriction, the kit refuses an API key on an end_user.* query before sending (exit 5): a person tests it in the Admin or with their personal access token. Ordinary queries can use an API key that has access to the test operation. On an older instance that omits the restriction, the server decides. The rows come back once and are never stored. A failed run names its code; `cavelon explain <code>` says more. A write query's test is a dry run that rolls back; it still needs the connection to allow writes. The result reports kind, dry_run, rolled_back, affected_rows and committed only where published; an omitted value stays unknown. Never retry an ambiguous write outcome. A read stored-procedure query (SQL Server) shows the procedure's first result set; the instance refuses its run (exit 4) while the connection's last test found write privileges or the procedure's definition writes or cannot be read, and a run whose procedure ended the connector's transaction comes back with a notice saying so and whether the query was switched off.
 
 | Argument | Description |
 |---|---|
@@ -1530,12 +1532,12 @@ Change a limit through the operation the instance names: a tenant's, or an opera
 cavelon limits set <key> <value> [options]
 ```
 
-Reads the limit's published change (operation, body field, bounds, permissions, roles) and checks the value against it before sending. Without --confirm, shows the old and new value, the operation and who may run it, and changes nothing. Also changes the tenant quotas in tenant_quotas.changes (the inference budget, the monthly Processing Step cap). An operator's change (a run cap) is sent only with a personal access token in Platform mode of a role it names, without X-Tenant-Id; --tenant &lt;id\|slug&gt; then sets one tenant's override, including database connection/query caps. An environment or licence limit, a value out of bounds, an instance that does not publish how to change the limit, and a credential without the permission or the role are refused before anything is sent. Propose the change to the person; never raise a limit on your own. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Reads the limit's published change (operation, body field, bounds, permissions, roles) and checks the value against it before sending. Without --confirm, shows the old and new value, the operation and who may run it, and changes nothing. Also changes the tenant quotas in tenant_quotas.changes (the inference budget, the monthly Processing Step cap). An operator sets a tenant's capacity limits (max_agents, max_tools, max_knowledge_bases, max_documents_per_kb, max_storage_bytes) where the instance publishes them: none lifts one (no limit), 0 allows none. An operator's change (a run cap) is sent only with a personal access token in Platform mode of a role it names, without X-Tenant-Id; --tenant &lt;id\|slug&gt; then sets one tenant's override, including database connection/query caps. An environment or licence limit, a value out of bounds, an instance that does not publish how to change the limit, and a credential without the permission or the role are refused before anything is sent. Propose the change to the person; never raise a limit on your own. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
 | `key` | The limit's key, as `cavelon limits` lists it (e.g. kb_upload_max_file_size_mb). Required. |
-| `value` | The new value in the limit's unit (50 or 50MB), a comma-separated list of file types, true/false, or none to clear the tenant's own value. Required. |
+| `value` | The new value in the limit's unit (50 or 50MB), a comma-separated list of file types, true/false, or none to clear the tenant's own value (on a capacity limit, none is no limit and 0 allows none). Required. |
 
 | Option | Description | MCP |
 |---|---|---|
@@ -1552,6 +1554,7 @@ cavelon limits set monthly_inference_token_budget 2000000
 cavelon limits set monthly_processing_step_cap none --confirm
 cavelon limits set max_concurrent_agent_runs_global 150 --confirm
 cavelon limits set max_concurrent_agent_runs_per_tenant 6 --tenant acme --confirm
+cavelon limits set max_agents none --tenant acme --confirm
 ```
 
 ### cavelon models list
@@ -2118,7 +2121,7 @@ List the operations the instance publishes.
 cavelon api list [options]
 ```
 
-Shows needs_a_person_when separately from unconditional access restrictions; --usable keeps operations with conditional identity cases available for ordinary requests.
+Shows conditional identity guidance from needs_a_person_when. --usable excludes operations with an unconditional restriction, including in --tags counts.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -2140,7 +2143,7 @@ Show one operation's parameters, body and responses.
 cavelon api describe <operation>
 ```
 
-Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition; it does not refuse an ordinary request.
+Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.
 
 | Argument | Description |
 |---|---|

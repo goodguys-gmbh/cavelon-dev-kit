@@ -38,6 +38,26 @@ export function clip(text: string, max: number): string {
   return `${text.slice(0, max)}… (${text.length - max} more characters)`;
 }
 
+/** Import warnings can end with both the fix and its package path. */
+export function importWarningLines(warnings: string[]): { text: string; shortened: boolean } {
+  const maxLength = 300;
+  const headLength = 80;
+  const marker = " … ";
+  const tailLength = maxLength - headLength - marker.length;
+  let shortened = warnings.length > 10;
+  const shown = warnings.slice(0, 10).map((warning) => {
+    if (warning.length <= maxLength) return `\n  - ${warning}`;
+    shortened = true;
+    const graphemes = new Intl.Segmenter().segment(warning);
+    // Drop each entire grapheme that overlaps the omitted middle.
+    const first = graphemes.containing(headLength)!;
+    const last = graphemes.containing(warning.length - tailLength - 1)!;
+    return `\n  - ${warning.slice(0, first.index)}${marker}${warning.slice(last.index + last.segment.length)}`;
+  });
+  if (warnings.length > shown.length) shown.push(`\n  … ${warnings.length - shown.length} more`);
+  return { text: shown.join(""), shortened };
+}
+
 /** An instance's blocker sentences under one key, each on its own line, at most `max` of them. */
 export function blockerLines(blockers: string[], max = 10): string {
   const shown = blockers.slice(0, max).map((b) => `\n  - ${clip(b, 400)}`);

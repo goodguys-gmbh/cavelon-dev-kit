@@ -10,3 +10,4 @@ __pycache__/
 coverage/
 packaging-out/
 .wt/
+/.live-check.json

@@ -152,14 +152,18 @@ it("YOLO MCP applies a draft automatically, but live changes ask exactly once", 
   } finally { await client.close(); }
 });
 
-it("YOLO never turns a declined critical dialog into approval", async () => {
+it.each(["an active solution", "a shared update without impact"])("YOLO honours a declined confirmation for %s", async kind => {
   const { client, call } = await mcp(true, "declines");
   try {
-    support().status = "active";
+    if (kind === "an active solution") support().status = "active";
+    else server.state.previewExtras = { impact: undefined, summary: { updates: { knowledge_bases: 1 } } };
     const preview = await call("apply");
-    expect((await call("apply", { confirm: preview.preview_id })).error.code).toBe("confirm_declined");
+    expect(preview.preview_id).toEqual(expect.any(String));
+    expect(imports()).toHaveLength(0);
+    expect(await call("apply", { confirm: preview.preview_id })).toMatchObject({ error: { code: "confirm_declined" } });
     expect(client.asked).toHaveLength(1);
     expect(imports()).toHaveLength(0);
+    expect(preview).toMatchObject({ show_to_person: true, needs_person: "client" });
   } finally { await client.close(); }
 });
 
@@ -176,11 +180,26 @@ it("rejects stale critical previews before bothering the person", async () => {
   } finally { await client.close(); }
 });
 
-it.each(["deletions", "query definitions", "shared settings", "unknown impact"])("does not automatically apply %s", async kind => {
+it("names the deletion and the unknown reach together in the approval dialog", async () => {
+  const { client, call } = await mcp(true, "declines");
+  try {
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 }, deletes: { agents: 1 } } };
+    const preview = await call("apply", { mode: "replace" });
+    expect(await call("apply", { confirm: preview.preview_id })).toMatchObject({ error: { code: "confirm_declined" } });
+    expect(client.asked).toHaveLength(1);
+    expect(client.asked[0]).toMatch(/delet/i);
+    expect(client.asked[0]).toContain("skills that other solutions may use");
+    expect(imports()).toHaveLength(0);
+  } finally { await client.close(); }
+});
+
+it.each(["deletions", "query definitions", "shared settings", "unknown impact", "an older instance's change to a shared row"])("does not automatically apply %s", async kind => {
   if (kind === "deletions") server.state.previewExtras = { summary: { creates: {}, updates: {}, deletes: { agents: 1 } } };
   if (kind === "query definitions") server.state.previewExtras = { database_queries: { would_write: ["lookup"] } };
   if (kind === "shared settings") server.state.previewExtras = { impact: { active_harnesses: [{ harness_slug: "another-live-solution" }] } };
   if (kind === "unknown impact") server.state.previewExtras = { impact: undefined };
+  // An instance before changed_skills follows only agents' assignments: an empty list says nothing about a changed knowledge base.
+  if (kind === "an older instance's change to a shared row") server.state.previewExtras = { impact: { changed_tools: [], changed_knowledge_bases: [], active_harnesses: [], sandbox_writers: [] } };
   const result = await cli(sb, ["apply", "--yolo", "--json"], { cwd: dir, env: agent });
   expect(result.code, result.stdout).toBe(0);
   expect(result.json()).toMatchObject({ previewed: true });
@@ -298,4 +317,19 @@ it.each([undefined, { target: "draft" }, { target: "draft", harness_id: "another
   const result = await cli(sb, ["--yolo", "apply", "--json"], { cwd: dir, env: agent });
   expect(result.json()).toMatchObject({ previewed: true, show_to_person: true });
   expect(imports()).toEqual([]);
+});
+
+it.each([false, true])("keeps a withheld import previewable and refuses manual and automatic import (also person-only: %s)", async overlap => {
+  const route = { method: "POST", path: "/api/v1/agent-graph/import" };
+  const env = { ...agent, CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: ["agents.edit"],
+    withheldOperations: [{ ...route, surface: "restricted", operation: null }], needsAPerson: overlap ? [{ ...route, reason: "A person imports" }] : [] }) };
+  const preview = await cli(sb, ["apply"], { cwd: dir, env });
+  expect.soft(preview.stdout).toContain("withheld from this role");
+  expect.soft(preview.stdout).not.toContain("Import exactly this");
+  const id = /preview id: (pv_\S+)/.exec(preview.stdout)![1]!;
+  const confirm = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir, env });
+  expect.soft(confirm.json()).toMatchObject({ error: { message: expect.stringContaining("withheld from this role"), details: { sent: false } } });
+  const automatic = await cli(sb, ["--yolo", "apply", "--json"], { cwd: dir, env });
+  expect.soft(automatic.json()).toMatchObject({ previewed: true, import_access: { allowed: false, reason: "withheld from this role", ...(overlap && { needs_a_person: "A person imports" }) } });
+  expect(imports().length).toBe(0);
 });

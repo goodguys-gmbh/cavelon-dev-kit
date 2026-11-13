@@ -350,7 +350,7 @@ function reachText(reach: Reach): string {
 export const whoami: CommandSpec = {
   name: "whoami",
   summary: "Show who the token acts as, in which tenant, and where the token came from.",
-  description: "Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance leaves ordinary requests usable; an omitted list stays unknown.",
+  description: "Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance applies where ordinary requests are otherwise allowed. An omitted list stays unknown.",
   readOnly: true,
   idempotent: true,
   mcpTool: "whoami",
@@ -471,6 +471,8 @@ export const whoami: CommandSpec = {
         ? `${expiry.expires_at} (${expiry.days_left! < 0 ? "expired" : `in ${expiry.days_left} day${expiry.days_left === 1 ? "" : "s"}`})`
         : "never";
     return {
+      // A caller sharing this CLI context can compare the identity again before a write. Printed output uses data or text.
+      apiKeyId: principal?.api_key?.id,
       data,
       text: keyValues([
         ["instance", `${session.url} (${session.urlSource})`],
@@ -532,7 +534,7 @@ function needsAPersonText(access: CredentialAccess | undefined): string | undefi
 }
 
 function needsAPersonWhenText(access: CredentialAccess | undefined): string | undefined {
-  const all = access?.needsAPersonWhen;
+  const all = access?.needsAPersonWhen?.filter(o => operationAccess(access, `${o.method} ${o.path}`).allowed !== false);
   if (!all?.length) return undefined;
   const shown = all.slice(0, LISTED).map(o => `\n  ${o.method} ${o.path}: ${clip(o.reason, 160)}`);
   return `Only in these cases; ordinary requests remain usable:${shown.join("")}${all.length > LISTED ? `\n  … ${all.length - LISTED} more (--json)` : ""}`;

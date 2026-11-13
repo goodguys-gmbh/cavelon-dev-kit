@@ -244,6 +244,9 @@ export interface TokenInfo {
   needsAPerson?: Array<{ method: string; path: string; reason: string }>;
   /** Optional conditional guidance; unknown also exercises malformed published entries. */
   needsAPersonWhen?: unknown;
+  withheldSurfaces?: string[];
+  /** Tests also serve partial entries from an evolving principal contract. */
+  withheldOperations?: unknown[] | ((actingTenant: string | undefined) => unknown[]);
   /**
    * An operator's token without a tenant allowlist: with X-Tenant-Id it enters
    * any tenant, and without one /meta/principal says it reaches every tenant
@@ -370,6 +373,7 @@ export interface FakeState {
     suite_id: string;
     summary: Record<string, unknown>;
     harness_id?: string | null;
+    config?: Record<string, unknown>;
     batch_id?: string | null;
   }>;
   /** A new run starts a batch with one pass per summary, as a profile that repeats as separate runs; null starts one run. */
@@ -395,7 +399,7 @@ export interface FakeState {
   capsPatch: Record<string, unknown>;
   /** API error codes added to the catalog snapshot, as a newer instance publishes them. */
   catalogCodes: Array<{ code: string; area: string; message: string; hint: string | null; docs: string }>;
-  /** API error codes left out of the catalog snapshot, as an older instance lacks them; such an instance answers request_invalid for them. */
+  /** Rule or API error codes an older instance leaves out of its catalog. */
   catalogWithout: string[];
   /** The ceilings the routes enforce, by `change.field`, where they differ from the published `maximum` (an operator changed one since). */
   enforcedCeilings: Record<string, number>;
@@ -403,6 +407,8 @@ export interface FakeState {
   quotaUsage: Record<string, unknown>;
   /** The summary a new test run finishes with. */
   runSummary: Record<string, unknown>;
+  /** What a run's stamp records of Experience (`config.stamp.experience`); null plays an instance older than Experience. */
+  runExperienceStamp: Record<string, unknown> | null;
   /** The results a test run lists, as fields over the default result; null lists two passed chat cases. */
   runResults: Array<Record<string, unknown> & { name: string; status: string }> | null;
   /**
@@ -477,9 +483,12 @@ export interface FakeState {
   personas: Map<string, Record<string, unknown>>;
   /** An older instance whose solution list has no is_default. */
   harnessesWithoutDefault: boolean;
+  singleHarnessWithoutDefault?: boolean;
+  harnessListResponse?: () => { status: number; body?: unknown } | undefined;
   /** Merged into every import preview (impact, target_needs, loop_budgets). */
   previewExtras: Record<string, unknown>;
   previewBlockers: string[];
+  importWarnings: string[] | undefined;
   /**
    * When set, a confirmed import's own check refuses it as
    * 409 package_requirements_changed: with these
@@ -577,6 +586,14 @@ export interface FakeState {
   /** Each tenant's own run cap, as an operator sets it with the tenant_change. */
   tenantRunCaps: Map<string, number>;
   tenantDatabaseCaps: Map<string, Record<string, number>>;
+  /** Each tenant's capacity limits an operator set on PATCH /tenants/{tenant_id}/limits; null is no limit. */
+  tenantCapacity: Map<string, Record<string, number | null>>;
+  /**
+   * Whether the instance publishes the capacity contract: the capacity changes
+   * with `null_means`, the rows' `change` and `zero_means`, and null as no limit.
+   * Off is an older instance, which ignores a null and says nothing about 0.
+   */
+  capacityContract: boolean;
   /** Each tenant's feature flags, as PUT /admin/feature-flags/{tenant_id}/{flag_key} sets them. */
   tenantFlags: Map<string, Map<string, boolean>>;
   /** The tenants on Processing-Step terms: the token budget stops nothing there. */
@@ -857,6 +874,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     enforcedCeilings: {},
     quotaUsage: defaultQuotaUsage(),
     runSummary: { passed: 2, failed: 0, pass_rate: 1 },
+    runExperienceStamp: null,
     runResults: null,
     batchPasses: null,
     batches: [],
@@ -889,6 +907,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     exportFillsDefaults: false,
     previewExtras: {},
     previewBlockers: [],
+    importWarnings: [],
     personas: new Map(),
     harnessesWithoutDefault: false,
     importRequirementsChanged: null,
@@ -913,6 +932,8 @@ export async function startFakeServer(): Promise<FakeServer> {
     runCapacity: {},
     tenantRunCaps: new Map(),
     tenantDatabaseCaps: new Map(),
+    tenantCapacity: new Map(),
+    capacityContract: true,
     tenantFlags: new Map(),
     processingStepTerms: new Set(),
     confirmations: { enforced: true },
@@ -1052,9 +1073,13 @@ export async function startFakeServer(): Promise<FakeServer> {
     }
     if (p === "/api/v1/meta/error-catalog") {
       if (!needTenant()) return;
-      const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: unknown[] };
-      const kept = (catalog.api_error_codes as Array<{ code: string }>).filter((e) => !state.catalogWithout.includes(e.code));
-      return send(res, 200, { ...catalog, api_error_codes: [...kept, ...state.catalogCodes] });
+      const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { rule_codes: { code: string }[]; api_error_codes: { code: string }[] };
+      const published = (entry: { code: string }) => !state.catalogWithout.includes(entry.code);
+      return send(res, 200, {
+        ...catalog,
+        rule_codes: catalog.rule_codes.filter(published),
+        api_error_codes: [...catalog.api_error_codes.filter(published), ...state.catalogCodes],
+      });
     }
     if (p === "/api/v1/meta/package-schema" && state.servePackageSchema) {
       const version = url.searchParams.get("version") ?? "v3";
@@ -1112,6 +1137,8 @@ export async function startFakeServer(): Promise<FakeServer> {
             }
           : {}),
         ...(state.serveConditionalPersonAccess ? { needs_a_person_when: info.needsAPersonWhen === undefined ? [] : info.needsAPersonWhen } : {}),
+        withheld_surfaces: info.withheldSurfaces,
+        withheld_operations: typeof info.withheldOperations === "function" ? info.withheldOperations(tenantId) : info.withheldOperations,
         ...(info.kind === "pat" && state.serveTenantReach ? reachOf(info, url.searchParams) : {}),
       });
     }
@@ -1218,6 +1245,8 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (tenantLimitsRoute && method === "PATCH") return handleInferenceBudget(res, tenantLimitsRoute[1]!, tid, body.json, info);
 
     if (p === "/api/v1/harnesses" && method === "GET") {
+      const response = state.harnessListResponse?.();
+      if (response) return send(res, response.status, response.body);
       const listed = state.harnesses.filter((h) => h.tenant_id === tid && !state.harnessListOmitIds?.includes(h.id))
         .map((h) => state.harnessListWithoutChannelCount ? { ...h, channel_count: null } : h);
       if (state.harnessesWithoutDefault) return send(res, 200, listed.map(({ is_default: _d, ...h }) => h));
@@ -1512,10 +1541,16 @@ export async function startFakeServer(): Promise<FakeServer> {
       if (!admitReader(res, info, tid, readerRequest?.reader_mode ? body.json : suite.settings)) return;
       const id = randomUUID();
       const asked = (body.json as { harness_id?: unknown } | undefined)?.harness_id;
+      // Like the instance: the run's config answers the Experience choice, and its stamp records what the agents held.
+      const experience = (body.json as { experience?: unknown } | undefined)?.experience;
+      const config: Record<string, unknown> = {
+        ...(typeof experience === "string" && experience !== "on" ? { experience } : {}),
+        ...(state.runExperienceStamp ? { stamp: { experience: { ...state.runExperienceStamp } } } : {}),
+      };
       const harnessId = typeof asked === "string" ? asked : suite.harness_id;
       const passes = state.batchPasses;
       const batchId = passes ? randomUUID() : null;
-      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes ? passes[0] : state.runSummary) }, harness_id: harnessId, batch_id: batchId };
+      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes ? passes[0] : state.runSummary) }, harness_id: harnessId, batch_id: batchId, config };
       state.runs.push(run);
       const op = addOperation("test_run", tid, [...state.defaultSteps], {
         id: opId("test_run", id),
@@ -1523,7 +1558,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       });
       if (passes && batchId) {
         // Like the instance: the later passes start one after another; here they are there when the batch ends.
-        const later = passes.slice(1).map((summary) => ({ id: randomUUID(), tenant_id: tid, suite_id: suite.id, summary: { ...summary }, harness_id: harnessId, batch_id: batchId }));
+        const later = passes.slice(1).map((summary) => ({ id: randomUUID(), tenant_id: tid, suite_id: suite.id, summary: { ...summary }, harness_id: harnessId, batch_id: batchId, config }));
         state.runs.push(...later);
         state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, runs: [id, ...later.map((pass) => pass.id)] });
         addOperation("test_run_batch", tid, [...state.defaultSteps], {
@@ -1692,7 +1727,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         blockers,
         ...(queryBlocked.length ? { blocker_details: queryBlocked } : {}),
         ignored: { sections: ignored, fields: ignoredFields, count: ignored.length + ignoredFields.length },
-        impact: { changed_tools: [], changed_knowledge_bases: [], active_harnesses: [], sandbox_writers: [] },
+        impact: { changed_tools: [], changed_knowledge_bases: [], changed_skills: [], changed_guardrails: [], active_harnesses: [], sandbox_writers: [] },
         loop_budgets: [],
         target_needs: { ...valueNeeds(tid, b.package), oauth_grants: [], runtime_bindings: [], trigger_identities: [] },
         ...tenantWide,
@@ -1776,7 +1811,7 @@ export async function startFakeServer(): Promise<FakeServer> {
               },
             }
           : {};
-      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: ["helper"], warnings: [], ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
+      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: ["helper"], warnings: state.importWarnings, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
     }
 
     if (p === "/api/v1/operations" && state.serveOperations) {
@@ -1852,7 +1887,10 @@ export async function startFakeServer(): Promise<FakeServer> {
   }
 
   function singleHarness(h: Record<string, unknown>): Record<string, unknown> {
-    return state.singleHarnessWithoutChannelCount ? { ...h, channel_count: null } : h;
+    const item = { ...h };
+    if (state.singleHarnessWithoutChannelCount) item.channel_count = null;
+    if (state.singleHarnessWithoutDefault) delete item.is_default;
+    return item;
   }
 
   function previewRoute(h: Record<string, unknown>): FakeActivationRoute {
@@ -2029,6 +2067,10 @@ export async function startFakeServer(): Promise<FakeServer> {
     const quotas = (merged.limits as { tenant_quotas?: { values?: Array<Record<string, unknown>>; changes?: Array<Record<string, unknown>> } } | undefined)?.tenant_quotas;
     // Under Processing-Step terms the inference budget's change is not offered.
     if (quotas?.changes && state.processingStepTerms.has(tenantId)) quotas.changes = quotas.changes.filter((c) => c.key !== "monthly_inference_token_budget");
+    // The plan sets the capacity under those terms, and an older instance publishes no capacity change.
+    if (quotas?.changes && (state.processingStepTerms.has(tenantId) || !state.capacityContract)) {
+      quotas.changes = quotas.changes.filter((c) => !(String(c.key) in CAPACITY_LIMITS));
+    }
     for (const value of quotas?.values ?? []) {
       if (value.key !== "monthly_processing_step_cap") continue;
       const cap = state.processingStepCaps.get(tenantId) ?? null;
@@ -2048,6 +2090,15 @@ export async function startFakeServer(): Promise<FakeServer> {
     }
     const budget = usage.monthly_inference_tokens as Record<string, unknown> | undefined;
     if (budget && "platform_budget" in budget && state.inferenceBudgets.has(tenantId)) budget.platform_budget = state.inferenceBudgets.get(tenantId);
+    const own = state.tenantCapacity.get(tenantId) ?? {};
+    for (const [field, { row, rowField }] of Object.entries(CAPACITY_LIMITS)) {
+      const line = usage[row] as Record<string, unknown> | undefined;
+      if (!line) continue;
+      if (field in own) line[rowField] = own[field];
+      if (!state.capacityContract) continue;
+      line.zero_means = "none_allowed";
+      if (!state.processingStepTerms.has(tenantId)) line.change = { key: field, field: rowField };
+    }
     if (state.processingStepTerms.has(tenantId)) {
       // The token allocation stops nothing under these terms: the row reports 0 and names no change.
       usage.commercial_model = "processing_steps";
@@ -2122,13 +2173,32 @@ export async function startFakeServer(): Promise<FakeServer> {
       else own[field] = value as number;
     }
     state.tenantDatabaseCaps.set(target, own);
+    const capacity = state.tenantCapacity.get(target) ?? {};
+    for (const [field, { maximum }] of Object.entries(CAPACITY_LIMITS)) {
+      if (!(field in sent)) continue;
+      const value = sent[field];
+      if (value !== null && !(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= maximum)) {
+        return send(res, 422, { detail: [{ loc: ["body", field], msg: `A whole number from 0 to ${maximum}` }] });
+      }
+      // An older instance stores no null: it changes nothing there.
+      if (value !== null || state.capacityContract) capacity[field] = value as number | null;
+    }
+    state.tenantCapacity.set(target, capacity);
     const value = (json as { max_concurrent_agent_runs?: unknown } | null)?.max_concurrent_agent_runs;
     if (value !== null && value !== undefined && !(Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100_000)) {
       return send(res, 422, { detail: [{ type: "greater_than_equal", loc: ["body", "max_concurrent_agent_runs"], msg: "Input should be greater than or equal to 1" }] });
     }
     if (value === null) state.tenantRunCaps.delete(target);
     else if (typeof value === "number") state.tenantRunCaps.set(target, value);
-    return send(res, 200, tenantDetail(target, { max_concurrent_agent_runs: state.tenantRunCaps.get(target) ?? null, max_database_connections: own.max_database_connections ?? null, max_database_queries: own.max_database_queries ?? null }));
+    return send(
+      res,
+      200,
+      tenantDetail(target, {
+        max_concurrent_agent_runs: state.tenantRunCaps.get(target) ?? null,
+        max_database_connections: own.max_database_connections ?? null,
+        max_database_queries: own.max_database_queries ?? null,
+      }),
+    );
   }
 
   /** PUT /admin/feature-flags/{tenant_id}/{flag_key}: an operator switches one tenant's flag. */
@@ -2244,6 +2314,13 @@ export async function startFakeServer(): Promise<FakeServer> {
     return {
       ...tenant,
       monthly_inference_token_budget: state.inferenceBudgets.get(tid) ?? 1_000_000,
+      // A stored null is no limit; a field never set has the default.
+      ...Object.fromEntries(
+        Object.entries(CAPACITY_LIMITS).map(([field, { fallback }]) => {
+          const own = state.tenantCapacity.get(tid) ?? {};
+          return [field, field in own ? own[field] : fallback];
+        }),
+      ),
       agent_max_turns_default: 25,
       context_source_limits: {
         attached_documents: {
@@ -2610,6 +2687,19 @@ function declarations(pkg: Record<string, unknown>, kind: "variables" | "secrets
   return Array.isArray(rows) ? rows.filter((r): r is { name: string; description?: string | null } => Boolean(r) && typeof r.name === "string" && r.name !== "") : [];
 }
 
+/**
+ * The capacity limits an operator sets per tenant: the quota-usage row and its
+ * limit field, the column's largest value, and the default a tenant starts with.
+ */
+const CAPACITY_LIMITS: Record<string, { row: string; rowField: string; maximum: number; fallback: number }> = {
+  max_knowledge_bases: { row: "knowledge_bases", rowField: "limit", maximum: 2_147_483_647, fallback: 10 },
+  max_documents_per_kb: { row: "documents_per_kb", rowField: "limit_per_kb", maximum: 2_147_483_647, fallback: 2000 },
+  // The bigint column's largest value, 2^63 - 1, as a JSON number reads it.
+  max_storage_bytes: { row: "storage_bytes", rowField: "limit", maximum: 2 ** 63, fallback: 5_368_709_120 },
+  max_agents: { row: "agents", rowField: "limit", maximum: 2_147_483_647, fallback: 20 },
+  max_tools: { row: "tools", rowField: "limit", maximum: 2_147_483_647, fallback: 50 },
+};
+
 /** A tenant's quotas and their use, as /tenants/current/quota-usage serves them. */
 export function defaultQuotaUsage(): Record<string, unknown> {
   return {
@@ -2718,7 +2808,7 @@ function suiteView(s: FakeState["suites"][number]) {
 }
 
 function runView(
-  run: { id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; batch_id?: string | null },
+  run: { id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; batch_id?: string | null; config?: Record<string, unknown> },
   suiteName: string | null,
   status: string,
   operationId: string | null,
@@ -2731,7 +2821,7 @@ function runView(
     status,
     started_at: now(),
     completed_at: status === "completed" ? now() : null,
-    config: {},
+    config: run.config ?? {},
     summary: status === "completed" ? run.summary : {},
     triggered_by: "cavelon",
     notes: null,

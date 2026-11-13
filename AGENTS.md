@@ -22,6 +22,8 @@ fails while `docs/commands.md` is out of date.
 Build before testing: native setup tests consume the bundled adapter assets in
 `dist/`. Asset rebuild tests use private copies so they cannot interrupt setup.
 
+Contributor live checks are opt-in. Follow the [Test target and runner guide](docs/contributing/live-checks.md).
+
 ## Conventions
 
 - **Published contracts only.** The kit learns an instance from what it

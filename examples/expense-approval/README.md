@@ -101,10 +101,12 @@ cavelon trace <run>                               # why a case did or did not pa
 ## What the tests cover, and what they do not
 
 A test run never waits for a person. A case whose request reaches the approval
-ends there: the run records that the approval was reached, with its title and
-its instructions (the memo), and the judge grades those against the case's
-criteria. So the tests show that a compliant request reaches the right approver
-with a sound memo, and that a request which breaks a rule cites that rule.
+ends there. The approval span records `test_approval_reached`, the title and
+the memo. The answer scored by the suite can also be the policy check's JSON.
+The 118 EUR and 649 EUR cases require the correct R8.1 approver in the
+`approval_level` field or the memo's **Approved by (R8.1)** row. Quoting the
+right tier in a finding cannot satisfy the assertion. To verify that the
+request reached the approval step, inspect the approval span.
 
 What happens after the decision, the two notices behind **Decision**, is not
 reached by a test run, and neither is who may decide. Check those branches

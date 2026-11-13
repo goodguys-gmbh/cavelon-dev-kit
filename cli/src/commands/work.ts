@@ -11,6 +11,7 @@ import {
   positional,
   stringOption,
   type CommandSpec,
+  type Input,
   type Context,
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote, type RunState } from "../capacity.js";
@@ -24,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, failedCase, caseKnowledgeOutcomes, NOT_PASSED, runVerdict, type TestResultState } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, runExperience, runVerdict, type TestResultState } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -898,7 +899,7 @@ function hasProfile(suite: Suite, profile: string): boolean | undefined {
 }
 
 /** An instance whose run route does not take the field is older than run profiles; nothing is sent then. */
-async function requireRunField(ctx: Context, field: "profile" | "tags"): Promise<void> {
+async function requireRunField(ctx: Context, field: "profile" | "tags" | "experience"): Promise<void> {
   const { doc, op } = await workflowOperation(ctx, "POST", "/api/v1/test-suites/{suite_id}/runs", "test runs");
   const schema = doc ? jsonBodySchema(op) : undefined;
   const properties = doc && schema ? (deref(doc, schema) as { properties?: Record<string, unknown> } | undefined)?.properties : undefined;
@@ -906,7 +907,10 @@ async function requireRunField(ctx: Context, field: "profile" | "tags"): Promise
   throw new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message: `This instance's OpenAPI does not establish support for ${field} in test runs (POST /api/v1/test-suites/{suite_id}/runs), so nothing was sent.`,
-    hint: `The instance may be older than run profiles or its request schema unavailable. Restore its published contract, or run the whole suite instead. \`${cavelonCommand("status")}\` shows its version.`,
+    hint:
+      field === "experience"
+        ? `The instance may be older than Experience (agents that learn from earlier runs) or its request schema unavailable; without it, a test run is the usual one. \`${cavelonCommand("status")}\` shows its version.`
+        : `The instance may be older than run profiles or its request schema unavailable. Restore its published contract, or run the whole suite instead. \`${cavelonCommand("status")}\` shows its version.`,
     details: { sent: false },
   });
 }
@@ -917,6 +921,7 @@ interface TestRun {
   suite_name?: string | null;
   status: string;
   summary?: Record<string, unknown>;
+  config?: Record<string, unknown>;
   operation_id?: string | null;
   /** The batch whose first pass this run is, for a profile that repeats its cases as separate runs. */
   batch_id?: string | null;
@@ -949,6 +954,13 @@ async function passesOf(ctx: Context, run: TestRun): Promise<{ ids: string[]; pl
   return { ids: ids.length ? ids : [run.id], planned: typeof batch.repetitions === "number" ? batch.repetitions : null };
 }
 
+const EXPERIENCE_CHOICES = ["on", "off", "waiting"];
+
+/** The line that says the runs are a measurement, not a verdict on the solution. */
+function measurementText(experience: string | undefined): string {
+  return experience === "off" || experience === "waiting" ? `These runs are ${measuredText(experience)}.` : "";
+}
+
 /** The counts of a test run's summary that it carries, and what kept it from passing. */
 function summaryText(summary: Record<string, unknown>): string {
   const verdict = runVerdict(summary);
@@ -973,7 +985,63 @@ function resumeCommand(pending: string[], timeout: string | undefined): string {
   return cavelonCommand("wait", ...pending, ...(timeout ? ["--timeout", timeout] : []));
 }
 
-export const testRun: CommandSpec = {
+async function selectRunSuites(ctx: Context, input: Input, harnessRef: string | undefined, harnessId: string | undefined, profile: string | undefined) {
+  const suites = await callStable<Suite[]>(ctx, "GET", "/api/v1/test-suites", "test suites", {
+    query: { harness_id: harnessId },
+  });
+  const wanted = listOption(input, "suite");
+  let chosen: Suite[];
+  let skipped: Suite[] = [];
+  let withoutProfile: Suite[] = [];
+  if (wanted.length) {
+    chosen = wanted.map((ref) => {
+      const hit = suites.find((s) => s.id === ref) ?? suites.filter((s) => s.name.toLowerCase() === ref.toLowerCase());
+      if (Array.isArray(hit)) {
+        if (hit.length === 1) return hit[0]!;
+        throw new CavelonError(ExitCode.failure, {
+          code: hit.length ? "suite_ambiguous" : "suite_not_found",
+          message: hit.length ? `${hit.length} suites are named "${ref}"; pass its id.` : `No test suite "${ref}"${harnessRef ? ` for ${harnessRef}` : ""}.`,
+          hint: `\`${cavelonCommand("api", "list_suites")}\` lists the suites.`,
+        });
+      }
+      return hit;
+    });
+    const lacking = profile === undefined ? undefined : chosen.find((s) => hasProfile(s, profile) === false);
+    if (lacking) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "profile_unknown",
+        message: `The suite "${lacking.name}" has no run profile "${profile}", so nothing was sent.`,
+        hint: `\`${cavelonCommand("api", "list_suites")}\` lists each suite's profiles.`,
+        details: { sent: false },
+      });
+    }
+  } else {
+    const current = suites.filter((s) => !s.archived_at);
+    skipped = current.filter(votesNot);
+    chosen = current.filter((s) => !votesNot(s));
+    if (profile !== undefined) {
+      withoutProfile = chosen.filter((s) => hasProfile(s, profile) === false);
+      chosen = chosen.filter((s) => hasProfile(s, profile) !== false);
+    }
+    if (chosen.length === 0 && withoutProfile.length) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "no_suites",
+        message: `${harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites"} with the run profile "${profile}". ${withoutProfileText(withoutProfile, profile!)}`,
+      });
+    }
+    if (chosen.length === 0) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "no_suites",
+        message:
+          (harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites") +
+          (skipped.length ? ` that vote in readiness. ${skippedText(skipped)}` : "."),
+      });
+    }
+  }
+  return { chosen, skipped, withoutProfile };
+}
+
+export const testRun = {
   name: "test run",
   summary: "Start test-suite runs; returns operation ids.",
   description:
@@ -983,6 +1051,11 @@ export const testRun: CommandSpec = {
     "suite that has it, the others listed as skipped. Where a suite's gate names a profile, only a run of that profile\n" +
     "counts for publishing. --tags runs the cases carrying one of the tags. An instance older than run profiles refuses\n" +
     "both before anything is sent. An unavailable request schema also refuses both; whole-suite runs keep their fallback.\n" +
+    "--experience off runs the cases without what the solution's agents learned from earlier runs (Experience);\n" +
+    "--experience waiting hands them the insights that wait for review too. Such a run is a measurement: it votes for no\n" +
+    "release gate or readiness and is no baseline. --experience on (the default) sends nothing. An instance older than\n" +
+    "Experience refuses off and waiting before anything is sent. A waited run's result says what the agents held and\n" +
+    "what the run's stages were handed.\n" +
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
     "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
     "starts a batch: --wait waits for every pass of it and judges each, and its operation id is the batch's.\n" +
@@ -990,8 +1063,8 @@ export const testRun: CommandSpec = {
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
     "Where the instance publishes the matching needs_a_person_when restriction, an API key cannot choose this reader\n" +
-    "(exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key can still run a\n" +
-    "suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.",
+    "(exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key with access to the run operation can use\n" +
+    "a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.",
   readOnly: false,
   mcpTool: "test_run",
   operations: ["POST /api/v1/test-suites/{suite_id}/runs"],
@@ -1001,6 +1074,11 @@ export const testRun: CommandSpec = {
     "as-chat-user": AS_CHAT_USER_OPTION,
     profile: { type: "string", value: "<profile>", description: "Run this run profile of each suite (its key), in place of the whole suite." },
     tags: { type: "string", multiple: true, value: "<tag>", description: "Run only the cases carrying one of these tags." },
+    experience: {
+      type: "string",
+      value: "<mode>",
+      description: "on (default), off (without what the agents learned) or waiting (with the insights that wait for review too); off and waiting measure, no gate vote.",
+    },
     wait: WAIT_OPTION,
     timeout: TIMEOUT_OPTION,
     "idempotency-key": { type: "string", value: "<key>", description: "Send an Idempotency-Key with each start." },
@@ -1009,69 +1087,27 @@ export const testRun: CommandSpec = {
     "cavelon test run --suite smoke --wait --timeout 10m",
     "cavelon test run --harness support --json",
     "cavelon test run --profile s0 --wait",
+    "cavelon test run --profile s2 --experience off --wait",
   ],
-  async run(ctx, input) {
+  // A contributor session can pass the UUID it already verified. CLI and MCP inputs always use normal selection.
+  async run(ctx, input, approved?: { id: string; harness_id: string }) {
     const session = await ctx.session();
     const profile = stringOption(input, "profile");
     const tags = listOption(input, "tags");
     if (profile !== undefined && tags.length) throw usageError("Give --profile or --tags, not both.");
     if (profile !== undefined) await requireRunField(ctx, "profile");
     if (tags.length) await requireRunField(ctx, "tags");
+    const experience = stringOption(input, "experience");
+    if (experience !== undefined && !EXPERIENCE_CHOICES.includes(experience)) throw usageError("--experience takes on, off or waiting.");
+    // "on" is what a test run does without the field, so it is not sent and works on any instance.
+    const measuring = experience === "off" || experience === "waiting" ? experience : undefined;
+    if (measuring) await requireRunField(ctx, "experience");
     const reader = await chatUserReader(ctx, input, "/api/v1/test-suites/{suite_id}/runs");
-    const harnessRef = stringOption(input, "harness") ?? session.project?.harness;
+    const harnessRef = approved?.harness_id ?? stringOption(input, "harness") ?? session.project?.harness;
     const harnessId = harnessRef ? await resolveHarnessId(ctx, harnessRef) : undefined;
-    const suites = await callStable<Suite[]>(ctx, "GET", "/api/v1/test-suites", "test suites", {
-      query: { harness_id: harnessId },
-    });
-    const wanted = listOption(input, "suite");
-    let chosen: Suite[];
-    let skipped: Suite[] = [];
-    let withoutProfile: Suite[] = [];
-    if (wanted.length) {
-      chosen = wanted.map((ref) => {
-        const hit = suites.find((s) => s.id === ref) ?? suites.filter((s) => s.name.toLowerCase() === ref.toLowerCase());
-        if (Array.isArray(hit)) {
-          if (hit.length === 1) return hit[0]!;
-          throw new CavelonError(ExitCode.failure, {
-            code: hit.length ? "suite_ambiguous" : "suite_not_found",
-            message: hit.length ? `${hit.length} suites are named "${ref}"; pass its id.` : `No test suite "${ref}"${harnessRef ? ` for ${harnessRef}` : ""}.`,
-            hint: `\`${cavelonCommand("api", "list_suites")}\` lists the suites.`,
-          });
-        }
-        return hit;
-      });
-      const lacking = profile === undefined ? undefined : chosen.find((s) => hasProfile(s, profile) === false);
-      if (lacking) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "profile_unknown",
-          message: `The suite "${lacking.name}" has no run profile "${profile}", so nothing was sent.`,
-          hint: `\`${cavelonCommand("api", "list_suites")}\` lists each suite's profiles.`,
-          details: { sent: false },
-        });
-      }
-    } else {
-      const current = suites.filter((s) => !s.archived_at);
-      skipped = current.filter(votesNot);
-      chosen = current.filter((s) => !votesNot(s));
-      if (profile !== undefined) {
-        withoutProfile = chosen.filter((s) => hasProfile(s, profile) === false);
-        chosen = chosen.filter((s) => hasProfile(s, profile) !== false);
-      }
-      if (chosen.length === 0 && withoutProfile.length) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "no_suites",
-          message: `${harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites"} with the run profile "${profile}". ${withoutProfileText(withoutProfile, profile!)}`,
-        });
-      }
-      if (chosen.length === 0) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "no_suites",
-          message:
-            (harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites") +
-            (skipped.length ? ` that vote in readiness. ${skippedText(skipped)}` : "."),
-        });
-      }
-    }
+    const { chosen, skipped, withoutProfile } = approved
+      ? { chosen: [approved], skipped: [], withoutProfile: [] }
+      : await selectRunSuites(ctx, input, harnessRef, harnessId, profile);
     const key = stringOption(input, "idempotency-key");
     const runs: TestRun[] = [];
     for (const suite of chosen) {
@@ -1079,6 +1115,7 @@ export const testRun: CommandSpec = {
       if (harnessId) body.harness_id = harnessId;
       if (profile !== undefined) body.profile = profile;
       if (tags.length) body.tags = tags;
+      if (measuring) body.experience = measuring;
       runs.push(
         await callStable<TestRun>(ctx, "POST", "/api/v1/test-suites/{suite_id}/runs", "test runs", {
           params: { suite_id: [suite.id] },
@@ -1114,12 +1151,14 @@ export const testRun: CommandSpec = {
             const code = runVerdict(latest.summary).exit_code;
             if (code === ExitCode.failure || (code === ExitCode.needsAction && verdictCode === ExitCode.ok)) verdictCode = code;
           }
+          const exp = runExperience(latest.config);
           const suite = latest.suite_name ?? latest.suite_id;
           results.push({
             run_id: latest.id,
             suite: run.batch_id ? `${suite} (pass ${index + 1} of ${passes.planned ?? passes.ids.length})` : suite,
             status: latest.status,
             summary: latest.summary ?? {},
+            ...(exp ? { experience: exp } : {}),
             ...(run.batch_id ? { batch_id: run.batch_id } : {}),
           });
         }
@@ -1131,28 +1170,48 @@ export const testRun: CommandSpec = {
       const text = [
         waited.body,
         "",
-        ...results.map((r) => `${r.suite}: ${r.status}  ${summaryText(r.summary)}`),
+        ...results.flatMap((r) => [
+          `${r.suite}: ${r.status}  ${summaryText(r.summary)}`,
+          // The measurement line is said once for all runs below; each run's own lines say what its agents held.
+          ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
+        ]),
+        ...(measuring ? ["", measurementText(measuring)] : []),
         ...(skipped.length ? ["", skippedText(skipped)] : []),
         ...(withoutProfile.length ? ["", withoutProfileText(withoutProfile, profile!)] : []),
         ...(resume ? ["", `${waited.why} after the timeout; the runs go on. Resume: ${resume}`] : []),
       ].join("\n");
       return {
-        data: { runs: results, failed_cases: failedCases, ...waited.data, ...reader, ...skippedData(skipped, withoutProfile), ...(resume ? { resume } : {}) },
+        data: {
+          runs: results,
+          failed_cases: failedCases,
+          ...waited.data,
+          ...reader,
+          ...(measuring ? { experience: measuring, measurement: true } : {}),
+          ...skippedData(skipped, withoutProfile),
+          ...(resume ? { resume } : {}),
+        },
         text: reader ? `Reading as Chat User ${reader.reader_chat_user_id} for these runs only.\n${text}` : text,
         exitCode,
       };
     }
     return {
-      data: { runs: started, operation_ids: operationIds, ...reader, ...skippedData(skipped, withoutProfile) },
+      data: {
+        runs: started,
+        operation_ids: operationIds,
+        ...reader,
+        ...(measuring ? { experience: measuring, measurement: true } : {}),
+        ...skippedData(skipped, withoutProfile),
+      },
       text:
         (reader ? `Reading as Chat User ${reader.reader_chat_user_id} for these runs only.\n` : "") +
         table(started, ["suite", "run_id", "status", "operation_id"]) +
+        (measuring ? `\n\n${measurementText(measuring)}` : "") +
         (skipped.length ? `\n\n${skippedText(skipped)}` : "") +
         (withoutProfile.length ? `\n\n${withoutProfileText(withoutProfile, profile!)}` : "") +
         (operationIds.length ? `\n\nWait with: ${cavelonCommand("wait", ...operationIds)}` : ""),
     };
   },
-};
+} satisfies CommandSpec;
 
 // ---------------------------------------------------------------------------
 // trace
@@ -1407,6 +1466,21 @@ function judgedLines(r: TestResultState, max: number, full: boolean): string[] {
   ];
 }
 
+/**
+ * The run's Experience (what its agents held and handed, and whether it was a
+ * measurement). A run that cannot be read only goes without these lines: its
+ * results are what the trace is for.
+ */
+async function testRunExperience(ctx: Context, id: string) {
+  try {
+    const run = await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [id] } });
+    return runExperience(run.config);
+  } catch (error) {
+    if (error instanceof CavelonError) return undefined;
+    throw error;
+  }
+}
+
 /** A test run's results: one line per case, then each case that did not pass with the reasons the instance recorded. */
 async function testRunView(ctx: Context, id: string, results: TestResultState[], options: { limit: number; cursor?: string; full: boolean }) {
   const max = options.full ? Number.MAX_SAFE_INTEGER : 1000;
@@ -1442,9 +1516,12 @@ async function testRunView(ctx: Context, id: string, results: TestResultState[],
     byConversation ? `A case's traces, by the conversation_id in its row: ${caseTraceCommand(byConversation)!.command}` : "",
     byRun ? `A trigger case's traces, by the run_id in its row: ${caseTraceCommand(byRun)!.command}` : "",
   ].filter(Boolean);
+  const experience = await testRunExperience(ctx, id);
+  const said = experienceLines(experience);
   return {
-    data: { kind: "test", run_id: id, results: { ...page, items } },
+    data: { kind: "test", run_id: id, ...(experience ? { experience } : {}), results: { ...page, items } },
     text:
+      (said.length ? `${said.join("\n")}\n\n` : "") +
       table(items, ["case", "step", "status", "score", ...(items.some((r) => r.agent) ? ["agent"] : []), ...(items.some((r) => r.run_id) ? ["run_id"] : []), "conversation_id"]) +
       moreHint(page.next_cursor, cavelonCommand("trace", id, "--kind", "test")) +
       (notPassed.length ? `\n\nDid not pass:\n${notPassed.flatMap((r) => notPassedLines(r, max, options.full)).join("\n")}` : "") +
@@ -1500,6 +1577,14 @@ export const trace: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "trace",
+  operationModes: {
+    "test results": ["GET /api/v1/test-runs/{run_id}/results"],
+    "trigger traces": ["GET /api/v1/triggers/runs/{run_id}/traces"],
+    "trigger span details": ["GET /api/v1/triggers/runs/{run_id}/traces/{trace_id}"],
+    "conversation traces": ["GET /api/v1/conversations/{conversation_id}/traces"],
+    "conversation span details": ["GET /api/v1/conversations/{conversation_id}/traces/{trace_id}"],
+    "a conversation trace export": [`GET ${TRACE_EXPORT}`],
+  },
   positionals: [{ name: "run", description: "Run, conversation or operation id.", required: true }],
   options: {
     kind: { type: "string", value: "<kind>", description: "trigger, test or conversation (default: found out)." },

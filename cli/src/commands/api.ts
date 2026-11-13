@@ -467,7 +467,7 @@ async function previewUnlessConfirmed(
 export const apiList: CommandSpec = {
   name: "api list",
   summary: "List the operations the instance publishes.",
-  description: "Shows needs_a_person_when separately from unconditional access restrictions; --usable keeps operations with conditional identity cases available for ordinary requests.",
+  description: "Shows conditional identity guidance from needs_a_person_when. --usable excludes operations with an unconditional restriction, including in --tags counts.",
   readOnly: true,
   idempotent: true,
   mcpTool: "api_list",
@@ -484,26 +484,27 @@ export const apiList: CommandSpec = {
     const doc = await (await ctx.contracts()).openapi();
     let ops = operations(doc);
     const access = await listAccess(ctx);
-    if (input.options.tags === true) {
+    const tag = stringOption(input, "tag");
+    const method = stringOption(input, "method")?.toUpperCase();
+    const search = stringOption(input, "search")?.toLowerCase();
+    const tagsOnly = boolOption(input, "tags");
+    if (!tagsOnly) {
+      if (tag) {
+        ops = ops.filter(o => o.tags.includes(tag));
+        if (ops.length === 0) throw usageError(`No operations tagged "${tag}".`, `\`${cavelonCommand("api", "list", "--tags")}\` shows the tags.`);
+      }
+      if (method) ops = ops.filter(o => o.method === method);
+      if (search) ops = ops.filter(o => [o.operationId, o.path, o.summary ?? ""].some(s => s.toLowerCase().includes(search)));
+    }
+    const usableOnly = boolOption(input, "usable");
+    const marks = new Map(ops.map((o) => [o, operationAccess(access, `${o.method} ${o.path}`)]));
+    if (usableOnly) ops = ops.filter((o) => marks.get(o)!.allowed !== false);
+    if (tagsOnly) {
       const counts = new Map<string, number>();
       for (const op of ops) for (const tag of op.tags.length ? op.tags : ["(none)"]) counts.set(tag, (counts.get(tag) ?? 0) + 1);
       const items = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, operations: count }));
       return { data: { items }, text: table(items, ["tag", "operations"]) };
     }
-    const tag = stringOption(input, "tag");
-    if (tag) {
-      ops = ops.filter((o) => o.tags.includes(tag));
-      if (ops.length === 0) throw usageError(`No operations tagged "${tag}".`, `\`${cavelonCommand("api", "list", "--tags")}\` shows the tags.`);
-    }
-    const method = stringOption(input, "method")?.toUpperCase();
-    if (method) ops = ops.filter((o) => o.method === method);
-    const search = stringOption(input, "search")?.toLowerCase();
-    if (search) {
-      ops = ops.filter((o) => [o.operationId, o.path, o.summary ?? ""].some((s) => s.toLowerCase().includes(search)));
-    }
-    const usableOnly = boolOption(input, "usable");
-    const marks = new Map(ops.map((o) => [o, operationAccess(access, `${o.method} ${o.path}`)]));
-    if (usableOnly) ops = ops.filter((o) => marks.get(o)!.allowed !== false);
     // 0 lists them all, as `api --limit 0` shows a whole response.
     const wanted = intOption(input, "limit", { min: 0, max: 1000, fallback: 50 })!;
     const limit = wanted === 0 ? Math.max(ops.length, 1) : wanted;
@@ -523,15 +524,15 @@ export const apiList: CommandSpec = {
     );
     const flags = [tag ? ["--tag", tag] : [], method ? ["--method", method] : [], search ? ["--search", search] : [], usableOnly ? ["--usable"] : []].flat();
     const marked = page.items.some((i) => i.may_send === false);
-    const conditional = page.items.some(i => i.needs_a_person_when !== null);
+    const conditional = page.items.filter(i => i.may_send !== false && i.needs_a_person_when !== null);
     return {
       data: { ...page, credential_published: Boolean(access) },
       text:
         table(
-          page.items.map((i) => ({ ...i, access: i.needs_a_person ? "a person" : i.needs?.length ? `needs ${i.needs.join(" and ")}` : "" })),
+          page.items.map((i) => ({ ...i, access: i.reason ?? (i.needs_a_person ? "a person" : i.needs?.length ? `needs ${i.needs.join(" and ")}` : "") })),
           marked ? ["operation", "method", "path", "access", "summary"] : ["operation", "method", "path", "summary"],
         ) +
-        (conditional ? `\nNeeds a person only when (ordinary requests remain usable):${page.items.filter(i => i.needs_a_person_when !== null).map(i => `\n  ${i.method} ${i.path}: ${clip(i.needs_a_person_when!, 240)}`).join("")}` : "") +
+        (conditional.length ? `\nNeeds a person only when (ordinary requests remain usable):${conditional.map(i => `\n  ${i.method} ${i.path}: ${clip(i.needs_a_person_when!, 240)}`).join("")}` : "") +
         `\n${page.items.length} of ${page.total}` +
         (marked ? `\nOperations with an access entry are ones this credential may not send, as the instance says; --usable leaves them out.` : "") +
         moreHint(page.next_cursor, cavelonCommand("api", "list", ...flags)),
@@ -550,14 +551,20 @@ async function listAccess(ctx: Context): Promise<CredentialAccess | undefined> {
 }
 
 /** An operation's entry as the credential may send it: may_send null where the instance does not say. */
-function accessFields(mark: OperationAccess): { may_send: boolean | null; needs_a_person: string | null; needs_a_person_when: string | null; needs: string[] | null } {
-  return { may_send: mark.allowed, needs_a_person: mark.person ?? null, needs_a_person_when: mark.personWhen ?? null, needs: mark.missing ?? null };
+function accessFields(mark: OperationAccess) {
+  return {
+    may_send: mark.allowed,
+    ...(mark.withheld && { reason: mark.withheld }),
+    needs_a_person: mark.person ?? null,
+    needs_a_person_when: mark.personWhen ?? null,
+    needs: mark.missing ?? null,
+  };
 }
 
 export const apiDescribe: CommandSpec = {
   name: "api describe",
   summary: "Show one operation's parameters, body and responses.",
-  description: "Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition; it does not refuse an ordinary request.",
+  description: "Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
   readOnly: true,
   idempotent: true,
   mcpTool: "api_describe",
@@ -603,7 +610,8 @@ export const apiDescribe: CommandSpec = {
       responses,
     };
     const lines = [`${op.method} ${op.path}  (${op.readOnly ? "read-only" : "changing"})`, op.summary ?? ""];
-    if (data.needs_a_person_when !== null) lines.push(`Needs a person only when: ${data.needs_a_person_when}. Ordinary requests remain usable; the instance decides every request.`);
+    if (data.reason) lines.push(`Not for this credential: ${data.reason}.`);
+    if (data.may_send !== false && data.needs_a_person_when !== null) lines.push(`Needs a person only when: ${data.needs_a_person_when}. Ordinary requests remain usable; the instance decides every request.`);
     if (kept) {
       lines.push(
         kept.source === "instance"

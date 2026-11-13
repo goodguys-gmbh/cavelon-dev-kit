@@ -16,12 +16,12 @@ import { callStable } from "../invoke.js";
 import { formatQuota, limitError, limitsOrWarn, readQuotas } from "../limits.js";
 import { containing } from "../choose.js";
 import { readPrincipal, readTenantless, type MetaPrincipal } from "../principal.js";
-import { ACTIVATOR, accessFor, mayActivate } from "../access.js";
+import { ACTIVATOR, accessFor, accessOf, mayActivate, withheldRefusal } from "../access.js";
 import type { ApiClient } from "../http.js";
 import { requireInstance } from "../session.js";
 import { listsTenants, searchTenants } from "../tenant-choice.js";
 import { harnessNotFoundError, lookupHarness, resolveHarnessId } from "../harness-ref.js";
-import { defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { rememberTenant } from "./session.js";
 
@@ -77,6 +77,8 @@ const CREATE_TENANT_REMEDY =
  * refuses the question, leaves the decision to the instance.
  */
 function checkCanCreateTenant(principal: MetaPrincipal | undefined): void {
+  const withheld = withheldRefusal(accessOf(principal), "POST /api/v1/tenants");
+  if (withheld) throw withheld;
   const token = principal?.token;
   if (!token) return;
   const ceiling = token.ceiling_role ? ` (ceiling ${token.ceiling_role})` : "";
@@ -149,6 +151,7 @@ export const tenantCreate: CommandSpec = {
     PERSON_CONFIRMS_HELP,
   readOnly: false,
   mcpTool: "tenant_create",
+  operations: ["POST /api/v1/tenants"],
   positionals: [{ name: "slug", description: "Lower-case letters, digits and dashes.", required: true }],
   options: {
     name: { type: "string", value: "<name>", description: "Display name (default: the slug)." },
@@ -238,6 +241,11 @@ export const tenantList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "tenant_list",
+  operationModes: {
+    "the platform tenant list": ["GET /api/v1/tenants"],
+    "the token’s reachable tenants": ["GET /api/v1/meta/principal"],
+    "the membership fallback": ["GET /api/v1/auth/me"],
+  },
   options: {
     search: { type: "string", value: "<text>", description: "Only tenants whose name or slug contains the text." },
     limit: LIMIT_OPTION,
@@ -323,6 +331,7 @@ export const harnessList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "harness_list",
+  operations: ["GET /api/v1/harnesses"],
   options: {
     readiness: { type: "boolean", description: "Include whether each one is ready to activate (slower)." },
     limit: LIMIT_OPTION,
@@ -372,7 +381,7 @@ export const harnessDefault: CommandSpec = {
   readOnly: false,
   idempotent: true,
   mcpTool: "harness_default",
-  operations: ["POST /api/v1/harnesses/{harness_id}/default"],
+  operations: [`POST ${DEFAULT_ROUTE}`],
   positionals: [{ name: "solution", description: "Name, slug or id of the solution; default: cavelon.yaml's harness." }],
   options: {
     confirm: { type: "boolean", mcpToken: true, description: "Change the default route (after a person saw the preview)." },
@@ -386,12 +395,14 @@ export const harnessDefault: CommandSpec = {
     if (ctx.mode === "mcp" && input.options.confirm === true) throw confirmTokenRequired("harness_default");
     const { harness, candidates } = await lookupHarness<Harness>(ctx, ref);
     if (!harness) throw harnessNotFoundError(ref, candidates, undefined, (slug) => cavelonCommand("harness", "default", slug));
-    const route = await readDefaultRoute(ctx);
+    const route = await defaultRouteFor(ctx, harness);
     const target = { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status };
     const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-    if (route.current?.id === harness.id) {
+    if (route.isDefault) {
       return { data: { changed: false, already_default: true, harness: target, default_route: current }, text: `${named(harness)} is already the tenant's default route.` };
     }
+    const withheld = withheldRefusal(await accessFor(await ctx.client()), `POST ${DEFAULT_ROUTE}`);
+    if (withheld) throw withheld;
     const commands = defaultCommands(harness.slug);
     // The instance routes the tenant's chat and widget only to an active solution, and refuses a draft as the default.
     if (harness.status !== "active") {

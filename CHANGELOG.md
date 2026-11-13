@@ -17,6 +17,93 @@ CLI, the skills and the plugin.
   instance older than batches publishes neither field, and the run is waited
   for as before.
 
+## [0.2.21] - 2026-12-01
+
+### Changed
+
+- The expense-approval example now fails its 118 EUR and 649 EUR cases when the
+  selected approver is missing or belongs to the wrong R8.1 tier (#388).
+- `api list` marks operations the instance withholds from this role and
+  `--usable` leaves them out of operation lists and tag counts. MCP tools
+  mark withheld primary operations and identify unavailable modes. Package
+  import, activation, default changes, chat, secret changes and limit changes
+  check the selected operation. Without OpenAPI, a limit preview reports
+  uncertainty when it cannot identify a withheld route (#379).
+- The authoring skill shows how to file webhook and email documents into a
+  named knowledge base and how to address the two Experience workflow warnings.
+  The package guide explains how existing skill and voice tool pins migrate (#371).
+- The authoring skill says to keep the slug of an agent that learns: its
+  insights are stored under the solution and the agent's slug, so an agent
+  applied under a new slug starts with none (#376).
+- On Linux and macOS, `cavelon apply` shows the beginning and end of long
+  warnings in previews and confirmed imports. When it leaves out text, it
+  prints the path to a private cache file with every warning from that response,
+  including the complete filing fixes and package paths. On Windows it
+  prints every warning in full (#371).
+
+### Fixed
+
+- When an import preview cannot say which active solutions a shared write
+  reaches, `cavelon apply` asks a person before confirming it, including in
+  YOLO mode. This also covers open previews saved by an older kit (#371).
+
+## [0.2.20] - 2026-11-26
+
+### Added
+
+- `cavelon test run --experience off|waiting` (and the `test_run` tool's
+  `experience`) runs the cases without what the solution's agents learned, or
+  with the insights that wait for review too. The output says such a run is a
+  measurement that votes for no release gate or readiness. An instance older
+  than Experience refuses it before anything is sent (#376).
+- `test run --wait` and `cavelon trace <test-run>` show what a run's agents
+  held and what its stages were handed, and warn when agents with insights
+  handed none (a `scope_path` that keeps them apart from the cases' values).
+- The authoring and testing skills describe an agent's `experience_config` and
+  how to measure what the insights do (#376).
+
+## [0.2.19] - 2026-11-24
+
+### Added
+
+- `cavelon validate` reports `kb_filing_access_invalid`: a knowledge base that
+  accepts email attachments without a `default_acl_groups` entry or
+  `filing_access: kb_readers`, or one with `kb_readers` and groups. The import
+  preview blocks these; before, validate said "Valid". An entry that leaves a
+  field out to keep an existing knowledge base's value gets a warning (#369).
+- `cavelon apply` shows the shared rows a preview changes (`changes shared:`
+  tools, knowledge bases, skills, guardrails) and, for each active solution it
+  reaches, the skills, guardrails and published workflow steps it reaches
+  through, where the instance names them. The new refusals for web sources
+  and tool bindings show at their line in the package (#371).
+
+### Changed
+
+- `cavelon apply`: on an instance whose preview does not name
+  `changed_skills` and `changed_guardrails`, a preview that changes skills,
+  guardrails, tools, knowledge bases or tool bindings, or that carries web
+  sources, needs a person. YOLO and an agent's own confirmation no longer
+  take it as routine: that preview follows only agents' assignments, so an
+  empty "reaches active" did not mean no active solution was reached (#371).
+
+## [0.2.18] - 2026-11-11
+
+### Added
+
+- `cavelon limits set` changes a tenant's capacity limits (`max_agents`,
+  `max_tools`, `max_knowledge_bases`, `max_documents_per_kb`,
+  `max_storage_bytes`) where the instance publishes them: an operator's
+  change, in Platform mode with `--tenant`. `none` (or `unlimited`) sends JSON
+  `null` and lifts the limit; `0` allows none. An instance that does not
+  publish them refuses before sending (`limit_not_found`) (#363).
+
+### Fixed
+
+- `cavelon limits` showed a capacity limit of `0` as "no limit". Where the
+  instance marks the row (`zero_means: none_allowed`) it now reads
+  `0 of 0 (none allowed)` and counts as full; a lifted limit (`null`) reads
+  "no limit" (#363).
+
 ## [0.2.17] - 2026-11-06
 
 ### Added
