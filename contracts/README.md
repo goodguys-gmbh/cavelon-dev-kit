@@ -6,6 +6,12 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-11-30 `PackageAgent.experience_config` in the package schema was typed
+as instance release 2026.11.19 publishes it (goodguys-gmbh/ChatFlow#7525): an
+object without other keys, `enabled`, `scope_path` (at most 200 characters,
+the `$.run_state.`/`$.trigger_payload.` root pattern) and `focus` (at most
+500), or null. Everything else stays as recorded.
+
 On 2026-11-26 the Experience contracts were selected from the instance's
 source on ChatFlow main (goodguys-gmbh/ChatFlow epic #7154), without running an
 instance: `TestRunCreate.experience` (`on`, `off`, `waiting`) and

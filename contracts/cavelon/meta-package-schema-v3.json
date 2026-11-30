@@ -223,8 +223,36 @@
         "experience_config": {
           "anyOf": [
             {
-              "additionalProperties": true,
-              "type": "object"
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "scope_path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\s*(\\$\\.(run_state|trigger_payload)\\.|$)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "focus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
             },
             {
               "type": "null"

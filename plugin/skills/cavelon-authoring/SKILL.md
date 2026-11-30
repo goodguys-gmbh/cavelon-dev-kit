@@ -377,7 +377,12 @@ personal access token holding `playground.use` reaches the draft; without
   switches it off. The insights themselves never travel: a package, a clone or
   a pull carries the setting and starts with none. It does nothing while the
   tenant's own Experience switch is off, and takes effect when the solution
-  is published. Insights come from corrections at an Approval, and a solution
+  is published. Keep the `slug` of an agent that learns: insights are stored
+  under the solution and the agent's slug, so an agent applied under a new
+  slug starts with none, and nothing in the apply result says so. The earlier
+  insights stay on the instance under the old slug and return to an agent
+  applied with that slug again; renaming the agent (`name`) changes nothing.
+  Insights come from corrections at an Approval, and a solution
   that another solution calls cannot hold one: put the agent that should learn
   into the solution that holds the Approval. Releasing, rewording or widening
   an insight is a person's step in the Admin; never offer it.
