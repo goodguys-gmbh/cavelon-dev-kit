@@ -7,6 +7,12 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Changed
+
+- The authoring skill says to keep the slug of an agent that learns: its
+  insights are stored under the solution and the agent's slug, so an agent
+  applied under a new slug starts with none (#376).
+
 ## [0.2.20] - 2026-11-26
 
 ### Added

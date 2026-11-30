@@ -857,6 +857,33 @@ describe("validate", () => {
     expect(text.stdout).toMatch(/error package_schema_invalid {2}package\/agents\.yaml:\d+ agents\[0\]\.temperature: must be number/);
   });
 
+  it("checks an agent's experience_config against the schema's typed keys", async () => {
+    const dir = await initSolution();
+    await cli(sb, ["pull"], { cwd: dir });
+    const agentsFile = path.join(dir, "package", "agents.yaml");
+    const pulled = read(agentsFile);
+    // A flow mapping on the agent's own indentation, whatever the pulled file's layout.
+    const withExperience = (flow: string) => pulled.replace(/^(\s*)temperature: 0\.2$/m, (line, indent: string) => `${line}\n${indent}experience_config: { ${flow} }`);
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_path: "$.trigger_payload.mailbox", focus: "Invoices from statements"'));
+    const ok = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(ok.code, ok.stdout).toBe(0);
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_paht: "$.trigger_payload.mailbox"'));
+    const misspelled = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(misspelled.code).toBe(3);
+    const findings = misspelled.json<{ findings: Array<{ code: string; path: string; message: string }> }>().findings;
+    expect(findings.find((f) => f.path.startsWith("agents[0].experience_config"))).toMatchObject({ code: "package_schema_invalid" });
+    expect(JSON.stringify(findings)).toContain("scope_paht");
+
+    writeFileSync(agentsFile, withExperience('enabled: true, scope_path: "$.input.mailbox"'));
+    const root = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(root.code).toBe(3);
+    expect(root.json<{ findings: Array<{ code: string; path: string }> }>().findings.find((f) => f.path.startsWith("agents[0].experience_config"))).toMatchObject({
+      code: "package_schema_invalid",
+    });
+  });
+
   it("reads package files saved with a byte-order mark and CRLF line ends", async () => {
     const dir = await initSolution();
     await cli(sb, ["pull"], { cwd: dir });
