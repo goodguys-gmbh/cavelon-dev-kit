@@ -56,6 +56,15 @@ describe("wait", () => {
     expect(second.json<WaitOutput>().operations[0]!.status).toBe("succeeded");
   });
 
+  it("refuses a completed batch whose result links to a different batch", async () => {
+    const op = server.addOperation("test_run_batch", tenant, ["succeeded"], {
+      resultRef: { type: "test_run_batch", id: "batch-a", href: "/api/v1/test-suites/suite/batches/batch-b" },
+    });
+    const result = await cli(sb, ["wait", op.id, "--json"]);
+    expect(result.code).toBe(1);
+    expect(result.json()).toMatchObject({ error: { code: "invalid_batch_reference" } });
+  });
+
   it("returns on needs_action with the reason and the Admin link (exit 5)", async () => {
     const op = server.addOperation("test_run", tenant, ["running", "needs_action"], {
       action: { reason: "2 answers wait for a manual verdict.", admin_url: "https://admin.example/test-suites/runs/1" },
