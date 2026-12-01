@@ -2095,7 +2095,7 @@ describe("apply", () => {
     return file!;
   }
 
-  it("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
+  it.skipIf(process.platform === "win32")("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
     const dir = await pulled();
     const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];
     const imported = [...warnings, "Only the completed import reports this warning."];
@@ -2119,16 +2119,14 @@ describe("apply", () => {
       const file = warningReport(result.stdout);
       expect(seed.includes(path.basename(file))).toBe(false);
       expect(path.dirname(file)).toBe(realpathSync.native(path.join(sb.env.CAVELON_CACHE_DIR!, "import-warnings")));
-      if (process.platform !== "win32") {
-        expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
-        expect(statSync(file).mode & 0o077).toBe(0);
-      }
+      expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
+      expect(statSync(file).mode & 0o077).toBe(0);
       expect(JSON.parse(read(file))).toEqual(full);
     }
     expect(server.state.requests.filter((r) => r.path === "/api/v1/agent-graph/import")).toHaveLength(1);
   });
 
-  it.each(["preview", "confirmation"])("cuts at whole graphemes at both ends of a long warning in text %s", async (phase) => {
+  it.skipIf(process.platform === "win32").each(["preview", "confirmation"])("cuts at whole graphemes at both ends of a long warning in text %s", async (phase) => {
     const dir = await pulled();
     // The first cuts crossed surrogate pairs in the original renderer. The second cuts cross grapheme clusters.
     const emoji = "A".repeat(79) + "🚀" + "B".repeat(120) + "📁" + "C".repeat(192);
@@ -2150,6 +2148,28 @@ describe("apply", () => {
       expect(line).not.toMatch(/[\uD800-\uDFFF]/u);
     }
     expect(lines[1]).toBe("  - " + "D".repeat(79) + " … " + "F".repeat(215));
+  });
+
+  it("prints every preview and import warning in full on Windows without writing a report", async () => {
+    const dir = await pulled();
+    const cache = folder("relocated-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
+    const warnings = [filingWarning, ...Array.from({ length: 10 }, (_, i) => `Preview warning ${i + 1}.`)];
+    const imported = [...warnings, "First reported at import."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    await onPlatform("win32", async () => {
+      const preview = await cli(sb, ["apply"], options);
+      expect(preview.code, preview.stderr).toBe(0);
+      const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+      const confirmed = await cli(sb, ["apply", "--confirm", id], options);
+      expect(confirmed.code, confirmed.stderr).toBe(0);
+      for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+        expect(result.stdout).toContain(full.map(w => `  - ${w}`).join("\n"));
+        expect(result.stdout).not.toContain("Full warnings: open");
+      }
+      expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
+    });
   });
 
   it("keeps preview and confirmed warnings complete in JSON without writing a report", async () => {

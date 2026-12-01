@@ -816,11 +816,13 @@ function changesNothing(p: Preview): boolean {
 
 /** A whole-solution seed collects even ignored files, so only store reports outside the solution. */
 async function saveImportWarnings(ctx: Context, root: string, warnings: string[]): Promise<string | undefined> {
+  // POSIX mode bits cannot restrict a Windows file's inherited ACL.
+  if (process.platform === "win32") return undefined;
   const dir = path.join(await realPath(cacheDir(ctx.io.env)), "import-warnings");
   if (within(await realPath(root), dir, true)) return undefined;
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const stat = await lstat(dir);
-  if (!stat.isDirectory() || (process.platform !== "win32" && (stat.mode & 0o077) !== 0)) return undefined;
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) return undefined;
   const file = path.join(dir, `${randomUUID()}.json`);
   await writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   return file;

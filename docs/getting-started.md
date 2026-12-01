@@ -439,7 +439,8 @@ grants), and the instance's warnings. The two warnings here are expected:
 - *Config only*: the package carries the knowledge base's settings, never its
   documents. They come in step 7.
 
-The preview and the confirmed import each show up to ten warnings in text.
+On Windows, the preview and the confirmed import print every warning in full
+in the terminal. On Linux and macOS, each shows up to ten warnings in text.
 A long warning shows its beginning and end. A filing fix or package path can
 extend into the omitted middle. When text leaves anything out, open the JSON
 file named under `Full warnings` for every complete warning from that response.
