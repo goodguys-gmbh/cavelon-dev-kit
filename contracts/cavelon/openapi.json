@@ -8347,6 +8347,11 @@
             "title": "Waiting For Capacity",
             "default": false
           },
+          "steps_with_error": {
+            "type": "integer",
+            "title": "Steps With Error",
+            "default": 0
+          },
           "operation_id": {
             "anyOf": [
               {

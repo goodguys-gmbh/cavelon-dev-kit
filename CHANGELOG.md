@@ -7,6 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Changed
+
+- When `trace` finds a trigger run without traces, or a loop command reports
+  the run's detail, it shows the number of steps with errors if the instance
+  supplies it. A run that continued along an error edge keeps its
+  `completed` status (#371).
+
 ## [0.2.21] - 2026-12-01
 
 ### Changed

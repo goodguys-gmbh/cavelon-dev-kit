@@ -14,7 +14,7 @@ import {
   type Input,
   type Context,
 } from "../command.js";
-import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote, type RunState } from "../capacity.js";
+import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote } from "../capacity.js";
 import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, type RetrievalView } from "../trace-view.js";
 import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../errors.js";
 import { confirmation } from "../confirm-token.js";
@@ -31,7 +31,7 @@ import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
 import { AS_CHAT_USER_OPTION, chatUserReader, chatUserReaderError } from "../chat-reader.js";
 import { TIMEOUT_OPTION, timeoutMs, waitAndReport } from "./async.js";
-import { stageErrors, stageErrorText, type StageError } from "./loops.js";
+import { getRun, stageErrors, stageErrorText, stepErrorLine, type AgentRunDetail, type StageError } from "./loops.js";
 import { resolveHarnessId } from "../harness-ref.js";
 
 /** Seeding, testing and tracing: the commands that start work and read its result. */
@@ -1356,11 +1356,11 @@ const NOT_STARTED = new Set(["queued", "pending"]);
  * child), with its error and the stages that
  * recorded one. Undefined when the id is no trigger run.
  */
-async function untracedRun(ctx: Context, id: string): Promise<{ run: RunState; note?: CapacityNote; stages: StageError[] } | undefined> {
+async function untracedRun(ctx: Context, id: string): Promise<{ run: AgentRunDetail; note?: CapacityNote; stages: StageError[] } | undefined> {
   if (!isUuid(id)) return undefined;
-  let run: RunState;
+  let run: AgentRunDetail;
   try {
-    run = await callStable<RunState>(ctx, "GET", "/api/v1/triggers/runs/{run_id}", "trigger runs", { params: { run_id: [id] } });
+    run = await getRun(ctx, id);
   } catch (error) {
     if (error instanceof CavelonError && (error.status === 404 || error.status === 422)) return undefined;
     throw error;
@@ -1370,10 +1370,10 @@ async function untracedRun(ctx: Context, id: string): Promise<{ run: RunState; n
   return { run, note, stages };
 }
 
-function untracedText(id: string, untraced: { run: RunState; note?: CapacityNote; stages: StageError[] }): string {
+function untracedText(id: string, untraced: { run: AgentRunDetail; note?: CapacityNote; stages: StageError[] }): string {
   const { run, note, stages } = untraced;
   const why = [run.error_summary, ...stages.map(stageErrorText)].filter(Boolean).map((line) => `\n  ${line}`);
-  return `Run ${id} is ${run.status} and has no traces${NOT_STARTED.has(run.status) || run.status === "running" ? " yet" : ""}.${noteLines(note)}${why.join("")}`;
+  return `Run ${id} is ${run.status} and has no traces${NOT_STARTED.has(run.status) || run.status === "running" ? " yet" : ""}.${noteLines(note)}${why.join("")}${stepErrorLine(run)}`;
 }
 
 /** The hint for a capacity refusal any of these errors names, as a line after the table. */
@@ -1677,7 +1677,7 @@ export const trace: CommandSpec = {
             data: {
               kind: "trigger",
               id,
-              run: { status: run.status, error: run.error_summary ?? null, ...note, ...(stages.length ? { stage_errors: stages } : {}) },
+              run: { status: run.status, steps_with_error: run.steps_with_error, error: run.error_summary ?? null, ...note, ...(stages.length ? { stage_errors: stages } : {}) },
               traces: { items: [], next_cursor: null },
             },
             text: untracedText(id, untraced),

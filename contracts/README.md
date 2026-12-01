@@ -6,6 +6,12 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-01 `AgentRunResponse.steps_with_error` was selected from
+[ChatFlow's checked-in OpenAPI](https://github.com/goodguys-gmbh/ChatFlow/blob/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/docs/openapi.json).
+The run list and detail GETs populate the count, including steps whose error
+edge the run followed (ChatFlow #7450 and #7495). Other routes returning the
+same model leave the default zero.
+
 On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,
 `MetaPrincipal.withheld_operations` and their `WithheldOperation` schema
 from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit

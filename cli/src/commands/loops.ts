@@ -61,6 +61,15 @@ interface AgentRun {
   waiting_for_capacity?: boolean | null;
 }
 
+// Only the run list and detail GETs populate this count. Start and cancel can return a default zero.
+export interface AgentRunDetail extends AgentRun {
+  steps_with_error?: number;
+}
+
+export function stepErrorLine(run: { steps_with_error?: number }): string {
+  return run.steps_with_error === undefined ? "" : `\n  Steps with errors: ${run.steps_with_error}`;
+}
+
 interface Usage {
   model_requests: number;
   input_tokens: number;
@@ -154,9 +163,9 @@ export async function resolveTrigger(ctx: Context, ref: string): Promise<Trigger
   });
 }
 
-async function getRun(ctx: Context, runId: string): Promise<AgentRun> {
+export async function getRun(ctx: Context, runId: string): Promise<AgentRunDetail> {
   if (!isUuid(runId)) throw usageError(`"${runId}" is not a run id.`, `\`${cavelonCommand("loop", "start")}\` prints the run id.`);
-  return callStable<AgentRun>(ctx, "GET", "/api/v1/triggers/runs/{run_id}", "trigger runs", { params: { run_id: [runId] } });
+  return callStable<AgentRunDetail>(ctx, "GET", "/api/v1/triggers/runs/{run_id}", "trigger runs", { params: { run_id: [runId] } });
 }
 
 const MAX_LOOP_PAGES = 5;
@@ -227,7 +236,7 @@ function loopSummary(loop: Loop) {
   };
 }
 
-function runSummary(run: AgentRun, note?: CapacityNote) {
+function runSummary(run: AgentRun) {
   return {
     run_id: run.id,
     workflow: run.workflow_name,
@@ -235,8 +244,11 @@ function runSummary(run: AgentRun, note?: CapacityNote) {
     error: run.error_summary ?? null,
     acting_as: run.acting_as ? (run.acting_as.name ?? run.acting_as.key_prefix ?? run.acting_as.kind) : null,
     operation_id: run.operation_id ?? null,
-    ...note,
   };
+}
+
+function runDetailSummary(run: AgentRunDetail, note?: CapacityNote) {
+  return { ...runSummary(run), steps_with_error: run.steps_with_error, ...note };
 }
 
 /**
@@ -406,7 +418,7 @@ export const loopStart: CommandSpec = {
       if (missing) {
         return {
           data: { ...started, ...waited.data, without_loop: missing },
-          text: `${text}\nThe run ended (${missing.status}) without a loop.${missing.why ? " " + missing.why : ""}\nLook closer: ${cavelonCommand("trace", run.id)}`,
+          text: `${text}\nThe run ended (${missing.status}) without a loop.${missing.why ? " " + missing.why : ""}${stepErrorLine(missing)}\nLook closer: ${cavelonCommand("trace", run.id)}`,
           exitCode: waited.exitCode === ExitCode.ok ? ExitCode.failure : waited.exitCode,
         };
       }
@@ -442,19 +454,18 @@ export const loopCancel: CommandSpec = {
     const run = await getRun(ctx, runId);
     const note = await runCapacityNote(ctx, run);
     if (RUN_TERMINAL.has(run.status)) {
-      return { data: { cancelled: false, run: runSummary(run, note) }, text: `Run ${run.id} is already ${run.status}; nothing to stop.${noteLines(note)}` };
+      return { data: { cancelled: false, run: runDetailSummary(run, note) }, text: `Run ${run.id} is already ${run.status}; nothing to stop.${noteLines(note)}${stepErrorLine(run)}` };
     }
     const loops = (await loopsOf(ctx, run.id)).map(loopSummary);
     const gate = await confirmation(ctx, input, "loop_cancel", { run: run.id });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand("loop", "cancel", run.id, "--confirm"));
       return {
-        data: { cancelled: false, run: runSummary(run, note), loops, confirm, ...gate.fields },
+        data: { cancelled: false, run: runDetailSummary(run, note), loops, confirm, ...gate.fields },
         text:
           `Run ${run.id} (${run.workflow_name}) is ${run.status}` +
-          (loops.length ? `, with loops:\n${table(loops, ["loop_id", "node", "state", "iteration"])}\n` : ".\n") +
-          (note ? `${noteLines(note).slice(1)}\n` : "") +
-          `${gate.where}\n` +
+          (loops.length ? `, with loops:\n${table(loops, ["loop_id", "node", "state", "iteration"])}` : ".") +
+          `${noteLines(note)}${stepErrorLine(run)}\n${gate.where}\n` +
           (gate.mismatch ? `${gate.mismatch}\n` : "") +
           `Nothing was stopped. Stop it with: ${confirm}`,
         ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
@@ -585,7 +596,7 @@ export const loopWatch: CommandSpec = {
       } else {
         // No loop yet: a run queued past a normal start waits for run capacity; say so once.
         const { run, note } = await requireRunGoesOn(ctx, runId);
-        if (note?.capacity_wait && !waiting) emit({ type: "run", run: runSummary(run, note) }, `run ${run.id}  ${run.status}  ${note.capacity_wait.note}`);
+        if (note?.capacity_wait && !waiting) emit({ type: "run", run: runDetailSummary(run, note) }, `run ${run.id}  ${run.status}  ${note.capacity_wait.note}${stepErrorLine(run)}`);
         waiting = note?.capacity_wait;
       }
       const left = deadline - Date.now();
@@ -679,18 +690,18 @@ function outcomeText(outcome: Awaited<ReturnType<typeof loopOutcome>>): string {
 }
 
 /** A run with no loop yet: fine while it runs or waits for run capacity, an error once it ended. */
-async function requireRunGoesOn(ctx: Context, runId: string): Promise<{ run: AgentRun; note?: CapacityNote }> {
+async function requireRunGoesOn(ctx: Context, runId: string): Promise<{ run: AgentRunDetail; note?: CapacityNote }> {
   const run = await getRun(ctx, runId);
   const note = await runCapacityNote(ctx, run);
   if (RUN_TERMINAL.has(run.status)) {
     const why = await whyNoLoop(ctx, run);
     throw new CavelonError(ExitCode.failure, {
       code: "loop_not_found",
-      message: `Run ${runId} ended (${run.status}) without a loop.${why.text ? " " + why.text : ""}`,
+      message: `Run ${runId} ended (${run.status}) without a loop.${why.text ? " " + why.text : ""}${stepErrorLine(run)}`,
       hint: note?.capacity_refusal ? `${note.capacity_refusal.code}: ${note.capacity_refusal.hint}` : `\`${cavelonCommand("trace", run.id)}\` shows its traces.`,
       details:
-        note?.capacity_refusal || why.stage_errors.length
-          ? { ...(note?.capacity_refusal ? { capacity_refusal: note.capacity_refusal } : {}), ...(why.stage_errors.length ? { stage_errors: why.stage_errors } : {}) }
+        run.steps_with_error !== undefined || note?.capacity_refusal || why.stage_errors.length
+          ? { steps_with_error: run.steps_with_error, ...(note?.capacity_refusal ? { capacity_refusal: note.capacity_refusal } : {}), ...(why.stage_errors.length ? { stage_errors: why.stage_errors } : {}) }
           : undefined,
     });
   }
@@ -745,11 +756,11 @@ export function stageErrorText(stage: StageError): string {
 }
 
 /** A run that ended and has no loop, with why; undefined while it runs or once it has a loop. */
-async function endedWithoutLoop(ctx: Context, runId: string): Promise<{ status: string; why: string; stage_errors: StageError[] } | undefined> {
+async function endedWithoutLoop(ctx: Context, runId: string) {
   const run = await getRun(ctx, runId);
   if (!RUN_TERMINAL.has(run.status) || (await loopsOf(ctx, runId)).length > 0) return undefined;
   const why = await whyNoLoop(ctx, run);
-  return { status: run.status, why: why.text, stage_errors: why.stage_errors };
+  return { status: run.status, steps_with_error: run.steps_with_error, why: why.text, stage_errors: why.stage_errors };
 }
 
 /** Why a run that ended did not start a loop: its error summary and the stages that recorded an error. */
