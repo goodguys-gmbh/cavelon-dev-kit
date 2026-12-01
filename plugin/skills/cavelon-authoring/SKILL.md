@@ -346,7 +346,7 @@ personal access token holding `playground.use` reaches the draft; without
   supports package format level 1, use the same name in three places for a
   workflow that receives one document per run.
 
-  1. In `package/knowledge_bases.yaml`, declare
+  1. In `package/knowledge_bases.yaml`, declare the active filing target
      `- {name: Inbox, accepts_email_attachments: true, filing_access: kb_readers, default_acl_groups: []}`.
      Every reader of Inbox can read the filings. For a restricted mailbox,
      choose the groups with the person, set `filing_access: default_groups`
@@ -355,15 +355,23 @@ personal access token holding `playground.use` reaches the draft; without
   2. In `registry_entities.triggers[]`, set the `webhook` or `email_received`
      trigger's `config.document_handling` to
      `{persistence: workflow_decides, target_kb_names: [Inbox]}`.
-  3. Connect a Save Document step (`document_save`) with `config: {kb_name: Inbox}`.
+     For a webhook, also set `config.accept_attachments: true` so it accepts
+     the multipart upload. For email, bind an active inbound mailbox to the
+     Email received trigger. It supplies the message's supported attachments.
+  3. Set the Trigger Start node's `config.trigger_slug` to that trigger's
+     slug. Connect it by a `pipeline` edge to a Save Document step
+     (`document_save`) with `config: {kb_name: Inbox}`.
      For a Tool Call step on `save_document`, set its
      `config.config_overrides.knowledge_base_names` to `[Inbox]` and pass the
      document's `document_id` and `kb_id: Inbox` in the call's input. The tool
      accepts the name of a KB its own assignment allows.
 
   Have a person enable **Knowledge Base Ingestion** in **Settings → Documents**
-  for the tenant. Check the target's package schema, `cavelon docs get
-  reference/builtin-tools` and the filing diagnostics in the apply preview.
+  for the tenant. Once the solution and trigger are active, deliver one file
+  the tenant accepts, as a multipart file field or an email attachment.
+  Check that it appears in Inbox. Use the target's package schema and apply
+  preview to check the configuration. See `cavelon docs get reference/trigger-payloads`
+  for the delivery contract and `cavelon docs get reference/builtin-tools` for tool inputs.
   An agent can also pin its own `save_document` tool assignment with
   `config_overrides.knowledge_base_names`. A skill's
   `knowledge_base_assignments` scopes reading. At level 2, a previously ignored

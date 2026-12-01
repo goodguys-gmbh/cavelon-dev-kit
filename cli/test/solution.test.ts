@@ -888,19 +888,21 @@ describe("validate", () => {
     const dir = await initSolution();
     await cli(sb, ["pull"], { cwd: dir });
     const registry = path.join(dir, "package", "registry_entities.yaml");
-    const trigger = (trigger_type: string, document_handling: Record<string, unknown>) => ({
-      slug: trigger_type, trigger_type, harness_slug: "support", config: { document_handling },
+    const trigger = (trigger_type: string, config: Record<string, unknown>, slug = trigger_type) => ({
+      slug, trigger_type, harness_slug: "support", config,
     });
     const save = (kb_name: string) => ({ slug: "file", node_type: "document_save", harness_slug: "support", config: { kb_name } });
     const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
     writeFileSync(path.join(dir, "package", "knowledge_bases.yaml"), stringify([
       { name: "Inbox", accepts_email_attachments: true, filing_access: "kb_readers", default_acl_groups: [] },
     ]));
+    const filing = { persistence: "workflow_decides", target_kb_names: ["Inbox"] };
     writeFileSync(registry, stringify({
       triggers: [
-        trigger("webhook", { persistence: "workflow_decides", target_kb_names: ["Inbox"] }),
-        trigger("email_received", { persistence: "always_to_kb", target_kb_names: ["Inbox"], target_kb_ids: [kbId] }),
-        { ...trigger("webhook", { persistence: "run_only" }), slug: "temporary" },
+        trigger("webhook", { accept_attachments: true, document_handling: filing }),
+        trigger("email_received", { document_handling: filing }),
+        trigger("email_received", { document_handling: { persistence: "always_to_kb", target_kb_names: ["Inbox"], target_kb_ids: [kbId] } }, "automatic"),
+        trigger("webhook", { document_handling: { persistence: "run_only" } }, "temporary"),
       ],
       orchestration_nodes: [save("Inbox")],
     }));
@@ -909,8 +911,8 @@ describe("validate", () => {
 
     writeFileSync(registry, stringify({
       triggers: [
-        trigger("webhook", { persistence: "always", target_kb_ids: [42] }),
-        trigger("email_received", { target_kb_names: [""] }),
+        trigger("webhook", { document_handling: { persistence: "always", target_kb_ids: [42] } }),
+        trigger("email_received", { document_handling: { target_kb_names: [""] } }),
       ],
       orchestration_nodes: [save("")],
     }));
@@ -940,16 +942,21 @@ describe("validate", () => {
       expect((await cli(own, ["pull"], { cwd: dir })).code).toBe(0);
       const registry = path.join(dir, "package", "registry_entities.yaml");
       const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
-      const write = (config: Record<string, string>) => writeFileSync(registry, stringify({
+      const byId = { persistence: "workflow_decides", target_kb_ids: [kbId] };
+      const write = (config: Record<string, string>, document_handling: Record<string, unknown> = byId) => writeFileSync(registry, stringify({
         triggers: ["webhook", "email_received"].map((trigger_type) => ({
           slug: trigger_type, trigger_type, harness_slug: "support",
-          config: { document_handling: { persistence: "workflow_decides", target_kb_ids: [kbId] } },
+          config: { document_handling },
         })),
         orchestration_nodes: [{ slug: "file", node_type: "document_save", harness_slug: "support", config }],
       }));
       write({ kb_id: kbId });
       const ok = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
       expect(ok.code, ok.stdout).toBe(0);
+      // Older trigger schemas leave the contents open, even though a recent schema rejects this name.
+      write({ kb_id: kbId }, { target_kb_names: [""] });
+      const open = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(open.code, open.stdout).toBe(0);
       write({ kb_name: "Inbox" });
       const bad = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
       expect(bad.code).toBe(3);
