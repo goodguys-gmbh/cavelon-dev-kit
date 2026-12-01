@@ -763,7 +763,7 @@ export const dbTestRun: CommandSpec = {
     "The instance records the run (counts only; a list by its item count) and audits it with your\n" +
     "name. Where the instance publishes the matching needs_a_person_when restriction, the kit refuses an API key on an\n" +
     "end_user.* query before sending (exit 5): a person tests it in the Admin or with their personal access token. Ordinary queries\n" +
-    "remain usable with an API key. On an older instance that omits the restriction, the server decides.\n" +
+    "can use an API key that has access to the test operation. On an older instance that omits the restriction, the server decides.\n" +
     "The rows come back once and are never stored. A failed run names its code; `cavelon explain <code>` says more.\n" +
     "A write query's test is a dry run that rolls back; it still needs the connection to allow writes. The result reports\n" +
     "kind, dry_run, rolled_back, affected_rows and committed only where published; an omitted value stays unknown. Never\n" +

@@ -210,13 +210,15 @@ function conditionalPersonOperation(access: CredentialAccess | undefined, operat
 
 /** Called only when a dedicated command has recognized its identity-bound input. */
 export function requirePersonForIdentityChoice(access: CredentialAccess | undefined, operation: string, choice: string): void {
+  const withheld = withheldRefusal(access, operation);
+  if (withheld) throw withheld;
   if (access?.kind !== "api_key") return;
   const restriction = conditionalPersonOperation(access, operation);
   if (!restriction) return;
   throw new CavelonError(ExitCode.needsAction, {
     code: "key_needs_a_person",
     message: `A tenant API key cannot ${choice}. Nothing was sent.`,
-    hint: `A person makes this identity choice in the Admin or with their own personal access token. The instance's condition: ${restriction.reason || "this request binds a person's identity"}. Ordinary query tests and runs using a suite's saved reader remain available.`,
+    hint: `A person makes this identity choice in the Admin or with their own personal access token. The instance's condition: ${restriction.reason || "this request binds a person's identity"}. Ordinary query tests and runs using a suite's saved reader still require access to their operations.`,
     details: { credential: "api_key", needs_a_person_when: true, reason: restriction.reason, method: restriction.method, path: restriction.path, sent: false },
   });
 }
