@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readJsonFile, readTextFile, writeFileAtomic } from "./fsutil.js";
@@ -65,7 +65,7 @@ export async function statePath(root: string, name: string): Promise<string> {
 
 /** Refuse linked state before a command can change the instance or other local files. */
 export async function checkStatePaths(root: string): Promise<void> {
-  const names = [".gitignore", "pull.json", "pulled-files.json", "inventory.md", "inventory.json", "database-queries.json", "retired-previews.json", "previews", "warnings"];
+  const names = [".gitignore", "pull.json", "pulled-files.json", "inventory.md", "inventory.json", "database-queries.json", "retired-previews.json", "previews"];
   await solutionPaths(root, names.map(name => path.join(STATE_DIR, name)));
   const dir = await statePath(root, "previews");
   const entries = await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
@@ -169,16 +169,6 @@ export async function savePreview(root: string, preview: StoredPreview): Promise
   const file = await previewFile(root, preview.preview_id);
   await ensureStateDir(root);
   await writeFileAtomic(file, JSON.stringify(preview, null, 2));
-  return file;
-}
-
-/** A completed import cannot be replayed. Give each shortened result its own private copy of the warnings. */
-export async function saveImportWarnings(root: string, warnings: string[]): Promise<string> {
-  await ensureStateDir(root);
-  const dir = await statePath(root, "warnings");
-  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  const file = await statePath(root, path.join("warnings", `${randomUUID()}.json`));
-  await fs.writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   return file;
 }
 

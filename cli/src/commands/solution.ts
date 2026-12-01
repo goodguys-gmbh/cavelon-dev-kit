@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseDocument } from "yaml";
 import { CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE, capacityCodeIn, capacityHint, MODEL_ENDPOINT_BUSY } from "../capacity.js";
@@ -10,6 +12,7 @@ import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_
 import { actingTarget, targetLine, targetText } from "../acting.js";
 import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
+import { cacheDir, realPath, within } from "../paths.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
@@ -28,7 +31,6 @@ import {
   rememberAppliedFiles,
   retiredPreview,
   retirePreviews,
-  saveImportWarnings,
   savePreview,
   writePulledFiles,
   writeState,
@@ -812,17 +814,26 @@ function changesNothing(p: Preview): boolean {
   return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && !readChanges(p.changes).sections.size;
 }
 
+/** A whole-solution seed collects even ignored files, so only store reports outside the solution. */
+async function saveImportWarnings(ctx: Context, root: string, warnings: string[]): Promise<string | undefined> {
+  const dir = path.join(await realPath(cacheDir(ctx.io.env)), "import-warnings");
+  if (within(await realPath(root), dir, true)) return undefined;
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const stat = await lstat(dir);
+  if (!stat.isDirectory() || (process.platform !== "win32" && (stat.mode & 0o077) !== 0)) return undefined;
+  const file = path.join(dir, `${randomUUID()}.json`);
+  await writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  return file;
+}
+
 async function humanImportWarnings(ctx: Context, root: string, warnings?: string[]): Promise<string | undefined> {
   if (!warnings?.length) return undefined;
   const { text, shortened } = importWarningLines(warnings);
   if (ctx.json || !shortened) return text;
-  try {
-    const file = await saveImportWarnings(root, warnings);
-    return `${text}\n  Full warnings: open ${file}`;
-  } catch {
-    // In particular, keep the server's import-only warnings if the local report cannot be written.
-    return warnings.map(warning => `\n  - ${warning}`).join("");
-  }
+  const file = await saveImportWarnings(ctx, root, warnings).catch(() => undefined);
+  if (file) return `${text}\n  Full warnings: open ${file}`;
+  // A completed import cannot be replayed to recover its warnings.
+  return warnings.map(warning => `\n  - ${warning}`).join("");
 }
 
 export function previewText(p: Preview, context: PreviewContext = {}, warnings = p.warnings?.length ? importWarningLines(p.warnings).text : undefined): string {

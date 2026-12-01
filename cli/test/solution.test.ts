@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse, stringify } from "yaml";
 import { shellWord } from "../src/shell.js";
 import * as localState from "../src/local-state.js";
+import { archiveFrom } from "../src/tar.js";
 import { CONTRACTS, modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -2094,7 +2095,7 @@ describe("apply", () => {
     return file!;
   }
 
-  it("keeps every full warning from the text preview and the completed import available locally", async () => {
+  it("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
     const dir = await pulled();
     const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];
     const imported = [...warnings, "Only the completed import reports this warning."];
@@ -2110,11 +2111,18 @@ describe("apply", () => {
     const again = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir });
     expect(again.code).toBe(4);
     expect(again.json()).toMatchObject({ error: { code: "preview_applied" } });
+    const seed = Buffer.from((await archiveFrom(dir, 64 * 1024 * 1024)).bytes);
+    expect(seed.includes("cavelon.yaml")).toBe(true);
+    expect(seed.includes("Only the completed import reports this warning.")).toBe(false);
     for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
       expect(result.stdout).toContain("(agents[0].tool_assignments[0].config_overrides.knowledge_base_names)");
       const file = warningReport(result.stdout);
-      expect(path.dirname(file)).toBe(realpathSync.native(path.join(dir, ".cavelon", "warnings")));
-      if (process.platform !== "win32") expect(statSync(file).mode & 0o077).toBe(0);
+      expect(seed.includes(path.basename(file))).toBe(false);
+      expect(path.dirname(file)).toBe(realpathSync.native(path.join(sb.env.CAVELON_CACHE_DIR!, "import-warnings")));
+      if (process.platform !== "win32") {
+        expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
+        expect(statSync(file).mode & 0o077).toBe(0);
+      }
       expect(JSON.parse(read(file))).toEqual(full);
     }
     expect(server.state.requests.filter((r) => r.path === "/api/v1/agent-graph/import")).toHaveLength(1);
@@ -2146,28 +2154,44 @@ describe("apply", () => {
 
   it("keeps preview and confirmed warnings complete in JSON without writing a report", async () => {
     const dir = await pulled();
+    const cache = folder("json-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
     server.state.previewExtras = { warnings: [filingWarning] };
     server.state.importWarnings = [filingWarning, "Reported at import."];
-    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    const preview = await cli(sb, ["apply", "--json"], options);
     expect(preview.code).toBe(0);
     const data = preview.json<{ preview_id: string; warnings: string[] }>();
     expect(data.warnings).toEqual([filingWarning]);
-    const result = await cli(sb, ["apply", "--confirm", data.preview_id, "--json"], { cwd: dir });
+    const result = await cli(sb, ["apply", "--confirm", data.preview_id, "--json"], options);
     expect(result.code).toBe(0);
     expect(result.json()).toMatchObject({ result: { warnings: server.state.importWarnings } });
-    expect(existsSync(path.join(dir, ".cavelon", "warnings"))).toBe(false);
+    expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
   });
 
   it("prints complete warnings if the report cannot be saved after import", async () => {
     const dir = await pulled();
     const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
-    const file = path.join(dir, ".cavelon", "warnings");
+    const cache = folder("unavailable-cache");
+    const file = path.join(cache, "import-warnings");
     writeFileSync(file, "existing file");
     server.state.importWarnings = [filingWarning];
-    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
     expect(confirmed.code).toBe(0);
     expect(confirmed.stdout).toContain(filingWarning);
     expect(read(file)).toBe("existing file");
+  });
+
+  it.each(["cache inside the solution", "report directory linked into the solution"])("prints all warnings for a %s", async (location) => {
+    const dir = await pulled();
+    const cache = location === "cache inside the solution" ? path.join(dir, "custom-cache") : folder("linked-cache");
+    if (location === "report directory linked into the solution") symlinkSync(dir, path.join(cache, "import-warnings"), "junction");
+    server.state.previewExtras = { warnings: [filingWarning] };
+    const result = await cli(sb, ["apply"], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(filingWarning);
+    expect(result.stdout).not.toContain("Full warnings: open");
+    expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toEqual([]);
+    expect(existsSync(path.join(dir, "custom-cache", "import-warnings"))).toBe(false);
   });
 
   it("leaves out the warnings heading when an instance omits warnings", async () => {

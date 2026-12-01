@@ -24,7 +24,7 @@ CLI, the skills and the plugin.
   applied under a new slug starts with none (#376).
 - `cavelon apply` shows the beginning and end of long warnings in previews
   and confirmed imports. When it shortens a warning or omits entries, it
-  prints the path to a local file with every warning from that response,
+  prints the path to a private cache file with every warning from that response,
   including the complete filing fixes and package paths (#371).
 
 ### Fixed

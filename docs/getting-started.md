@@ -443,10 +443,11 @@ The preview and the confirmed import each show up to ten warnings in text.
 A long warning shows its beginning and end. A filing fix or package path can
 extend into the omitted middle. When text leaves anything out, open the JSON
 file named under `Full warnings` for every complete warning from that response.
-The file stays readable after confirmation, including warnings that first
-appear during the import. If the file cannot be saved, the terminal shows the
-warnings in full. With `--json`, read the preview's `warnings` or the confirmed
-import's `result.warnings` directly.
+The confirmation report includes warnings that first appeared during the import.
+Reports stay under `import-warnings/` in the kit's cache until you delete them.
+If the kit cannot save a private report outside the solution, the terminal
+shows the warnings in full. With `--json`, read the preview's `warnings` or
+the confirmed import's `result.warnings` directly.
 
 A solution that uses a secret (`{{secret:<name>}}`, declared in
 `package/required_secrets.yaml`) lists it under "needs secrets" with the
