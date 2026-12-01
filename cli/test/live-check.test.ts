@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const script = "../scripts/live-check-session.mjs";
+const script = "../scripts/live-check-core.mjs";
 const { liveCheck } = await import(script);
 const record = {
   origin: "https://kit.invalid", tenantId: randomUUID(), harnessId: randomUUID(), release: "2026.01.01",

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import { cliEnvironment } from "./live-check-session.mjs";
+import { cliEnvironment } from "./live-check-core.mjs";
 
 const session = fileURLToPath(new URL("./live-check-session.mjs", import.meta.url));
 const scratch = await mkdtemp(path.join(tmpdir(), "cavelon-live-check-"));

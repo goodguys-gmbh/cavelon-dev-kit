@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { startFakeServer } from "./fake-server.js";
 import { sandbox } from "./helpers.js";
 
-const script = "../scripts/live-check-session.mjs";
+const script = "../scripts/live-check-core.mjs";
 const stores = "../dist/credentials.js";
 const { cliEnvironment, openCliSession, liveCheck } = await import(script);
 const { setKeyringFactoryForTests, readToken } = await import(stores);
@@ -103,13 +103,13 @@ async function checkout() {
   const dir = path.join(root, "cli", "scripts");
   await mkdir(dir, { recursive: true });
   await symlink(path.resolve(scripts, "../dist"), path.resolve(dir, "../dist"), "junction");
-  for (const name of ["live-check.mjs", "live-check-session.mjs"]) await copyFile(path.join(scripts, name), path.join(dir, name));
+  for (const name of ["live-check.mjs", "live-check-session.mjs", "live-check-core.mjs"]) await copyFile(path.join(scripts, name), path.join(dir, name));
   return { root, dir, entry: path.join(dir, "live-check.mjs") };
 }
 
 async function execute(entry: string) {
   try {
-    return { ...await node(process.execPath, [entry, "smoke"], { cwd: sb.home, env: sb.env, timeout: 15_000 }), code: 0 };
+    return { ...await node(process.execPath, [entry, "smoke"], { cwd: sb.home, env: { ...sb.env, SystemRoot: process.env.SystemRoot, TMPDIR: sb.home, TMP: sb.home, TEMP: sb.home }, timeout: 15_000 }), code: 0 };
   } catch (error) {
     return error as { code: number; stdout: string; stderr: string };
   }
@@ -129,7 +129,7 @@ it("returns a nonzero result through direct and linked executable paths without 
   const results = await Promise.all(paths.map(execute));
   for (const result of results) {
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("did not produce a receipt");
+    expect(JSON.parse(result.stdout).result).toContain("target record");
   }
 });
 
@@ -148,7 +148,7 @@ it("rejects a real loopback readiness redirect in the executable", async () => {
     const record = { origin, tenantId, release, harnessId: randomUUID(), suites: { smoke: { id: randomUUID(), experience: "off" } } };
     await writeFile(path.join(root, ".live-check.json"), JSON.stringify(record));
     const pin = createHash("sha256").update(JSON.stringify([origin, tenantId])).digest("hex");
-    const session = path.join(dir, "live-check-session.mjs");
+    const session = path.join(dir, "live-check-core.mjs");
     const source = await readFile(session, "utf8");
     // Only the disposable checkout recognizes this synthetic pair. Keep the executable's actual readiness options.
     await writeFile(session, 'import "./transport.mjs";\n' + source.replace(/const targetPin = "[a-f0-9]{64}"/, `const targetPin = "${pin}"`));
@@ -171,7 +171,9 @@ it("rejects a real loopback readiness redirect in the executable", async () => {
     delete sb.env.CAVELON_CREDENTIAL_STORE;
     const result = await execute(entry);
     expect(result.code).toBe(1);
-    expect(JSON.parse(result.stdout).exit_codes).toEqual({ whoami: 0 });
+    expect(result.stdout, result.stderr).not.toBe("");
+    const receipt = JSON.parse(result.stdout);
+    expect(receipt.exit_codes, receipt.result).toEqual({ whoami: 0 });
     expect(readyPaths).toEqual(["/readyz"]);
   } finally {
     http.closeAllConnections();
