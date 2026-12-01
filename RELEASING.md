@@ -48,6 +48,10 @@ The CLI, the skills and the plugin share one version.
    git fetch origin && git log -1 --format='%H %s' origin/main
    ```
 
+   Before tagging, follow the [contributor live-check guide](docs/contributing/live-checks.md)
+   for the release's live acceptance checks. Attach the target, candidate and
+   deployment provenance, results and any blocked checks to the release issue.
+
 3. **Tag that commit.** Only repository admins may create `v*` tags:
 
    ```bash
