@@ -985,9 +985,10 @@ export async function startFakeServer(): Promise<FakeServer> {
       res.writeHead(200, { "content-type": "application/json" });
       const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (!state.openapiEdit) return res.end(served);
+      if (!state.openapiEdit && state.lr.publishStepErrors) return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
-      state.openapiEdit(edited);
+      if (!state.lr.publishStepErrors) delete edited.components.schemas.AgentRunResponse.properties.steps_with_error;
+      state.openapiEdit?.(edited);
       return res.end(JSON.stringify(edited));
     }
 

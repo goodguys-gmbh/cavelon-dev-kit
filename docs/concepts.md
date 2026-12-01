@@ -796,6 +796,12 @@ kit says **waiting for run capacity** instead of calling the run stuck, names
 the caps and who raises them, and keeps waiting within the timeout. See
 [Limits](limits.md#run-capacity).
 
+A trigger run can finish `completed` after a step failed and execution
+continued along an error edge. When a run has no traces, `cavelon trace`
+shows the run status and the instance's `steps_with_error` count. Loop
+commands also show the count when they report run details. Zero means the
+instance counted no steps with errors. An omitted count means it is unknown.
+
 ## Tests
 
 A **test suite** is a file in `tests/`: a name, the solution it tests, and its

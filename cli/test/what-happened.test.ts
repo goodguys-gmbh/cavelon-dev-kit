@@ -251,6 +251,7 @@ describe("a run that ends without a loop, and an iteration's child run", () => {
   const authority = "OrchestrationNodeExecutionError: loop_run_authority_missing: This run may not start a Masterloop. Both solutions must be active.";
 
   beforeAll(() => {
+    addTrigger("clean", {});
     addTrigger("no-authority", { stageError: { key: "node:count", index: 2, type: "OrchestrationNodeExecutionError", message: authority } });
   });
 
@@ -258,9 +259,10 @@ describe("a run that ends without a loop, and an iteration's child run", () => {
     const runId = await startRun("no-authority");
     const result = await cli(sb, ["loop", "watch", runId, "--json"]);
     expect(result.code).toBe(1);
-    const error = result.json<{ error: { code: string; message: string; hint: string; details: { stage_errors: unknown[] } } }>().error;
+    const error = result.json<{ error: { code: string; message: string; hint: string; details: { steps_with_error: number; stage_errors: unknown[] } } }>().error;
     expect(error.code).toBe("loop_not_found");
-    expect(error.message).toBe(`Run ${runId} ended (completed) without a loop. Stage 2 (node:count) completed_with_error: ${authority}`);
+    expect(error.message).toBe(`Run ${runId} ended (completed) without a loop. Stage 2 (node:count) completed_with_error: ${authority}\n  Steps with errors: 1`);
+    expect(error.details.steps_with_error).toBe(1);
     expect(error.details.stage_errors).toEqual([{ stage: "node:count", index: 2, status: "completed_with_error", message: authority }]);
     expect(error.hint).toBe(`\`cavelon trace ${runId}\` shows its traces.`);
   });
@@ -269,7 +271,55 @@ describe("a run that ends without a loop, and an iteration's child run", () => {
     const result = await cli(sb, ["loop", "start", "--confirm", "no-authority", "--wait"]);
     expect(result.code).toBe(1);
     expect(result.stdout).toMatch(/succeeded/);
-    expect(result.stdout).toContain(`The run ended (completed) without a loop. Stage 2 (node:count) completed_with_error: ${authority}`);
+    expect(result.stdout).toContain(`The run ended (completed) without a loop. Stage 2 (node:count) completed_with_error: ${authority}\n  Steps with errors: 1`);
+  });
+
+  it.each([
+    { slug: "no-authority", count: 1 },
+    { slug: "clean", count: 0 },
+  ])("trace and loop cancel keep the completed status and show $count steps with errors for $slug", async ({ slug, count }) => {
+    const runId = await startRun(slug);
+    server.state.traces.set(`trigger:${runId}`, []);
+    for (const command of [["trace", runId], ["loop", "cancel", runId]]) {
+      const result = await cli(sb, [...command, "--json"]);
+      expect(result.code, result.stdout).toBe(0);
+      expect(result.json()).toMatchObject({ run: { status: "completed", steps_with_error: count } });
+      expect((await cli(sb, command)).stdout).toContain(`Steps with errors: ${count}`);
+    }
+  });
+
+  it("keeps the count unknown on an older instance even when the run has a stage error", async () => {
+    const runId = await startRun("no-authority");
+    server.state.traces.set(`trigger:${runId}`, []);
+    server.state.lr.publishStepErrors = false;
+    const env = { CAVELON_CACHE_DIR: path.join(sb.home, "cache-before-step-errors") };
+    try {
+      for (const command of [["trace", runId], ["loop", "cancel", runId]]) {
+        const result = await cli(sb, [...command, "--json"], { env });
+        expect(result.code, result.stdout).toBe(0);
+        const { run } = result.json<{ run: Record<string, unknown> }>();
+        expect(run.status).toBe("completed");
+        expect(run).not.toHaveProperty("steps_with_error");
+        expect((await cli(sb, command, { env })).stdout).not.toContain("Steps with errors");
+      }
+    } finally {
+      server.state.lr.publishStepErrors = true;
+    }
+  });
+
+  it("reports step errors from the follow-up GET and omits the POST default on start and cancel", async () => {
+    const waited = await cli(sb, ["loop", "start", "--confirm", "no-authority", "--wait", "--json"]);
+    expect(waited.code).toBe(1);
+    expect(waited.json()).toMatchObject({ without_loop: { status: "completed", steps_with_error: 1 } });
+    expect(waited.json()).not.toHaveProperty("steps_with_error");
+
+    addTrigger("cancel-before-end", { loop: { iterations: 10 } });
+    const runId = await startRun("cancel-before-end");
+    const preview = await cli(sb, ["loop", "cancel", runId, "--json"]);
+    expect(preview.json()).toMatchObject({ cancelled: false, run: { status: "running", steps_with_error: 0 } });
+    const cancelled = await cli(sb, ["loop", "cancel", runId, "--confirm", "--json"]);
+    expect(cancelled.json()).toMatchObject({ cancelled: true, run: { status: "cancelled" } });
+    expect(cancelled.json().run).not.toHaveProperty("steps_with_error");
   });
 
   it("trace finds an iteration's child run without --kind", async () => {

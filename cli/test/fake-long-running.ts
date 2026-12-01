@@ -78,6 +78,7 @@ export interface FakeRun {
   parent?: FakeRun;
   /** The orchestration state's stages; a run without them has no orchestration state. */
   stages?: Array<Record<string, unknown>>;
+  steps_with_error?: number;
   /** True while the worker holds the run back because every run slot is taken. */
   waiting_for_capacity?: boolean;
   /** The Idempotency-Key it was started with: a start with the same key answers this run. */
@@ -165,6 +166,7 @@ export interface FakeJob {
 }
 
 export interface LongRunningState {
+  publishStepErrors: boolean;
   triggers: FakeTrigger[];
   runs: FakeRun[];
   loops: FakeLoop[];
@@ -174,7 +176,7 @@ export interface LongRunningState {
 }
 
 export function longRunningState(): LongRunningState {
-  return { triggers: [], runs: [], loops: [], sandboxes: [], jobs: new Map(), apiKeys: [] };
+  return { publishStepErrors: true, triggers: [], runs: [], loops: [], sandboxes: [], jobs: new Map(), apiKeys: [] };
 }
 
 export interface RouteContext {
@@ -245,7 +247,7 @@ export function triggerView(t: FakeTrigger) {
   };
 }
 
-function runView(run: FakeRun) {
+function runView(state: LongRunningState, run: FakeRun, stepsWithError = 0) {
   return {
     id: run.id,
     tenant_id: run.tenant_id,
@@ -283,6 +285,7 @@ function runView(run: FakeRun) {
     duration_ms: null,
     created_at: run.created_at,
     ...(run.olderInstance ? {} : { waiting_for_capacity: run.waiting_for_capacity ?? false }),
+    steps_with_error: state.publishStepErrors ? stepsWithError : undefined,
     operation_id: run.parent ? null : opIdOf("trigger_run", run.id),
   };
 }
@@ -771,7 +774,7 @@ function startRun(req: Request, trigger: FakeTrigger): boolean {
   const { state, rc, body } = req;
   const key = req.header("idempotency-key") ?? null;
   const replay = key ? state.runs.find((r) => r.tenant_id === rc.tenantId && r.trigger.id === trigger.id && r.idempotency_key === key) : undefined;
-  if (replay) return answer(rc, 202, runView(replay));
+  if (replay) return answer(rc, 202, runView(state, replay));
   const run: FakeRun = {
     idempotency_key: key,
     id: randomUUID(),
@@ -810,6 +813,7 @@ function startRun(req: Request, trigger: FakeTrigger): boolean {
     run.ended_at = now();
     const failure = trigger.stageError;
     if (failure) {
+      run.steps_with_error = 1;
       run.stages = [
         { key: "node:start", stage_index: 1, status: "completed", node_ref: { kind: "node", id: "start" }, error: null },
         {
@@ -822,7 +826,7 @@ function startRun(req: Request, trigger: FakeTrigger): boolean {
       ];
     }
   }
-  return answer(rc, 202, runView(run));
+  return answer(rc, 202, runView(state, run));
 }
 
 function identityRoute(req: Request, trigger: FakeTrigger): boolean {
@@ -873,7 +877,7 @@ function runRoutes(req: Request): boolean {
   if (!run) return answer(rc, 404, { detail: "Run not found" });
   const loops = loopsOfRun(state, run);
   const rest = seg.slice(3);
-  if (rest.length === 0 && rc.method === "GET") return answer(rc, 200, runView(run));
+  if (rest.length === 0 && rc.method === "GET") return answer(rc, 200, runView(state, run, run.steps_with_error));
   if (rest[0] === "orchestration-state" && rest.length === 1 && rc.method === "GET") {
     return run.stages ? answer(rc, 200, orchestrationView(run)) : answer(rc, 404, { detail: "Run has no orchestration state" });
   }
@@ -907,7 +911,7 @@ function cancelRun(state: LongRunningState, rc: RouteContext, run: FakeRun, loop
     }
     finishRun(run, "cancelled", state.sandboxes.find((s) => s.writer_owner_run_id === run.id));
   }
-  return answer(rc, 200, runView(run));
+  return answer(rc, 200, runView(state, run));
 }
 
 function controlLoop(req: Request, loop: FakeLoop, action: "pause" | "resume"): boolean {
