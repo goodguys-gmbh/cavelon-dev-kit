@@ -1951,6 +1951,20 @@ describe("apply", () => {
     expect((await cli(sb, ["apply", "--json"], { cwd: dir })).json<{ show_to_person: boolean }>().show_to_person).toBe(false);
   });
 
+  it("requires a person to confirm a shared update when the preview omits impact", async () => {
+    const dir = await pulled();
+    const agent = { cwd: dir, env: { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") } };
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 } } };
+    const preview = (await cli(sb, ["apply", "--json"], agent)).json<{ preview_id: string }>();
+    expect(preview.preview_id).toEqual(expect.any(String));
+
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.preview_id, "--json"], agent);
+    expect(confirmed.code).toBe(5);
+    expect(confirmed.json()).toMatchObject({ error: { code: "confirm_needs_person" } });
+    expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
+    expect(preview).toMatchObject({ show_to_person: true, needs_person: "terminal" });
+  });
+
   it("shows a web source's refusal at its line in web_sources", async () => {
     const dir = await pulled();
     writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Other team's KB", source_type: "website" }]));

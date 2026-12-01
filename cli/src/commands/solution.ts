@@ -1326,13 +1326,14 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
  * `changed_guardrails`, and its `active_harnesses` then also follows skills,
  * guardrails, new bindings, published workflow steps and web sources; an
  * older one lists only what agents are assigned, so an empty list there says
- * nothing about these rows. Read from the preview's counts, and for web
- * sources (which it does not count) from the package.
+ * nothing about these rows. When the impact object is missing we have the
+ * same uncertainty. Read from the preview's counts, and for web sources
+ * (which it does not count) from the package.
  */
 const UNFOLLOWED_UPDATES = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings"];
 export function unfollowedRows(preview: Preview, pkg: Record<string, unknown>): string[] {
   const impact = preview.impact;
-  if (!impact || (Array.isArray(impact.changed_skills) && Array.isArray(impact.changed_guardrails))) return [];
+  if (Array.isArray(impact?.changed_skills) && Array.isArray(impact.changed_guardrails)) return [];
   const updates = preview.summary?.updates ?? {};
   const rows = UNFOLLOWED_UPDATES.filter((section) => (updates[section] ?? 0) > 0);
   if ((preview.summary?.creates?.tool_bindings ?? 0) > 0 && !rows.includes("tool_bindings")) rows.push("tool_bindings");

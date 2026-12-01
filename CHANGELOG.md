@@ -17,6 +17,12 @@ CLI, the skills and the plugin.
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
 
+### Fixed
+
+- When a changing draft's import preview omits `impact`, `cavelon apply`
+  now asks a person to confirm changes to shared rows, including in YOLO
+  mode (#371).
+
 ## [0.2.20] - 2026-11-26
 
 ### Added
