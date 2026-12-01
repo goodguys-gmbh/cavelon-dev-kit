@@ -1984,7 +1984,7 @@ describe("apply", () => {
   it.each([
     { section: "tool_bindings", action: "create", fields: [] },
     { section: "skills", action: "update", fields: [{ field: "description" }] },
-    { section: "tools", action: "update", fields: [{ field: "config", redacted: true }] },
+    { section: "tools", action: "update", fields: [{ field: "webhook_config" }] },
     { section: "guardrails", action: "create", fields: [] },
     { section: "knowledge_bases", action: "delete", fields: [] },
     { section: "web_sources", action: "update", fields: [] },
