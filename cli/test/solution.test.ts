@@ -80,6 +80,8 @@ beforeEach(() => {
   server.state.configs.clear();
   server.state.previewExtras = {};
   server.state.previewBlockers = [];
+  server.state.importWarnings = [];
+  server.state.catalogWithout = [];
   server.state.importRequirementsChanged = null;
   server.state.requests.length = 0;
   server.state.ready = true;
@@ -2063,12 +2065,73 @@ describe("apply", () => {
     expect(result.stdout).toContain("more: cavelon explain web_source_kb_not_in_package");
   });
 
+  it("locates a web source blocked by a knowledge base being cleared", async () => {
+    const dir = await pulled();
+    writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Old", source_type: "website" }]));
+    const message = "A web source is for knowledge base 'Old', which is being deleted, cleared or prepared. An import changes nothing on it: remove the web source, or import again when that is done.";
+    const detail = { code: "import_blocked", message, path: "web_sources[0].knowledge_base_name", hint: "Correct what the message names in the package or the target, and preview again." };
+    server.state.previewBlockers = [message];
+    server.state.previewExtras = { blocker_details: [detail] };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.code).toBe(3);
+    expect(text.stdout).toContain(`import_blocked  package/web_sources.yaml:1 ${detail.path}: ${message}`);
+    expect(text.stdout).toContain(`hint: ${detail.hint}`);
+    const json = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(json.code).toBe(3);
+    expect(json.json()).toMatchObject({ blockers: [message], blocker_details: [{ ...detail, file: "package/web_sources.yaml", line: 1 }] });
+  });
+
+  it.each(["text", "json"])("reports long filing warnings in the preview and confirmed import (%s)", async (format) => {
+    const dir = await pulled();
+    const fix = "In the package: set knowledge_bases[0].accepts_email_attachments to true. (agents[0].tool_assignments[0].config_overrides.knowledge_base_names)";
+    const warning = "Agent 'filer' tool 'save_document': 'Documents into this KB' is off for knowledge base 'Posteingang'; a document generated or uploaded in the run cannot be filed there (only an already-placed document passes, and it keeps its placement). " + fix;
+    const warnings = [warning, ...Array.from({ length: 10 }, (_, i) => `Additional warning ${i + 1}.`)];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = warnings;
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const data = preview.json<{ preview_id: string; warnings: string[] }>();
+    expect(data.warnings).toEqual(warnings);
+    const confirm = ["apply", "--confirm", data.preview_id];
+    if (format === "json") {
+      const result = await cli(sb, [...confirm, "--json"], { cwd: dir });
+      expect(result.code).toBe(0);
+      expect(result.json()).toMatchObject({ result: { warnings } });
+    } else {
+      for (const args of [["apply"], confirm]) {
+        const result = await cli(sb, args, { cwd: dir });
+        expect(result.code).toBe(0);
+        const line = result.stdout.split("\n").find((s) => s.startsWith("  - Agent 'filer'"));
+        expect(line).toContain(fix);
+        expect(line!.length).toBeLessThanOrEqual(304);
+        expect(result.stdout).toContain("  - Additional warning 9.\n  … 1 more (--json)");
+        expect(result.stdout).not.toContain("  - Additional warning 10.");
+      }
+    }
+  });
+
+  it("leaves out the warnings heading when an instance omits warnings", async () => {
+    const dir = await pulled();
+    server.state.previewExtras = { warnings: undefined };
+    server.state.importWarnings = undefined;
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const result = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain("warnings:");
+  });
+
   it("stops at blockers and at local validation errors, before importing", async () => {
     const dir = await pulled();
     server.state.previewBlockers = ["Tool crm needs a connection."];
+    server.state.previewExtras = { warnings: undefined };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.stdout).toContain("  - Tool crm needs a connection.");
+    expect(text.stdout).not.toContain("warnings:");
     const blocked = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(blocked.code).toBe(3);
     expect(blocked.json<{ blockers: string[] }>().blockers).toEqual(["Tool crm needs a connection."]);
+    expect(blocked.json()).not.toHaveProperty("blocker_details");
     expect(readdirSync(path.join(dir, ".cavelon")).includes("previews")).toBe(false);
 
     server.state.previewBlockers = [];
@@ -2100,6 +2163,28 @@ describe("apply", () => {
 });
 
 describe("explain", () => {
+  it.each(["recent", "older"])("looks up the four package and graph codes against a %s catalog", async (version) => {
+    const dir = await initSolution();
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: path.join(dir, "cache") } };
+    const entries = [
+      { code: "web_source_kb_not_in_package", kind: "api", area: "package" },
+      { code: "filing_tool_without_knowledge_base", kind: "rule", rule: "filing_tool_names_a_knowledge_base" },
+      { code: "learning_agent_outside_workflow", kind: "rule", rule: "learning_agent_can_be_taught" },
+      { code: "learning_agent_without_approval", kind: "rule", rule: "learning_agent_can_be_taught" },
+    ];
+    if (version === "older") server.state.catalogWithout = entries.map((entry) => entry.code);
+    for (const entry of entries) {
+      const result = await cli(sb, ["explain", entry.code, "--json"], options);
+      if (version === "older") {
+        expect(result.code).toBe(1);
+        expect(result.json()).toMatchObject({ error: { code: "code_unknown", message: expect.stringContaining(entry.code) } });
+      } else {
+        expect(result.code).toBe(0);
+        expect(result.json()).toMatchObject({ ...entry, message: expect.any(String), hint: expect.any(String) });
+      }
+    }
+  });
+
   it("looks a rule code and an API error code up in the catalog", async () => {
     const dir = await initSolution();
     const rule = await cli(sb, ["explain", "agent_pipeline_fanout_unsupported", "--json"], { cwd: dir });

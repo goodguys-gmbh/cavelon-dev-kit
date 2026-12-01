@@ -38,6 +38,21 @@ export function clip(text: string, max: number): string {
   return `${text.slice(0, max)}… (${text.length - max} more characters)`;
 }
 
+/** Import warnings can end with both the fix and its package path. */
+export function importWarningLines(warnings: string[] | undefined): string | undefined {
+  if (!warnings?.length) return undefined;
+  const maxLength = 300;
+  const headLength = 80;
+  const marker = " … [full text in --json] … ";
+  const tailLength = maxLength - headLength - marker.length;
+  const shown = warnings.slice(0, 10).map((warning) => {
+    const text = warning.length <= maxLength ? warning : warning.slice(0, headLength) + marker + warning.slice(-tailLength);
+    return `\n  - ${text}`;
+  });
+  if (warnings.length > shown.length) shown.push(`\n  … ${warnings.length - shown.length} more (--json)`);
+  return shown.join("");
+}
+
 /** An instance's blocker sentences under one key, each on its own line, at most `max` of them. */
 export function blockerLines(blockers: string[], max = 10): string {
   const shown = blockers.slice(0, max).map((b) => `\n  - ${clip(b, 400)}`);

@@ -8,7 +8,7 @@ import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../error
 import { drivenByAgent } from "../agent-env.js";
 import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_HELP, personApproves, personRoute, shellTokenRequired } from "../confirm-token.js";
 import { actingTarget, targetLine, targetText } from "../acting.js";
-import { clip, keyValues } from "../format.js";
+import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
@@ -828,7 +828,7 @@ export function previewText(p: Preview, context: PreviewContext = {}): string {
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) lines.push(["blockers", blockerLines(details)]);
   else if (p.blockers?.length) lines.push(["blockers", p.blockers.map((b) => `\n  - ${clip(b, 300)}`).join("")]);
-  if (p.warnings?.length) lines.push(["warnings", p.warnings.slice(0, 10).map((w) => `\n  - ${clip(w, 300)}`).join("") + (p.warnings.length > 10 ? `\n  … ${p.warnings.length - 10} more` : "")]);
+  lines.push(["warnings", importWarningLines(p.warnings)]);
   const ignored = [...(p.ignored?.sections ?? []), ...(p.ignored?.fields ?? [])];
   if (ignored.length) lines.push(["ignored", list(ignored)]);
   const skipped = notApplied(p.ignored?.not_applied, context.disk?.package, context.harness, mayActivate(context.access));
@@ -1188,7 +1188,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       ["created", counts(summary?.creates) || undefined],
       ["updated", counts(summary?.updates) || undefined],
       ["deleted", counts(summary?.deletes) || undefined],
-      ["warnings", Array.isArray(result.warnings) && result.warnings.length ? (result.warnings as string[]).map((w) => `\n  - ${clip(w, 300)}`).join("") : undefined],
+      ["warnings", Array.isArray(result.warnings) ? importWarningLines(result.warnings) : undefined],
       ["set secrets", still.secrets.length ? indented(still.secrets) + "\n  (a person runs these; never the agent)" : undefined],
       ["set variables", still.variables.length ? indented(still.variables) : undefined],
     ]);

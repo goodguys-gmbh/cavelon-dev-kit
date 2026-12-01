@@ -439,6 +439,11 @@ grants), and the instance's warnings. The two warnings here are expected:
 - *Config only*: the package carries the knowledge base's settings, never its
   documents. They come in step 7.
 
+The preview and the confirmed import each show up to ten warnings in text.
+Long entries keep their beginning and end, where filing warnings give the fix
+and package path. With `--json`, the preview's `warnings` and the confirmed
+import's `result.warnings` contain the full entries when the instance sends them.
+
 A solution that uses a secret (`{{secret:<name>}}`, declared in
 `package/required_secrets.yaml`) lists it under "needs secrets" with the
 `cavelon secrets set <name>` command that sets it. Only a role allowed to

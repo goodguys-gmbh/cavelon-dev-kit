@@ -388,7 +388,7 @@ export interface FakeState {
   capsPatch: Record<string, unknown>;
   /** API error codes added to the catalog snapshot, as a newer instance publishes them. */
   catalogCodes: Array<{ code: string; area: string; message: string; hint: string | null; docs: string }>;
-  /** API error codes left out of the catalog snapshot, as an older instance lacks them; such an instance answers request_invalid for them. */
+  /** Rule or API error codes an older instance leaves out of its catalog. */
   catalogWithout: string[];
   /** The ceilings the routes enforce, by `change.field`, where they differ from the published `maximum` (an operator changed one since). */
   enforcedCeilings: Record<string, number>;
@@ -477,6 +477,7 @@ export interface FakeState {
   /** Merged into every import preview (impact, target_needs, loop_budgets). */
   previewExtras: Record<string, unknown>;
   previewBlockers: string[];
+  importWarnings: string[] | undefined;
   /**
    * When set, a confirmed import's own check refuses it as
    * 409 package_requirements_changed: with these
@@ -893,6 +894,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     exportFillsDefaults: false,
     previewExtras: {},
     previewBlockers: [],
+    importWarnings: [],
     personas: new Map(),
     harnessesWithoutDefault: false,
     importRequirementsChanged: null,
@@ -1058,9 +1060,13 @@ export async function startFakeServer(): Promise<FakeServer> {
     }
     if (p === "/api/v1/meta/error-catalog") {
       if (!needTenant()) return;
-      const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: unknown[] };
-      const kept = (catalog.api_error_codes as Array<{ code: string }>).filter((e) => !state.catalogWithout.includes(e.code));
-      return send(res, 200, { ...catalog, api_error_codes: [...kept, ...state.catalogCodes] });
+      const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { rule_codes: { code: string }[]; api_error_codes: { code: string }[] };
+      const published = (entry: { code: string }) => !state.catalogWithout.includes(entry.code);
+      return send(res, 200, {
+        ...catalog,
+        rule_codes: catalog.rule_codes.filter(published),
+        api_error_codes: [...catalog.api_error_codes.filter(published), ...state.catalogCodes],
+      });
     }
     if (p === "/api/v1/meta/package-schema" && state.servePackageSchema) {
       const version = url.searchParams.get("version") ?? "v3";
@@ -1766,7 +1772,7 @@ export async function startFakeServer(): Promise<FakeServer> {
               },
             }
           : {};
-      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: ["helper"], warnings: [], ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
+      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: ["helper"], warnings: state.importWarnings, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
     }
 
     if (p === "/api/v1/operations" && state.serveOperations) {

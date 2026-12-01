@@ -19,6 +19,9 @@ CLI, the skills and the plugin.
   named knowledge base and how to address the two Experience workflow warnings.
   The package guide explains how existing skill and voice tool pins migrate (#371).
 
+- `cavelon apply` keeps the beginning and end of long warnings in both
+  preview and confirmation output, including trailing filing fixes and
+  package paths. Use `--json` for every warning in full (#371).
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
