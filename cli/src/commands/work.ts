@@ -25,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readTestBatch, runExperience, runVerdict, type TestResultState, type TestRunState } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, readTestBatch, runExperience, runVerdict, type TestResultState, type TestRunState } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -1540,6 +1540,7 @@ export const trace: CommandSpec = {
   summary: "Summarise the traces of a run, with a command for each span's detail.",
   description:
     "<run> is a trigger run id, a test run id, a conversation id or an operation id (op_…).\n" +
+    "A test run batch operation lists its passes with a trace command for each.\n" +
     "Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full.\n" +
     "With --kind conversation --trace <id> --export <file>: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.",
   readOnly: true,
@@ -1547,6 +1548,7 @@ export const trace: CommandSpec = {
   mcpTool: "trace",
   operationModes: {
     "test results": ["GET /api/v1/test-runs/{run_id}/results"],
+    "test run batch passes": ["GET /api/v1/test-suites/{suite_id}/batches/{batch_id}"],
     "trigger traces": ["GET /api/v1/triggers/runs/{run_id}/traces"],
     "trigger span details": ["GET /api/v1/triggers/runs/{run_id}/traces/{trace_id}"],
     "conversation traces": ["GET /api/v1/conversations/{conversation_id}/traces"],
@@ -1582,6 +1584,16 @@ export const trace: CommandSpec = {
       const op = await getOperation(await ctx.client(), id);
       const ref = op.result_ref;
       if (!ref) throw new CavelonError(ExitCode.failure, { code: "no_result", message: `${id} has no result yet (${op.status}).` });
+      if (ref.type === "test_run_batch") {
+        if (stringOption(input, "trace") || stringOption(input, "span")) throw usageError("Choose a pass from the batch before opening its traces.");
+        const batch = await readLinkedBatch(ctx, ref);
+        const passes = pageOf(batch.runs.map((r, i) => ({ pass: i + 1, run_id: r.id, status: r.status, trace_command: cavelonCommand("trace", r.id) })), limit, cursor);
+        return {
+          data: { kind: "test_run_batch", batch_id: batch.id, planned_passes: batch.repetitions, passes },
+          text: `Batch ${batch.id} (${batch.repetitions} planned passes)\n` +
+            table(passes.items, ["pass", "status", "trace_command"], 60, ["trace_command"]) + moreHint(passes.next_cursor, cavelonCommand("trace", id)),
+        };
+      }
       // A trigger run (what `loop start` starts) has traces of its own; a test run, its results'.
       const triggerRun = ref.type === "agent_run" || Boolean(ref.href?.startsWith("/api/v1/triggers/runs/"));
       if (ref.type !== "test_run" && !triggerRun) {

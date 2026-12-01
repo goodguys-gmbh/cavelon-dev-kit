@@ -812,7 +812,7 @@ Summarise the traces of a run, with a command for each span's detail.
 cavelon trace <run> [options]
 ```
 
-&lt;run&gt; is a trigger run id, a test run id, a conversation id or an operation id (op_…). Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full. With --kind conversation --trace &lt;id&gt; --export &lt;file&gt;: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.
+&lt;run&gt; is a trigger run id, a test run id, a conversation id or an operation id (op_…). A test run batch operation lists its passes with a trace command for each. Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full. With --kind conversation --trace &lt;id&gt; --export &lt;file&gt;: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.
 
 | Argument | Description |
 |---|---|

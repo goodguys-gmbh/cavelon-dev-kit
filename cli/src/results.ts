@@ -1,5 +1,5 @@
 import type { Context } from "./command.js";
-import { CavelonError } from "./errors.js";
+import { CavelonError, ExitCode } from "./errors.js";
 import { clip } from "./format.js";
 import { failedAssertions } from "./trace-view.js";
 import { callStable } from "./invoke.js";
@@ -365,6 +365,14 @@ export function readTestBatch(ctx: Context, suiteId: string, batchId: string): P
   });
 }
 
+export function readLinkedBatch(ctx: Context, ref: NonNullable<Operation["result_ref"]>): Promise<TestRunBatch> {
+  const match = /^\/api\/v1\/test-suites\/([^/]+)\/batches\/([^/]+)$/.exec(ref.href ?? "");
+  if (!match || match[2] !== ref.id) {
+    throw new CavelonError(ExitCode.failure, { code: "invalid_batch_reference", message: `Missing or invalid result link for test run batch ${ref.id}.` });
+  }
+  return readTestBatch(ctx, match[1]!, ref.id);
+}
+
 export interface OperationTestResult {
   run?: TestRunState;
   batch?: TestRunBatch;
@@ -406,11 +414,7 @@ export async function readOperationTestResult(ctx: Context, op: Operation): Prom
   const ref = op.result_ref;
   if (op.status !== "succeeded" || !ref) return undefined;
   if (ref.type === "test_run_batch") {
-    const match = /^\/api\/v1\/test-suites\/([^/]+)\/batches\/([^/]+)$/.exec(ref.href ?? "");
-    if (!match || match[2] !== ref.id) {
-      throw new CavelonError(1, { code: "invalid_batch_reference", message: `Operation ${op.id} did not link to its test run batch ${ref.id}.` });
-    }
-    const batch = await readTestBatch(ctx, match[1]!, ref.id);
+    const batch = await readLinkedBatch(ctx, ref);
     const failures: ResultFailure[] = [];
     for (const pass of batch.runs) {
       const failure = await runFailure(ctx, { ...pass, suite_id: batch.suite_id, suite_name: batch.suite_name });

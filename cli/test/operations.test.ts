@@ -608,6 +608,30 @@ describe("test run", () => {
       }
     });
 
+    it("traces a batch operation to each pass and opens the returned run commands", async () => {
+      server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 2 } }];
+      try {
+        const started = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
+        const operation = started.json<{ operation_ids: string[] }>().operation_ids[0]!;
+        const batch = server.state.batches.at(-1)!;
+        const trace = await cli(sb, ["trace", operation]);
+        expect(trace.code, trace.stdout).toBe(0);
+        for (const [index, id] of batch.runs.entries()) {
+          const page = await cli(sb, ["trace", operation, "--limit", "1", "--cursor", String(index), "--json"]);
+          const command = `cavelon trace ${id}`;
+          expect(page.json()).toMatchObject({
+            kind: "test_run_batch", batch_id: batch.id, planned_passes: 2,
+            passes: { total: 2, next_cursor: index === 0 ? "1" : null, items: [{ pass: index + 1, run_id: id, trace_command: command }] },
+          });
+          expect(trace.stdout).toContain(command);
+          const opened = await cli(sb, [...command.split(" ").slice(1), "--json"]);
+          expect(opened.json()).toMatchObject({ kind: "test", run_id: id });
+        }
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
     it("fails a completed batch when a pass worker failed without case counters", async () => {
       server.state.batchPasses = [{ summary: { passed: 1 } }, { status: "failed", summary: { error: "Worker stopped during setup" } }];
       try {
