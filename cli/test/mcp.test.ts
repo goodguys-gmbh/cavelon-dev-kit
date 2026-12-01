@@ -389,6 +389,18 @@ describe("cavelon mcp", () => {
       affected: [{ exit_code: 1, status: "failed", error: "Worker stopped during setup" }],
     },
     {
+      scenario: "a pass finished degraded while the batch is running",
+      operationStatus: "running" as const,
+      passes: [{ status: "degraded", summary: { errors: 2, pass_rate: null } }],
+      affected: [{ exit_code: 1, status: "degraded", errored_cases: 2, counts: { errors: 2 } }],
+    },
+    {
+      scenario: "a succeeded batch contains a degraded pass without counters",
+      operationStatus: "succeeded" as const,
+      passes: [{ status: "degraded", summary: {} }],
+      affected: [{ exit_code: 1, status: "degraded" }],
+    },
+    {
       scenario: "a pass needs review and a later pass failed",
       operationStatus: "succeeded" as const,
       passes: [{ status: "completed", summary: { pending_review: 1 } }, { status: "completed", summary: { failed: 1 } }],

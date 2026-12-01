@@ -1604,7 +1604,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         runs: batch.runs.map((id) => {
           const run = state.runs.find((r) => r.id === id)!;
           const passStatus = run.status ?? status;
-          const finished = ["completed", "failed", "cancelled"].includes(passStatus);
+          const finished = ["completed", "degraded", "failed", "cancelled"].includes(passStatus);
           return {
             id, status: passStatus, created_at: now(), started_at: passStatus === "pending" ? null : now(),
             completed_at: finished ? now() : null, progress_current: finished ? 2 : 0, progress_total: 2, summary: run.summary,

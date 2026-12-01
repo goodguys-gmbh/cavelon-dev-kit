@@ -326,7 +326,7 @@ export interface FailedCase {
 
 export interface ResultFailure {
   type: "test_run";
-  status?: "failed" | "cancelled";
+  status?: "failed" | "cancelled" | "degraded";
   error?: string;
   id: string;
   suite: string;
@@ -386,7 +386,7 @@ export interface OperationTestResult {
 
 async function runFailure(ctx: Context, run: TestRunState): Promise<ResultFailure | undefined> {
   // Active passes can already carry partial counts. Only a terminal pass has a verdict.
-  const stopped = run.status === "failed" || run.status === "cancelled" ? run.status : undefined;
+  const stopped = run.status === "failed" || run.status === "cancelled" || run.status === "degraded" ? run.status : undefined;
   if (!stopped && run.status !== "completed") return undefined;
   const verdict = runVerdict(run.summary);
   const exitCode = stopped ? ExitCode.failure : verdict.exit_code;
@@ -466,6 +466,7 @@ function failureHeading(failure: ResultFailure): string {
   if (failure.status === "cancelled") return `${head} was cancelled${failure.error ? ": " + failure.error : ""}`;
   if (failure.status === "failed") return `${head} worker failed${failure.error ? ": " + failure.error : ""}`;
   const counts = countsText(failure.counts);
+  if (failure.status === "degraded") return `${head} finished degraded after technical errors${counts ? ": " + counts : ""}`;
   if (!counts) return `${head} finished, but it measured nothing comparable and has no pass rate`;
   return `${head} finished, but ${failure.exit_code === 5 ? "answers wait for a person" : "cases did not pass"}: ${counts}`;
 }
