@@ -45,7 +45,7 @@ import { KIT_ERROR_CODES } from "../kit-codes.js";
 import { confirmationPointer } from "../change-confirmation.js";
 import { pairOrderHint, pairOrderPointer } from "../pair-order.js";
 import { readPackage, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
-import { blockerDetails, blockerLines, changeLines, fieldChanges, locateBlockers, notApplied, notAppliedLines, tenantWideReport } from "../preview-report.js";
+import { blockerDetails, blockerLines, changeLines, locateBlockers, notApplied, notAppliedLines, readChanges, tenantWideReport } from "../preview-report.js";
 import { readPrincipal } from "../principal.js";
 import { hasManagedFields, packageToSend, packageToWrite, type ManagedFields, type SentPackage } from "../managed-fields.js";
 import { liveFields, previewLiveFields, ruleFields, rulesChange, rulesChangeLines, rulesWarning, type RulesChange } from "../engagement.js";
@@ -792,21 +792,21 @@ function sectionsChanging(p: Preview, sections: string[]): string[] | undefined 
   if (changesNothing(p)) return [];
   const s = p.summary ?? {};
   const counted = new Set([s.creates, s.updates, s.deletes].flatMap((map) => Object.entries(map ?? {}).filter(([, n]) => n > 0).map(([kind]) => kind)));
-  const objects = fieldChanges(p.changes).map((c) => c.object);
-  const found = sections.filter((section) => counted.has(section) || objects.some((o) => o === section || o.startsWith(`${section}:`) || o.startsWith(`${section}.`) || o.startsWith(`${section}[`)));
+  const diff = readChanges(p.changes).sections;
+  const found = sections.filter((section) => counted.has(section) || diff.has(section));
   return found.length ? found : undefined;
 }
 
 /**
  * A preview that would change nothing: its summary counts nothing to create,
- * update or delete, and it lists no field change. An instance whose preview
+ * update or delete, and it lists no object or field change. An instance whose preview
  * publishes no summary is taken to change something.
  */
 function changesNothing(p: Preview): boolean {
   if (importWritesQueries(p)) return false;
   const s = p.summary;
   if (!s || typeof s !== "object") return false;
-  return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && fieldChanges(p.changes).length === 0;
+  return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && !readChanges(p.changes).sections.size;
 }
 
 export function previewText(p: Preview, context: PreviewContext = {}): string {
@@ -819,9 +819,9 @@ export function previewText(p: Preview, context: PreviewContext = {}): string {
     const text = counts(map);
     if (text) lines.push([label, text]);
   }
-  if (lines.length === 1) lines.push(["changes", "none"]);
-  const changes = fieldChanges(p.changes);
-  if (changes.length) lines.push(["field changes", changeLines(changes)]);
+  const changes = readChanges(p.changes);
+  if (lines.length === 1) lines.push(["changes", changes.sections.size ? list([...changes.sections]) : "none"]);
+  if (changes.fields.length) lines.push(["field changes", changeLines(changes.fields)]);
   for (const rules of context.rules ?? []) lines.push([rules.pointer.split("/").pop()!.replace(/_/g, " "), rulesChangeLines(rules)]);
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) lines.push(["blockers", blockerLines(details)]);
@@ -860,7 +860,7 @@ function previewReport(p: Preview, context: PreviewContext): Record<string, unkn
   const out: Record<string, unknown> = {};
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) out.blocker_details = details;
-  const changes = fieldChanges(p.changes);
+  const changes = readChanges(p.changes).fields;
   if (changes.length) out.field_changes = changes;
   const skipped = notApplied(p.ignored?.not_applied, context.disk?.package, context.harness, mayActivate(context.access));
   if (skipped.length) out.not_applied = skipped;
@@ -1135,9 +1135,13 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     );
   }
   // Do not interrupt the person for a preview already known to be stale.
-  if (driven && (queries || stored.person_reason !== null)) {
+  // An older kit could record a routine decision without accounting for shared writes.
+  const savedReason = stored.person_reason === null
+    ? importWriteReason(stored.preview as Preview, stored.request.package, stored.request.mode) ?? null
+    : stored.person_reason;
+  if (driven && (queries || savedReason !== null)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
-    const reason = stored.person_reason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
+    const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
     await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
@@ -1320,24 +1324,35 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
     Array.isArray(preview.impact?.active_harnesses));
 }
 
-/**
- * Tenant rows an import writes whose reach an older instance's preview does
- * not follow. A recent instance names `changed_skills` and
- * `changed_guardrails`, and its `active_harnesses` then also follows skills,
- * guardrails, new bindings, published workflow steps and web sources; an
- * older one lists only what agents are assigned, so an empty list there says
- * nothing about these rows. Read from the preview's counts, and for web
- * sources (which it does not count) from the package.
- */
-const UNFOLLOWED_UPDATES = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings"];
-export function unfollowedRows(preview: Preview, pkg: Record<string, unknown>): string[] {
+const SHARED_ROWS = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings", "web_sources"] as const;
+
+/** A recent active-solution report follows skills, guardrails, bindings, workflow steps and web sources. */
+function importWriteReason(preview: Preview, pkg: Record<string, unknown>, mode: string): string | undefined {
   const impact = preview.impact;
-  if (!impact || (Array.isArray(impact.changed_skills) && Array.isArray(impact.changed_guardrails))) return [];
-  const updates = preview.summary?.updates ?? {};
-  const rows = UNFOLLOWED_UPDATES.filter((section) => (updates[section] ?? 0) > 0);
-  if ((preview.summary?.creates?.tool_bindings ?? 0) > 0 && !rows.includes("tool_bindings")) rows.push("tool_bindings");
-  if (Array.isArray(pkg.web_sources) && pkg.web_sources.length) rows.push("web_sources");
-  return rows;
+  const summary = preview.summary;
+  const changes = readChanges(preview.changes);
+  const deletes = changes.deletes || Boolean(counts(summary?.deletes));
+  const deletion = deletes || mode === "replace" ? "deletes" : undefined;
+  if (Array.isArray(impact?.active_harnesses) && Array.isArray(impact.changed_skills) && Array.isArray(impact.changed_guardrails)) return deletion;
+
+  const countMaps = [summary?.creates, summary?.updates, summary?.deletes];
+  const rows = SHARED_ROWS.filter((section) => {
+    if (changes.sections.has(section) || countMaps.some(map => (map?.[section] ?? 0) > 0)) return true;
+    if (section === "web_sources") return Array.isArray(pkg.web_sources) && pkg.web_sources.length > 0;
+    return section !== "tool_bindings" && Boolean(impact?.[`changed_${section}`]?.length);
+  });
+  const hasEvidence = rows.length > 0;
+  // The instance caps its change list. An unrelated listed write cannot fill in a missing count map.
+  if (!hasEvidence && countMaps.some(map => !map)) {
+    rows.push(...SHARED_ROWS.filter(section => Array.isArray(pkg[section]) && pkg[section].length > 0));
+  }
+  if (!rows.length) return deletion;
+  const labels = rows.map((s) => s.replace(/_/g, " "));
+  const named = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  const reason = `${hasEvidence ? "changes" : "may change"} ${named} that other solutions may use, and this instance's preview does not say which active solutions that reaches`;
+  if (deletes) return `deletes rows and ${reason}`;
+  if (mode === "replace") return `may delete rows in replace mode and ${reason}`;
+  return reason;
 }
 
 /**
@@ -1347,12 +1362,11 @@ export function unfollowedRows(preview: Preview, pkg: Record<string, unknown>): 
 function personReason(
   preview: Preview,
   harness: Harness | undefined,
-  mode: string,
   env: string | undefined,
   shared: string[] = [],
   sharedReaches: string[] = [],
   live: string[] = [],
-  unfollowed: string[] = [],
+  writeReason?: string,
 ): string | undefined {
   if (shared.length) {
     const reaching = sharedReaches.length ? `, reaching the active solution${sharedReaches.length === 1 ? "" : "s"} ${list(sharedReaches, 5)}` : "";
@@ -1364,12 +1378,7 @@ function personReason(
   // A graph draft keeps live traffic on the published version; these persona fields do not wait for a publication.
   if (live.length && harness?.status === "active") return `changes ${list(live, 5)}, which visitors of the active solution ${harness.slug} see at once, without a publication`;
   if (preview.impact?.active_harnesses?.length) return "reaches an active solution";
-  if (unfollowed.length) {
-    const rows = unfollowed.map((s) => s.replace(/_/g, " "));
-    const named = rows.length > 1 ? `${rows.slice(0, -1).join(", ")} and ${rows.at(-1)}` : rows[0];
-    return `changes ${named} that other solutions may use, and this instance's preview does not say which active solutions that reaches`;
-  }
-  if (counts(preview.summary?.deletes) || mode === "replace") return "deletes";
+  if (writeReason) return writeReason;
   if (env === "prod") return "goes to env/prod";
   if (importWritesQueries(preview)) return QUERY_IMPORT_REASON;
   return undefined;
@@ -1613,7 +1622,7 @@ export const apply: CommandSpec = {
     if (!preview.preview_id) {
       ctx.warn("This instance's preview returns no preview id, so `apply --confirm` cannot import exactly it; update the instance.");
     }
-    const reason = personReason(preview, harness, mode, envFile?.name, sharedImported, reaches, livePointers, unfollowedRows(preview, sent.package));
+    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode));
     if (preview.preview_id) {
       const stored: StoredPreview = {
         preview_id: preview.preview_id,

@@ -102,40 +102,40 @@ function objectOf(entry: Record<string, unknown>): string {
   return [kind, id].filter(Boolean).join(":") || "?";
 }
 
-/**
- * The per-field diff in one list. Takes a list of `{object, field, old, new}`
- * (or `before`/`after`), a list of objects each with their `fields`, or a map
- * of object to fields.
- */
-export function fieldChanges(raw: unknown): FieldChange[] {
-  const out: FieldChange[] = [];
-  const fromFields = (object: string, fields: unknown) => {
-    if (Array.isArray(fields)) {
-      for (const f of fields.filter(isObject)) {
-        const c = change(object, text(f.field) ?? text(f.path) ?? text(f.name) ?? "?", f);
-        if (c) out.push(c);
-      }
-    } else if (isObject(fields)) {
-      for (const [field, value] of Object.entries(fields)) {
-        const c = change(object, field, value);
-        if (c) out.push(c);
-      }
+/** A listed object action counts as a write even when the instance withholds every field value. */
+export function readChanges(raw: unknown) {
+  const fields: FieldChange[] = [];
+  const sections = new Set<string>();
+  let deletes = false;
+
+  const addField = (object: string, field: string | null, rawValue: unknown) => {
+    const pair = change(object, field ?? "?", rawValue);
+    if (pair) fields.push(pair);
+    // Older reports identify the section in the object name, before its slug, field or array index.
+    if (pair || field) sections.add(object.split(/[:.[]/, 1)[0]!);
+  };
+  const fromFields = (object: string, nested: unknown) => {
+    if (Array.isArray(nested)) {
+      for (const f of nested.filter(isObject)) addField(object, text(f.field) ?? text(f.path) ?? text(f.name), f);
+    } else if (isObject(nested)) {
+      for (const [field, value] of Object.entries(nested)) addField(object, field, value);
     }
   };
   if (Array.isArray(raw)) {
     for (const entry of raw.filter(isObject)) {
       const object = objectOf(entry);
+      if (entry.action === "create" || entry.action === "update" || entry.action === "delete") {
+        sections.add(text(entry.section) ?? object.split(/[:.[]/, 1)[0]!);
+        if (entry.action === "delete") deletes = true;
+      }
       const nested = first(entry, ["fields", "changes", "diff"]);
       if (nested !== undefined) fromFields(object, nested);
-      else {
-        const c = change(object, text(entry.field) ?? text(entry.path) ?? "?", entry);
-        if (c) out.push(c);
-      }
+      else addField(object, text(entry.field) ?? text(entry.path), entry);
     }
   } else if (isObject(raw)) {
-    for (const [object, fields] of Object.entries(raw)) fromFields(object, fields);
+    for (const [object, nested] of Object.entries(raw)) fromFields(object, nested);
   }
-  return out;
+  return { sections, deletes, fields };
 }
 
 function commonPrefix(a: string, b: string): number {

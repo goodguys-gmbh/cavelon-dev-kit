@@ -355,7 +355,7 @@ your requested work; critical previews are presented in the approval step.
 | `harness rollback` | `harness_rollback` | restores an earlier pinned published graph as a new version | preview and fresh person approval, exact version/revision/waiting-run checks; pending draft is retained in a pinned recovery snapshot before being cleared |
 | `harness default` | `harness_default` | which solution the tenant's chat and widget answer with | preview, always, and your yes |
 | `harness new`, `harness clone` | `harness_new`, `harness_clone` | a new draft solution | at once (a draft answers no live traffic) |
-| `apply` | `apply` | imports the package into a solution | preview; confirmed with the preview's id, and your yes when the preview changes tenant-wide sections, reaches an active solution, deletes, goes to `env/prod` or writes saved database queries; eligible routine imports combine the steps under YOLO |
+| `apply` | `apply` | imports the package into a solution | confirm the preview id. Your approval is required when the import changes tenant-wide sections, reaches an active solution, may change shared rows whose active reach is unknown, deletes rows, goes to `env/prod` or writes saved database queries. YOLO combines the steps for eligible routine imports. |
 | `kb upload` | `kb_upload` | adds documents to a knowledge base | at once; with `--replace` on an instance that cannot replace a document itself, a preview of what it would deactivate |
 | `test run` | `test_run` | runs test suites, which spends budget | at once |
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |

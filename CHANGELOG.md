@@ -17,6 +17,12 @@ CLI, the skills and the plugin.
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
 
+### Fixed
+
+- When an import preview cannot say which active solutions a shared write
+  reaches, `cavelon apply` asks a person before confirming it, including in
+  YOLO mode. This also covers open previews saved by an older kit (#371).
+
 ## [0.2.20] - 2026-11-26
 
 ### Added

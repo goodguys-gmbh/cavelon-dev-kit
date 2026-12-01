@@ -152,14 +152,18 @@ it("YOLO MCP applies a draft automatically, but live changes ask exactly once", 
   } finally { await client.close(); }
 });
 
-it("YOLO never turns a declined critical dialog into approval", async () => {
+it.each(["an active solution", "a shared update without impact"])("YOLO honours a declined confirmation for %s", async kind => {
   const { client, call } = await mcp(true, "declines");
   try {
-    support().status = "active";
+    if (kind === "an active solution") support().status = "active";
+    else server.state.previewExtras = { impact: undefined, summary: { updates: { knowledge_bases: 1 } } };
     const preview = await call("apply");
-    expect((await call("apply", { confirm: preview.preview_id })).error.code).toBe("confirm_declined");
+    expect(preview.preview_id).toEqual(expect.any(String));
+    expect(imports()).toHaveLength(0);
+    expect(await call("apply", { confirm: preview.preview_id })).toMatchObject({ error: { code: "confirm_declined" } });
     expect(client.asked).toHaveLength(1);
     expect(imports()).toHaveLength(0);
+    expect(preview).toMatchObject({ show_to_person: true, needs_person: "client" });
   } finally { await client.close(); }
 });
 
@@ -172,6 +176,19 @@ it("rejects stale critical previews before bothering the person", async () => {
     writeFileSync(file, readFileSync(file, "utf8").replace("temperature: 0.5", "temperature: 0.7"));
     expect((await call("apply", { confirm: preview.preview_id })).error.code).toBe("preview_files_changed");
     expect(client.asked).toEqual([]);
+    expect(imports()).toHaveLength(0);
+  } finally { await client.close(); }
+});
+
+it("names the deletion and the unknown reach together in the approval dialog", async () => {
+  const { client, call } = await mcp(true, "declines");
+  try {
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 }, deletes: { agents: 1 } } };
+    const preview = await call("apply", { mode: "replace" });
+    expect(await call("apply", { confirm: preview.preview_id })).toMatchObject({ error: { code: "confirm_declined" } });
+    expect(client.asked).toHaveLength(1);
+    expect(client.asked[0]).toMatch(/delet/i);
+    expect(client.asked[0]).toContain("skills that other solutions may use");
     expect(imports()).toHaveLength(0);
   } finally { await client.close(); }
 });
