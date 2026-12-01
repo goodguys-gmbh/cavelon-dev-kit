@@ -522,6 +522,26 @@ describe("test run", () => {
     expect(data.runs[0]!.summary.passed).toBe(2);
   });
 
+  it("waits on the run operation without reading a batch on an instance older than batches", async () => {
+    const state = server.state;
+    const offset = state.requests.length;
+    state.runBatchContract = false;
+    state.runSummary = { failed: 1 };
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      expect(result.code).toBe(1);
+      const id = state.runs.at(-1)!.id;
+      expect(result.json()).toMatchObject({ runs: [{ run_id: id }], operations: [{ id: `op_test_run_${id.replaceAll("-", "")}` }], failed_cases: 1 });
+      expect(state.requests.slice(offset).some((r) => r.path.includes("/batches/"))).toBe(false);
+      const run = await cli(sb, ["api", "get_run_api_v1_test_runs__run_id__get", "-p", `run_id=${id}`, "--json"]);
+      expect(run.code, run.stdout).toBe(0);
+      expect(run.stdout).not.toMatch(/"batch_(?:operation_)?id"/);
+    } finally {
+      state.runBatchContract = true;
+      state.runSummary = { passed: 2, failed: 0, pass_rate: 1 };
+    }
+  });
+
   it("exits 1 when a case failed, though the run itself finished", async () => {
     server.state.runSummary = { passed: 1, failed: 1, pass_rate: 0.5 };
     try {

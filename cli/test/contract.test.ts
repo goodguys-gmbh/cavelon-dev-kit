@@ -653,6 +653,18 @@ describe("the fake server answers in the published shapes", () => {
     const runId = (run.data as { id: string }).id;
     check("GET", "/api/v1/test-runs/{run_id}", 200, (await call("GET", `/api/v1/test-runs/${runId}`)).data);
     check("GET", "/api/v1/test-runs/{run_id}/results", 200, (await call("GET", `/api/v1/test-runs/${runId}/results`)).data);
+    expect(run.data).toMatchObject({ batch_id: null, batch_operation_id: null });
+    server.state.batchPasses = [{ passed: 1 }, { failed: 1 }];
+    try {
+      const suitePath = "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa";
+      const first = await call("POST", `${suitePath}/runs`, { profile: "repeat" });
+      check("POST", "/api/v1/test-suites/{suite_id}/runs", 201, first.data);
+      const batch = await call("GET", `${suitePath}/batches/${(first.data as { batch_id: string }).batch_id}`);
+      check("GET", "/api/v1/test-suites/{suite_id}/batches/{batch_id}", 200, batch.data);
+      expect(batch.data).toMatchObject({ profile: "repeat", repetitions: 2, runs: [{ summary: { passed: 1 } }, { summary: { failed: 1 } }] });
+    } finally {
+      server.state.batchPasses = null;
+    }
     // A failed trigger case: what the instance records for it, in the published fields.
     server.state.runResults = [
       { name: "Loop", status: "fail", error_message: "Assertion failed: x", llm_judge_reasoning: "x", judge_breakdown: { evaluation_kind: "deterministic" }, agent_run_id: randomUUID() },
