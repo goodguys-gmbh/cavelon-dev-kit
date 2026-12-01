@@ -9,6 +9,7 @@ import { solutionPaths } from "../dist/file-boundary.js";
 import { privateDirs } from "../dist/paths.js";
 import { findProject, readEnvFile } from "../dist/project.js";
 import { isUuid } from "../dist/session.js";
+import { KIT_VERSION } from "../dist/version.js";
 
 const kitRoot = fileURLToPath(new URL("../../", import.meta.url));
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -63,10 +64,10 @@ async function checkWorkspace(record, cwd, env) {
     if (error.code === "ENOENT") return;
     throw error;
   }
-  for (const entry of entries.filter(name => name.endsWith(".yaml"))) {
+  await Promise.all(entries.filter(name => name.endsWith(".yaml")).map(async entry => {
     const file = await readEnvFile({ root }, entry.slice(0, -5), excluded);
     checkTargets(file.raw, record, "env/*.yaml");
-  }
+  }));
 }
 
 function authenticated(identity, record) {
@@ -80,7 +81,7 @@ function authenticated(identity, record) {
 
 // Only allowlisted fields cross the subprocess boundary into the issue receipt.
 export async function liveCheck({ record, pin, args, cwd, env, invoke, ready }) {
-  const receipt = { utc: new Date().toISOString(), target: "Kit shared Test", exit_codes: {} };
+  const receipt = { utc: new Date().toISOString(), target: "Kit shared Test", kit_version: KIT_VERSION, exit_codes: {} };
   try {
     const suite = checkRecord(record, pin, args);
     await checkWorkspace(record, cwd, env);
@@ -95,7 +96,7 @@ export async function liveCheck({ record, pin, args, cwd, env, invoke, ready }) 
     requireCheck(capabilities.code === 0 && capabilities.data?.instance?.version === record.release &&
       capabilities.data?.features?.operations_api_enabled === true, "Cannot verify the deployed release and operations API.");
     // test run accepts a name as a fallback. Verify the immutable ID belongs to this harness before starting.
-    const listing = invoke(["api", "list_suites", "-p", "harness_id=" + record.harnessId, ...target], 30_000);
+    const listing = invoke(["api", "list_suites", "-p", "harness_id=" + record.harnessId, "--limit", "0", ...target], 30_000);
     receipt.exit_codes.list_suites = listing.code;
     requireCheck(listing.code === 0 && Array.isArray(listing.data) &&
       listing.data.some(s => s?.id === suite.id && s.harness_id === record.harnessId && !s.archived_at),
@@ -113,6 +114,13 @@ export async function liveCheck({ record, pin, args, cwd, env, invoke, ready }) 
     if (uuid(result?.run_id)) receipt.run_id = result.run_id;
     receipt.passed = count(result?.summary?.passed);
     receipt.failed = count(run.data?.failed_cases);
+    const stamp = result?.experience;
+    if (stamp) {
+      receipt.insights = {
+        held: count(stamp.insights), waiting: count(stamp.waiting), stages: count(stamp.handed?.stages),
+        handed: count(stamp.handed?.insights), handed_waiting: count(stamp.handed?.waiting),
+      };
+    }
     requireCheck(run.code === 0 && run.data?.settled === true && run.data.runs?.length === 1 &&
       run.data.operations?.length === 1 && op?.status === "succeeded" && receipt.operation_id &&
       result?.status === "completed" && receipt.run_id && receipt.passed > 0 && receipt.failed === 0,
@@ -165,8 +173,10 @@ async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  main().catch(() => {
+  try {
+    await main();
+  } catch {
     process.stderr.write("Unable to read .live-check.json, run the check or clean its temporary cache.\n");
     process.exitCode = 1;
-  });
+  }
 }

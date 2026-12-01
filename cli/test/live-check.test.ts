@@ -19,7 +19,7 @@ const runId = randomUUID();
 const operation = { id: "op_test_run_" + runId.replaceAll("-", ""), status: "succeeded", raw: "private details" };
 const passed = {
   settled: true, failed_cases: 0, operations: [operation],
-  runs: [{ run_id: runId, status: "completed", summary: { passed: 2 } }],
+  runs: [{ run_id: runId, status: "completed", summary: { passed: 2 }, experience: { insights: 0, agents: ["private details"] } }],
 };
 let cwd: string;
 beforeEach(async () => { cwd = await mkdtemp(path.join(tmpdir(), "kit-check-test-")); });
@@ -108,14 +108,14 @@ describe("contributor live-check runner (stub CLI only)", () => {
     const { options, invoke } = fixture();
     const receipt = await liveCheck(options);
     expect(receipt).toMatchObject({ result: "passed", release: record.release, suite: "smoke", run_id: runId,
-      operation_id: operation.id, passed: 2, failed: 0, exit_codes: { whoami: 0, test_run: 0 } });
+      operation_id: operation.id, passed: 2, failed: 0, insights: { held: 0, handed: null }, exit_codes: { whoami: 0, test_run: 0 } });
     expect(JSON.stringify(receipt)).not.toContain("private details");
     expect(JSON.stringify(receipt)).not.toContain(record.tenantId);
     const target = ["--instance", record.origin, "--tenant", record.tenantId, "--json"];
     expect(invoke.mock.calls).toEqual([
       [["whoami", ...target], 30_000],
       [["api", "read_capabilities", ...target], 30_000],
-      [["api", "list_suites", "-p", "harness_id=" + record.harnessId, ...target], 30_000],
+      [["api", "list_suites", "-p", "harness_id=" + record.harnessId, "--limit", "0", ...target], 30_000],
       [["test", "run", "--harness", record.harnessId, "--suite", record.suites.smoke.id, "--experience", "off",
         "--idempotency-key", expect.any(String), "--wait", "--timeout", "5m", ...target], 330_000],
     ]);
