@@ -7,6 +7,8 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+## [0.2.22] - 2026-12-01
+
 ### Changed
 
 - When `trace` finds a trigger run without traces, or a loop command reports
@@ -20,8 +22,8 @@ CLI, the skills and the plugin.
 - `cavelon test run --wait` waits for every pass of a repeated run profile.
   Standalone `wait` and MCP `operation_status` report the same failed passes
   and cases. A failed pass exits 1 even while later passes run, and its batch
-  stays in the resume command. Manual review exits 5. JSON keeps
-  the suite name and adds `pass` and `planned_passes` to each batch row.
+  stays in the resume command. Manual review exits 5 when no pass has failed.
+  JSON keeps the suite name and adds `pass` and `planned_passes` to each batch row.
   `cavelon trace <batch-operation-id>` lists the trace command for each pass.
   Thanks to @sniippii for the batch support and two-pass regression test (#362).
 
