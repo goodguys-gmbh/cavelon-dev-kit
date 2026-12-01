@@ -16,7 +16,7 @@ CLI, the skills and the plugin.
 
 ### Added
 
-- `validate` warns at a filing assignment or workflow step when it names a
+- `validate` warns at a Save Document step when it names a
   knowledge base whose package settings disable promotion of documents
   generated or uploaded in the run (#371).
 

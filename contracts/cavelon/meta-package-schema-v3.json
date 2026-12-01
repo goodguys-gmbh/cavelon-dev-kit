@@ -10469,7 +10469,6 @@
     "manifest"
   ],
   "type": "object",
-  "x-format-level": 4,
   "x-package-version": "v3",
   "x-current-package-version": "v3",
   "x-accepted-package-versions": [

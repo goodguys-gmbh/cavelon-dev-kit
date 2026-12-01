@@ -1280,9 +1280,6 @@ describe("validate", () => {
     const agent = { slug: "filer", name: "Filer", llm_model: "gpt-4.1", llm_provider: "openai", parallel_tool_calls: false };
     const write = (dir: string, section: string, value: unknown) =>
       writeFileSync(path.join(dir, "package", section + ".yaml"), stringify(value, { aliasDuplicateObjects: false }));
-    const agentPin = "agents[0].tool_assignments[0].config_overrides.knowledge_base_names";
-    const skillPin = "skills[0].tool_assignments[0].config_overrides.knowledge_base_names[0]";
-    const callPin = "registry_entities.orchestration_nodes[0].config.config_overrides.knowledge_base_names[0]";
     const savePin = "registry_entities.orchestration_nodes[1].config.kb_name";
 
     it("locates each named closed base once per filing site and explains how to fix it", async () => {
@@ -1292,26 +1289,20 @@ describe("validate", () => {
         { name: "Inbox", accepts_email_attachments: false }, { name: "Open", accepts_email_attachments: true, filing_access: "kb_readers" },
         { name: "Unknown" }, { name: "Archive", accepts_email_attachments: false },
       ]);
-      write(dir, "agents", [{ ...agent, tool_assignments: [
-        pins("save_document", "Open", "Inbox", "Unknown", "External", "Archive", "Inbox"),
-        pins("search_documents", "Inbox"), { ...pins("save_document", "Inbox"), is_active: false },
-      ] }]);
-      write(dir, "skills", [
-        { slug: "office", name: "Office", tool_assignments: [pins("save_document", "Archive")] },
-        { slug: "template", name: "Template", scope: "platform_template", tool_assignments: [pins("save_document", "Inbox")] },
-      ]);
       write(dir, "registry_entities", { orchestration_nodes: [
-        node("tool_call", "call", pins("save_document", "Inbox")),
-        node("document_save", "file", { kb_name: "Archive", kb_id: "af024e5c-19db-464a-9243-2bca6366d6ee" }),
+        node("document_save", "inbox", { kb_name: "Inbox" }),
+        node("document_save", "archive", { kb_name: "Archive", kb_id: "af024e5c-19db-464a-9243-2bca6366d6ee" }),
+        node("document_save", "open", { kb_name: "Open" }),
+        node("document_save", "unknown", { kb_name: "Unknown" }),
+        node("document_save", "external", { kb_name: "External" }),
         node("document_save", "metadata", { fields: "$.previous_output.fields" }),
         node("document_save", "existing", { kb_id: "af024e5c-19db-464a-9243-2bca6366d6ee" }),
-        node("tool_call", "search", pins("search_documents", "Inbox")),
       ] });
       const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
       expect(result.code, result.stdout).toBe(0);
       const findings = result.json<{ findings: { code: string; severity: string; path: string; file: string; line: number; message: string }[] }>().findings.filter((f) => f.code === code);
-      expect(findings.map((f) => f.path)).toEqual([`${agentPin}[1]`, `${agentPin}[4]`, skillPin, callPin, savePin]);
-      ["Inbox", "Archive", "Archive", "Inbox", "Archive"].forEach((name, i) => {
+      expect(findings.map((f) => f.path)).toEqual(["registry_entities.orchestration_nodes[0].config.kb_name", savePin]);
+      ["Inbox", "Archive"].forEach((name, i) => {
         const finding = findings[i]!;
         expect(finding.severity).toBe("warning");
         expect(finding.message).toContain(`"${name}"`);
@@ -1334,6 +1325,31 @@ describe("validate", () => {
       return result.json<{ findings: { code: string; path: string }[] }>().findings.filter((f) => f.code === findingCode).map((f) => f.path);
     }
 
+    it("preserves U+FEFF in filing references during strict validation", async () => {
+      const dir = await filingFixture();
+      const openName = "\uFEFFInbox";
+      write(dir, "knowledge_bases", [
+        { name: "Inbox", accepts_email_attachments: false },
+        { name: openName, accepts_email_attachments: true, filing_access: "kb_readers" },
+      ]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: openName })] });
+      write(dir, "skills", [{ slug: "faq", name: "FAQ", tool_assignments: [pins("search_documents", "Inbox", openName)] }]);
+      const result = await cli(sb, ["validate", "--offline", "--strict", "--json"], { cwd: dir });
+      expect(result.code, result.stdout).toBe(0);
+      write(dir, "knowledge_bases", [{ name: openName, accepts_email_attachments: false }]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: "\u001c" + openName + "\u0085" })] });
+      expect(await findingPaths(dir)).toEqual(["registry_entities.orchestration_nodes[0].config.kb_name"]);
+    });
+
+    it("leaves a destination-only save_document tool with unknown identity to preview", async () => {
+      const dir = await filingFixture();
+      rmSync(path.join(dir, "package", "tools.yaml"));
+      write(dir, "agents", [{ ...agent, tool_assignments: [pins("save_document", "Inbox"), { tool_slug: "search_documents" }] }]);
+      write(dir, "skills", [{ slug: "office", name: "Office", tool_assignments: [pins("save_document", "Inbox")] }]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("tool_call", "file", pins("save_document", "Inbox"))] });
+      expect(await findingPaths(dir)).toEqual([]);
+    });
+
     it("leaves a Tool Call with an explicit destination tool ID to preview", async () => {
       const dir = await filingFixture();
       write(dir, "registry_entities", { orchestration_nodes: [node("tool_call", "by-id", {
@@ -1342,7 +1358,7 @@ describe("validate", () => {
       expect(await findingPaths(dir)).toEqual([]);
     });
 
-    it("uses the canonical platform slug and ignores proposed builtin identities", async () => {
+    it("leaves proposed platform identities and tenant-local collisions to preview", async () => {
       const dir = await filingFixture();
       const tool = (slug: string, builtin_key: string, scope: string) => ({ slug, name: slug, scope, tool_type: "builtin", builtin_key });
       write(dir, "tools", [
@@ -1350,7 +1366,7 @@ describe("validate", () => {
         tool("file_upload", "save_document", "tenant_local"),
       ]);
       write(dir, "agents", [{ ...agent, tool_assignments: ["search_documents", "save_document", "file_upload"].map((slug) => pins(slug, "Inbox")) }]);
-      expect(await findingPaths(dir)).toEqual(["agents[0].tool_assignments[1].config_overrides.knowledge_base_names[0]"]);
+      expect(await findingPaths(dir)).toEqual([]);
       write(dir, "tools", [{ name: "Existing local tool", slug: "save_document", scope: "tenant_local", tool_type: "webhook" }]);
       expect(await findingPaths(dir)).toEqual([]);
     });
@@ -1383,52 +1399,24 @@ describe("validate", () => {
       expect(await findingPaths(dir)).toEqual([]);
     });
 
-    it("trims a Tool Call slug when it selects the tool", async () => {
-      const dir = await filingFixture();
-      write(dir, "registry_entities", { orchestration_nodes: [node("tool_call", "file", pins(" save_document ", "Inbox"))] });
-      expect(await findingPaths(dir)).toEqual([callPin]);
-    });
-
-    it("matches unquoted numeric pins by their import spelling", async () => {
-      const dir = await filingFixture();
-      write(dir, "knowledge_bases", ["2026", "0.00001", "1e-05", "-0.25"].map((name) => ({ name, accepts_email_attachments: false })));
-      write(dir, "agents", [{ ...agent, tool_assignments: [{ tool_slug: "save_document", config_overrides: { knowledge_base_names: [2026, 0.00001, -0.25] } }] }]);
-      const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
-      expect(result.code, result.stdout).toBe(0);
-      const findings = result.json<{ findings: { code: string; message: string; path: string }[] }>().findings.filter((f) => f.code === code);
-      expect(findings.map((f) => f.path)).toEqual([`${agentPin}[0]`, `${agentPin}[1]`, `${agentPin}[2]`]);
-      expect(findings[1]!.message).toContain('"1e-05"');
-    });
-
-    type FilingSchema = { "x-format-level"?: number; $defs: Record<string, { properties: Record<string, unknown> }> };
     it.each([
-      { schemaCase: "level 1", paths: [`${agentPin}[0]`, callPin, savePin], edit: (s: FilingSchema) => { s["x-format-level"] = 1; } },
-      { schemaCase: "before levels", paths: [`${agentPin}[0]`], edit: (s: FilingSchema) => {
-        delete s["x-format-level"];
-        delete s.$defs.NodeConfig_document_save!.properties.kb_name;
-      } },
-      { schemaCase: "without the filing switch", paths: [], edit: (s: FilingSchema) => { delete s.$defs.PackageKnowledgeBase!.properties.accepts_email_attachments; } },
-      { schemaCase: "without assignment overrides", paths: [savePin], edit: (s: FilingSchema) => {
-        delete s.$defs.PackageAgentToolAssignment!.properties.config_overrides;
-        delete s.$defs.PackageSkillToolAssignment!.properties.config_overrides;
-        delete s.$defs.NodeConfig_tool_call!.properties.config_overrides;
-      } },
-    ])("respects the older schema $schemaCase", async ({ edit, paths }) => {
+      ["PackageKnowledgeBase", "accepts_email_attachments"],
+      ["NodeConfig_document_save", "kb_name"],
+    ])("stays silent when the older schema omits %s.%s", async (definition, field) => {
       const own = sandbox();
-      server.state.packageSchemaEdit = (schema) => edit(schema as unknown as FilingSchema);
+      server.state.packageSchemaEdit = (schema) => {
+        const { $defs } = schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> };
+        delete $defs[definition]!.properties[field];
+      };
       try {
         await login(own, server.url, token);
         const dir = folder();
         expect((await cli(own, ["init", "--instance", server.url, "--tenant", tenant, "--harness", "support"], { cwd: dir })).code).toBe(0);
         write(dir, "knowledge_bases", [{ name: "Inbox", accepts_email_attachments: false }]);
-        write(dir, "agents", [{ ...agent, tool_assignments: [pins("save_document", "Inbox")] }]);
-        write(dir, "skills", [{ slug: "office", name: "Office", tool_assignments: [pins("save_document", "Inbox")] }]);
-        write(dir, "registry_entities", { orchestration_nodes: [
-          node("tool_call", "call", pins("save_document", "Inbox")), node("document_save", "file", { kb_name: "Inbox" }),
-        ] });
+        write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: "Inbox" })] });
         const result = await cli(own, ["validate", "--json"], { cwd: dir });
         const findings = result.json<{ findings: { code: string; path: string }[] }>().findings;
-        expect(findings.filter((f) => f.code === code).map((f) => f.path)).toEqual(paths);
+        expect(findings.filter((f) => f.code === code)).toEqual([]);
       } finally {
         server.state.packageSchemaEdit = null;
         own.cleanup();

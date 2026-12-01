@@ -180,7 +180,7 @@ export const KIT_CODES: CatalogEntry[] = [
   {
     code: KB_FILING_TARGET_CLOSED,
     area: "package",
-    message: "A filing assignment or step names a knowledge base whose package settings disable promotion of documents generated or uploaded in the run.",
+    message: "A Save Document step names a knowledge base whose package settings disable promotion of documents generated or uploaded in the run.",
     hint: "Check the effective settings in the apply preview. If run uploads should go to this base, enable accepts_email_attachments and configure its readers, or choose another filing target.",
     docs: KB_FILING_DOCS,
   },
@@ -825,24 +825,19 @@ function eachRow(value: unknown, visit: (row: Record<string, unknown>, index: nu
   });
 }
 
-/** Assignment and Tool Call overrides are open objects on the published schema. */
-function supportsFilingPins(schema: PackageSchema, fields: Record<string, unknown> | undefined): boolean {
-  if (!fields?.tool_slug) return false;
-  return branches(schema, fields.config_overrides).some((b) =>
-    b.type === "object" && (b.additionalProperties !== false || asObject(b.properties)?.knowledge_base_names !== undefined));
-}
-
-function filingPinName(value: unknown): string | undefined {
-  if (typeof value === "string") return value.trim();
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  // Import stringifies JSON numbers in Python, which writes small fractions as 1e-05.
-  if (value !== 0 && Math.abs(value) < 0.0001) return value.toExponential().replace(/e-(\d)$/, "e-0$1");
-  return String(value);
+/** Python str.strip() includes the ASCII separators U+001C–001F and preserves U+FEFF. */
+function stripFilingReference(value: string): string {
+  const isSpace = (c: string) => /\p{White_Space}/u.test(c) || (c >= "\u001c" && c <= "\u001f");
+  let start = 0;
+  let end = value.length;
+  while (start < end && isSpace(value[start]!)) start++;
+  while (end > start && isSpace(value[end - 1]!)) end--;
+  return value.slice(start, end);
 }
 
 function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema, managed: ManagedFields | undefined): Finding[] {
   const kbFields = entryProperties(schema, "knowledge_bases");
-  if (!kbFields?.name || !kbFields.accepts_email_attachments) return [];
+  if (!kbFields?.name || !kbFields.accepts_email_attachments || !nodeConfigFields(schema, "document_save")?.kb_name) return [];
   const closed = new Map<string, number>();
   const declared = new Set<string>();
   eachRow(disk.package.knowledge_bases, (kb, index) => {
@@ -854,63 +849,25 @@ function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema, ma
   });
   if (!closed.size) return [];
 
-  // Platform rows bind by slug on the destination. A tenant-local row can shadow the canonical tool.
-  const filingSlug = "save_document";
-  const ambiguousTool = disk.unreadable?.includes("tools") || asList(disk.package.tools).some((tool) => tool.slug === filingSlug && tool.scope === "tenant_local");
-
-  const findings: Finding[] = [];
-  function warn(name: string, pointer: string): void {
-    const index = closed.get(name);
-    if (index === undefined) return;
-    findings.push({
-      code: KB_FILING_TARGET_CLOSED, severity: "warning", ...locate(disk, pointer),
-      message: `This filing target names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false. If these settings are applied, a document generated or uploaded in the run cannot be promoted into this base.`,
-    });
-  }
-  function checkPins(config: Record<string, unknown>, slug: unknown, pointer: string): void {
-    if (ambiguousTool || slug !== filingSlug) return;
-    const names = asObject(config.config_overrides)?.knowledge_base_names;
-    if (!Array.isArray(names)) return;
-    const seen = new Set<string>();
-    names.forEach((raw: unknown, index) => {
-      const name = filingPinName(raw);
-      if (!name || seen.has(name)) return;
-      seen.add(name);
-      warn(name, `${pointer}/config_overrides/knowledge_base_names/${index}`);
-    });
-  }
-  const level = schema["x-format-level"];
-  for (const section of ["agents", "skills"]) {
-    // Older skill overrides accept arbitrary keys but the import ignores names below level 2.
-    if (section === "skills" && !(typeof level === "number" && level >= 2)) continue;
-    const assignment = listItems(schema, entryProperties(schema, section)?.tool_assignments);
-    const fields = asObject(schemaNode(schema, assignment)?.properties);
-    if (!supportsFilingPins(schema, fields)) continue;
-    eachRow(disk.package[section], (owner, i) => {
-      if (!active(owner) || (section === "skills" && owner.scope !== undefined && owner.scope !== "tenant_local")) return;
-      eachRow(owner.tool_assignments, (tool, j) => {
-        if (active(tool)) checkPins(tool, tool.tool_slug, `/${section}/${i}/tool_assignments/${j}`);
-      });
-    });
-  }
-
   const nodeList = "/registry_entities/orchestration_nodes";
-  if (managed?.unmanaged.includes(nodeList)) return findings;
+  if (managed?.unmanaged.includes(nodeList)) return [];
   const kinds = managed?.kinds[nodeList];
   const selection = kinds && managedKindSelection(kindedList(schema, nodeList), kinds);
-  if (kinds && !selection) return findings;
-  const callPins = typeof level === "number" && level >= 1 && supportsFilingPins(schema, nodeConfigFields(schema, "tool_call"));
-  const save = nodeConfigFields(schema, "document_save");
+  if (kinds && !selection) return [];
+
+  // Tool assignments and Tool Calls resolve against destination rows, including tenant tools shadowing platform slugs.
+  const findings: Finding[] = [];
   eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
-    const config = asObject(node.config);
-    if (!config || !active(node) || (selection && !selection.includes(node))) return;
-    const pointer = `${nodeList}/${i}/config`;
-    if (node.node_type === "document_save" && save?.kb_name && typeof config.kb_name === "string") {
-      warn(config.kb_name.trim(), `${pointer}/kb_name`);
-    } else if (node.node_type === "tool_call" && callPins && !config.tool_definition_id && typeof config.tool_slug === "string") {
-      // A target-local ID can select a different tool even when the slug names the filing builtin.
-      checkPins(config, config.tool_slug.trim(), pointer);
-    }
+    if (node.node_type !== "document_save" || !active(node) || (selection && !selection.includes(node))) return;
+    const target = asObject(node.config)?.kb_name;
+    if (typeof target !== "string") return;
+    const name = stripFilingReference(target);
+    const index = name ? closed.get(name) : undefined;
+    if (index === undefined) return;
+    findings.push({
+      code: KB_FILING_TARGET_CLOSED, severity: "warning", ...locate(disk, `${nodeList}/${i}/config/kb_name`),
+      message: `This Save Document step names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false. If these settings are applied, a document generated or uploaded in the run cannot be promoted into this base.`,
+    });
   });
   return findings;
 }
