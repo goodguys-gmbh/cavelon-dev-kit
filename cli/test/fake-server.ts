@@ -363,6 +363,7 @@ export interface FakeState {
     counts_for_readiness?: boolean;
     /** Its run profiles' keys; left out, the listing plays an instance older than run profiles. */
     profiles?: string[];
+    operationSteps?: OpStatus[];
   }>;
   chatUsers: FakeChatUser[];
   readerOverrides: boolean;
@@ -1561,7 +1562,8 @@ export async function startFakeServer(): Promise<FakeServer> {
       const batchId = passes ? randomUUID() : null;
       const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config };
       state.runs.push(run);
-      const op = addOperation("test_run", tid, [...state.defaultSteps], {
+      const steps = suite.operationSteps ?? state.defaultSteps;
+      const op = addOperation("test_run", tid, [...steps], {
         id: opId("test_run", id),
         resultRef: { type: "test_run", id, href: `/api/v1/test-runs/${id}/results` },
       });
@@ -1570,7 +1572,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status }));
         state.runs.push(...later);
         state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null, runs: [id, ...later.map((pass) => pass.id)] });
-        addOperation("test_run_batch", tid, [...state.defaultSteps], {
+        addOperation("test_run_batch", tid, [...steps], {
           id: opId("test_run_batch", batchId),
           resultRef: { type: "test_run_batch", id: batchId, href: `/api/v1/test-suites/${suite.id}/batches/${batchId}` },
         });

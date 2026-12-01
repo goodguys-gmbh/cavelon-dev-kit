@@ -664,6 +664,27 @@ describe("test run", () => {
     });
   });
 
+  it.each([
+    { summary: { failed: 1 }, code: 1 },
+    { summary: { pending_review: 1 }, code: 5 },
+    { summary: { passed: 1 }, code: 6 },
+  ])("returns $code and the pending operation when another suite's batch has settled", async ({ summary, code }) => {
+    const suite = { id: "5a17e000-0000-4000-8000-0000000000ce", name: "Pending suite", tenant_id: tenant, harness_id: null, archived_at: null };
+    server.state.suites.push({ ...suite, operationSteps: ["running"] });
+    server.state.defaultSteps = ["succeeded"];
+    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary }];
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--suite", suite.id, "--wait", "--timeout", "0", "--json"]);
+      expect(result.code, result.stdout).toBe(code);
+      const data = result.json<WaitOutput>();
+      expect(data.operations).toMatchObject([{ status: "succeeded" }, { status: "running" }]);
+      expect(data.resume).toBe(`cavelon wait ${data.operations[1]!.id} --timeout 0`);
+    } finally {
+      server.state.batchPasses = null;
+      server.state.suites.pop();
+    }
+  });
+
   it("--wait ends its output with the one command that resumes, with the same timeout (exit 6)", async () => {
     server.state.defaultSteps = ["queued", ...Array<"running">(12).fill("running"), "succeeded"];
     const text = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--timeout", "100ms"]);

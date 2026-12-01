@@ -35,7 +35,7 @@ export function isSettled(op: Operation): boolean {
 
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
   const failures = note?.test_result?.failures;
-  if (failures?.length) return failures.some((f) => f.exit_code === ExitCode.failure) ? ExitCode.failure : ExitCode.needsAction;
+  if (failures?.length) return worstExitCode(failures.map((f) => f.exit_code));
   switch (op.status) {
     case "succeeded":
       return ExitCode.ok;
@@ -51,8 +51,11 @@ export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue 
 
 /** The worst exit code of several operations, in the order an agent must act on them. */
 export function combinedExitCode(ops: Operation[], notes: Array<OperationNote | undefined> = []): ExitCodeValue {
-  const codes = new Set(ops.map((op, i) => exitCodeFor(op, notes[i])));
-  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.has(code)) return code;
+  return worstExitCode(ops.map((op, i) => exitCodeFor(op, notes[i])));
+}
+
+function worstExitCode(codes: ExitCodeValue[]): ExitCodeValue {
+  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
   return ExitCode.ok;
 }
 
