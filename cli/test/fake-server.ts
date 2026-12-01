@@ -473,6 +473,7 @@ export interface FakeState {
   /** An older instance whose solution list has no is_default. */
   harnessesWithoutDefault: boolean;
   singleHarnessWithoutDefault?: boolean;
+  harnessListResponse?: () => { status: number; body?: unknown } | undefined;
   /** Merged into every import preview (impact, target_needs, loop_budgets). */
   previewExtras: Record<string, unknown>;
   previewBlockers: string[];
@@ -1225,6 +1226,8 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (tenantLimitsRoute && method === "PATCH") return handleInferenceBudget(res, tenantLimitsRoute[1]!, tid, body.json, info);
 
     if (p === "/api/v1/harnesses" && method === "GET") {
+      const response = state.harnessListResponse?.();
+      if (response) return send(res, response.status, response.body);
       const listed = state.harnesses.filter((h) => h.tenant_id === tid && !state.harnessListOmitIds?.includes(h.id))
         .map((h) => state.harnessListWithoutChannelCount ? { ...h, channel_count: null } : h);
       if (state.harnessesWithoutDefault) return send(res, 200, listed.map(({ is_default: _d, ...h }) => h));

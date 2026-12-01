@@ -14,7 +14,7 @@ import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
-import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
 import {
   digest,
@@ -2012,9 +2012,9 @@ export interface SolutionState {
   latest_test_run?: { id: string | null; status: string | null; passed: number | null; failed: number | null; total: number | null; at: string | null } | null;
   /**
    * Whether it is the tenant's default route, and which solution is: `is_default` null when the
-   * instance does not say. Undefined when the solution list could not be read.
+   * instance does not say. `known` records whether the current owner (or its absence) is known.
    */
-  default_route?: { is_default: boolean | null; change_refusal?: string; current: { id: string; slug: string; name: string } | null };
+  default_route?: { is_default: boolean | null; known: boolean; change_refusal?: string; current: { id: string; slug: string; name: string } | null };
   /** The secrets readiness names as not set, and whether this credential may set them (null: the instance does not say). */
   /** `set_in_admin`: whether only a person signed in to the Admin sets them; null where the instance does not say. */
   missing_secrets?: { names: string[]; may_set: boolean | null; set_in_admin?: boolean | null };
@@ -2040,13 +2040,9 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
   }
   if (!harness) return { harness: null, unavailable: `This tenant has no solution "${ref}".` };
   const state: SolutionState = { harness: { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status } };
-  try {
-    const route = await readDefaultRoute(ctx);
-    const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-    state.default_route = { is_default: route.known ? route.current?.id === harness.id : null, current };
-  } catch (error) {
-    ctx.warn(`Could not read the tenant's default route: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const route = await defaultRouteFor(ctx, harness);
+  const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
+  state.default_route = { is_default: route.isDefault, known: route.known, current };
   try {
     const readiness = await callStable<Readiness>(ctx, "GET", "/api/v1/harnesses/{harness_id}/readiness", "reading readiness", {
       params: { harness_id: [harness.id] },
@@ -2060,7 +2056,7 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
     const access = accessOf(principal);
     if (harness.status !== "active") state.may_activate = mayActivate(access);
     const defaultRefusal = withheldRefusal(access, `POST ${DEFAULT_ROUTE}`);
-    if (state.default_route && defaultRefusal) state.default_route.change_refusal = defaultRefusal.message;
+    if (defaultRefusal) state.default_route.change_refusal = defaultRefusal.message;
     if ("latest_test_run" in readiness) {
       const run = readiness.latest_test_run;
       const summary = run?.summary ?? {};
@@ -2117,11 +2113,11 @@ export function solutionStateLines(state: SolutionState): Array<[string, unknown
 function defaultRouteText(harness: { slug: string; name: string; status: string }, route: NonNullable<SolutionState["default_route"]>, may: boolean | null): string {
   if (route.is_default === null) return "unknown (this instance does not say which solution is the default)";
   if (route.is_default) return "yes: the tenant's chat and widget answer with it where a conversation names no solution";
-  const now = route.current ? named(route.current) : "no solution";
-  if (harness.status !== "active" && may === false) return `no: ${now} answers the tenant's chat and widget; only an active solution can be the default, and to activate it ${ACTIVATOR}`;
-  if (route.change_refusal) return `no: ${now} answers the tenant's chat and widget. ${route.change_refusal}`;
+  const owner = route.known ? `${route.current ? named(route.current) : "no solution"} answers the tenant's chat and widget` : "the current default is unknown";
+  if (harness.status !== "active" && may === false) return `no: ${owner}; only an active solution can be the default, and to activate it ${ACTIVATOR}`;
+  if (route.change_refusal) return `no: ${owner}. ${route.change_refusal}`;
   const how = harness.status === "active" ? cavelonCommand("harness", "default", harness.slug) : cavelonCommand("activate", "--harness", harness.slug, "--make-default");
-  return `no: ${now} answers the tenant's chat and widget; preview a change with ${how}`;
+  return `no: ${owner}; preview a change with ${how}`;
 }
 
 function checkLine(c: ReadinessCheck): string {
