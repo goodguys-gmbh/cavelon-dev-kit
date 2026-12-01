@@ -9,12 +9,26 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- When `trace` finds a trigger run without traces, or a loop command reports
+  the run's detail, it shows the number of steps with errors if the instance
+  supplies it. A run that continued along an error edge keeps its
+  `completed` status (#371).
+- `pull --format-level <n>` and the MCP pull tool can request an export for
+  an older target and report the exporter's omissions. Repeated pulls update
+  the manifest when its content changes. Validate and apply explain how to
+  recover when the package declares a higher level than the target reads (#371).
 - `cavelon test run --wait` waits for every pass of a repeated run profile.
   Standalone `wait` and MCP `operation_status` report the same failed passes
   and cases. A failed worker exits 1, and manual review exits 5. JSON keeps
   the suite name and adds `pass` and `planned_passes` to each batch row.
   `cavelon trace <batch-operation-id>` lists the trace command for each pass.
   Thanks to @sniippii for the batch support and two-pass regression test (#362).
+
+### Added
+
+- `validate` warns at a Save Document step when it names a
+  knowledge base whose package settings disable promotion of documents
+  generated or uploaded in the run (#371).
 
 ## [0.2.21] - 2026-12-01
 

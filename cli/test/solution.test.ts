@@ -1273,6 +1273,157 @@ describe("validate", () => {
     }
   });
 
+  describe("closed filing targets", () => {
+    const code = "kb_filing_target_closed";
+    const pins = (tool_slug: string, ...names: string[]) => ({ tool_slug, config_overrides: { knowledge_base_names: names } });
+    const node = (node_type: string, slug: string, config: Record<string, unknown>) => ({ node_type, slug, harness_slug: "support", config });
+    const agent = { slug: "filer", name: "Filer", llm_model: "gpt-4.1", llm_provider: "openai", parallel_tool_calls: false };
+    const write = (dir: string, section: string, value: unknown) =>
+      writeFileSync(path.join(dir, "package", section + ".yaml"), stringify(value, { aliasDuplicateObjects: false }));
+    const savePin = "registry_entities.orchestration_nodes[1].config.kb_name";
+
+    it("locates each named closed base once per filing site and explains how to fix it", async () => {
+      const dir = await initSolution();
+      await cli(sb, ["pull"], { cwd: dir });
+      write(dir, "knowledge_bases", [
+        { name: "Inbox", accepts_email_attachments: false }, { name: "Open", accepts_email_attachments: true, filing_access: "kb_readers" },
+        { name: "Unknown" }, { name: "Archive", accepts_email_attachments: false },
+      ]);
+      write(dir, "registry_entities", { orchestration_nodes: [
+        node("document_save", "inbox", { kb_name: "Inbox" }),
+        node("document_save", "archive", { kb_name: "Archive", kb_id: "af024e5c-19db-464a-9243-2bca6366d6ee" }),
+        node("document_save", "open", { kb_name: "Open" }),
+        node("document_save", "unknown", { kb_name: "Unknown" }),
+        node("document_save", "external", { kb_name: "External" }),
+        node("document_save", "metadata", { fields: "$.previous_output.fields" }),
+        node("document_save", "existing", { kb_id: "af024e5c-19db-464a-9243-2bca6366d6ee" }),
+      ] });
+      const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(result.code, result.stdout).toBe(0);
+      const findings = result.json<{ findings: { code: string; severity: string; path: string; file: string; line: number; message: string }[] }>().findings.filter((f) => f.code === code);
+      expect(findings.map((f) => f.path)).toEqual(["registry_entities.orchestration_nodes[0].config.kb_name", savePin]);
+      ["Inbox", "Archive"].forEach((name, i) => {
+        const finding = findings[i]!;
+        expect(finding.severity).toBe("warning");
+        expect(finding.message).toContain(`"${name}"`);
+        expect(read(path.join(dir, finding.file)).split("\n")[finding.line - 1]).toContain(name);
+      });
+      const explain = await cli(sb, ["explain", code, "--json"], { cwd: dir });
+      expect(explain.json()).toMatchObject({ code, kind: "kit", hint: expect.stringContaining("accepts_email_attachments") });
+    });
+
+    async function filingFixture() {
+      const dir = await initSolution();
+      await cli(sb, ["pull"], { cwd: dir });
+      write(dir, "knowledge_bases", [{ name: "Inbox", accepts_email_attachments: false }]);
+      return dir;
+    }
+
+    async function findingPaths(dir: string, findingCode = code) {
+      const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(result.code, result.stdout).toBe(0);
+      return result.json<{ findings: { code: string; path: string }[] }>().findings.filter((f) => f.code === findingCode).map((f) => f.path);
+    }
+
+    it("preserves U+FEFF in filing references during strict validation", async () => {
+      const dir = await filingFixture();
+      const openName = "\uFEFFInbox";
+      write(dir, "knowledge_bases", [
+        { name: "Inbox", accepts_email_attachments: false },
+        { name: openName, accepts_email_attachments: true, filing_access: "kb_readers" },
+      ]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: openName })] });
+      write(dir, "skills", [{ slug: "faq", name: "FAQ", tool_assignments: [pins("search_documents", "Inbox", openName)] }]);
+      const result = await cli(sb, ["validate", "--offline", "--strict", "--json"], { cwd: dir });
+      expect(result.code, result.stdout).toBe(0);
+      write(dir, "knowledge_bases", [{ name: openName, accepts_email_attachments: false }]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: "\u001c" + openName + "\u0085" })] });
+      expect(await findingPaths(dir)).toEqual(["registry_entities.orchestration_nodes[0].config.kb_name"]);
+    });
+
+    it("leaves a destination-only save_document tool with unknown identity to preview", async () => {
+      const dir = await filingFixture();
+      rmSync(path.join(dir, "package", "tools.yaml"));
+      write(dir, "agents", [{ ...agent, tool_assignments: [pins("save_document", "Inbox"), { tool_slug: "search_documents" }] }]);
+      write(dir, "skills", [{ slug: "office", name: "Office", tool_assignments: [pins("save_document", "Inbox")] }]);
+      write(dir, "registry_entities", { orchestration_nodes: [node("tool_call", "file", pins("save_document", "Inbox"))] });
+      expect(await findingPaths(dir)).toEqual([]);
+    });
+
+    it("leaves a Tool Call with an explicit destination tool ID to preview", async () => {
+      const dir = await filingFixture();
+      write(dir, "registry_entities", { orchestration_nodes: [node("tool_call", "by-id", {
+        ...pins("save_document", "Inbox"), tool_definition_id: "af024e5c-19db-464a-9243-2bca6366d6ee",
+      })] });
+      expect(await findingPaths(dir)).toEqual([]);
+    });
+
+    it("leaves proposed platform identities and tenant-local collisions to preview", async () => {
+      const dir = await filingFixture();
+      const tool = (slug: string, builtin_key: string, scope: string) => ({ slug, name: slug, scope, tool_type: "builtin", builtin_key });
+      write(dir, "tools", [
+        tool("search_documents", "save_document", "platform_builtin"), tool("save_document", "search_documents", "platform_builtin"),
+        tool("file_upload", "save_document", "tenant_local"),
+      ]);
+      write(dir, "agents", [{ ...agent, tool_assignments: ["search_documents", "save_document", "file_upload"].map((slug) => pins(slug, "Inbox")) }]);
+      expect(await findingPaths(dir)).toEqual([]);
+      write(dir, "tools", [{ name: "Existing local tool", slug: "save_document", scope: "tenant_local", tool_type: "webhook" }]);
+      expect(await findingPaths(dir)).toEqual([]);
+    });
+
+    it("qualifies upload promotion when preview may preserve a held knowledge base", async () => {
+      const dir = await filingFixture();
+      write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: "Inbox" })] });
+      const result = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+      const finding = result.json<{ findings: { code: string; message: string; hint: string }[] }>().findings.find((f) => f.code === code);
+      expect(finding?.message).toMatch(/if these settings are applied/i);
+      expect(finding?.message).toMatch(/generated or uploaded in the run/);
+      expect(finding?.hint).toMatch(/preview/i);
+      const explain = await cli(sb, ["explain", code, "--json"], { cwd: dir });
+      expect(explain.json()).toMatchObject({ message: expect.stringMatching(/generated or uploaded in the run/), hint: finding!.hint });
+    });
+
+    it.each([
+      ["unmanaged", "unmanaged_field_set", ["/registry_entities/orchestration_nodes"]],
+      ["managed_kinds", "managed_kinds_unsupported", { "/registry_entities/orchestration_nodes": ["document_save"] }],
+    ] as const)("checks only the nodes apply sends with %s", async (key, omittedCode, setting) => {
+      const dir = await filingFixture();
+      const projectFile = path.join(dir, "cavelon.yaml");
+      const project = parse(read(projectFile));
+      write(dir, "registry_entities", { orchestration_nodes: [
+        node("document_save", "metadata", {}), node("document_save", "file", { kb_name: "Inbox" }),
+      ] });
+      expect(await findingPaths(dir)).toEqual([savePin]);
+      writeFileSync(projectFile, stringify({ ...project, [key]: setting }));
+      expect(await findingPaths(dir, omittedCode)).toHaveLength(1);
+      expect(await findingPaths(dir)).toEqual([]);
+    });
+
+    it.each([
+      ["PackageKnowledgeBase", "accepts_email_attachments"],
+      ["NodeConfig_document_save", "kb_name"],
+    ])("stays silent when the older schema omits %s.%s", async (definition, field) => {
+      const own = sandbox();
+      server.state.packageSchemaEdit = (schema) => {
+        const { $defs } = schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> };
+        delete $defs[definition]!.properties[field];
+      };
+      try {
+        await login(own, server.url, token);
+        const dir = folder();
+        expect((await cli(own, ["init", "--instance", server.url, "--tenant", tenant, "--harness", "support"], { cwd: dir })).code).toBe(0);
+        write(dir, "knowledge_bases", [{ name: "Inbox", accepts_email_attachments: false }]);
+        write(dir, "registry_entities", { orchestration_nodes: [node("document_save", "file", { kb_name: "Inbox" })] });
+        const result = await cli(own, ["validate", "--json"], { cwd: dir });
+        const findings = result.json<{ findings: { code: string; path: string }[] }>().findings;
+        expect(findings.filter((f) => f.code === code)).toEqual([]);
+      } finally {
+        server.state.packageSchemaEdit = null;
+        own.cleanup();
+      }
+    });
+  });
+
   it("warns when an agent is given a knowledge base but no search tool reaches it", async () => {
     const dir = await initSolution();
     await cli(sb, ["pull"], { cwd: dir });

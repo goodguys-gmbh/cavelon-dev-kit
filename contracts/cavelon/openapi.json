@@ -133,6 +133,24 @@
               ],
               "title": "Engagement Rules Kinds"
             }
+          },
+          {
+            "name": "format_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 4,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Format Level"
+            }
           }
         ],
         "responses": {
@@ -8397,6 +8415,11 @@
             "type": "boolean",
             "title": "Waiting For Capacity",
             "default": false
+          },
+          "steps_with_error": {
+            "type": "integer",
+            "title": "Steps With Error",
+            "default": 0
           },
           "operation_id": {
             "anyOf": [
@@ -17483,12 +17506,17 @@
             },
             "type": "array",
             "title": "Accepted"
+          },
+          "format_level": {
+            "type": "integer",
+            "title": "Format Level"
           }
         },
         "type": "object",
         "required": [
           "current",
-          "accepted"
+          "accepted",
+          "format_level"
         ],
         "title": "PackageVersions"
       },

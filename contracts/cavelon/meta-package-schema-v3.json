@@ -1378,6 +1378,36 @@
           },
           "title": "Capabilities",
           "type": "array"
+        },
+        "format_level": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 4.",
+          "title": "Format Level"
+        },
+        "left_out": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by an export that was asked for a lower format level: one sentence for each thing the package does not carry because that level cannot hold it. An import does not read it.",
+          "title": "Left Out"
         }
       },
       "required": [
@@ -5295,6 +5325,10 @@
         "allow_edit": {
           "type": "boolean",
           "default": false
+        },
+        "edit_schema": {
+          "type": "object",
+          "description": "Optional JSON Schema (draft 2020-12, as an agent's output_schema) an edited payload must match. A resume whose edit does not match is refused with approval_payload_schema_mismatch before the run changes."
         },
         "rejection_message": {
           "type": "string",
@@ -10475,5 +10509,6 @@
     "v1",
     "v2",
     "v3"
-  ]
+  ],
+  "x-format-level": 4
 }

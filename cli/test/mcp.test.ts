@@ -482,7 +482,9 @@ describe("cavelon mcp", () => {
     // The tools work in the folder the agent started `cavelon mcp` in.
     const init = payload(await client.callTool({ name: "init", arguments: { harness: "support", tenant: "acme" } }));
     expect(init.files.find((f: { file: string }) => f.file === "cavelon.yaml").action).toBe("created");
-    expect(payload(await client.callTool({ name: "pull", arguments: {} })).harness.slug).toBe("support");
+    const pulled = payload(await client.callTool({ name: "pull", arguments: { format_level: 0 } }));
+    expect(pulled).toMatchObject({ harness: { slug: "support" }, left_out: [] });
+    expect(server.state.requests.filter(r => r.path === "/api/v1/agent-graph/export").at(-1)?.query.get("format_level")).toBe("0");
     expect(payload(await client.callTool({ name: "validate", arguments: { offline: true } }))).toMatchObject({ valid: true, warning_count: 0, warnings: [] });
     const preview = payload(await client.callTool({ name: "apply", arguments: { env: "test" } }));
     expect(preview).toMatchObject({ previewed: true, env: "test", harness: { slug: "support" } });

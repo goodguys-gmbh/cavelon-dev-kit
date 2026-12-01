@@ -363,6 +363,18 @@ before moving a filing workflow. Format level 1 supports names in a trigger's
 `config.config_overrides.knowledge_base_names` and a Save Document step's
 `config.kb_name`. Older instances can ignore names in open objects or reject
 an unknown Save Document config key.
+When preparing an apply preview, the CLI checks the package's declared format
+level against the target contract it reads at preview time.
+
+A local `kb_filing_target_closed` warning points to a Save Document step
+that names a base declared with `accepts_email_attachments: false`.
+If applied, this setting prevents promotion of documents generated or uploaded
+in the run. Check the tenant's ingestion policy and effective settings in the
+apply preview. A base held by another solution can keep its current settings.
+If promotion is needed, choose an eligible target or enable filings on the
+intended base and configure its readers. The preview also checks agent and
+skill tool assignments and Tool Calls, whose tool identity depends on the
+destination.
 
 Review existing `skills[].tool_assignments[].config_overrides.knowledge_base_names`
 before the next ordinary apply to an instance supporting level 2. A name
@@ -795,6 +807,12 @@ A run that meets a full run cap waits in the queue until a slot is free. The
 kit says **waiting for run capacity** instead of calling the run stuck, names
 the caps and who raises them, and keeps waiting within the timeout. See
 [Limits](limits.md#run-capacity).
+
+A trigger run can finish `completed` after a step failed and execution
+continued along an error edge. When a run has no traces, `cavelon trace`
+shows the run status and the instance's `steps_with_error` count. Loop
+commands also show the count when they report run details. Zero means the
+instance counted no steps with errors. An omitted count means it is unknown.
 
 ## Tests
 

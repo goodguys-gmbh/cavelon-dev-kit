@@ -230,6 +230,7 @@ With a solution (--harness, or cavelon.yaml's harness), exports that solution; w
 |---|---|---|
 | `--harness <harness>` | The solution to export, by name, slug or id; its slug is recorded in cavelon.yaml when it names none. | yes |
 | `--force` | Overwrite package files that have uncommitted changes since the last pull or apply. | yes |
+| `--format-level <n>` | Ask the exporter to write for a target that reads up to this package format level (0 or higher). Omit for a full-fidelity export. Pull reports what the exporter left out. | yes |
 | `--include-tenant-wide` | With a solution, also write the tenant-wide sections (tenant_settings, model_registry, …): asked of the export where the instance takes include_tenant_wide. Only `apply --include-tenant-wide` sends them back, for the whole tenant. Formerly `--tenant-wide`, still taken with a warning. | yes |
 
 Examples:

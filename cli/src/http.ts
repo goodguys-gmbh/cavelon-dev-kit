@@ -471,6 +471,12 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
         message = (detail as Record<string, string>).detail;
       }
       if (message === undefined) details = detail;
+      if (status === 422 && code === "package_schema_invalid" && "errors" in detail && Array.isArray(detail.errors)) {
+        const first = detail.errors.find((entry: unknown) =>
+          entry && typeof entry === "object" && "msg" in entry && typeof entry.msg === "string" && entry.msg.trim(),
+        );
+        if (first && first.msg !== message) message = message ? `${message} ${first.msg}` : first.msg;
+      }
     }
   } else if (typeof body === "string" && body.trim() && !/^\s*</.test(body)) {
     message = body.trim().slice(0, 300);
