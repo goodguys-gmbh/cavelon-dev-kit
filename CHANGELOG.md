@@ -17,7 +17,8 @@ CLI, the skills and the plugin.
 ### Added
 
 - `validate` warns at a filing assignment or workflow step when it names a
-  knowledge base the same package closes to new documents (#371).
+  knowledge base whose package settings disable promotion of documents
+  generated or uploaded in the run (#371).
 
 ## [0.2.21] - 2026-12-01
 

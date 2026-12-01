@@ -12,6 +12,8 @@ import { checkWritePaths } from "./database-write-paths.js";
 import { ATTACHED_DOCUMENTS_CODES, checkAttachedDocuments, inAttachedDocuments } from "./attached-documents.js";
 import {
   checkManagedFields,
+  kindedList,
+  managedKindSelection,
   MANAGED_KINDS_LEFT_OUT_CODE,
   MANAGED_KINDS_UNSUPPORTED_CODE,
   MANAGED_SETTING_UNKNOWN_CODE,
@@ -178,8 +180,8 @@ export const KIT_CODES: CatalogEntry[] = [
   {
     code: KB_FILING_TARGET_CLOSED,
     area: "package",
-    message: "A filing assignment or step targets a knowledge base that the package closes to new documents.",
-    hint: "Choose a knowledge base that accepts filings, or set accepts_email_attachments to true on the intended base and choose who may read its filings. The apply preview checks the effective settings on the instance.",
+    message: "A filing assignment or step names a knowledge base whose package settings disable promotion of documents generated or uploaded in the run.",
+    hint: "Check the effective settings in the apply preview. If run uploads should go to this base, enable accepts_email_attachments and configure its readers, or choose another filing target.",
     docs: KB_FILING_DOCS,
   },
   {
@@ -541,7 +543,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkBranchConcurrency(disk, options.limits));
   findings.push(...checkKnowledgeSearch(disk));
   findings.push(...checkFilingAccess(disk, options.schema));
-  findings.push(...checkClosedFilingTargets(disk, options.schema));
+  findings.push(...checkClosedFilingTargets(disk, options.schema, options.managed));
   findings.push(...checkAttachedDocuments(disk, options.schema));
   findings.push(...checkUnknownFields(disk, options.schema, findings));
   findings.push(...checkReferences(disk, options.inventory));
@@ -830,7 +832,15 @@ function supportsFilingPins(schema: PackageSchema, fields: Record<string, unknow
     b.type === "object" && (b.additionalProperties !== false || asObject(b.properties)?.knowledge_base_names !== undefined));
 }
 
-function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+function filingPinName(value: unknown): string | undefined {
+  if (typeof value === "string") return value.trim();
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  // Import stringifies JSON numbers in Python, which writes small fractions as 1e-05.
+  if (value !== 0 && Math.abs(value) < 0.0001) return value.toExponential().replace(/e-(\d)$/, "e-0$1");
+  return String(value);
+}
+
+function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema, managed: ManagedFields | undefined): Finding[] {
   const kbFields = entryProperties(schema, "knowledge_bases");
   if (!kbFields?.name || !kbFields.accepts_email_attachments) return [];
   const closed = new Map<string, number>();
@@ -844,14 +854,9 @@ function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema): F
   });
   if (!closed.size) return [];
 
-  const filingTools = new Set(["save_document"]);
-  const toolFields = entryProperties(schema, "tools");
-  eachRow(disk.package.tools, (tool) => {
-    if (typeof tool.slug !== "string" || !toolFields?.slug || !toolFields.tool_type) return;
-    const builtin = (toolFields.builtin_key && tool.builtin_key) || tool.slug;
-    if (active(tool) && tool.tool_type === "builtin" && builtin === "save_document") filingTools.add(tool.slug);
-    else filingTools.delete(tool.slug);
-  });
+  // Platform rows bind by slug on the destination. A tenant-local row can shadow the canonical tool.
+  const filingSlug = "save_document";
+  const ambiguousTool = disk.unreadable?.includes("tools") || asList(disk.package.tools).some((tool) => tool.slug === filingSlug && tool.scope === "tenant_local");
 
   const findings: Finding[] = [];
   function warn(name: string, pointer: string): void {
@@ -859,16 +864,16 @@ function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema): F
     if (index === undefined) return;
     findings.push({
       code: KB_FILING_TARGET_CLOSED, severity: "warning", ...locate(disk, pointer),
-      message: `This filing target names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false, so this base cannot accept a document generated or uploaded in the run.`,
+      message: `This filing target names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false. If these settings are applied, a document generated or uploaded in the run cannot be promoted into this base.`,
     });
   }
-  function checkPins(config: Record<string, unknown>, pointer: string): void {
-    if (typeof config.tool_slug !== "string" || !filingTools.has(config.tool_slug)) return;
+  function checkPins(config: Record<string, unknown>, slug: unknown, pointer: string): void {
+    if (ambiguousTool || slug !== filingSlug) return;
     const names = asObject(config.config_overrides)?.knowledge_base_names;
     if (!Array.isArray(names)) return;
     const seen = new Set<string>();
     names.forEach((raw: unknown, index) => {
-      const name = typeof raw === "string" && raw.trim();
+      const name = filingPinName(raw);
       if (!name || seen.has(name)) return;
       seen.add(name);
       warn(name, `${pointer}/config_overrides/knowledge_base_names/${index}`);
@@ -884,21 +889,27 @@ function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema): F
     eachRow(disk.package[section], (owner, i) => {
       if (!active(owner) || (section === "skills" && owner.scope !== undefined && owner.scope !== "tenant_local")) return;
       eachRow(owner.tool_assignments, (tool, j) => {
-        if (active(tool)) checkPins(tool, `/${section}/${i}/tool_assignments/${j}`);
+        if (active(tool)) checkPins(tool, tool.tool_slug, `/${section}/${i}/tool_assignments/${j}`);
       });
     });
   }
 
+  const nodeList = "/registry_entities/orchestration_nodes";
+  if (managed?.unmanaged.includes(nodeList)) return findings;
+  const kinds = managed?.kinds[nodeList];
+  const selection = kinds && managedKindSelection(kindedList(schema, nodeList), kinds);
+  if (kinds && !selection) return findings;
   const callPins = typeof level === "number" && level >= 1 && supportsFilingPins(schema, nodeConfigFields(schema, "tool_call"));
   const save = nodeConfigFields(schema, "document_save");
   eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
     const config = asObject(node.config);
-    if (!config || !active(node)) return;
-    const pointer = `/registry_entities/orchestration_nodes/${i}/config`;
+    if (!config || !active(node) || (selection && !selection.includes(node))) return;
+    const pointer = `${nodeList}/${i}/config`;
     if (node.node_type === "document_save" && save?.kb_name && typeof config.kb_name === "string") {
       warn(config.kb_name.trim(), `${pointer}/kb_name`);
-    } else if (node.node_type === "tool_call" && callPins) {
-      checkPins(config, pointer);
+    } else if (node.node_type === "tool_call" && callPins && !config.tool_definition_id && typeof config.tool_slug === "string") {
+      // A target-local ID can select a different tool even when the slug names the filing builtin.
+      checkPins(config, config.tool_slug.trim(), pointer);
     }
   });
   return findings;

@@ -366,8 +366,11 @@ an unknown Save Document config key.
 
 A local `kb_filing_target_closed` warning points to the filing assignment or
 step that names a base declared with `accepts_email_attachments: false`.
-Choose another target or enable filings on that base and configure its readers.
-The apply preview checks the tenant's ingestion policy and effective settings.
+If applied, this setting prevents promotion of documents generated or uploaded
+in the run. Check the tenant's ingestion policy and effective settings in the
+apply preview. A base held by another solution can keep its current settings.
+If promotion is needed, choose an eligible target or enable filings on the
+intended base and configure its readers.
 
 Review existing `skills[].tool_assignments[].config_overrides.knowledge_base_names`
 before the next ordinary apply to an instance supporting level 2. A name
