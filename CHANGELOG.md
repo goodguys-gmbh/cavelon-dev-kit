@@ -7,11 +7,12 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-01
+
 ### Changed
 
 - The expense-approval example now fails its 118 EUR and 649 EUR cases when the
-  selected approver is missing or belongs to the wrong R8.1 tier.
-
+  selected approver is missing or belongs to the wrong R8.1 tier (#388).
 - `api list` marks operations the instance withholds from this role and
   `--usable` leaves them out of operation lists and tag counts. MCP tools
   mark withheld primary operations and identify unavailable modes. Package
@@ -21,7 +22,6 @@ CLI, the skills and the plugin.
 - The authoring skill shows how to file webhook and email documents into a
   named knowledge base and how to address the two Experience workflow warnings.
   The package guide explains how existing skill and voice tool pins migrate (#371).
-
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
