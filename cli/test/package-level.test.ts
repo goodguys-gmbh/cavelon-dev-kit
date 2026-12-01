@@ -50,7 +50,7 @@ it("sends an explicit export level (including zero) and leaves the full export a
     expect((await cli(sb, ["pull", `--format-level=${invalid}`])).code).toBe(ExitCode.usage);
   }
   expect(server.state.requests.some(r => r.path === route)).toBe(false);
-  for (const level of [undefined, 0, 1, 2, 3]) {
+  for (const level of [undefined, 0, 1, 2, 3, 4]) {
     const args = level === undefined ? [] : ["--format-level", String(level)];
     const result = await cli(sb, ["pull", "--json", ...args]);
     expect(result.code, result.stdout).toBe(0);
@@ -118,7 +118,7 @@ it("validates hand-written skill pins without a marker and every compatible decl
   const entries = parse(readFileSync(skills, "utf8"));
   entries[0].tool_assignments[0].config_overrides = { knowledge_base_names: ["Handbook"] };
   writeFileSync(skills, stringify(entries));
-  for (const level of [undefined, 0, 1, 2, 3]) {
+  for (const level of [undefined, 0, 1, 2, 3, 4]) {
     if (level !== undefined) writeFileSync(manifestFile(), stringify({ ...manifest(), format_level: level }));
     const result = await cli(sb, ["validate", "--offline", "--json"]);
     expect(result.code, result.stdout).toBe(0);
@@ -171,4 +171,119 @@ it("prints the first useful schema error when the preview refuses a level the ta
   const result = await cli(sb, ["apply", "--json"]);
   expect(result.code).toBe(ExitCode.validation);
   expect(result.json().error).toMatchObject({ code: "package_schema_invalid", status: 422, message: expect.stringContaining(message) });
+});
+
+it.each([
+  { command: "validate", before: 2, after: 4 }, { command: "apply", before: 2, after: 4 },
+  { command: "validate", before: 4, after: undefined }, { command: "apply", before: 4, after: undefined },
+])("$command rechecks a release transition from level $before to $after", async ({ command, before, after }) => {
+  target(before);
+  server.state.capsPatch.instance = { version: "v1.0.0" };
+  server.editConfig(tenant, pkg => Object.assign(pkg.manifest as object, { format_level: 4 }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  target(after);
+  server.state.capsPatch.instance = { version: "v2.0.0" };
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  server.state.requests.length = 0;
+  expect((await cli(sb, ["validate", "--offline"])).code).toBe(before === 4 ? 0 : ExitCode.validation);
+  expect(server.state.requests).toHaveLength(0);
+  const result = await cli(sb, [command, "--json"]);
+  expect.soft(result.code, result.stdout).toBe(after === 4 ? 0 : ExitCode.validation);
+  if (command === "validate") expect.soft(result.json().schema).toMatchObject({ instance_version: "v2.0.0" });
+  expect(server.state.requests.some(r => r.path === preview)).toBe(command === "apply" && after === 4);
+});
+
+it.each([2, undefined])("rechecks the ceiling after a capabilities outage (%s failing reads) before sending a marked package", async remaining => {
+  server.editConfig(tenant, pkg => Object.assign(pkg.manifest as object, { format_level: 4 }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  target();
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/capabilities$/, status: 503, remaining });
+  const result = await cli(sb, ["apply", "--json"]);
+  expect.soft(result.stdout).toContain(remaining ? "reads up to level 0" : "supported level is unknown");
+  expect.soft(result.code).toBe(ExitCode.validation);
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("keeps a native retry scoped to the requested harness and tenant-wide sections", async () => {
+  const file = path.join(sb.home, "cavelon.yaml");
+  const project = parse(readFileSync(file, "utf8"));
+  delete project.harness;
+  writeFileSync(file, stringify(project));
+  target();
+  server.state.openapiEdit = doc => {
+    const op = doc.paths[route].get;
+    op.parameters = op.parameters.filter((p: { name: string }) => p.name !== "format_level");
+  };
+  const failed = await cli(sb, ["pull", "--harness", "support", "--include-tenant-wide", "--format-level", "0", "--json"]);
+  const hint = failed.json<{ error: { hint: string } }>().error.hint;
+  const retry = hint.match(/`cavelon (.*?)`/)![1]!.split(" ");
+  expect((await cli(sb, retry)).code).toBe(0);
+  const query = server.state.requests.filter(r => r.path === route).at(-1)!.query;
+  expect(Object.fromEntries(query)).toMatchObject({ scope: "agent_graph", harness_id: expect.any(String), include_tenant_wide: "true" });
+});
+
+it("validates and previews a level-4 Approval step with an edit schema", async () => {
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 4 });
+    pkg.registry_entities = { orchestration_nodes: [{ slug: "review", node_type: "approval", harness_slug: "support", config: { allow_edit: true, edit_schema: { type: "object" } } }] };
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  for (const command of ["validate", "apply"]) {
+    const result = await cli(sb, [command, "--json"]);
+    expect.soft(result.code, result.stdout).toBe(0);
+  }
+  expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { manifest: { format_level: 4 }, registry_entities: { orchestration_nodes: [{ config: { edit_schema: { type: "object" } } }] } } });
+});
+
+it("reports the requested export level and a scoped retry for a 422", async () => {
+  const result = await cli(sb, ["pull", "--format-level", "5", "--harness", "support", "--include-tenant-wide", "--json"]);
+  expect(result.json().error).toMatchObject({
+    status: 422, message: expect.stringMatching(/level 5/),
+    hint: expect.stringContaining("--format-level 4"),
+  });
+  const hint = result.json<{ error: { hint: string } }>().error.hint;
+  expect(hint).toContain("--harness support");
+  expect(hint).toContain("--include-tenant-wide");
+});
+
+it("checks the stored preview's level again when confirming after a release rollback", async () => {
+  target(4);
+  server.state.capsPatch.instance = { version: "v2.0.0" };
+  server.editConfig(tenant, pkg => Object.assign(pkg.manifest as object, { format_level: 4 }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const previewed = await cli(sb, ["apply", "--json"]);
+  const { preview_id } = previewed.json<{ preview_id: string }>();
+  expect(preview_id, previewed.stdout).toBeTruthy();
+  target();
+  server.state.capsPatch.instance = { version: "v1.0.0" };
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  const confirmed = await cli(sb, ["apply", "--confirm", preview_id, "--json"]);
+  expect(confirmed.stdout).toContain("reads up to level 0");
+  expect(confirmed.code).toBe(ExitCode.validation);
+  expect(server.state.requests.some(r => r.path === "/api/v1/agent-graph/import")).toBe(false);
+});
+
+it("does not use a stale released schema's ceiling during a metadata outage", async () => {
+  target(4);
+  server.state.capsPatch.instance = { version: "v2.0.0" };
+  server.editConfig(tenant, pkg => Object.assign(pkg.manifest as object, { format_level: 4 }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/(capabilities|package-schema)$/, status: 503 });
+  const result = await cli(sb, ["apply", "--json"]);
+  expect(result.code, result.stdout).toBe(ExitCode.validation);
+  expect(result.stdout).toContain("supported level is unknown");
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+});
+
+it("honors a legacy ceiling that recovers after reading an unversioned schema", async () => {
+  server.editConfig(tenant, pkg => Object.assign(pkg.manifest as object, { format_level: 4 }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  target();
+  server.state.packageSchemaEdit = schema => Object.assign(schema, { "x-format-level": 4 });
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/capabilities$/, status: 503, remaining: 3 });
+  const result = await cli(sb, ["apply", "--json"]);
+  expect(result.stdout).toContain("reads up to level 0");
+  expect(result.code).toBe(ExitCode.validation);
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
 });

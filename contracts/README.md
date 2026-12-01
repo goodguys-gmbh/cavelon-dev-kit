@@ -17,7 +17,9 @@ On 2026-12-01 the export's `format_level` query parameter and the
 `docs/openapi.json`, with prose removed. The capabilities and v3 package
 schema publishers (`instance_meta.py` and `package_schema.py`) both report
 level 4 at this revision. The two optional `PackageManifest` fields were
-generated from its Pydantic definitions in `agent_graph_package.py`.
+generated from its Pydantic definitions in `agent_graph_package.py`. The
+level-4 Approval config takes `edit_schema` from the same revision of
+`agent_graph_rules/node_config_schema.py`.
 [ChatFlow source at 0ff85b9](https://github.com/goodguys-gmbh/ChatFlow/tree/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/app/services)
 
 On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,

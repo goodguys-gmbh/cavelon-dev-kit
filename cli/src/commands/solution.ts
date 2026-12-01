@@ -39,7 +39,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, KIT_CODES, packageVersionOf } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, KIT_CODES, packageLevelOf, packageVersionOf } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -152,7 +152,7 @@ async function cachedFirst<T>(
     if (!cached) throw error;
     ctx.warn(
       `Could not read the ${what} again from the instance (${error instanceof Error ? error.message : String(error)}); ` +
-        `using the copy cached at ${cached.fetched_at ?? "an unknown time"} for development build ${cached.version}.`,
+        `using the copy cached at ${cached.fetched_at ?? "an unknown time"} for ${Contracts.isDevelopment(cached.version) ? "development build" : "release"} ${cached.version}.`,
     );
     return { value: cached.value, source: "cache" };
   }
@@ -163,21 +163,23 @@ async function cachedFirst<T>(
  * offline. A development build keeps its version while its schema changes, so
  * its copy is read again once past the time-to-live.
  */
-export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean): Promise<{ schema: PackageSchema | null; used: SchemaUsed }> {
+export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean) {
   const contracts = await ctx.contracts();
-  let wanted = version ?? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value?.contracts?.package_versions?.current;
+  // Online, the capabilities TTL determines which release owns the cached schema.
+  const caps = offline
+    ? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value
+    : await contracts.capabilities().catch(() => undefined);
+  const wanted = version ?? caps?.contracts?.package_versions?.current;
   const cached = wanted ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted)) : undefined;
-  let cacheable = true;
-  const { value: schema, source } = await cachedFirst(ctx, "package schema", cached, offline, async () => {
-    const caps = await contracts.capabilities().catch(() => undefined);
-    // A schema can answer for itself during a capabilities outage, but its instance version is unknown.
-    cacheable = caps !== undefined;
-    wanted ??= caps?.contracts?.package_versions?.current;
-    return contracts.packageSchema(wanted, { uncached: !cacheable });
-  });
-  const copy = source === "instance" && schema && cacheable ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted ?? "current")) : source === "cache" ? cached : undefined;
+  // A capabilities outage leaves the release unknown. Read the schema directly before falling back to an old copy.
+  const uncached = !offline && !caps;
+  if (uncached && cached) cached.stale = true;
+  const { value: schema, source } = await cachedFirst(ctx, "package schema", cached, offline, () => contracts.packageSchema(wanted, { uncached }));
+  const copy = source === "instance" && schema && !uncached ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted ?? "current")) : source === "cache" ? cached : undefined;
+  const schemaLevel = offline || source === "instance" || !copy?.stale ? schema?.["x-format-level"] : undefined;
   return {
-    schema,
+    schema, caps,
+    formatLevel: caps?.contracts?.package_versions?.format_level ?? schemaLevel ?? (caps ? 0 : undefined),
     used: {
       package_version: schema?.["x-package-version"] ?? wanted ?? null,
       source: schema ? source : "none",
@@ -186,7 +188,7 @@ export async function schemaFor(ctx: Context, version: string | undefined, offli
       etag: copy?.etag ?? null,
       sha256: copy?.sha256 ?? null,
       stale: copy?.stale ?? false,
-    },
+    } satisfies SchemaUsed,
   };
 }
 
@@ -195,15 +197,6 @@ export async function catalogFor(ctx: Context, offline: boolean): Promise<ErrorC
   const contracts = await ctx.contracts();
   const cached = await contracts.cachedOnly<ErrorCatalog>("error-catalog.json");
   return (await cachedFirst(ctx, "error catalog", cached, offline, () => contracts.errorCatalog()).catch(() => ({ value: null }))).value;
-}
-
-/** Null means the target publishes no capabilities. Undefined means the read was unavailable. */
-async function capabilitiesFor(ctx: Context, offline: boolean): Promise<Capabilities | null | undefined> {
-  const contracts = await ctx.contracts();
-  const cached = await contracts.cachedOnly<Capabilities>("capabilities.json");
-  const result = await cachedFirst(ctx, "capabilities", cached, offline, () => contracts.capabilities()).catch(() => undefined);
-  if (!result || result.source === "none" || (result.value === null && contracts.needsTenant)) return undefined;
-  return result.value;
 }
 
 /** Warnings about what the import preview blocks on: a name it cannot resolve on the instance. */
@@ -352,7 +345,8 @@ export const pull: CommandSpec = {
     if (stringOption(input, "format-level")?.trim() === "") throw usageError("--format-level needs a whole number from 0.");
     const formatLevel = intOption(input, "format-level", { min: 0 });
     const session = await ctx.session();
-    const project = requireSolution(session, stringOption(input, "harness"));
+    const explicitHarness = stringOption(input, "harness");
+    const project = requireSolution(session, explicitHarness);
     const url = requireInstance(session);
     const layoutDirs = [project.layout.package, ...Object.values(project.layout.items)];
     const force = boolOption(input, "force");
@@ -372,20 +366,41 @@ export const pull: CommandSpec = {
     if (tenantWide && !harness) ctx.warn("--include-tenant-wide applies to a solution's pull; the tenant's full configuration carries the tenant-wide sections anyway.");
     // A recent instance's export carries a solution's tenant-wide sections only when asked.
     const askTenantWide = Boolean(harness) && tenantWide && (await takesTenantWide(ctx, "export"));
+    const retry = (level?: number) => cavelonCommand(
+      "pull", ...(explicitHarness ? ["--harness", explicitHarness] : []),
+      ...(tenantWide ? ["--include-tenant-wide"] : []), ...(force ? ["--force"] : []),
+      ...(level === undefined ? [] : ["--format-level", String(level)]),
+    );
+    let publishedMax: number | undefined;
     if (formatLevel !== undefined) {
       const { doc, op } = await workflowOperation(ctx, "GET", EXPORT_ROUTE, "exporting packages");
-      if (!doc || !op.parameters.some((p) => p.in === "query" && p.name === "format_level")) {
+      const parameter = op.parameters.find(p => p.in === "query" && p.name === "format_level");
+      if (!doc || !parameter) {
         throw new CavelonError(ExitCode.failure, {
           code: "operation_unavailable",
           message: doc ? "This instance's export does not take format_level." : "Could not verify format_level support from the instance's OpenAPI.",
-          hint: `Run \`${cavelonCommand("pull")}\` for the source instance's native export, or use an exporter that publishes format_level.`,
+          hint: `Run \`${retry()}\` for the source instance's native export, or use an exporter that publishes format_level.`,
         });
       }
+      const schema = deref(doc, parameter.schema) as { maximum?: number; anyOf?: { maximum?: number }[] } | undefined;
+      publishedMax = schema?.maximum ?? schema?.anyOf?.find(branch => typeof branch.maximum === "number")?.maximum;
     }
     const kindsQuery = await exportKindsQuery(ctx, project.managed);
     const exported = await callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "exporting packages", {
       query: { scope, harness_id: harness?.id, format_level: formatLevel, ...(askTenantWide ? { [INCLUDE_TENANT_WIDE]: true } : {}), ...kindsQuery },
       timeoutMs: 120_000,
+    }).catch((error: unknown) => {
+      if (!(error instanceof CavelonError) || error.status !== 422 || formatLevel === undefined || !Array.isArray(error.details)) throw error;
+      const bound = error.details.find(entry => entry?.type === "less_than_equal" && Array.isArray(entry.loc) &&
+        entry.loc.length === 2 && entry.loc[0] === "query" && entry.loc[1] === "format_level");
+      if (!bound) throw error;
+      const max = bound.ctx?.le ?? publishedMax;
+      const retryLevel = Number.isSafeInteger(max) && max >= 0 && max < formatLevel ? max : undefined;
+      throw new CavelonError(error.exitCode, {
+        code: error.code, status: error.status, details: error.details,
+        message: `Requested package format level ${formatLevel}. ${error.message}`,
+        hint: `Retry with \`${retry(retryLevel)}\`${retryLevel === undefined ? " for the native export." : "."}`,
+      });
     });
     if (!exported || typeof exported !== "object" || Array.isArray(exported)) {
       throw new CavelonError(ExitCode.server, { code: "export_invalid", message: "The instance's export is not a package." });
@@ -521,10 +536,15 @@ export async function validatePackage(
   ctx: Context,
   project: ProjectConfig,
   offline: boolean,
-): Promise<{ disk: PackageOnDisk; findings: Finding[]; schema: PackageSchema; schemaVersion: string | null; used: SchemaUsed; skipped: SkippedCheck[] }> {
+  forImport = false,
+) {
   const disk = await readPackage(project.root, project.layout);
   const version = packageVersionOf(disk.package) ?? project.packageVersion;
-  const { schema, used } = await schemaFor(ctx, version, offline);
+  let metadata = await schemaFor(ctx, version, offline);
+  const catalog = await catalogFor(ctx, offline);
+  // Before sending a marked package, give a transient capabilities failure a chance to recover.
+  if (forImport && !metadata.caps && packageLevelOf(disk.package) > 0) metadata = await schemaFor(ctx, version, offline);
+  const { schema, used, caps, formatLevel } = metadata;
   if (!schema) {
     throw new CavelonError(ExitCode.failure, {
       code: "package_schema_unavailable",
@@ -543,13 +563,13 @@ export async function validatePackage(
       ctx.warn("The write-query connection check was skipped: the instance's connections could not be read, so allows_writes is unknown.");
     }
   }
-  const caps = await capabilitiesFor(ctx, offline);
   const versions = caps?.contracts?.package_versions;
   const findings = checkPackage(disk, {
     schema,
-    catalog: await catalogFor(ctx, offline),
+    catalog,
     accepted: versions?.accepted,
-    formatLevel: versions?.format_level ?? schema["x-format-level"] ?? (caps === undefined ? undefined : 0),
+    formatLevel: formatLevel ?? null,
+    forImport,
     limits: caps ? parseLimits(caps) : undefined,
     inventory,
     solution: project.harness,
@@ -557,7 +577,7 @@ export async function validatePackage(
     queryConnections,
     managed: project.managed,
   });
-  return { disk, findings, schema, schemaVersion: schema["x-package-version"] ?? version ?? null, used, skipped };
+  return { disk, findings, schema, caps, schemaVersion: schema["x-package-version"] ?? version ?? null, used, skipped };
 }
 
 /** For --verbose: which copy of the schema validate checked against. */
@@ -1179,6 +1199,12 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
         `The files keep their changes, which the instance does not hold; run \`${cavelonCommand("apply")}\` to preview them.`,
     );
   }
+  // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
+  if (packageLevelOf(stored.request.package) > 0) {
+    const { formatLevel } = await schemaFor(ctx, packageVersionOf(stored.request.package), false);
+    const message = formatLevelProblem(stored.request.package, formatLevel);
+    if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
+  }
   // Do not interrupt the person for a preview already known to be stale.
   // An older kit could record a routine decision without accounting for shared writes.
   const savedReason = stored.person_reason === null
@@ -1503,7 +1529,7 @@ export const apply: CommandSpec = {
     const mode = (stringOption(input, "mode") ?? envFile?.mode ?? "overwrite") as ImportRequest["mode"];
     if (mode !== "overwrite" && mode !== "replace") throw usageError(`--mode must be overwrite or replace, got "${mode}".`);
 
-    const { disk, findings, schema } = await validatePackage(ctx, project, false);
+    const { disk, findings, schema, caps } = await validatePackage(ctx, project, false, true);
     if (disk.empty) throw usageError(`No package files in ${project.layout.package}/.`, "Run `cavelon pull --harness <name or slug>` first (`cavelon harness list` shows them), or write the package files.");
     const errors = findings.filter((f) => f.severity === "error");
     if (errors.length) {
@@ -1536,10 +1562,16 @@ export const apply: CommandSpec = {
 
     // Query tools: what the instance offers this credential, said before the preview blocks on it.
     const baseline = await readQueryBaseline(project.root);
+    const currentCaps = await (await ctx.contracts()).capabilities();
+    if (!caps && currentCaps) {
+      // Capabilities recovered after the schema was read without an instance version.
+      const message = formatLevelProblem(sent.package, currentCaps.contracts?.package_versions?.format_level ?? 0);
+      if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
+    }
     const queries = applyQueryNotes(
       disk.package,
       baseline ? queryChanges(disk.package, schema, baseline) : [],
-      connectorOffer((await (await ctx.contracts()).capabilities()) as Record<string, unknown> | null),
+      connectorOffer(currentCaps),
     );
     for (const warning of queries.warnings) ctx.warn(warning);
 

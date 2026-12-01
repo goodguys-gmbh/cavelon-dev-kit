@@ -20,7 +20,7 @@ import {
   UNMANAGED_SET_CODE,
   type ManagedFields,
 } from "./managed-fields.js";
-import { cavelonCommand, fill, folderCommand } from "./printed.js";
+import { cavelonCommand, fill, folderCommand, printMode } from "./printed.js";
 import {
   branches,
   checkModels,
@@ -463,8 +463,10 @@ export interface CheckOptions {
   catalog?: ErrorCatalog | null;
   /** The package versions the instance accepts, from its capabilities. */
   accepted?: string[];
-  /** Highest package format level the target reads, when its contracts are available. */
-  formatLevel?: number;
+  /** The target ceiling, or null when online metadata could not establish one. Omission uses the supplied schema. */
+  formatLevel?: number | null;
+  /** Sending a marked package requires a known ceiling. */
+  forImport?: boolean;
   /** The instance's published limits, for the branch concurrency warnings; none checks nothing. */
   limits?: PublishedLimits;
   /** What the tenant held at the last pull, for references to it and agents' models; none checks only the package. */
@@ -479,22 +481,30 @@ export interface CheckOptions {
   managed?: ManagedFields;
 }
 
+export function packageLevelOf(pkg: Record<string, unknown>): number {
+  const level = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
+  return typeof level === "number" && Number.isInteger(level) && level > 0 ? level : 0;
+}
+
+export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number | undefined): string | undefined {
+  const level = packageLevelOf(pkg);
+  if (!level || (ceiling !== undefined && level <= ceiling)) return undefined;
+  const needs = `This package needs package format level ${level}.`;
+  if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
+  const retry = printMode() === "mcp"
+    ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
+    : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
+  return `${needs} This instance reads up to level ${ceiling}. Update the target or ${retry}.`;
+}
+
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {
   const findings: Finding[] = [...disk.findings];
-  const level = (disk.package.manifest as { format_level?: unknown } | null)?.format_level ?? 0;
-  if (typeof level === "number" && Number.isInteger(level) && level > 0) {
-    const ceiling = options.formatLevel ?? options.schema["x-format-level"];
-    if (ceiling === undefined || level > ceiling) {
-      findings.unshift({
-        code: SCHEMA_CODE,
-        severity: ceiling === undefined ? "warning" : "error",
-        ...locate(disk, "/manifest/format_level"),
-        message: ceiling === undefined
-          ? `This package needs package format level ${level}. The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`
-          : `This package needs package format level ${level}. This instance reads up to level ${ceiling}. Update the target or run \`${folderCommand("pull", "--format-level", String(ceiling))}\` on the source instance.`,
-      });
-      if (ceiling !== undefined) return findings;
-    }
+  const ceiling = options.formatLevel === null ? undefined : options.formatLevel ?? options.schema["x-format-level"];
+  const message = formatLevelProblem(disk.package, ceiling);
+  if (message) {
+    const severity = options.forImport || ceiling !== undefined ? "error" : "warning";
+    findings.unshift({ code: SCHEMA_CODE, severity, ...locate(disk, "/manifest/format_level"), message });
+    if (severity === "error") return findings;
   }
   const known = new Set(schemaSections(options.schema));
   for (const section of Object.keys(disk.package)) {

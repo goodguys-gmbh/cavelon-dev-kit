@@ -5326,6 +5326,10 @@
           "type": "boolean",
           "default": false
         },
+        "edit_schema": {
+          "type": "object",
+          "description": "Optional JSON Schema (draft 2020-12, as an agent's output_schema) an edited payload must match. A resume whose edit does not match is refused with approval_payload_schema_mismatch before the run changes."
+        },
         "rejection_message": {
           "type": "string",
           "minLength": 1
