@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
@@ -2081,33 +2081,93 @@ describe("apply", () => {
     expect(json.json()).toMatchObject({ blockers: [message], blocker_details: [{ ...detail, file: "package/web_sources.yaml", line: 1 }] });
   });
 
-  it.each(["text", "json"])("reports long filing warnings in the preview and confirmed import (%s)", async (format) => {
+  // ChatFlow's two-condition filing warning: either fix alone leaves the KB unable to accept a document.
+  const filingWarning = "Agent 'filer' tool 'save_document': (1) 'Documents into this KB' is off for knowledge base 'Posteingang'; " +
+    "(2) knowledge base 'Posteingang' has no default access groups; a document generated or uploaded in the run cannot be filed there " +
+    "(only an already-placed document passes, and it keeps its placement). In the package: (1) set knowledge_bases[0].accepts_email_attachments to true; " +
+    '(2) give knowledge_bases[0].default_acl_groups at least one group, or set knowledge_bases[0].filing_access to "kb_readers" ' +
+    "so every reader of the knowledge base reads what is filed. (agents[0].tool_assignments[0].config_overrides.knowledge_base_names)";
+
+  function warningReport(stdout: string): string {
+    const file = stdout.match(/Full warnings: open (.+\.json)/)?.[1];
+    expect(file, stdout).toBeDefined();
+    return file!;
+  }
+
+  it("keeps every full warning from the text preview and the completed import available locally", async () => {
     const dir = await pulled();
-    const fix = "In the package: set knowledge_bases[0].accepts_email_attachments to true. (agents[0].tool_assignments[0].config_overrides.knowledge_base_names)";
-    const warning = "Agent 'filer' tool 'save_document': 'Documents into this KB' is off for knowledge base 'Posteingang'; a document generated or uploaded in the run cannot be filed there (only an already-placed document passes, and it keeps its placement). " + fix;
-    const warnings = [warning, ...Array.from({ length: 10 }, (_, i) => `Additional warning ${i + 1}.`)];
+    const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];
+    const imported = [...warnings, "Only the completed import reports this warning."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    const preview = await cli(sb, ["apply"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+    const confirmed = await cli(sb, ["apply", "--confirm", id], { cwd: dir });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain("  - Additional warning 9.\n  … 1 more");
+    expect(confirmed.stdout).not.toContain("Only the completed import reports this warning.");
+    const again = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir });
+    expect(again.code).toBe(4);
+    expect(again.json()).toMatchObject({ error: { code: "preview_applied" } });
+    for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+      expect(result.stdout).toContain("(agents[0].tool_assignments[0].config_overrides.knowledge_base_names)");
+      const file = warningReport(result.stdout);
+      expect(path.dirname(file)).toBe(realpathSync.native(path.join(dir, ".cavelon", "warnings")));
+      if (process.platform !== "win32") expect(statSync(file).mode & 0o077).toBe(0);
+      expect(JSON.parse(read(file))).toEqual(full);
+    }
+    expect(server.state.requests.filter((r) => r.path === "/api/v1/agent-graph/import")).toHaveLength(1);
+  });
+
+  it.each(["preview", "confirmation"])("cuts at whole graphemes at both ends of a long warning in text %s", async (phase) => {
+    const dir = await pulled();
+    // The first cuts crossed surrogate pairs in the original renderer. The second cuts cross grapheme clusters.
+    const emoji = "A".repeat(79) + "🚀" + "B".repeat(120) + "📁" + "C".repeat(192);
+    const combining = "D".repeat(79) + "e\u0301" + "E".repeat(120) + "👩🏿‍🚀" + "F".repeat(215);
+    const warnings = [emoji, combining];
     server.state.previewExtras = { warnings };
     server.state.importWarnings = warnings;
+    const args = ["apply"];
+    if (phase === "confirmation") {
+      const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+      args.push("--confirm", preview.json<{ preview_id: string }>().preview_id);
+    }
+    const result = await cli(sb, args, { cwd: dir });
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n").filter((line) => /^ {2}- [AD]/.test(line));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.length).toBeLessThanOrEqual(304);
+      expect(line).not.toMatch(/[\uD800-\uDFFF]/u);
+    }
+    expect(lines[1]).toBe("  - " + "D".repeat(79) + " … " + "F".repeat(215));
+  });
+
+  it("keeps preview and confirmed warnings complete in JSON without writing a report", async () => {
+    const dir = await pulled();
+    server.state.previewExtras = { warnings: [filingWarning] };
+    server.state.importWarnings = [filingWarning, "Reported at import."];
     const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(preview.code).toBe(0);
     const data = preview.json<{ preview_id: string; warnings: string[] }>();
-    expect(data.warnings).toEqual(warnings);
-    const confirm = ["apply", "--confirm", data.preview_id];
-    if (format === "json") {
-      const result = await cli(sb, [...confirm, "--json"], { cwd: dir });
-      expect(result.code).toBe(0);
-      expect(result.json()).toMatchObject({ result: { warnings } });
-    } else {
-      for (const args of [["apply"], confirm]) {
-        const result = await cli(sb, args, { cwd: dir });
-        expect(result.code).toBe(0);
-        const line = result.stdout.split("\n").find((s) => s.startsWith("  - Agent 'filer'"));
-        expect(line).toContain(fix);
-        expect(line!.length).toBeLessThanOrEqual(304);
-        expect(result.stdout).toContain("  - Additional warning 9.\n  … 1 more (--json)");
-        expect(result.stdout).not.toContain("  - Additional warning 10.");
-      }
-    }
+    expect(data.warnings).toEqual([filingWarning]);
+    const result = await cli(sb, ["apply", "--confirm", data.preview_id, "--json"], { cwd: dir });
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({ result: { warnings: server.state.importWarnings } });
+    expect(existsSync(path.join(dir, ".cavelon", "warnings"))).toBe(false);
+  });
+
+  it("prints complete warnings if the report cannot be saved after import", async () => {
+    const dir = await pulled();
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    const file = path.join(dir, ".cavelon", "warnings");
+    writeFileSync(file, "existing file");
+    server.state.importWarnings = [filingWarning];
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain(filingWarning);
+    expect(read(file)).toBe("existing file");
   });
 
   it("leaves out the warnings heading when an instance omits warnings", async () => {

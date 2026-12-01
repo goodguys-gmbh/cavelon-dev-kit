@@ -39,18 +39,23 @@ export function clip(text: string, max: number): string {
 }
 
 /** Import warnings can end with both the fix and its package path. */
-export function importWarningLines(warnings: string[] | undefined): string | undefined {
-  if (!warnings?.length) return undefined;
+export function importWarningLines(warnings: string[]): { text: string; shortened: boolean } {
   const maxLength = 300;
   const headLength = 80;
-  const marker = " … [full text in --json] … ";
+  const marker = " … ";
   const tailLength = maxLength - headLength - marker.length;
+  let shortened = warnings.length > 10;
   const shown = warnings.slice(0, 10).map((warning) => {
-    const text = warning.length <= maxLength ? warning : warning.slice(0, headLength) + marker + warning.slice(-tailLength);
-    return `\n  - ${text}`;
+    if (warning.length <= maxLength) return `\n  - ${warning}`;
+    shortened = true;
+    const graphemes = new Intl.Segmenter().segment(warning);
+    // Drop each entire grapheme that overlaps the omitted middle.
+    const first = graphemes.containing(headLength)!;
+    const last = graphemes.containing(warning.length - tailLength - 1)!;
+    return `\n  - ${warning.slice(0, first.index)}${marker}${warning.slice(last.index + last.segment.length)}`;
   });
-  if (warnings.length > shown.length) shown.push(`\n  … ${warnings.length - shown.length} more (--json)`);
-  return shown.join("");
+  if (warnings.length > shown.length) shown.push(`\n  … ${warnings.length - shown.length} more`);
+  return { text: shown.join(""), shortened };
 }
 
 /** An instance's blocker sentences under one key, each on its own line, at most `max` of them. */
