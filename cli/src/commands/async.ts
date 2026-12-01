@@ -1,8 +1,8 @@
 import { capacityNotes, type CapacityNote } from "../capacity.js";
 import { stringOption, parseDuration, type CommandSpec, type Context } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
-import { combinedExitCode, describe, exitCodeFor, getOperation, isSettled, TERMINAL, waitFor, type Operation, type OperationNote } from "../operations.js";
-import { failureLines, resultFailure } from "../results.js";
+import { combinedExitCode, describe, exitCodeFor, getOperation, isSettled, TERMINAL, waitFor, type Operation } from "../operations.js";
+import { failureLines, readOperationTestResult } from "../results.js";
 import { cavelonCommand } from "../printed.js";
 import { readEvents } from "../sse.js";
 
@@ -62,11 +62,11 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
   // A run queued past a normal start waits for run capacity; a failure for capacity says which limit to raise;
   // a finished test run whose cases failed is a failure.
   const note = capacityNotes(ctx, client);
-  const notes = await Promise.all(operations.map(async (op) => withResult(await note(op), await resultFailure(ctx, op))));
+  const notes = await Promise.all(operations.map(async (op) => ({ ...await note(op), test_result: await readOperationTestResult(ctx, op) })));
   const exitCode = combinedExitCode(operations, notes);
   const waits = notes.flatMap((n, i) => (n?.capacity_wait ? [{ operation_id: operations[i]!.id, ...n.capacity_wait }] : []));
   const refusals = notes.flatMap((n, i) => (n?.capacity_refusal ? [{ operation_id: operations[i]!.id, ...n.capacity_refusal }] : []));
-  const failedResults = notes.flatMap((n, i) => (n?.result_failure ? [{ operation_id: operations[i]!.id, ...n.result_failure }] : []));
+  const failedResults = notes.flatMap((n, i) => (n.test_result?.failures ?? []).map((failure) => ({ operation_id: operations[i]!.id, ...failure })));
   const data = {
     operations,
     settled: pending.length === 0,
@@ -87,11 +87,8 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
       timeout === 0 ? `${why}. Wait with: ${resume}` : `${why} after the timeout; resume with: ${resume}`,
     );
   }
-  return { data, text: lines.join("\n"), exitCode, body, pending, why };
-}
-
-function withResult(note: OperationNote | undefined, failure: OperationNote["result_failure"]): OperationNote | undefined {
-  return failure ? { ...note, result_failure: failure } : note;
+  const testResults = new Map(operations.map((op, i) => [op.id, notes[i]?.test_result]));
+  return { data, text: lines.join("\n"), exitCode, body, pending, why, testResults };
 }
 
 export const wait: CommandSpec = {
@@ -242,8 +239,8 @@ export const watch: CommandSpec = {
     if (!last) last = await getOperation(client, id);
     const settled = TERMINAL.has(last.status);
     // The operation says the work finished; a test run's summary says whether its cases passed.
-    const failure = settled ? await resultFailure(ctx, last) : undefined;
-    if (failure) {
+    const result = settled ? await readOperationTestResult(ctx, last) : undefined;
+    for (const failure of result?.failures ?? []) {
       if (ctx.json) ctx.io.stdout.write(`${JSON.stringify({ type: "result", operation_id: id, result_failure: failure })}\n`);
       else ctx.io.stdout.write(`${failureLines(failure)}\n`);
     }
@@ -253,6 +250,6 @@ export const watch: CommandSpec = {
     }
     // Lines were streamed already; print nothing more.
     const unsettled = last.status === "needs_action" ? ExitCode.needsAction : ExitCode.timeout;
-    return { data: undefined, text: "", exitCode: settled ? exitCodeFor(last, { result_failure: failure }) : unsettled };
+    return { data: undefined, text: "", exitCode: settled ? exitCodeFor(last, { test_result: result }) : unsettled };
   },
 };

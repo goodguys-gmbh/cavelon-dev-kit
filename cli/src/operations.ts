@@ -2,7 +2,7 @@ import type { Context } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import type { ApiClient } from "./http.js";
 import { cavelonCommand } from "./printed.js";
-import { failureLines, type ResultFailure } from "./results.js";
+import { failureLines, type OperationTestResult } from "./results.js";
 
 /**
  * The instance's one resource for asynchronous work. Every kind reads as the
@@ -34,7 +34,8 @@ export function isSettled(op: Operation): boolean {
 }
 
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
-  if (note?.result_failure) return note.result_failure.exit_code;
+  const failures = note?.test_result?.failures;
+  if (failures?.length) return failures.some((f) => f.exit_code === ExitCode.failure) ? ExitCode.failure : ExitCode.needsAction;
   switch (op.status) {
     case "succeeded":
       return ExitCode.ok;
@@ -138,7 +139,7 @@ export async function waitFor(
 export interface OperationNote {
   capacity_wait?: { note: string };
   capacity_refusal?: { code: string; hint: string };
-  result_failure?: ResultFailure;
+  test_result?: OperationTestResult;
 }
 
 export function describe(op: Operation, note?: OperationNote): string {
@@ -150,7 +151,7 @@ export function describe(op: Operation, note?: OperationNote): string {
   if (note?.capacity_wait) line += `\n  ${note.capacity_wait.note}`;
   if (op.error) line += `\n  error ${op.error.code}: ${op.error.message}`;
   if (note?.capacity_refusal) line += `\n  ${note.capacity_refusal.code}: ${note.capacity_refusal.hint}`;
-  if (note?.result_failure) line += `\n${failureLines(note.result_failure)}`;
+  for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure)}`;
   if (op.action) line += `\n  needs a person: ${op.action.reason}\n  ${op.action.admin_url}`;
   return line;
 }

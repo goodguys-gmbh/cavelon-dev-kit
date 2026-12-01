@@ -16,7 +16,7 @@ import {
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote, type RunState } from "../capacity.js";
 import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, type RetrievalView } from "../trace-view.js";
-import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../errors.js";
+import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { confirmation } from "../confirm-token.js";
 import { confinedPath } from "../paths.js";
 import { clip, keyValues, moreHint, table } from "../format.js";
@@ -25,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, runExperience, runVerdict, type TestResultState } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readTestBatch, runExperience, runVerdict, type TestResultState, type TestRunState } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -915,13 +915,7 @@ async function requireRunField(ctx: Context, field: "profile" | "tags" | "experi
   });
 }
 
-interface TestRun {
-  id: string;
-  suite_id: string;
-  suite_name?: string | null;
-  status: string;
-  summary?: Record<string, unknown>;
-  config?: Record<string, unknown>;
+interface TestRun extends TestRunState {
   operation_id?: string | null;
   /** The batch whose first pass this run is, for a profile that repeats its cases as separate runs. */
   batch_id?: string | null;
@@ -929,29 +923,9 @@ interface TestRun {
   batch_operation_id?: string | null;
 }
 
-interface TestRunBatch {
-  id: string;
-  repetitions?: number;
-  runs?: { id: string }[];
-}
-
 /** What a run is waited for by: its batch when it is a pass of one, so --wait covers every pass. */
 function waitIdOf(run: TestRun): string | null {
   return run.batch_operation_id ?? run.operation_id ?? null;
-}
-
-/** A started run's passes, the run alone when it is no pass of a batch. */
-async function passesOf(ctx: Context, run: TestRun): Promise<{ ids: string[]; planned: number | null }> {
-  if (!run.batch_id || !run.batch_operation_id) return { ids: [run.id], planned: null };
-  const batch = await callStable<TestRunBatch>(
-    ctx,
-    "GET",
-    "/api/v1/test-suites/{suite_id}/batches/{batch_id}",
-    "test runs",
-    { params: { suite_id: [run.suite_id], batch_id: [run.batch_id] } },
-  );
-  const ids = (batch.runs ?? []).map((pass) => pass.id);
-  return { ids: ids.length ? ids : [run.id], planned: typeof batch.repetitions === "number" ? batch.repetitions : null };
 }
 
 const EXPERIENCE_CHOICES = ["on", "off", "waiting"];
@@ -1138,24 +1112,20 @@ export const testRun = {
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
-      let verdictCode: ExitCodeValue = ExitCode.ok;
       for (const run of runs) {
-        // A batch's passes are judged each; a case that failed in one failed the batch.
-        const passes = await passesOf(ctx, run);
-        for (const [index, passId] of passes.ids.entries()) {
-          const latest = await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [passId] } });
+        const result = waited.testResults.get(waitIdOf(run) ?? "");
+        const batch = result?.batch ?? (run.batch_id && run.batch_operation_id ? await readTestBatch(ctx, run.suite_id, run.batch_id) : undefined);
+        const passes = batch?.runs.length ? batch.runs : [run];
+        for (const [index, pass] of passes.entries()) {
+          // A batch row carries the verdict. The run carries the Experience stamp.
+          const latest = result?.run ?? await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [pass.id] } });
           const { failed, errors } = caseCounts(latest.summary);
           failedCases += failed + errors;
-          // A run that is still going has no verdict yet; the wait's own exit code says so.
-          if (!waited.pending.includes(waitIdOf(run) ?? "")) {
-            const code = runVerdict(latest.summary).exit_code;
-            if (code === ExitCode.failure || (code === ExitCode.needsAction && verdictCode === ExitCode.ok)) verdictCode = code;
-          }
           const exp = runExperience(latest.config);
           const suite = latest.suite_name ?? latest.suite_id;
           results.push({
             run_id: latest.id,
-            suite: run.batch_id ? `${suite} (pass ${index + 1} of ${passes.planned ?? passes.ids.length})` : suite,
+            suite: run.batch_id ? `${suite} (pass ${index + 1} of ${batch?.repetitions ?? passes.length})` : suite,
             status: latest.status,
             summary: latest.summary ?? {},
             ...(exp ? { experience: exp } : {}),
@@ -1163,8 +1133,6 @@ export const testRun = {
           });
         }
       }
-      let exitCode = waited.exitCode;
-      if (exitCode === ExitCode.ok) exitCode = verdictCode;
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
       const text = [
@@ -1191,7 +1159,7 @@ export const testRun = {
           ...(resume ? { resume } : {}),
         },
         text: reader ? `Reading as Chat User ${reader.reader_chat_user_id} for these runs only.\n${text}` : text,
-        exitCode,
+        exitCode: waited.exitCode,
       };
     }
     return {
