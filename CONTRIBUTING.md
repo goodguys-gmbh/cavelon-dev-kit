@@ -244,7 +244,8 @@ other tests prove something.
   disagree.
 - `docs/commands.md` is generated from the commands' own help:
   `npm run docs:commands` in `cli/`. A test fails while it is out of date.
-- A test against a live instance is opt-in and never runs in CI.
+- A test against a live instance is opt-in and never runs in CI. Use the
+  [contributor live-check guide](docs/contributing/live-checks.md) for the approved target, runner and issue receipt.
 
 ### Checking against a live instance
 
@@ -252,11 +253,10 @@ Native person-approval adapter design and the distinction between simulated
 protocol checks and supervised client UI evidence are recorded in
 [docs/native-approval-adapters.md](docs/native-approval-adapters.md).
 
-Before a release, run the [getting-started tutorial](docs/getting-started.md)
-against a test instance with personal access tokens and the operations API on,
-using a token for a test tenant. Check that each step's output matches what the
-documentation shows, and that `--json` output parses. Never use a production
-tenant or a token with **May activate** for this unless you mean to activate.
+Before a release, check the [getting-started tutorial](docs/getting-started.md)
+on the approved kit Test tenant. Check the documented output and parse its
+`--json` results. A person handles tutorial steps that require personal
+authorization. Record blocked steps in the live-check receipt.
 
 ## Code style
 
