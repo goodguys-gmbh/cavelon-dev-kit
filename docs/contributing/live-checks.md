@@ -87,13 +87,19 @@ Supply one allowlisted alias per invocation. The runner checks
 If present, routing fields must use the exact origin and UUIDs in the record.
 Run from the intended fixture and resolve conflicts with its owner.
 
-The first CLI call is `whoami --json` with explicit instance and tenant, in a
-fresh temporary cache. The runner verifies the identity and live release,
-checks readiness without following redirects, and checks the operations API
-and suite's current harness binding. It allows **one start**, a five-minute
-wait and zero automatic restarts. Every CLI call pins the same target. The
-script prints a small JSON receipt to stdout and exits nonzero for an
-unverified result. A timeout can leave a run in progress. Inspect that run's
+The runner opens one CLI session with explicit instance and tenant and a fresh
+temporary cache. Its first command is `whoami` in JSON mode. It preserves an
+explicit file-only credential store. After verifying identity, live release,
+readiness and the operations API, it checks the suite UUID, harness and archive
+state in one listing. Before the start it confirms the held key's identity and
+tenant with the instance. The same client submits the checked UUID directly
+and waits up to five minutes. Each invocation allows **one start** and zero
+automatic restarts.
+
+The script prints a JSON receipt and exits nonzero for an unverified suite
+result. Compare `requested_experience` with the waited CLI's `measurement`
+flag and the run's `observed_experience` stamp. A missing observation appears
+as `null`. These fields support the separate #376 acceptance decision. A timeout can leave a run in progress. Inspect that run's
 history with the owner before spending another start.
 
 ## Release evidence and rollout

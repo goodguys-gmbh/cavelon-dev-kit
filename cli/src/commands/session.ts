@@ -471,6 +471,8 @@ export const whoami: CommandSpec = {
         ? `${expiry.expires_at} (${expiry.days_left! < 0 ? "expired" : `in ${expiry.days_left} day${expiry.days_left === 1 ? "" : "s"}`})`
         : "never";
     return {
+      // A caller sharing this CLI context can compare the identity again before a write. Printed output uses data or text.
+      apiKeyId: principal?.api_key?.id,
       data,
       text: keyValues([
         ["instance", `${session.url} (${session.urlSource})`],

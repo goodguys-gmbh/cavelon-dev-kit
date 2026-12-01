@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const script = "../scripts/live-check.mjs";
+const script = "../scripts/live-check-session.mjs";
 const { liveCheck } = await import(script);
 const record = {
   origin: "https://kit.invalid", tenantId: randomUUID(), harnessId: randomUUID(), release: "2026.01.01",
@@ -27,12 +27,17 @@ afterEach(async () => { await rm(cwd, { recursive: true, force: true }); });
 
 function fixture() {
   const ready = vi.fn(async () => true);
-  const invoke = vi.fn((_args: string[], _timeout: number): { code: number, data: unknown } => ({ code: 0, data: passed }))
-    .mockReturnValueOnce({ code: 0, data: who })
-    .mockReturnValueOnce({ code: 0, data: { instance: { version: record.release }, features: { operations_api_enabled: true } } })
-    .mockReturnValueOnce({ code: 0, data: [{ id: record.suites.smoke.id, harness_id: record.harnessId }] });
-  const options = { record, pin, args: ["smoke"], cwd, env: { HOME: cwd }, ready, invoke };
-  return { options, invoke, ready };
+  const session = {
+    identify: vi.fn(async (): Promise<any> => ({ data: who })),
+    capabilities: vi.fn(async () => ({ instance: { version: record.release }, features: { operations_api_enabled: true } })),
+    suites: vi.fn(async (): Promise<any[]> => [{ id: record.suites.smoke.id, harness_id: record.harnessId }]),
+    principal: vi.fn(async (): Promise<any> => ({ kind: "api_key", tenant_id: record.tenantId, mode: "tenant",
+      api_key: { name: "devkit-cli", scopes: ["admin"] }, permissions: ["playground.use"] })),
+    start: vi.fn(async (): Promise<any> => ({ data: passed })),
+  };
+  const connect = vi.fn(() => session);
+  const options = { record, pin, args: ["smoke"], cwd, env: { HOME: cwd }, ready, connect };
+  return { options, connect, ready, ...session };
 }
 
 describe("contributor live-check runner (stub CLI only)", () => {
@@ -42,10 +47,10 @@ describe("contributor live-check runner (stub CLI only)", () => {
     { env: { CAVELON_URL: "https://other.invalid" } }, { env: { CAVELON_TENANT: randomUUID() } },
     { args: [] }, { args: ["unlisted"] }, { args: ["toString"] }, { args: ["smoke", "smoke"] },
   ])("rejects an unapproved target or request before any connection %#", async overrides => {
-    const { options, ready, invoke } = fixture();
+    const { options, ready, connect } = fixture();
     const receipt = await liveCheck({ ...options, ...overrides });
     expect(receipt.result).not.toBe("passed");
-    expect(invoke).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
     expect(ready).not.toHaveBeenCalled();
   });
 
@@ -55,13 +60,13 @@ describe("contributor live-check runner (stub CLI only)", () => {
     ["env/unused.yaml", "tenant: other"], ["env/unused.yaml", "url: https://other.invalid"],
     ["env/unused.yaml", "instance: ["],
   ])("checks %s even from a nested directory", async (file, contents) => {
-    const { options, invoke, ready } = fixture();
+    const { options, connect, ready } = fixture();
     await mkdir(path.join(cwd, "env"));
     await mkdir(path.join(cwd, "child"));
     await writeFile(path.join(cwd, "cavelon.yaml"), "tenant: " + record.tenantId);
     await writeFile(path.join(cwd, file), contents);
     expect((await liveCheck({ ...options, cwd: path.join(cwd, "child") })).result).not.toBe("passed");
-    expect(invoke).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
     expect(ready).not.toHaveBeenCalled();
   });
 
@@ -76,59 +81,76 @@ describe("contributor live-check runner (stub CLI only)", () => {
       { permissions: [] }, { source: "environment" }, { published: false }].map(change =>
       ({ code: 0, data: { ...who, credential: { ...who.credential, ...change } } })),
   ])("stops after unverifiable whoami %#", async reply => {
-    const { options, ready } = fixture();
-    const invoke = vi.fn(() => reply);
-    expect((await liveCheck({ ...options, invoke })).result).toContain("could not be verified");
-    expect(invoke).toHaveBeenCalledTimes(1);
+    const { options, ready, identify, start } = fixture();
+    identify.mockResolvedValue({ exitCode: reply.code, data: reply.data });
+    expect((await liveCheck(options)).result).toContain("could not be verified");
+    expect(identify).toHaveBeenCalledTimes(1);
     expect(ready).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
   });
 
-  it("stops when Test is unavailable", async () => {
-    const { options, ready, invoke } = fixture();
+  it("stops at a failed readiness check", async () => {
+    const { options, ready, capabilities } = fixture();
     ready.mockResolvedValue(false);
     expect((await liveCheck(options)).result).toContain("readiness failed");
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(capabilities).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { operations: false, listing: [] }, { operations: true, listing: [{ id: randomUUID(), name: record.suites.smoke.id }] },
-    { operations: true, listing: [{ id: record.suites.smoke.id, harness_id: randomUUID() }] },
-  ])("requires the operations API and exact suite binding before starting %#", async ({ operations, listing }) => {
-    const { options } = fixture();
-    const invoke = vi.fn()
-      .mockReturnValueOnce({ code: 0, data: who })
-      .mockReturnValueOnce({ code: 0, data: { instance: { version: record.release }, features: { operations_api_enabled: operations } } })
-      .mockReturnValueOnce({ code: 0, data: listing });
-    const receipt = await liveCheck({ ...options, invoke });
-    expect(receipt.result).not.toBe("passed");
-    expect(invoke).toHaveBeenCalledTimes(operations ? 3 : 2);
+  it("stops before listing suites when operations are disabled", async () => {
+    const { options, capabilities, suites } = fixture();
+    capabilities.mockResolvedValue({ instance: { version: record.release }, features: { operations_api_enabled: false } });
+    expect((await liveCheck(options)).result).not.toBe("passed");
+    expect(suites).not.toHaveBeenCalled();
   });
 
-  it("pins every call and emits a minimal receipt for a waited suite", async () => {
-    const { options, invoke } = fixture();
+  it.each([{ id: randomUUID(), name: record.suites.smoke.id }, { archived_at: "2026-01-01" }, { harness_id: randomUUID() }])(
+    "stops at the listing when only one suite binding field differs %#", async change => {
+      const { options, suites, principal, start } = fixture();
+      suites.mockResolvedValue([{ id: record.suites.smoke.id, harness_id: record.harnessId, ...change }]);
+      expect((await liveCheck(options)).result).toContain("Allowlisted suite");
+      expect(suites).toHaveBeenCalledWith(record.harnessId);
+      expect(principal).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+    });
+
+  it.each([{ tenant_id: null }, { tenant_id: randomUUID() }, { mode: "platform" }, { kind: "personal_access_token" },
+    { api_key: { name: "different", scopes: ["admin"] } }, { api_key: { name: "devkit-cli", scopes: [] } }, { permissions: [] }])(
+    "refuses a changed or unverifiable principal at start %#", async change => {
+      const { options, principal, start } = fixture();
+      principal.mockResolvedValue({ ...await principal(), ...change });
+      expect((await liveCheck(options)).result).toContain("acting key");
+      expect(start).not.toHaveBeenCalled();
+    });
+
+  it("binds the session and starts the exact ID once", async () => {
+    const { options, connect, start } = fixture();
     const receipt = await liveCheck(options);
     expect(receipt).toMatchObject({ result: "passed", release: record.release, suite: "smoke", run_id: runId,
       operation_id: operation.id, passed: 2, failed: 0, insights: { held: 0, handed: null }, exit_codes: { whoami: 0, test_run: 0 } });
     expect(JSON.stringify(receipt)).not.toContain("private details");
     expect(JSON.stringify(receipt)).not.toContain(record.tenantId);
-    const target = ["--instance", record.origin, "--tenant", record.tenantId, "--json"];
-    expect(invoke.mock.calls).toEqual([
-      [["whoami", ...target], 30_000],
-      [["api", "read_capabilities", ...target], 30_000],
-      [["api", "list_suites", "-p", "harness_id=" + record.harnessId, "--limit", "0", ...target], 30_000],
-      [["test", "run", "--harness", record.harnessId, "--suite", record.suites.smoke.id, "--experience", "off",
-        "--idempotency-key", expect.any(String), "--wait", "--timeout", "5m", ...target], 330_000],
-    ]);
+    expect(connect.mock.calls).toEqual([[{ instance: record.origin, tenant: record.tenantId }]]);
+    expect(start.mock.calls).toEqual([[{ id: record.suites.smoke.id, harness_id: record.harnessId }, "off"]]);
   });
 
   it.each([
-    { code: 6, data: { ...passed, settled: false } }, { code: 0, data: { runs: [{ run_id: runId, operation_id: operation.id }] } },
-  ])("preserves available IDs on timeout or a start without completion", async reply => {
-    const { options, invoke } = fixture();
-    invoke.mockReturnValueOnce(reply);
+    [true, "waiting", true, "waiting"], [false, "off", false, "off"], [undefined, undefined, null, null],
+    ["private details", "private details", null, null],
+  ])("separates requested mode, waited measurement and observed mode %#", async (measurement, measured, flag, observed) => {
+    const { options, start } = fixture();
+    start.mockResolvedValue({ data: { ...passed, measurement, runs: [{ ...passed.runs[0], experience: { measured } }] } });
+    expect(await liveCheck(options)).toMatchObject({ result: "passed", requested_experience: "off", measurement: flag, observed_experience: observed });
+  });
+
+  it.each([
+    { exitCode: 0, data: { ...passed, settled: false } }, { exitCode: 6, data: passed },
+    { exitCode: 0, data: { runs: [{ run_id: runId, operation_id: operation.id }] } },
+  ])("preserves IDs without a passing verdict or another start %#", async reply => {
+    const { options, start } = fixture();
+    start.mockResolvedValue(reply);
     const receipt = await liveCheck(options);
-    expect(receipt).toMatchObject({ exit_codes: { test_run: reply.code }, operation_id: operation.id, run_id: runId });
+    expect(receipt).toMatchObject({ exit_codes: { test_run: reply.exitCode }, operation_id: operation.id, run_id: runId });
     expect(receipt.result).not.toBe("passed");
-    expect(invoke).toHaveBeenCalledTimes(4);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 });

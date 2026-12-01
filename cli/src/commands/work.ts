@@ -11,6 +11,7 @@ import {
   positional,
   stringOption,
   type CommandSpec,
+  type Input,
   type Context,
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote, type RunState } from "../capacity.js";
@@ -955,7 +956,63 @@ function resumeCommand(pending: string[], timeout: string | undefined): string {
   return cavelonCommand("wait", ...pending, ...(timeout ? ["--timeout", timeout] : []));
 }
 
-export const testRun: CommandSpec = {
+async function selectRunSuites(ctx: Context, input: Input, harnessRef: string | undefined, harnessId: string | undefined, profile: string | undefined) {
+  const suites = await callStable<Suite[]>(ctx, "GET", "/api/v1/test-suites", "test suites", {
+    query: { harness_id: harnessId },
+  });
+  const wanted = listOption(input, "suite");
+  let chosen: Suite[];
+  let skipped: Suite[] = [];
+  let withoutProfile: Suite[] = [];
+  if (wanted.length) {
+    chosen = wanted.map((ref) => {
+      const hit = suites.find((s) => s.id === ref) ?? suites.filter((s) => s.name.toLowerCase() === ref.toLowerCase());
+      if (Array.isArray(hit)) {
+        if (hit.length === 1) return hit[0]!;
+        throw new CavelonError(ExitCode.failure, {
+          code: hit.length ? "suite_ambiguous" : "suite_not_found",
+          message: hit.length ? `${hit.length} suites are named "${ref}"; pass its id.` : `No test suite "${ref}"${harnessRef ? ` for ${harnessRef}` : ""}.`,
+          hint: `\`${cavelonCommand("api", "list_suites")}\` lists the suites.`,
+        });
+      }
+      return hit;
+    });
+    const lacking = profile === undefined ? undefined : chosen.find((s) => hasProfile(s, profile) === false);
+    if (lacking) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "profile_unknown",
+        message: `The suite "${lacking.name}" has no run profile "${profile}", so nothing was sent.`,
+        hint: `\`${cavelonCommand("api", "list_suites")}\` lists each suite's profiles.`,
+        details: { sent: false },
+      });
+    }
+  } else {
+    const current = suites.filter((s) => !s.archived_at);
+    skipped = current.filter(votesNot);
+    chosen = current.filter((s) => !votesNot(s));
+    if (profile !== undefined) {
+      withoutProfile = chosen.filter((s) => hasProfile(s, profile) === false);
+      chosen = chosen.filter((s) => hasProfile(s, profile) !== false);
+    }
+    if (chosen.length === 0 && withoutProfile.length) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "no_suites",
+        message: `${harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites"} with the run profile "${profile}". ${withoutProfileText(withoutProfile, profile!)}`,
+      });
+    }
+    if (chosen.length === 0) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "no_suites",
+        message:
+          (harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites") +
+          (skipped.length ? ` that vote in readiness. ${skippedText(skipped)}` : "."),
+      });
+    }
+  }
+  return { chosen, skipped, withoutProfile };
+}
+
+export const testRun = {
   name: "test run",
   summary: "Start test-suite runs; returns operation ids.",
   description:
@@ -1002,7 +1059,8 @@ export const testRun: CommandSpec = {
     "cavelon test run --profile s0 --wait",
     "cavelon test run --profile s2 --experience off --wait",
   ],
-  async run(ctx, input) {
+  // A contributor session can pass the UUID it already verified. CLI and MCP inputs always use normal selection.
+  async run(ctx, input, approved?: { id: string; harness_id: string }) {
     const session = await ctx.session();
     const profile = stringOption(input, "profile");
     const tags = listOption(input, "tags");
@@ -1015,60 +1073,11 @@ export const testRun: CommandSpec = {
     const measuring = experience === "off" || experience === "waiting" ? experience : undefined;
     if (measuring) await requireRunField(ctx, "experience");
     const reader = await chatUserReader(ctx, input, "/api/v1/test-suites/{suite_id}/runs");
-    const harnessRef = stringOption(input, "harness") ?? session.project?.harness;
+    const harnessRef = approved?.harness_id ?? stringOption(input, "harness") ?? session.project?.harness;
     const harnessId = harnessRef ? await resolveHarnessId(ctx, harnessRef) : undefined;
-    const suites = await callStable<Suite[]>(ctx, "GET", "/api/v1/test-suites", "test suites", {
-      query: { harness_id: harnessId },
-    });
-    const wanted = listOption(input, "suite");
-    let chosen: Suite[];
-    let skipped: Suite[] = [];
-    let withoutProfile: Suite[] = [];
-    if (wanted.length) {
-      chosen = wanted.map((ref) => {
-        const hit = suites.find((s) => s.id === ref) ?? suites.filter((s) => s.name.toLowerCase() === ref.toLowerCase());
-        if (Array.isArray(hit)) {
-          if (hit.length === 1) return hit[0]!;
-          throw new CavelonError(ExitCode.failure, {
-            code: hit.length ? "suite_ambiguous" : "suite_not_found",
-            message: hit.length ? `${hit.length} suites are named "${ref}"; pass its id.` : `No test suite "${ref}"${harnessRef ? ` for ${harnessRef}` : ""}.`,
-            hint: `\`${cavelonCommand("api", "list_suites")}\` lists the suites.`,
-          });
-        }
-        return hit;
-      });
-      const lacking = profile === undefined ? undefined : chosen.find((s) => hasProfile(s, profile) === false);
-      if (lacking) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "profile_unknown",
-          message: `The suite "${lacking.name}" has no run profile "${profile}", so nothing was sent.`,
-          hint: `\`${cavelonCommand("api", "list_suites")}\` lists each suite's profiles.`,
-          details: { sent: false },
-        });
-      }
-    } else {
-      const current = suites.filter((s) => !s.archived_at);
-      skipped = current.filter(votesNot);
-      chosen = current.filter((s) => !votesNot(s));
-      if (profile !== undefined) {
-        withoutProfile = chosen.filter((s) => hasProfile(s, profile) === false);
-        chosen = chosen.filter((s) => hasProfile(s, profile) !== false);
-      }
-      if (chosen.length === 0 && withoutProfile.length) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "no_suites",
-          message: `${harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites"} with the run profile "${profile}". ${withoutProfileText(withoutProfile, profile!)}`,
-        });
-      }
-      if (chosen.length === 0) {
-        throw new CavelonError(ExitCode.failure, {
-          code: "no_suites",
-          message:
-            (harnessRef ? `${harnessRef} has no test suites` : "This tenant has no test suites") +
-            (skipped.length ? ` that vote in readiness. ${skippedText(skipped)}` : "."),
-        });
-      }
-    }
+    const { chosen, skipped, withoutProfile } = approved
+      ? { chosen: [approved], skipped: [], withoutProfile: [] }
+      : await selectRunSuites(ctx, input, harnessRef, harnessId, profile);
     const key = stringOption(input, "idempotency-key");
     const runs: TestRun[] = [];
     for (const suite of chosen) {
@@ -1160,7 +1169,7 @@ export const testRun: CommandSpec = {
         (operationIds.length ? `\n\nWait with: ${cavelonCommand("wait", ...operationIds)}` : ""),
     };
   },
-};
+} satisfies CommandSpec;
 
 // ---------------------------------------------------------------------------
 // trace
