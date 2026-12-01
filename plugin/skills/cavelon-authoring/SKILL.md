@@ -342,13 +342,46 @@ personal access token holding `playground.use` reaches the draft; without
   nothing. Without such a tool the
   agent answers from memory; `cavelon validate` warns
   (`knowledge_base_without_search_tool`).
-- **A knowledge base that accepts email attachments names who reads them.**
-  With `accepts_email_attachments: true`, give it at least one
-  `default_acl_groups` entry, or `filing_access: kb_readers` (every reader of
-  the knowledge base may read them); `kb_readers` names no groups. Pick the
-  group with the person: it decides who reads a mailbox's filings. The import
-  preview blocks it otherwise, and `cavelon validate` reports it first
-  (`kb_filing_access_invalid`).
+- **File a document from a webhook or email workflow.** On an instance that
+  supports package format level 1, use the same name in three places for a
+  workflow that receives one document per run.
+
+  1. In `package/knowledge_bases.yaml`, declare the active filing target
+     `- {name: Inbox, accepts_email_attachments: true, filing_access: kb_readers, default_acl_groups: []}`.
+     Every reader of Inbox can read the filings. For a restricted mailbox,
+     choose the groups with the person, set `filing_access: default_groups`
+     and list at least one group in `default_acl_groups`. Resolve reader
+     conflicts from `cavelon validate` (`kb_filing_access_invalid`) before apply.
+  2. In `registry_entities.triggers[]`, set the `webhook` or `email_received`
+     trigger's `config.document_handling` to
+     `{persistence: workflow_decides, target_kb_names: [Inbox]}`.
+     For a webhook, also set `config.accept_attachments: true` so it accepts
+     the multipart upload. For email, bind an active inbound mailbox to the
+     Email received trigger. It supplies the message's supported attachments.
+  3. Set the Trigger Start node's `config.trigger_slug` to that trigger's
+     slug. Connect it by a `pipeline` edge to a Save Document step
+     (`document_save`) with `config: {kb_name: Inbox}`.
+     For a Tool Call step on `save_document`, set its
+     `config.config_overrides.knowledge_base_names` to `[Inbox]` and pass the
+     document's `document_id` and `kb_id: Inbox` in the call's input. The tool
+     accepts the name of a KB its own assignment allows.
+
+  Have a person enable **Knowledge Base Ingestion** in **Settings → Documents**
+  for the tenant. If `apply` reports `publication.target: draft` for an already
+  active solution, review the revised graph with `cavelon publish --harness <solution>`
+  and follow the preview's confirmation instructions to publish it. Until then,
+  live webhook and email deliveries use the previously published graph.
+  Once the solution and trigger are active, deliver one file
+  the tenant accepts, as a multipart file field or an email attachment.
+  Check that it appears in Inbox. Use the target's package schema and apply
+  preview to check the configuration. See `cavelon docs get reference/trigger-payloads`
+  for the delivery contract and `cavelon docs get reference/builtin-tools` for tool inputs.
+  An agent can also pin its own `save_document` tool assignment with
+  `config_overrides.knowledge_base_names`. A skill's
+  `knowledge_base_assignments` scopes reading. At level 2, a previously ignored
+  `knowledge_base_names` on the skill's **tool assignment** binds on the next
+  ordinary apply, or blocks if the KB is missing. At level 3, names on the
+  realtime (voice) agent's tool assignments bind tenant-wide.
 - **The model comes from the tenant.** Set an agent's `llm_model` and
   `llm_provider` to a row of `cavelon models list` (MODEL_ID, PROVIDER); the
   models differ per instance and tenant, and the preview blocks one the tenant
@@ -382,10 +415,14 @@ personal access token holding `playground.use` reaches the draft; without
   slug starts with none, and nothing in the apply result says so. The earlier
   insights stay on the instance under the old slug and return to an agent
   applied with that slug again; renaming the agent (`name`) changes nothing.
-  Insights come from corrections at an Approval, and a solution
-  that another solution calls cannot hold one: put the agent that should learn
-  into the solution that holds the Approval. Releasing, rewording or widening
-  an insight is a person's step in the Admin; never offer it.
+  In the apply preview, `learning_agent_outside_workflow` means the agent
+  learns nothing. Connect it with a pipeline, condition or error edge, or
+  switch learning off. With `learning_agent_without_approval`, it can learn
+  only from its own failed attempts. To learn from a person's corrections,
+  give it a path to a downstream Approval in the same solution. A called
+  solution cannot hold an Approval, so move the agent into the caller's
+  workflow if it should learn from that review. Leave releasing, rewording
+  or widening an insight to a person in the Admin.
 
 ## Variables and secrets the solution needs
 

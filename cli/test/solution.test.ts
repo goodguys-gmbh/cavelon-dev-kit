@@ -884,6 +884,91 @@ describe("validate", () => {
     });
   });
 
+  it("checks webhook and email filing targets and the Save Document step against the target schema", async () => {
+    const dir = await initSolution();
+    await cli(sb, ["pull"], { cwd: dir });
+    const registry = path.join(dir, "package", "registry_entities.yaml");
+    const trigger = (trigger_type: string, config: Record<string, unknown>, slug = trigger_type) => ({
+      slug, trigger_type, harness_slug: "support", config,
+    });
+    const save = (kb_name: string) => ({ slug: "file", node_type: "document_save", harness_slug: "support", config: { kb_name } });
+    const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
+    writeFileSync(path.join(dir, "package", "knowledge_bases.yaml"), stringify([
+      { name: "Inbox", accepts_email_attachments: true, filing_access: "kb_readers", default_acl_groups: [] },
+    ]));
+    const filing = { persistence: "workflow_decides", target_kb_names: ["Inbox"] };
+    writeFileSync(registry, stringify({
+      triggers: [
+        trigger("webhook", { accept_attachments: true, document_handling: filing }),
+        trigger("email_received", { document_handling: filing }),
+        trigger("email_received", { document_handling: { persistence: "always_to_kb", target_kb_names: ["Inbox"], target_kb_ids: [kbId] } }, "automatic"),
+        trigger("webhook", { document_handling: { persistence: "run_only" } }, "temporary"),
+      ],
+      orchestration_nodes: [save("Inbox")],
+    }));
+    const ok = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(ok.code, ok.stdout).toBe(0);
+
+    writeFileSync(registry, stringify({
+      triggers: [
+        trigger("webhook", { document_handling: { persistence: "always", target_kb_ids: [42] } }),
+        trigger("email_received", { document_handling: { target_kb_names: [""] } }),
+      ],
+      orchestration_nodes: [save("")],
+    }));
+    const bad = await cli(sb, ["validate", "--offline", "--json"], { cwd: dir });
+    expect(bad.code).toBe(3);
+    const { findings } = bad.json<{ findings: Array<{ code: string; path: string }> }>();
+    expect(findings.filter((f) => f.code === "package_schema_invalid").map((f) => f.path)).toEqual(expect.arrayContaining([
+      "registry_entities.triggers[0].config.document_handling.persistence",
+      "registry_entities.triggers[0].config.document_handling.target_kb_ids[0]",
+      "registry_entities.triggers[1].config.document_handling.target_kb_names[0]",
+      "registry_entities.orchestration_nodes[0].config.kb_name",
+    ]));
+  });
+
+  it("accepts ID-only filing on an older schema and reports the unknown Save Document key", async () => {
+    const own = sandbox();
+    server.state.packageSchemaEdit = (schema) => {
+      const { $defs } = schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> };
+      $defs.TriggerConfig_webhook!.properties.document_handling = { type: "object" };
+      delete $defs.TriggerConfig_email_received!.properties.document_handling;
+      delete $defs.NodeConfig_document_save!.properties.kb_name;
+    };
+    try {
+      await login(own, server.url, token);
+      const dir = folder();
+      expect((await cli(own, ["init", "--instance", server.url, "--tenant", tenant, "--harness", "support"], { cwd: dir })).code).toBe(0);
+      expect((await cli(own, ["pull"], { cwd: dir })).code).toBe(0);
+      const registry = path.join(dir, "package", "registry_entities.yaml");
+      const kbId = "af024e5c-19db-464a-9243-2bca6366d6ee";
+      const byId = { persistence: "workflow_decides", target_kb_ids: [kbId] };
+      const write = (config: Record<string, string>, document_handling: Record<string, unknown> = byId) => writeFileSync(registry, stringify({
+        triggers: ["webhook", "email_received"].map((trigger_type) => ({
+          slug: trigger_type, trigger_type, harness_slug: "support",
+          config: { document_handling },
+        })),
+        orchestration_nodes: [{ slug: "file", node_type: "document_save", harness_slug: "support", config }],
+      }));
+      write({ kb_id: kbId });
+      const ok = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(ok.code, ok.stdout).toBe(0);
+      // Older trigger schemas leave the contents open, even though a recent schema rejects this name.
+      write({ kb_id: kbId }, { target_kb_names: [""] });
+      const open = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(open.code, open.stdout).toBe(0);
+      write({ kb_name: "Inbox" });
+      const bad = await cli(own, ["validate", "--offline", "--json"], { cwd: dir });
+      expect(bad.code).toBe(3);
+      expect(bad.json()).toMatchObject({ findings: expect.arrayContaining([expect.objectContaining({
+        code: "package_schema_invalid", path: "registry_entities.orchestration_nodes[0].config", message: 'field "kb_name" is not allowed here',
+      })]) });
+    } finally {
+      server.state.packageSchemaEdit = null;
+      own.cleanup();
+    }
+  });
+
   it("reads package files saved with a byte-order mark and CRLF line ends", async () => {
     const dir = await initSolution();
     await cli(sb, ["pull"], { cwd: dir });

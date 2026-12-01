@@ -13,6 +13,14 @@ from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit
 The published entry calls its nullable operation identifier `operation`.
 The kit matches its method and path. The fake server can omit either list.
 
+On 2026-12-01 three fields of the v3 package schema were selected from the
+instance's schema publisher, `app/services/package_config_schemas.py`.
+The webhook and email_received trigger definitions use the published
+[`_document_handling()`](https://github.com/goodguys-gmbh/ChatFlow/blob/a7f2ef8f0ff5bca8c40fd60bd9da08f7bac8ed19/app/services/package_config_schemas.py)
+from ChatFlow #7427. The Save Document step's `kb_name` comes from
+[`_ACCEPTED_NODE_KEYS["document_save"]`](https://github.com/goodguys-gmbh/ChatFlow/blob/bd0fe55286039e344a68f9db078cc87242d1aecb/app/services/package_config_schemas.py)
+in ChatFlow #7489.
+
 On 2026-11-30 `PackageAgent.experience_config` in the package schema was typed
 as instance release 2026.11.19 publishes it (goodguys-gmbh/ChatFlow#7525): an
 object without other keys, `enabled`, `scope_path` (at most 200 characters,

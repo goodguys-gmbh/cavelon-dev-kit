@@ -355,6 +355,32 @@ variable takes the same permission ("may set variables"): with a Builder's
 token `variables set` is refused and names who sets it, and `apply` says so
 under "needs variables".
 
+### Moving knowledge-base filing between workspaces
+
+Check the target instance's package schema and its `concepts/agent-graph` docs
+before moving a filing workflow. Format level 1 supports names in a trigger's
+`config.document_handling.target_kb_names`, a Tool Call step's
+`config.config_overrides.knowledge_base_names` and a Save Document step's
+`config.kb_name`. Older instances can ignore names in open objects or reject
+an unknown Save Document config key.
+
+Review existing `skills[].tool_assignments[].config_overrides.knowledge_base_names`
+before the next ordinary apply to an instance supporting level 2. A name
+that used to be ignored now binds the skill's tool to that knowledge base.
+If neither the package nor the target workspace has the named base, preview
+blocks the import. Level 3 resolves
+`realtime_config.tool_assignments[].config_overrides.knowledge_base_names` too. These voice
+assignments are tenant-wide and travel in a full configuration or a
+solution import that includes tenant-wide settings.
+
+Where the target supports names, import resolves them to local IDs and gives
+them precedence over exported IDs beside them. An ID-only package still works
+in its original workspace while those knowledge bases exist. A target that
+checks the IDs refuses a foreign ID with `reference_missing` because no
+local knowledge base has that ID. Pull again from a source that exports names,
+or identify the intended knowledge base in the target and use the name or ID
+that its import supports.
+
 ## Database query tools
 
 A **database query tool** lets an agent answer from a customer's live
