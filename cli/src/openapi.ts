@@ -200,23 +200,27 @@ export function operationAt(doc: OpenApiDoc, method: string, path: string): Oper
 export function operationForPath(doc: OpenApiDoc, method: string, path: string): { op: Operation; fixed: Record<string, string[]> } | undefined {
   const exact = operationAt(doc, method, path);
   if (exact) return { op: exact, fixed: {} };
-  const wanted = path.split("/");
   for (const op of operations(doc)) {
     if (op.method !== method.toUpperCase()) continue;
-    const parts = op.path.split("/");
-    if (parts.length !== wanted.length) continue;
-    const fixed: Record<string, string[]> = {};
-    const fits = parts.every((part, i) => {
-      const given = wanted[i]!;
-      if (part === given) return true;
-      const isParam = part.startsWith("{") && part.endsWith("}");
-      if (!isParam || !given || given.includes("{") || given.includes("}")) return false;
-      fixed[part.slice(1, -1)] = [decodeURIComponent(given)];
-      return true;
-    });
-    if (fits) return { op, fixed };
+    const fixed = boundPathParameters(op.path, path);
+    if (fixed) return { op, fixed: Object.fromEntries(Object.entries(fixed).map(([name, value]) => [name, [decodeURIComponent(value)]])) };
   }
   return undefined;
+}
+
+/** A capability may fill in a parameter but must preserve the names of the parameters it leaves open. */
+export function boundPathParameters(template: string, path: string): Record<string, string> | undefined {
+  const given = path.split("/");
+  const parts = template.split("/");
+  if (parts.length !== given.length) return undefined;
+  const fixed: Record<string, string> = {};
+  for (const [i, part] of parts.entries()) {
+    const value = given[i]!;
+    if (value === part) continue;
+    if (!part.startsWith("{") || !part.endsWith("}") || !value || value.includes("{") || value.includes("}")) return undefined;
+    fixed[part.slice(1, -1)] = value;
+  }
+  return fixed;
 }
 
 // ---------------------------------------------------------------------------

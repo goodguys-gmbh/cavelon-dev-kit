@@ -942,17 +942,29 @@ tenant or Platform mode, or can work from a cache, check the selected
 operation with `api describe` in the acting context. An unmarked tool
 description alone cannot establish access to every step.
 
-A withheld package import still allows a preview. Both explicit confirmation
-and automatic import stop before sending the import request.
+When only package import is withheld, `apply` can still preview. Explicit
+confirmation and automatic import both stop before sending the import request.
+For `artifacts_export`, starting a job and retrieving an existing job use
+different operations. The tool description names each unavailable mode.
 
-For a matching published restriction, the dedicated `db test-run` refuses
-an API key on a query with `end_user.*` parameters, and `test run
---as-chat-user` refuses a key choosing that identity for one run. Both exit
-5 with `key_needs_a_person` before sending the execution request. A person
-chooses the identity in the Admin or with their personal access token.
-Ordinary query tests, unrestricted reader requests and runs using a suite's
-saved reader remain usable in CI. Omitted conditional metadata leaves the
-decision to the server; token and session behavior stays as before.
+Activation checks the changes the solution needs. An active solution can be
+made default even when activation is withheld. If a draft needs both activation
+and a separate, withheld default change, the kit stops before either mutation.
+
+`limits set` checks the principal that will send the change. Without OpenAPI,
+a capability can name a partially filled path. A matching published operation
+identifier and compatible template establish which route it uses. If that
+identity is uncertain, the preview says so and the instance decides access.
+
+When `needs_a_person_when` matches and no unconditional restriction applies,
+`db test-run` refuses an API key on a query with `end_user.*` parameters,
+and `test run --as-chat-user` refuses a key choosing that identity for one
+run. Both exit 5 with `key_needs_a_person` before execution. A person chooses
+the identity in the Admin or with their personal access token. A role-withheld
+operation takes precedence and exits 7. Ordinary query tests, unrestricted
+readers and a suite's saved reader remain usable in CI when the credential
+may send the operation. Instances that omit conditional metadata decide
+conditional access on the server.
 
 ## Platform mode
 

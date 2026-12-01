@@ -12,8 +12,9 @@ CLI, the skills and the plugin.
 - `api list` marks operations the instance withholds from this role and
   `--usable` leaves them out of operation lists and tag counts. MCP tools
   mark withheld primary operations and identify unavailable modes. Package
-  import, activation, secret changes and limit changes honor a published role
-  refusal before sending the change (#379).
+  import, activation, default changes, chat, secret changes and limit changes
+  check the selected operation. Without OpenAPI, a limit preview reports
+  uncertainty when it cannot identify a withheld route (#379).
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).

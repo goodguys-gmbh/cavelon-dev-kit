@@ -188,7 +188,8 @@ describe("the MCP server marks the tools the credential may not use", () => {
       const { tools } = await mcp.client.listTools();
       const description = (name: string) => tools.find((t) => t.name === name)!.description!;
       expect(description("activate")).toMatch(/^Not for this credential: the token "observer" may not send POST \/api\/v1\/harnesses\/\{harness_id\}\/activate \(it needs harnesses\.manage and harnesses\.activate, which it does not hold\)\. A person whose role holds harnesses\.manage and harnesses\.activate does it, in the Admin or with their own token \(this token acts at most as tenant_admin\)\. Do not call it to find out; tell the person\.\n/);
-      for (const name of ["apply", "deactivate", "harness_default", "harness_new", "kb_upload", "variables_set", "loop_start", "trigger_identity", "models_set_limit"]) {
+      expect(description("apply")).toMatch(/^Unavailable for import confirmation: .*agents\.edit/);
+      for (const name of ["deactivate", "harness_default", "harness_new", "kb_upload", "variables_set", "loop_start", "trigger_identity", "models_set_limit"]) {
         expect(description(name), name).toMatch(/^Not for this credential: /);
       }
       // Read-only tools, and one an Observer may use, are listed as they are.
@@ -205,7 +206,7 @@ describe("the MCP server marks the tools the credential may not use", () => {
       const { tools } = await mcp.client.listTools();
       const description = (name: string) => tools.find((t) => t.name === name)!.description!;
       expect(description("kb_upload")).not.toMatch(/Not for this credential/);
-      expect(description("apply")).toMatch(/^Not for this credential: the API key "uploader" may not send POST \/api\/v1\/agent-graph\/import \(a person runs it\)\. A person does it, in the Admin or with their own token: the instance says "Runs only for a person/);
+      expect(description("apply")).toMatch(/^Unavailable for import confirmation: POST \/api\/v1\/agent-graph\/import \(a person runs it\)/);
       expect(description("activate")).toMatch(/An API key's scopes grant its permissions, and this one's \(knowledge_base\) hold no harnesses\.manage and harnesses\.activate/);
     } finally {
       await mcp.close();
@@ -589,11 +590,30 @@ describe("role-withheld operations across discovery and preflight", () => {
     expect(text).toMatch(/^Not for this credential: .*withheld from this role/);
   });
 
+  const packageImport = "/api/v1/agent-graph/import";
+  const jobs = "/api/v1/sandboxes/{sandbox_id}/artifact-jobs";
+  it.each([
+    { tool: "apply", mode: "preview", method: "POST", path: `${packageImport}/preview` },
+    { tool: "apply", mode: "import", method: "POST", path: packageImport },
+    { tool: "artifacts_export", mode: "start", method: "POST", path: jobs },
+    { tool: "artifacts_export", mode: "retrieving", method: "GET", path: `${jobs}/{job_id}` },
+    { tool: "artifacts_export", mode: "retrieving", method: "GET", path: `${jobs}/{job_id}/content` },
+    { tool: "activate", mode: "draft activation", method: "POST", path: "/api/v1/harnesses/{harness_id}/activate" },
+    { tool: "activate", mode: "default", method: "POST", path: "/api/v1/harnesses/{harness_id}/default" },
+  ])("limits the $tool warning to its $mode mode for $path", async ({ tool, mode, method, path }) => {
+    const tools = await descriptions(await credential([entry(method, path)], { permissions: ["agents.edit", "sandboxes.write", "harnesses.manage", "harnesses.activate"] }));
+    const first = tools[tool]!.split("\n")[0]!;
+    expect(first).toContain(`Unavailable for ${mode}`);
+    expect(first).toContain(`${method} ${path} (${reason})`);
+  });
+
   it.each([true, false])("qualifies conditional advice when another restriction applies (%s)", async withheld => {
     const route = entry("POST", "/api/v1/harnesses");
     const sb = await credential(withheld ? [route] : [], { needsAPersonWhen: [{ ...route, reason: "When choosing a reader" }] });
     server.state.serveConditionalPersonAccess = true;
     try {
+      const identity = await cli(sb, ["whoami"]);
+      expect.soft(identity.stdout.includes("When choosing a reader")).toBe(!withheld);
       const describe = await cli(sb, ["api", "describe", "create_harness"]);
       const list = await cli(sb, ["api", "list", "--search", "create_harness"]);
       for (const text of [describe.stdout, list.stdout, (await descriptions(sb)).harness_new!]) {
@@ -601,6 +621,14 @@ describe("role-withheld operations across discovery and preflight", () => {
         expect.soft(text.includes(reason)).toBe(withheld);
       }
     } finally { server.state.serveConditionalPersonAccess = false; }
+  });
+
+  it("avoids suggesting a withheld default change in solution status", async () => {
+    const sb = await credential([entry("POST", "/api/v1/harnesses/{harness_id}/default")]);
+    const cwd = await folder(sb);
+    const status = await cli(sb, ["status"], { cwd });
+    expect(status.stdout).toMatch(/^default route:.*withheld from this role/m);
+    expect(status.stdout).not.toContain("--make-default");
   });
 
   it("reflects withheld secret writes in whoami and the secret preflight", async () => {

@@ -36,8 +36,10 @@ export function defaultChangeLine(target: Pick<HarnessSummary, "name" | "slug">,
   return `default → ${now} now; would become ${named(target)}. This changes live traffic: the tenant's chat and widget answer with it where a conversation names no solution.`;
 }
 
+export const DEFAULT_ROUTE = "/api/v1/harnesses/{harness_id}/default";
+
 export async function setDefaultRoute<T>(ctx: Context, harnessId: string): Promise<T> {
-  return callStable<T>(ctx, "POST", "/api/v1/harnesses/{harness_id}/default", "setting the default route", {
+  return callStable<T>(ctx, "POST", DEFAULT_ROUTE, "setting the default route", {
     params: { harness_id: [harnessId] },
   });
 }

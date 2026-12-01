@@ -51,7 +51,7 @@ export interface MetaPrincipal {
   needs_a_person_when?: OperationNeedingAPerson[];
   withheld_surfaces?: string[];
   /** Operation names are advisory. The method and OpenAPI path identify the route. */
-  withheld_operations?: Array<{ method: string; path: string }>;
+  withheld_operations?: Array<{ method: string; path: string; operation?: string | null; operation_id?: string | null }>;
 }
 
 /** An operation the instance says this credential cannot run, because a person runs it. */

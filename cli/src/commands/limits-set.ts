@@ -22,7 +22,7 @@ import {
   type PublishedLimits,
   type QuotaValue,
 } from "../limits.js";
-import { deref, jsonBodySchema, operationForPath, validateBody, type Operation } from "../openapi.js";
+import { boundPathParameters, deref, jsonBodySchema, operationForPath, validateBody, type Operation } from "../openapi.js";
 import { readGlobalRole, readPrincipal, type MetaPrincipal } from "../principal.js";
 import type { Session } from "../session.js";
 import { cavelonCommand } from "../printed.js";
@@ -216,6 +216,21 @@ async function changeOperation(ctx: Context, change: LimitChange, key: string): 
   if (found) return { doc, ...found };
   const { doc: none, op } = await workflowOperation(ctx, change.method, change.path, `changing ${key}`);
   return { doc: none, op, fixed: {} };
+}
+
+/** Without OpenAPI, only a shared published identifier can disambiguate a partially filled path from a static neighbor. */
+function changeAccess(principal: MetaPrincipal | undefined, change: LimitChange, op: Operation, doc?: OpenApiDoc): { refusal?: CavelonError; uncertain?: string } {
+  const access = accessOf(principal);
+  const refusal = withheldRefusal(access, `${op.method} ${op.path}`);
+  if (refusal || doc) return { refusal };
+  let uncertain: string | undefined;
+  for (const route of principal?.withheld_operations ?? []) {
+    if (route.method.toUpperCase() !== op.method || !boundPathParameters(route.path, change.path)) continue;
+    const id = route.operation ?? route.operation_id;
+    if (id && id === change.operation) return { refusal: withheldRefusal(access, `${op.method} ${route.path}`) };
+    uncertain = `OpenAPI is unavailable and the published identifiers do not establish whether the withheld ${op.method} ${route.path} handles this change. The instance decides access.`;
+  }
+  return { uncertain };
 }
 
 /** The schema of a dotted body field, without its null branch; undefined when the body does not take it. */
@@ -693,7 +708,8 @@ export const limitsSet: CommandSpec = {
     } else {
       principal = await readPrincipal(client);
     }
-    const refused = withheldRefusal(accessOf(principal), `${op.method} ${op.path}`) ?? permissionRefusal(principal, target);
+    const access = changeAccess(principal, change, op, doc);
+    const refused = access.refusal ?? permissionRefusal(principal, target);
     if (refused) throw refused;
     const params = { ...fixed, ...(await pathParams(ctx, change, operator ? undefined : principal)) };
 
@@ -715,6 +731,7 @@ export const limitsSet: CommandSpec = {
       value,
       operation,
       permissions: change.permissions,
+      ...(access.uncertain ? { operation_access: { allowed: null, reason: access.uncertain } } : {}),
       ...(change.requires_role ? { requires_role: change.requires_role } : {}),
       ...(target.limit ? { limit: limitRef(target.limit) } : {}),
       ...(target.flag ? { switch: target.flag.setting } : {}),
@@ -748,7 +765,7 @@ export const limitsSet: CommandSpec = {
             : [];
       return {
         data: { ...base, changed: false, sent: false, confirm, ...gate.fields },
-        text: [`${key}: ${from} → ${to}${source}.`, ...what, `Sends: ${sends}`, `Allowed: ${allowed}.`, gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Nothing was changed. Change it with: ${confirm}`].join("\n"),
+        text: [`${key}: ${from} → ${to}${source}.`, ...what, `Sends: ${sends}`, access.uncertain ?? `Allowed: ${allowed}.`, gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Nothing was changed. Change it with: ${confirm}`].join("\n"),
         ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
       };
     }

@@ -14,7 +14,7 @@ import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
-import { defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
 import {
   digest,
@@ -79,6 +79,7 @@ interface Harness {
   name: string;
   status: string;
   channel_count?: number | null;
+  is_default?: boolean;
 }
 
 /** The solution folder a command needs; without one, the `init` that makes it, in the tenant this command was given. */
@@ -1407,7 +1408,7 @@ export const apply: CommandSpec = {
   readOnly: false,
   destructive: true,
   mcpTool: "apply",
-  operations: [IMPORT_OPERATION],
+  operationModes: { preview: [`POST ${PREVIEW_ROUTE}`], "import confirmation": [IMPORT_OPERATION] },
   options: {
     env: ENV_OPTION,
     harness: HARNESS_OPTION,
@@ -1495,7 +1496,7 @@ export const apply: CommandSpec = {
     for (const warning of queries.warnings) ctx.warn(warning);
 
     const client = await ctx.client();
-    const preview = await callStable<Preview>(ctx, "POST", "/api/v1/agent-graph/import/preview", "previewing imports", {
+    const preview = await callStable<Preview>(ctx, "POST", PREVIEW_ROUTE, "previewing imports", {
       body: request,
       timeoutMs: 120_000,
     });
@@ -2013,7 +2014,7 @@ export interface SolutionState {
    * Whether it is the tenant's default route, and which solution is: `is_default` null when the
    * instance does not say. Undefined when the solution list could not be read.
    */
-  default_route?: { is_default: boolean | null; current: { id: string; slug: string; name: string } | null };
+  default_route?: { is_default: boolean | null; change_refusal?: string; current: { id: string; slug: string; name: string } | null };
   /** The secrets readiness names as not set, and whether this credential may set them (null: the instance does not say). */
   /** `set_in_admin`: whether only a person signed in to the Admin sets them; null where the instance does not say. */
   missing_secrets?: { names: string[]; may_set: boolean | null; set_in_admin?: boolean | null };
@@ -2056,7 +2057,10 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
     const secrets = missingSecrets(readiness.blockers ?? []);
     const principal = await principalOf(await ctx.client());
     if (secrets.length) state.missing_secrets = { names: secrets, may_set: maySetSecrets(principal), set_in_admin: secretsInAdminOnly(principal) };
-    if (harness.status !== "active") state.may_activate = mayActivate(accessOf(principal));
+    const access = accessOf(principal);
+    if (harness.status !== "active") state.may_activate = mayActivate(access);
+    const defaultRefusal = withheldRefusal(access, `POST ${DEFAULT_ROUTE}`);
+    if (state.default_route && defaultRefusal) state.default_route.change_refusal = defaultRefusal.message;
     if ("latest_test_run" in readiness) {
       const run = readiness.latest_test_run;
       const summary = run?.summary ?? {};
@@ -2115,6 +2119,7 @@ function defaultRouteText(harness: { slug: string; name: string; status: string 
   if (route.is_default) return "yes: the tenant's chat and widget answer with it where a conversation names no solution";
   const now = route.current ? named(route.current) : "no solution";
   if (harness.status !== "active" && may === false) return `no: ${now} answers the tenant's chat and widget; only an active solution can be the default, and to activate it ${ACTIVATOR}`;
+  if (route.change_refusal) return `no: ${now} answers the tenant's chat and widget. ${route.change_refusal}`;
   const how = harness.status === "active" ? cavelonCommand("harness", "default", harness.slug) : cavelonCommand("activate", "--harness", harness.slug, "--make-default");
   return `no: ${now} answers the tenant's chat and widget; preview a change with ${how}`;
 }
@@ -2158,8 +2163,9 @@ async function defaultRouteAfterActivation(
   ctx: Context,
   harness: Harness,
   input: Parameters<CommandSpec["run"]>[1],
+  defaultRefusal: CavelonError | undefined,
   defaultConfirmed = false,
-): Promise<{ data: Record<string, unknown>; lines: string[]; failed?: boolean; exitCode?: ExitCodeValue }> {
+): Promise<{ data: Record<string, unknown>; lines: string[]; failed?: boolean; refusal?: CavelonError; exitCode?: ExitCodeValue }> {
   const make = boolOption(input, "make-default");
   let route;
   try {
@@ -2169,7 +2175,14 @@ async function defaultRouteAfterActivation(
     return { data: {}, lines: [] };
   }
   const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-  if (route.current?.id === harness.id) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
+  if (route.current?.id === harness.id || (!route.known && harness.is_default === true)) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
+  if (defaultRefusal) {
+    return {
+      data: { default_route: { is_default: route.known ? false : null, known: route.known, current, changed: false, error: defaultRefusal.toJSON() } },
+      lines: [defaultRefusal.message],
+      ...(make ? { refusal: defaultRefusal, exitCode: defaultRefusal.exitCode } : {}),
+    };
+  }
   const commands = defaultCommands(harness.slug);
   // An activation whose preview named the default route too was confirmed with it, by one token.
   const gate =
@@ -2253,6 +2266,8 @@ function reachText(harness: Harness, reach: Reach): string {
   return lines.join("\n");
 }
 
+const ACTIVATE_ROUTE = "/api/v1/harnesses/{harness_id}/activate";
+
 export const activate: CommandSpec = {
   name: "activate",
   summary: "Activate a solution through the readiness gate (never by force); says whether it is the tenant's default route.",
@@ -2272,7 +2287,10 @@ export const activate: CommandSpec = {
   readOnly: false,
   idempotent: true,
   mcpTool: "activate",
-  operations: ["POST /api/v1/harnesses/{harness_id}/activate"],
+  operationModes: {
+    "draft activation": [`POST ${ACTIVATE_ROUTE}`],
+    "default route change": [`POST ${DEFAULT_ROUTE}`],
+  },
   options: {
     harness: HARNESS_OPTION,
     env: ENV_OPTION,
@@ -2303,7 +2321,19 @@ export const activate: CommandSpec = {
     }
     const client = await ctx.client();
     const principal = await readPrincipal(client);
-    const withheld = withheldRefusal(accessOf(principal), "POST /api/v1/harnesses/{harness_id}/activate");
+    const access = accessOf(principal);
+    const defaultRefusal = withheldRefusal(access, `POST ${DEFAULT_ROUTE}`);
+    const harness = await findHarness(ctx, ref, source);
+    if (harness.status === "active") {
+      const route = await defaultRouteAfterActivation(ctx, harness, input, defaultRefusal);
+      if (route.refusal) throw route.refusal;
+      return {
+        data: { activated: false, already_active: true, harness, ...route.data },
+        text: [`${harness.name} (${harness.slug}) is already active.`, ...route.lines].join("\n"),
+        ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
+      };
+    }
+    const withheld = withheldRefusal(access, `POST ${ACTIVATE_ROUTE}`);
     if (withheld) throw withheld;
     if (principal?.kind === "personal_access_token" && principal.token && !principal.token.may_activate) {
       throw new CavelonError(ExitCode.unauthorized, {
@@ -2311,15 +2341,6 @@ export const activate: CommandSpec = {
         message: `The personal access token "${principal.token.name}" was not created with "may activate", so it cannot activate solutions.`,
         hint: "A person activates the solution in the Admin, or creates a token with \"may activate\" on /account/access-tokens.",
       });
-    }
-    const harness = await findHarness(ctx, ref, source);
-    if (harness.status === "active") {
-      const route = await defaultRouteAfterActivation(ctx, harness, input);
-      return {
-        data: { activated: false, already_active: true, harness, ...route.data },
-        text: [`${harness.name} (${harness.slug}) is already active.`, ...route.lines].join("\n"),
-        ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
-      };
     }
     const readiness = await callStable<Readiness>(ctx, "GET", "/api/v1/harnesses/{harness_id}/readiness", "reading readiness", {
       params: { harness_id: [harness.id] },
@@ -2360,10 +2381,19 @@ export const activate: CommandSpec = {
     }
     const reach = await reachOf(ctx, harness);
     const needsPerson = Boolean(reach.channels) || Boolean(reach.triggers?.length) || reach.channels === null || reach.triggers === null || routeEffect.takes_default_route !== false;
+    const route = make && (needsPerson || defaultRefusal) ? await readDefaultRoute(ctx).catch(() => undefined) : undefined;
+    // Activation can itself take the default. Refuse the combined plan only when a separate POST is known to be necessary.
+    const alreadyDefault = route?.known ? route.current?.id === harness.id : harness.is_default;
+    if (make && defaultRefusal && routeEffect.takes_default_route === false && alreadyDefault === false) throw defaultRefusal;
     let defaultConfirmed = false;
     if (needsPerson) {
       // With --make-default, one preview and one token cover the activation and the default route.
-      const route = make ? await readDefaultRoute(ctx).catch(() => undefined) : undefined;
+      const routeLine: string[] = [];
+      if (make && defaultRefusal && routeEffect.takes_default_route !== true) {
+        routeLine.push(`If activation leaves a separate default change to make, this credential cannot send it. ${defaultRefusal.message}`);
+      } else if (route && route.current?.id !== harness.id && !defaultRefusal) {
+        routeLine.push(defaultChangeLine(harness, route));
+      }
       const change = {
         harness: harness.id,
         activate: true,
@@ -2375,13 +2405,12 @@ export const activate: CommandSpec = {
       const words = ["activate", "--harness", harness.slug, ...(make ? ["--make-default"] : []), "--confirm"];
       const gate = await confirmation(ctx, input, "activate", change, {
         person: {
-          what: [reachText(harness, reach), previewRouteText(harness, routeEffect), ...(make && route && route.current?.id !== harness.id ? [defaultChangeLine(harness, route)] : [])].join("\n"),
+          what: [reachText(harness, reach), previewRouteText(harness, routeEffect), ...routeLine].join("\n"),
           words,
         },
       });
       if (!gate.confirmed) {
         const confirm = gate.confirm(cavelonCommand(...words));
-        const routeLine = make && route && route.current?.id !== harness.id ? [defaultChangeLine(harness, route)] : [];
         return {
           data: {
             activated: false,
@@ -2392,7 +2421,7 @@ export const activate: CommandSpec = {
             warnings,
             readiness,
             ...routeEffect,
-            ...(make ? { default_route: { current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false } } : {}),
+            ...(make ? { default_route: { current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false, ...(defaultRefusal && { change_refusal: defaultRefusal.message }) } } : {}),
             confirm,
             ...gate.fields,
           },
@@ -2410,17 +2439,17 @@ export const activate: CommandSpec = {
       }
       defaultConfirmed = make;
     }
-    const activated = await callStable<ActivationResponse>(ctx, "POST", "/api/v1/harnesses/{harness_id}/activate", "activating solutions", {
+    const activated = await callStable<ActivationResponse>(ctx, "POST", ACTIVATE_ROUTE, "activating solutions", {
       params: { harness_id: [harness.id] },
       body: { force: false },
     });
-    const route = await defaultRouteAfterActivation(ctx, activated, input, defaultConfirmed);
+    const finalRoute = await defaultRouteAfterActivation(ctx, activated, input, defaultRefusal, defaultConfirmed);
     const actualEffect = actualRouteEffect(activated);
     return {
-      data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...route.data },
-      text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...route.lines].join("\n"),
+      data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...finalRoute.data },
+      text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...finalRoute.lines].join("\n"),
       // Activated, but the default route the person asked for did not change.
-      ...(route.failed ? { exitCode: ExitCode.failure } : route.exitCode ? { exitCode: route.exitCode } : {}),
+      ...(finalRoute.failed ? { exitCode: ExitCode.failure } : finalRoute.exitCode ? { exitCode: finalRoute.exitCode } : {}),
     };
   },
 };

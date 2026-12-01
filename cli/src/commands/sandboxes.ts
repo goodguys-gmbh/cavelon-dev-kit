@@ -751,7 +751,10 @@ export const artifactsExport: CommandSpec = {
     "(default sandbox-<job>.tar), never over an existing file. On a customer VM, read results with `sandbox cat`.",
   readOnly: false,
   mcpTool: "artifacts_export",
-  operations: ["POST /api/v1/sandboxes/{sandbox_id}/artifact-jobs"],
+  operationModes: {
+    "starting an export": ["POST /api/v1/sandboxes/{sandbox_id}/artifact-jobs"],
+    "retrieving an export": [`GET ${JOB_ROUTE}`, `GET ${JOB_ROUTE}/content`],
+  },
   positionals: [{ name: "sandbox", description: "Sandbox name or id.", required: true }],
   options: {
     path: { type: "string", multiple: true, value: "<path>", description: "Export only these workspace paths (repeatable; default: all)." },

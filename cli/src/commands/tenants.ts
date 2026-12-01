@@ -21,7 +21,7 @@ import type { ApiClient } from "../http.js";
 import { requireInstance } from "../session.js";
 import { listsTenants, searchTenants } from "../tenant-choice.js";
 import { harnessNotFoundError, lookupHarness, resolveHarnessId } from "../harness-ref.js";
-import { defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { rememberTenant } from "./session.js";
 
@@ -381,7 +381,7 @@ export const harnessDefault: CommandSpec = {
   readOnly: false,
   idempotent: true,
   mcpTool: "harness_default",
-  operations: ["POST /api/v1/harnesses/{harness_id}/default"],
+  operations: [`POST ${DEFAULT_ROUTE}`],
   positionals: [{ name: "solution", description: "Name, slug or id of the solution; default: cavelon.yaml's harness." }],
   options: {
     confirm: { type: "boolean", mcpToken: true, description: "Change the default route (after a person saw the preview)." },
@@ -401,6 +401,8 @@ export const harnessDefault: CommandSpec = {
     if (route.current?.id === harness.id) {
       return { data: { changed: false, already_default: true, harness: target, default_route: current }, text: `${named(harness)} is already the tenant's default route.` };
     }
+    const withheld = withheldRefusal(await accessFor(await ctx.client()), `POST ${DEFAULT_ROUTE}`);
+    if (withheld) throw withheld;
     const commands = defaultCommands(harness.slug);
     // The instance routes the tenant's chat and widget only to an active solution, and refuses a draft as the default.
     if (harness.status !== "active") {

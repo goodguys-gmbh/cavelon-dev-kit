@@ -59,6 +59,79 @@ afterEach(async () => {
 });
 
 describe("activation reach and published route effects", () => {
+  const defaults = () => server.state.requests.filter(r => r.method === "POST" && r.path.endsWith("/default"));
+  const withhold = async (action: string, mayActivate = true) => {
+    await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, mayActivate,
+      withheldOperations: [{ method: "POST", path: `/api/v1/harnesses/{harness_id}/${action}`, surface: "restricted" }] }));
+    server.state.requests.length = 0;
+  };
+
+  it.each([true, false])("changes only the default of an active solution with activation withheld (may activate %s)", async mayActivate => {
+    solution().status = "active";
+    await withhold("activate", mayActivate);
+    const query = await cli(sb, ["activate", "--harness", "candidate", "--json"]);
+    expect.soft(query.json()).toMatchObject({ activated: false, already_active: true });
+    const result = await cli(sb, ["activate", "--harness", "candidate", "--make-default", "--confirm", "--json"]);
+    expect.soft(result.json()).toMatchObject({ activated: false, already_active: true, default_route: { changed: true } });
+    expect.soft(defaults()).toHaveLength(1);
+    expect(activations()).toHaveLength(0);
+  });
+
+  it.each(["active", "draft"])("refuses a required default change for a solution in state %s before either mutation", async status => {
+    solution().status = status;
+    await withhold("default");
+    for (const flags of [[], ["--confirm"]]) {
+      const result = await cli(sb, ["activate", "--harness", "candidate", "--make-default", "--json", ...flags]);
+      expect.soft(result.code).toBe(7);
+      expect.soft(result.json()).toMatchObject({ error: { details: { sent: false, operation: "POST /api/v1/harnesses/{harness_id}/default" } } });
+    }
+    expect.soft(confirmations()).toHaveLength(0);
+    expect.soft(defaults()).toHaveLength(0);
+    expect(activations()).toHaveLength(0);
+  });
+
+  it("permits activation that takes the route without a separate default change", async () => {
+    await withhold("default");
+    server.state.readinessRouteEffect = assignment;
+    const result = await cli(sb, ["activate", "--harness", "candidate", "--make-default", "--confirm", "--json"]);
+    expect(result.json()).toMatchObject({ activated: true, default_route: { is_default: true } });
+    expect(activations()).toHaveLength(1);
+    expect(defaults()).toHaveLength(0);
+  });
+
+  it("skips a withheld default change when the target already owns the route", async () => {
+    solution().status = "active";
+    solution().is_default = true;
+    await withhold("default");
+    const result = await cli(sb, ["activate", "--harness", "candidate", "--make-default", "--confirm", "--json"]);
+    expect(result.json()).toMatchObject({ already_active: true, default_route: { is_default: true } });
+    expect(defaults()).toHaveLength(0);
+  });
+
+  it("reports an uncertain combined activation and skips a withheld follow-up when the route stays put", async () => {
+    await withhold("default");
+    server.state.readinessWithoutRouteEffect = true;
+    const args = ["activate", "--harness", "candidate", "--make-default"];
+    const preview = await cli(sb, args);
+    expect(preview.stdout).toContain("this credential cannot send it");
+    const result = await cli(sb, [...args, "--confirm", "--json"]);
+    expect(result.code).toBe(7);
+    expect(result.json()).toMatchObject({ activated: true, default_route: { changed: false, error: { code: "forbidden" } } });
+    expect(activations()).toHaveLength(1);
+    expect(defaults()).toHaveLength(0);
+  });
+
+  it("refuses a standalone withheld default change but permits the already-default query", async () => {
+    solution().status = "active";
+    await withhold("default");
+    const args = ["harness", "default", "candidate", "--confirm", "--json"];
+    expect((await cli(sb, args)).code).toBe(7);
+    solution().is_default = true;
+    expect((await cli(sb, args)).json()).toMatchObject({ already_default: true });
+    expect(defaults()).toHaveLength(0);
+    expect(confirmations()).toHaveLength(0);
+  });
+
   it("activates from the list count when the single read leaves channel_count null", async () => {
     server.state.singleHarnessWithoutChannelCount = true;
     const result = await cli(sb, ["activate", "--harness", "candidate", "--json"], { env: AGENT });
