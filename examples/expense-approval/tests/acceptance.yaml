@@ -2,8 +2,8 @@ name: Acceptance
 harness_slug: expense-approval
 description: >-
   Questions about the policy, an incomplete request, a compliant request, requests that violate a rule
-  (citing it) and the approval step. A test run ends at the approval: it records the approval's title and
-  instructions, and the judge grades those; whether a person approves or rejects is not tested.
+  (citing it) and the approval step. The two approval cases check the selected R8.1 tier.
+  A test run ends at the approval and records its title and instructions before a person decides.
 tags: [acceptance]
 settings: {}
 test_cases:
@@ -60,7 +60,13 @@ test_cases:
         evaluation_criteria:
           - The request reached the approval by a person; it was neither approved nor rejected by the solution itself.
           - The check finds the request compliant, because 118 EUR is below the maximum of 130 EUR a night for Salzburg (R4.1).
-          - The recommendation is approve, and the team lead approves it (R8.1, up to 500 EUR).
+          - The recommendation is approve.
+          - type: must_contain
+            label: R8.1 selects the team lead for 118 EUR
+            match: regex
+            value:
+              - '"approval_level"\s*:\s*"team lead"'
+              - '\| Approved by \(R8\.1\) \| team lead \|'
   - name: Request violates a rule – business meal above 70 EUR per person
     tags: [request, violation]
     steps:
@@ -98,6 +104,11 @@ test_cases:
           Peter Lang agreed beforehand. It is not an IT device. Please submit it.
         evaluation_criteria:
           - The request reached the approval by a person; it was neither approved nor rejected by the solution itself.
-          - The head of department approves it by R8.1 (above 500 EUR, up to 2,000 EUR).
+          - type: must_contain
+            label: R8.1 selects the head of department for 649 EUR
+            match: regex
+            value:
+              - '"approval_level"\s*:\s*"head of department"'
+              - '\| Approved by \(R8\.1\) \| head of department \|'
           - There is a decision memo with the requester, the cost centre, the amount and the recommendation.
           - R7.2 (the team lead's consent from 250 EUR to 1,000 EUR) is assessed as met.

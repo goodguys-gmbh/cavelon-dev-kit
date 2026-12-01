@@ -9,6 +9,9 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- The expense-approval example now fails its 118 EUR and 649 EUR cases when the
+  selected approver is missing or belongs to the wrong R8.1 tier.
+
 - `api list` marks operations the instance withholds from this role and
   `--usable` leaves them out of operation lists and tag counts. MCP tools
   mark withheld primary operations and identify unavailable modes. Package
