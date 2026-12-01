@@ -783,6 +783,11 @@ function emptyValue(value: unknown): boolean {
   return typeof value === "object" && Object.keys(value).length === 0;
 }
 
+/** A diff object names its section alone or before a slug, field or array index. */
+function fieldDiffSections(preview: Preview): Set<string> {
+  return new Set(fieldChanges(preview.changes).map(({ object }) => object.split(/[:.[]/, 1)[0]!));
+}
+
 /**
  * The sections the preview says change: those its summary counts or its
  * field diff names. Undefined when it may change them without saying so by
@@ -792,8 +797,8 @@ function sectionsChanging(p: Preview, sections: string[]): string[] | undefined 
   if (changesNothing(p)) return [];
   const s = p.summary ?? {};
   const counted = new Set([s.creates, s.updates, s.deletes].flatMap((map) => Object.entries(map ?? {}).filter(([, n]) => n > 0).map(([kind]) => kind)));
-  const objects = fieldChanges(p.changes).map((c) => c.object);
-  const found = sections.filter((section) => counted.has(section) || objects.some((o) => o === section || o.startsWith(`${section}:`) || o.startsWith(`${section}.`) || o.startsWith(`${section}[`)));
+  const diff = fieldDiffSections(p);
+  const found = sections.filter((section) => counted.has(section) || diff.has(section));
   return found.length ? found : undefined;
 }
 
@@ -1135,9 +1140,13 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     );
   }
   // Do not interrupt the person for a preview already known to be stale.
-  if (driven && (queries || stored.person_reason !== null)) {
+  // An older kit could record a routine decision without accounting for shared writes.
+  const savedReason = stored.person_reason === null
+    ? sharedWriteReason(stored.preview as Preview, stored.request.package, stored.request.mode) ?? null
+    : stored.person_reason;
+  if (driven && (queries || savedReason !== null)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
-    const reason = stored.person_reason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
+    const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
     await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
@@ -1326,19 +1335,38 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
  * `changed_guardrails`, and its `active_harnesses` then also follows skills,
  * guardrails, new bindings, published workflow steps and web sources; an
  * older one lists only what agents are assigned, so an empty list there says
- * nothing about these rows. When the impact object is missing we have the
- * same uncertainty. Read from the preview's counts, and for web sources
- * (which it does not count) from the package.
+ * nothing about these rows. Without counts or a field diff even a carried
+ * shared row can be a write. Web sources have no count of their own.
  */
-const UNFOLLOWED_UPDATES = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings"];
-export function unfollowedRows(preview: Preview, pkg: Record<string, unknown>): string[] {
+const UNFOLLOWED_UPDATES = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings"] as const;
+
+function uncountedSharedRows(pkg: Record<string, unknown>, summary: Preview["summary"]): string[] {
+  return UNFOLLOWED_UPDATES.filter((section) => {
+    const couldWrite = !summary?.updates || (section === "tool_bindings" && !summary.creates);
+    return couldWrite && Array.isArray(pkg[section]) && pkg[section].length > 0;
+  });
+}
+
+function sharedWriteReason(preview: Preview, pkg: Record<string, unknown>, mode: string): string | undefined {
   const impact = preview.impact;
-  if (Array.isArray(impact?.changed_skills) && Array.isArray(impact.changed_guardrails)) return [];
-  const updates = preview.summary?.updates ?? {};
-  const rows = UNFOLLOWED_UPDATES.filter((section) => (updates[section] ?? 0) > 0);
-  if ((preview.summary?.creates?.tool_bindings ?? 0) > 0 && !rows.includes("tool_bindings")) rows.push("tool_bindings");
+  if (Array.isArray(impact?.active_harnesses) && Array.isArray(impact.changed_skills) && Array.isArray(impact.changed_guardrails)) return undefined;
+  const updates = preview.summary?.updates;
+  const diff = fieldDiffSections(preview);
+  const rows: string[] = UNFOLLOWED_UPDATES.filter((section) => {
+    if (diff.has(section) || (updates?.[section] ?? 0) > 0) return true;
+    if (section === "tool_bindings") return (preview.summary?.creates?.tool_bindings ?? 0) > 0;
+    return Boolean(impact?.[`changed_${section}`]?.length);
+  });
   if (Array.isArray(pkg.web_sources) && pkg.web_sources.length) rows.push("web_sources");
-  return rows;
+  const hasEvidence = rows.length > 0;
+  if (!hasEvidence && !diff.size) rows.push(...uncountedSharedRows(pkg, preview.summary));
+  if (!rows.length) return undefined;
+  const labels = rows.map((s) => s.replace(/_/g, " "));
+  const named = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  const reason = `${hasEvidence ? "changes" : "may change"} ${named} that other solutions may use, and this instance's preview does not say which active solutions that reaches`;
+  if (counts(preview.summary?.deletes)) return `deletes rows and ${reason}`;
+  if (mode === "replace") return `may delete rows in replace mode and ${reason}`;
+  return reason;
 }
 
 /**
@@ -1353,7 +1381,7 @@ function personReason(
   shared: string[] = [],
   sharedReaches: string[] = [],
   live: string[] = [],
-  unfollowed: string[] = [],
+  sharedWrite?: string,
 ): string | undefined {
   if (shared.length) {
     const reaching = sharedReaches.length ? `, reaching the active solution${sharedReaches.length === 1 ? "" : "s"} ${list(sharedReaches, 5)}` : "";
@@ -1365,11 +1393,7 @@ function personReason(
   // A graph draft keeps live traffic on the published version; these persona fields do not wait for a publication.
   if (live.length && harness?.status === "active") return `changes ${list(live, 5)}, which visitors of the active solution ${harness.slug} see at once, without a publication`;
   if (preview.impact?.active_harnesses?.length) return "reaches an active solution";
-  if (unfollowed.length) {
-    const rows = unfollowed.map((s) => s.replace(/_/g, " "));
-    const named = rows.length > 1 ? `${rows.slice(0, -1).join(", ")} and ${rows.at(-1)}` : rows[0];
-    return `changes ${named} that other solutions may use, and this instance's preview does not say which active solutions that reaches`;
-  }
+  if (sharedWrite) return sharedWrite;
   if (counts(preview.summary?.deletes) || mode === "replace") return "deletes";
   if (env === "prod") return "goes to env/prod";
   if (importWritesQueries(preview)) return QUERY_IMPORT_REASON;
@@ -1614,7 +1638,7 @@ export const apply: CommandSpec = {
     if (!preview.preview_id) {
       ctx.warn("This instance's preview returns no preview id, so `apply --confirm` cannot import exactly it; update the instance.");
     }
-    const reason = personReason(preview, harness, mode, envFile?.name, sharedImported, reaches, livePointers, unfollowedRows(preview, sent.package));
+    const reason = personReason(preview, harness, mode, envFile?.name, sharedImported, reaches, livePointers, sharedWriteReason(preview, sent.package, mode));
     if (preview.preview_id) {
       const stored: StoredPreview = {
         preview_id: preview.preview_id,

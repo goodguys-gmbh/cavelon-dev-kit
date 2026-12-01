@@ -180,6 +180,19 @@ it("rejects stale critical previews before bothering the person", async () => {
   } finally { await client.close(); }
 });
 
+it("names the deletion and the unknown reach together in the approval dialog", async () => {
+  const { client, call } = await mcp(true, "declines");
+  try {
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 }, deletes: { agents: 1 } } };
+    const preview = await call("apply", { mode: "replace" });
+    expect(await call("apply", { confirm: preview.preview_id })).toMatchObject({ error: { code: "confirm_declined" } });
+    expect(client.asked).toHaveLength(1);
+    expect(client.asked[0]).toMatch(/delet/i);
+    expect(client.asked[0]).toContain("skills that other solutions may use");
+    expect(imports()).toHaveLength(0);
+  } finally { await client.close(); }
+});
+
 it.each(["deletions", "query definitions", "shared settings", "unknown impact", "an older instance's change to a shared row"])("does not automatically apply %s", async kind => {
   if (kind === "deletions") server.state.previewExtras = { summary: { creates: {}, updates: {}, deletes: { agents: 1 } } };
   if (kind === "query definitions") server.state.previewExtras = { database_queries: { would_write: ["lookup"] } };

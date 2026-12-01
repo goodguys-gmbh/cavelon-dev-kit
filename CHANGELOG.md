@@ -19,9 +19,9 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
-- When a changing draft's import preview omits `impact`, `cavelon apply`
-  now asks a person to confirm changes to shared rows, including in YOLO
-  mode (#371).
+- When an import preview cannot say which active solutions a shared write
+  reaches, `cavelon apply` asks a person before confirming it, including in
+  YOLO mode. This also covers open previews saved by an older kit (#371).
 
 ## [0.2.20] - 2026-11-26
 

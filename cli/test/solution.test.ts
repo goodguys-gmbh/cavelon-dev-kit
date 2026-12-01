@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { shellWord } from "../src/shell.js";
+import * as localState from "../src/local-state.js";
 import { CONTRACTS, modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -1963,6 +1964,38 @@ describe("apply", () => {
     expect(confirmed.json()).toMatchObject({ error: { code: "confirm_needs_person" } });
     expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
     expect(preview).toMatchObject({ show_to_person: true, needs_person: "terminal" });
+  });
+
+  it.each([
+    ["a shared diff without counts", { summary: undefined, changes: { "skills:faq": { description: ["before", "after"] } } }],
+    ["a shared diff with an unrelated count", { summary: { creates: { agents: 1 } }, changes: { "skills:faq": { description: ["before", "after"] } } }],
+    ["shared rows with neither counts nor a diff", { summary: undefined }],
+    ["a changed skill without an active solution list", { impact: { changed_skills: ["faq"], changed_guardrails: [] }, summary: { updates: { skills: 1 } } }],
+  ] as const)("asks about unknown reach for %s", async (_label, report) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, ...report };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+  });
+
+  it("rechecks a previous release's routine decision using the saved preview", async () => {
+    const dir = await pulled();
+    const agent = { cwd: dir, env: { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") } };
+    server.state.previewExtras = { impact: undefined, summary: { updates: { skills: 1 } } };
+    const { preview_id } = (await cli(sb, ["apply", "--json"], agent)).json<{ preview_id: string }>();
+    const record = await localState.loadPreview(dir, preview_id);
+    if (!record) throw new Error("Missing preview fixture");
+    // The previous release recorded null on this response. The updated kit must use the original evidence.
+    const legacy = vi.spyOn(localState, "loadPreview").mockResolvedValue({ ...record, person_reason: null });
+    try {
+      server.state.importRequirementsChanged = {};
+      const confirmed = await cli(sb, ["apply", "--confirm", preview_id, "--json"], agent);
+      expect(confirmed.json()).toMatchObject({ error: { code: "confirm_needs_person" } });
+      expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
+    } finally {
+      legacy.mockRestore();
+    }
   });
 
   it("shows a web source's refusal at its line in web_sources", async () => {
