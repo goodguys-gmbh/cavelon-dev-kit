@@ -274,6 +274,7 @@ export const api: CommandSpec = {
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +
     "The body is checked against the operation's schema before it is sent.\n" +
+    "Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check.\n" +
     "As an MCP tool, or run by a coding agent (" +
     AGENT_VARIABLES.filter((v) => v.variable !== "CAVELON_AGENT").map((v) => (v.value ? `${v.variable}=${v.value}` : v.variable)).join(", ") +
     "\nor CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token,\n" +

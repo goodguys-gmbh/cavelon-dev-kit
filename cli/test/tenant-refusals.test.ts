@@ -20,15 +20,21 @@ afterEach(async () => {
   await server.close();
 });
 
-it.each([true, false])("explains the key-list 403 for a matching tenant: %s", async sameTenant => {
+it.each([
+  { sameTenant: true, spelling: "canonical" }, { sameTenant: false, spelling: "canonical" },
+  { sameTenant: true, spelling: "compact" }, { sameTenant: false, spelling: "compact" },
+  { sameTenant: true, spelling: "braced" }, { sameTenant: false, spelling: "braced" },
+])("explains the key-list 403 for a $spelling UUID (same tenant: $sameTenant)", async ({ sameTenant, spelling }) => {
   const requested = sameTenant ? tenant : server.addTenant("other", "Other");
+  const compact = requested.replaceAll("-", "").toUpperCase();
+  const pathId = spelling === "canonical" ? requested : spelling === "compact" ? compact : `{${compact}}`;
   sb.env.CAVELON_TOKEN = server.addToken({
     kind: "pat", tenantIds: [tenant], defaultTenant: tenant,
     ...(sameTenant ? { permissions: [] } : { globalRole: "platform_admin", ceilingRole: "platform_admin", platform: true, permissions: ["settings.view"] }),
   });
   const detail = "Missing permission: settings.view";
   server.state.failures.push({ method: "GET", path: /\/api-keys$/, status: 403, detail });
-  const result = await cli(sb, ["api", "list_api_keys", `tenant_id=${requested}`, "--json"]);
+  const result = await cli(sb, ["api", "list_api_keys", `tenant_id=${pathId}`, "--json"]);
   expect(result.code).toBe(ExitCode.unauthorized);
   const { error } = result.json<{ error: { status: number; hint: string; message: string; details?: Record<string, unknown> } }>();
   expect(error).toMatchObject({ status: 403, message: expect.stringContaining(detail) });
@@ -38,10 +44,11 @@ it.each([true, false])("explains the key-list 403 for a matching tenant: %s", as
     expect(error.hint).toContain(`--tenant ${requested}`);
     expect(error.hint).toContain(tenant);
     expect(error.hint).not.toContain("lacks");
+    expect(error.details).toMatchObject({ selected_tenant: tenant, requested_tenant: requested });
     expect(error.details).not.toHaveProperty("permissions");
   }
   const calls = server.state.requests.filter(r => r.path.endsWith("/api-keys"));
-  expect(calls.map(r => [r.path, r.headers["x-tenant-id"]])).toEqual([[`/api/v1/tenants/${requested}/api-keys`, tenant]]);
+  expect(calls.map(r => [r.path, r.headers["x-tenant-id"]])).toEqual([[`/api/v1/tenants/${encodeURIComponent(pathId)}/api-keys`, tenant]]);
 });
 
 it.each(["tenant_suspended", "tenant_inactive", undefined])("shows the issuance refusal from a discovered operation (%s)", async code => {
