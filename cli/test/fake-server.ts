@@ -472,6 +472,7 @@ export interface FakeState {
   personas: Map<string, Record<string, unknown>>;
   /** An older instance whose solution list has no is_default. */
   harnessesWithoutDefault: boolean;
+  singleHarnessWithoutDefault?: boolean;
   /** Merged into every import preview (impact, target_needs, loop_budgets). */
   previewExtras: Record<string, unknown>;
   previewBlockers: string[];
@@ -1838,7 +1839,10 @@ export async function startFakeServer(): Promise<FakeServer> {
   }
 
   function singleHarness(h: Record<string, unknown>): Record<string, unknown> {
-    return state.singleHarnessWithoutChannelCount ? { ...h, channel_count: null } : h;
+    const item = { ...h };
+    if (state.singleHarnessWithoutChannelCount) item.channel_count = null;
+    if (state.singleHarnessWithoutDefault) delete item.is_default;
+    return item;
   }
 
   function previewRoute(h: Record<string, unknown>): FakeActivationRoute {

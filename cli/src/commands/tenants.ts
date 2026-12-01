@@ -21,7 +21,7 @@ import type { ApiClient } from "../http.js";
 import { requireInstance } from "../session.js";
 import { listsTenants, searchTenants } from "../tenant-choice.js";
 import { harnessNotFoundError, lookupHarness, resolveHarnessId } from "../harness-ref.js";
-import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { rememberTenant } from "./session.js";
 
@@ -395,10 +395,10 @@ export const harnessDefault: CommandSpec = {
     if (ctx.mode === "mcp" && input.options.confirm === true) throw confirmTokenRequired("harness_default");
     const { harness, candidates } = await lookupHarness<Harness>(ctx, ref);
     if (!harness) throw harnessNotFoundError(ref, candidates, undefined, (slug) => cavelonCommand("harness", "default", slug));
-    const route = await readDefaultRoute(ctx);
+    const route = await defaultRouteFor(ctx, harness);
     const target = { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status };
     const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-    if (route.current?.id === harness.id) {
+    if (route.isDefault) {
       return { data: { changed: false, already_default: true, harness: target, default_route: current }, text: `${named(harness)} is already the tenant's default route.` };
     }
     const withheld = withheldRefusal(await accessFor(await ctx.client()), `POST ${DEFAULT_ROUTE}`);

@@ -948,8 +948,12 @@ For `artifacts_export`, starting a job and retrieving an existing job use
 different operations. The tool description names each unavailable mode.
 
 Activation checks the changes the solution needs. An active solution can be
-made default even when activation is withheld. If a draft needs both activation
-and a separate, withheld default change, the kit stops before either mutation.
+made default even when activation is withheld. If ownership and readiness show
+that a draft requires a separate, withheld default change, the kit stops before
+either mutation. When the instance leaves ownership or the route effect uncertain,
+the preview explains that the solution may become active without becoming the
+default. Confirmation permits that partial outcome. The result reports whether
+activation completed and whether the instance identifies the solution as default.
 
 `limits set` checks the principal that will send the change. Without OpenAPI,
 a capability can name a partially filled path. A matching published operation

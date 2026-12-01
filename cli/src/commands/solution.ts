@@ -14,7 +14,7 @@ import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
-import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
+import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, readDefaultRoute, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
 import {
   digest,
@@ -2167,20 +2167,15 @@ async function defaultRouteAfterActivation(
   defaultConfirmed = false,
 ): Promise<{ data: Record<string, unknown>; lines: string[]; failed?: boolean; refusal?: CavelonError; exitCode?: ExitCodeValue }> {
   const make = boolOption(input, "make-default");
-  let route;
-  try {
-    route = await readDefaultRoute(ctx);
-  } catch (error) {
-    ctx.warn(`Could not read the tenant's default route: ${error instanceof Error ? error.message : String(error)}`);
-    return { data: {}, lines: [] };
-  }
+  const route = await defaultRouteFor(ctx, harness);
   const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
-  if (route.current?.id === harness.id || (!route.known && harness.is_default === true)) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
+  if (route.isDefault) return { data: { default_route: { is_default: true, current } }, lines: [`${named(harness)} is the tenant's default route.`] };
   if (defaultRefusal) {
     return {
-      data: { default_route: { is_default: route.known ? false : null, known: route.known, current, changed: false, error: defaultRefusal.toJSON() } },
-      lines: [defaultRefusal.message],
-      ...(make ? { refusal: defaultRefusal, exitCode: defaultRefusal.exitCode } : {}),
+      data: { default_route: { is_default: route.isDefault, known: route.known, current, changed: false, error: defaultRefusal.toJSON() } },
+      lines: [...(route.isDefault === null ? ["The instance does not say whether this solution is already the default."] : []), defaultRefusal.message],
+      ...(make && { exitCode: defaultRefusal.exitCode }),
+      ...(make && route.isDefault === false && { refusal: defaultRefusal }),
     };
   }
   const commands = defaultCommands(harness.slug);
@@ -2200,7 +2195,7 @@ async function defaultRouteAfterActivation(
       const code = error instanceof CavelonError ? error.code : undefined;
       ctx.warn(`The default route was not changed: ${said}`);
       return {
-        data: { default_route: { is_default: false, changed: false, current, error: { code: code ?? null, message: said } } },
+        data: { default_route: { is_default: route.isDefault, changed: false, current, error: { code: code ?? null, message: said } } },
         lines: [`The default route stays ${current ? named(current) : "as it was"}: ${said}`],
         failed: true,
       };
@@ -2210,11 +2205,11 @@ async function defaultRouteAfterActivation(
       lines: [`Default route: ${named(harness)}${current ? ` (was ${named(current)})` : ""}.`],
     };
   }
-  if (!route.known && !make) return { data: { default_route: { is_default: null, known: false } }, lines: [] };
+  if (!route.known && !make) return { data: { default_route: { is_default: route.isDefault, known: false } }, lines: [] };
   if (gate) {
     const confirm = cavelonCommand("activate", "--harness", harness.slug, "--make-default", "--confirm");
     return {
-      data: { default_route: { is_default: false, known: route.known, current, preview: commands.preview, confirm: gate.confirm(confirm), ...gate.fields } },
+      data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: gate.confirm(confirm), ...gate.fields } },
       lines: [defaultChangeLine(harness, route), gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Show this to a person; with their yes: ${gate.confirm(confirm)}`],
       ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
     };
@@ -2223,7 +2218,7 @@ async function defaultRouteAfterActivation(
     `Not the default route: ${current ? `the tenant's chat and widget answer with ${named(current)}` : "the tenant has none"} where a conversation names no solution.`,
     `Ask the person whether ${named(harness)} should answer there; that changes live traffic. Preview: ${commands.preview}`,
   ];
-  return { data: { default_route: { is_default: false, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
+  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
 }
 
 /** What already answers to a solution once it is active: its channels and the active triggers that start its runs. */
@@ -2380,17 +2375,19 @@ export const activate: CommandSpec = {
       };
     }
     const reach = await reachOf(ctx, harness);
-    const needsPerson = Boolean(reach.channels) || Boolean(reach.triggers?.length) || reach.channels === null || reach.triggers === null || routeEffect.takes_default_route !== false;
-    const route = make && (needsPerson || defaultRefusal) ? await readDefaultRoute(ctx).catch(() => undefined) : undefined;
+    const activationNeedsPerson = Boolean(reach.channels) || Boolean(reach.triggers?.length) || reach.channels === null || reach.triggers === null || routeEffect.takes_default_route !== false;
+    const route = make && (activationNeedsPerson || defaultRefusal) ? await defaultRouteFor(ctx, harness) : undefined;
     // Activation can itself take the default. Refuse the combined plan only when a separate POST is known to be necessary.
-    const alreadyDefault = route?.known ? route.current?.id === harness.id : harness.is_default;
-    if (make && defaultRefusal && routeEffect.takes_default_route === false && alreadyDefault === false) throw defaultRefusal;
+    if (make && defaultRefusal && routeEffect.takes_default_route === false && route?.isDefault === false) throw defaultRefusal;
+    const partialWarning = make && defaultRefusal && route?.isDefault !== true
+      ? `This solution may become active without becoming the default. If a separate default change is needed, this credential cannot send it. ${defaultRefusal.message}`
+      : undefined;
     let defaultConfirmed = false;
-    if (needsPerson) {
+    if (activationNeedsPerson || partialWarning) {
       // With --make-default, one preview and one token cover the activation and the default route.
       const routeLine: string[] = [];
-      if (make && defaultRefusal && routeEffect.takes_default_route !== true) {
-        routeLine.push(`If activation leaves a separate default change to make, this credential cannot send it. ${defaultRefusal.message}`);
+      if (partialWarning) {
+        routeLine.push(partialWarning);
       } else if (route && route.current?.id !== harness.id && !defaultRefusal) {
         routeLine.push(defaultChangeLine(harness, route));
       }
@@ -2401,6 +2398,7 @@ export const activate: CommandSpec = {
         triggers: reach.triggers?.map((t) => t.id) ?? null,
         ...routeEffect,
         ...(make ? { make_default: true, from: route?.current?.id ?? null } : {}),
+        ...(partialWarning && { may_activate_without_default: true }),
       };
       const words = ["activate", "--harness", harness.slug, ...(make ? ["--make-default"] : []), "--confirm"];
       const gate = await confirmation(ctx, input, "activate", change, {
@@ -2418,10 +2416,10 @@ export const activate: CommandSpec = {
             harness,
             reach: { channels: reach.channels, triggers: reach.triggers },
             checks,
-            warnings,
+            warnings: partialWarning ? [...warnings, partialWarning] : warnings,
             readiness,
             ...routeEffect,
-            ...(make ? { default_route: { current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false, ...(defaultRefusal && { change_refusal: defaultRefusal.message }) } } : {}),
+            ...(make ? { default_route: { is_default: route?.isDefault ?? null, current: route?.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null, known: route?.known ?? false, ...(defaultRefusal && { change_refusal: defaultRefusal.message }) } } : {}),
             confirm,
             ...gate.fields,
           },
@@ -2443,8 +2441,10 @@ export const activate: CommandSpec = {
       params: { harness_id: [harness.id] },
       body: { force: false },
     });
-    const finalRoute = await defaultRouteAfterActivation(ctx, activated, input, defaultRefusal, defaultConfirmed);
     const actualEffect = actualRouteEffect(activated);
+    // A reported takeover establishes ownership even if the activation response omits is_default.
+    const routeTarget = actualEffect.took_default_route === true && activated.is_default === undefined ? { ...activated, is_default: true } : activated;
+    const finalRoute = await defaultRouteAfterActivation(ctx, routeTarget, input, defaultRefusal, defaultConfirmed);
     return {
       data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...finalRoute.data },
       text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...finalRoute.lines].join("\n"),

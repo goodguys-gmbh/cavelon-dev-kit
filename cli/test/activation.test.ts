@@ -132,6 +132,78 @@ describe("activation reach and published route effects", () => {
     expect(confirmations()).toHaveLength(0);
   });
 
+  const refuseCollection = () => {
+    server.state.failures.push({ method: "GET", path: /^\/api\/v1\/harnesses$/, status: 403 });
+  };
+  const writes = () => server.state.requests.filter(r => r.method !== "GET" && r.method !== "HEAD");
+
+  it.each(["unmarked", "unreadable", "partially marked"])("previews possible partial activation before any write with a collection that is %s", async collection => {
+    await withhold("default");
+    const harness = solution();
+    server.state.singleHarnessWithoutDefault = true;
+    if (collection === "unreadable") refuseCollection();
+    else if (collection === "partially marked") delete harness.is_default;
+    else server.state.harnessesWithoutDefault = true;
+    const args = ["activate", "--harness", harness.id, "--make-default"];
+    const preview = await cli(sb, [...args, "--json"]);
+    expect(preview.code).toBe(0);
+    expect(preview.json()).toMatchObject({ activated: false, would: "activate", takes_default_route: false,
+      default_route: { is_default: null, change_refusal: expect.stringContaining("withheld from this role") },
+      warnings: expect.arrayContaining([expect.stringContaining("may become active without becoming the default")]) });
+    expect((await cli(sb, args)).stdout).toContain("may become active without becoming the default");
+    expect(writes()).toHaveLength(0);
+    expect(harness.status).toBe("draft");
+
+    const done = await cli(sb, [...args, "--confirm", "--json"]);
+    expect(done.code).toBe(7);
+    expect(done.json()).toMatchObject({ activated: true, took_default_route: false,
+      default_route: { changed: false, is_default: null, error: { code: "forbidden", details: { sent: false } } } });
+    expect(harness.status).toBe("active");
+    expect(activations()).toHaveLength(1);
+    expect(defaults()).toHaveLength(0);
+  });
+
+  it("reports a completed takeover when ownership flags are missing and the collection is unreadable", async () => {
+    await withhold("default");
+    server.state.singleHarnessWithoutDefault = true;
+    server.state.readinessWithoutRouteEffect = true;
+    server.state.activationRouteEffect = assignment;
+    refuseCollection();
+    const result = await cli(sb, ["activate", "--harness", solution().id, "--make-default", "--confirm", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({ activated: true, took_default_route: true, default_route: { is_default: true } });
+    expect(activations()).toHaveLength(1);
+    expect(defaults()).toHaveLength(0);
+  });
+
+  it("refuses a withheld default change when the item rules out ownership and the list is unreadable", async () => {
+    await withhold("default");
+    const harness = solution();
+    harness.status = "active";
+    harness.is_default = false;
+    refuseCollection();
+    const result = await cli(sb, ["activate", "--harness", harness.id, "--make-default", "--confirm", "--json"]);
+    expect(result.code).toBe(7);
+    expect(result.json()).toMatchObject({ error: { code: "forbidden", details: { sent: false, operation: "POST /api/v1/harnesses/{harness_id}/default" } } });
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each(["unmarked", "unreadable"])("recognizes the item as default in both entry points with an %s collection", async collection => {
+    await withhold("default");
+    const harness = solution();
+    harness.status = "active";
+    harness.is_default = true;
+    if (collection === "unreadable") refuseCollection();
+    else server.state.harnessesWithoutDefault = true;
+    const activate = await cli(sb, ["activate", "--harness", harness.id, "--make-default", "--confirm", "--json"]);
+    expect.soft(activate.code).toBe(0);
+    expect.soft(activate.json()).toMatchObject({ already_active: true, default_route: { is_default: true, current: { id: harness.id } } });
+    const standalone = await cli(sb, ["harness", "default", harness.id, "--confirm", "--json"]);
+    expect.soft(standalone.code).toBe(0);
+    expect.soft(standalone.json()).toMatchObject({ changed: false, already_default: true, default_route: { id: harness.id } });
+    expect(writes()).toHaveLength(0);
+  });
+
   it("activates from the list count when the single read leaves channel_count null", async () => {
     server.state.singleHarnessWithoutChannelCount = true;
     const result = await cli(sb, ["activate", "--harness", "candidate", "--json"], { env: AGENT });

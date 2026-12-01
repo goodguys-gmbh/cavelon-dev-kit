@@ -12,15 +12,32 @@ import { cavelonCommand } from "./printed.js";
  */
 
 export interface DefaultRoute {
-  /** False when the instance's solution list has no `is_default`. */
+  /** Whether the instance identifies the current owner or reports that there is none. */
   known: boolean;
   current?: HarnessSummary;
 }
 
+function listedDefault(all: HarnessSummary[]): DefaultRoute {
+  const current = all.find(h => h.is_default === true);
+  // A partially marked list without an owner cannot establish that the tenant has no default.
+  return { known: Boolean(current) || (all.length > 0 && all.every(h => h.is_default === false)), current };
+}
+
 export async function readDefaultRoute(ctx: Context): Promise<DefaultRoute> {
-  const all = await listHarnesses(ctx);
-  const known = all.some((h) => typeof h.is_default === "boolean");
-  return { known, current: known ? all.find((h) => h.is_default === true) : undefined };
+  return listedDefault(await listHarnesses(ctx));
+}
+
+/** The item can establish its own ownership even when the collection cannot name the tenant's default. */
+export async function defaultRouteFor(ctx: Context, target: HarnessSummary): Promise<DefaultRoute & { isDefault: boolean | null }> {
+  const all = await listHarnesses(ctx).catch((error: unknown) => {
+    ctx.warn(`Could not read the tenant's default route: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  });
+  const route = listedDefault(all);
+  if (route.current) return { ...route, isDefault: route.current.id === target.id };
+  const ownership = all.find(h => h.id === target.id)?.is_default ?? target.is_default;
+  if (ownership === true) return { known: true, current: target, isDefault: true };
+  return { known: route.known && ownership === false, isDefault: ownership === false ? false : null };
 }
 
 export const named = (h: Pick<HarnessSummary, "name" | "slug">) => (h.name && h.name !== h.slug ? `${h.name} (${h.slug})` : h.slug);
