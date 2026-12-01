@@ -481,9 +481,13 @@ export interface CheckOptions {
   managed?: ManagedFields;
 }
 
-export function packageLevelOf(pkg: Record<string, unknown>): number {
-  const level = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
-  return typeof level === "number" && Number.isInteger(level) && level > 0 ? level : 0;
+const LINK_REVIEW_LEVEL = 5;
+
+/** Older exporters can understate the level when the source type alone requires review. */
+export function requiredPackageLevel(pkg: Record<string, unknown>): number {
+  const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
+  const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
+  return declared < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : declared;
 }
 
 /** An exporter cannot omit these rows' local review requirement for targets below level 5. */
@@ -501,12 +505,12 @@ function hasLinkReviewTargets(sources: unknown): boolean {
 }
 
 export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number | undefined): string | undefined {
-  const level = packageLevelOf(pkg);
+  const level = requiredPackageLevel(pkg);
   if (!level || (ceiling !== undefined && level <= ceiling)) return undefined;
   const needs = `This package needs package format level ${level}.`;
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
   const supported = `${needs} This instance reads up to level ${ceiling}.`;
-  if (ceiling < 5 && hasLinkReviewTargets(pkg.web_sources)) {
+  if (ceiling < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources)) {
     return `${supported} Upgrade the target to read level ${level}. These link targets require local review on import.`;
   }
   const retry = printMode() === "mcp"

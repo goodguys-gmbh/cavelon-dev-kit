@@ -28,6 +28,13 @@ afterEach(async () => {
   await server.close();
 });
 
+function useFullConfig() {
+  const file = path.join(sb.home, "cavelon.yaml");
+  const project = parse(readFileSync(file, "utf8"));
+  delete project.harness;
+  writeFileSync(file, stringify(project));
+}
+
 function target(level?: number) {
   // The target has its own contract cache even when the fake serves both roles at one URL.
   sb.env.CAVELON_CACHE_DIR = path.join(sb.home, "target-cache");
@@ -209,10 +216,7 @@ it.each([2, undefined])("rechecks the ceiling after a capabilities outage (%s fa
 });
 
 it("keeps a native retry scoped to the requested harness and tenant-wide sections", async () => {
-  const file = path.join(sb.home, "cavelon.yaml");
-  const project = parse(readFileSync(file, "utf8"));
-  delete project.harness;
-  writeFileSync(file, stringify(project));
+  useFullConfig();
   target();
   server.state.openapiEdit = doc => {
     const op = doc.paths[route].get;
@@ -356,15 +360,15 @@ it.each([
 });
 
 it("keeps the web source's discovery history from export through confirmed import", async () => {
+  useFullConfig();
   const url = "https://example.test/guides.pdf";
   const history = {
-    mode: "linked_pdf", review_decision: "approved", approved_by: "own_site", pdf_hint: true, external: false,
+    mode: "index_page", review_decision: "pending", pdf_hint: true, external: false,
     scope: "main", index_url: "https://example.test/", final_index_url: "https://example.test/index",
-    linked_pdf_urls: [url], title: "Guides", anchor_text: "PDF guide",
   };
   const web_sources = [{
-    knowledge_base_name: "Handbook", source_type: "url_list", config: { urls: [url] },
-    source_urls: [{ url, discovery_context: history }],
+    knowledge_base_name: "Handbook", source_type: "index_page", status: "active", config: { urls: [history.index_url] },
+    source_urls: [{ url, discovery_context: history, priority: 0.5, active: false, status: "discovered", consecutive_failures: 0, needs_review: false }],
   }];
   server.editConfig(tenant, pkg => {
     Object.assign(pkg.manifest as object, { format_level: 5 });
@@ -372,6 +376,7 @@ it("keeps the web source's discovery history from export through confirmed impor
   });
   const result = await cli(sb, ["pull", "--format-level", "5"]);
   expect(result.code, result.stderr).toBe(0);
+  expect(server.state.requests.find(r => r.path === route)?.query.get("scope")).toBe("full_config");
   expect(manifest().format_level).toBe(5);
   expect(parse(readFileSync(path.join(sb.home, "package", "web_sources.yaml"), "utf8"))).toEqual(web_sources);
   expect((await cli(sb, ["validate", "--json"])).code).toBe(0);
@@ -395,6 +400,56 @@ it("keeps the web source's discovery history from export through confirmed impor
   expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
 });
 
+it.each([
+  { marker: undefined, ceiling: 4 }, { marker: 4, ceiling: undefined },
+])("checks index-page rows with marker $marker on a target at $ceiling before validating or writing", async ({ marker, ceiling }) => {
+  useFullConfig();
+  server.editConfig(tenant, pkg => {
+    pkg.web_sources = [{
+      knowledge_base_name: "Handbook", source_type: "index_page", status: "active", config: {},
+      source_urls: [{ url: "https://example.test/index", active: true, status: "discovered", priority: 0.5, consecutive_failures: 0, needs_review: false }],
+    }];
+    if (marker !== undefined) {
+      Object.assign(pkg.manifest as object, { format_level: marker });
+      pkg.registry_entities = { orchestration_nodes: [{ slug: "review", node_type: "approval", harness_slug: "support", config: { allow_edit: true, edit_schema: { type: "object" } } }] };
+    }
+  });
+  const pulled = await cli(sb, ["pull", "--json"]);
+  expect(pulled.code, pulled.stdout).toBe(0);
+  expect(manifest().format_level).toBe(marker);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  const { preview_id } = draft.json<{ preview_id: string }>();
+  target(ceiling);
+  server.state.requests.length = 0;
+  // Refuse all writes on the old fake target, even if a guard regresses.
+  server.state.failures.push({ method: "POST", path: /^\/api\/v1\/agent-graph\/import/, status: 501 });
+  for (const args of [["validate"], ["apply"], ["apply", "--confirm", preview_id]]) {
+    const result = await cli(sb, [...args, "--json"]);
+    expect.soft(result.code, result.stdout).toBe(ExitCode.validation);
+    expect.soft(result.stdout).toContain("Upgrade the target to read level 5");
+    expect.soft(result.stdout).toContain("local review");
+    expect.soft(result.stdout).not.toContain("--format-level");
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("allows legacy transfers with an ordinary URL row or an empty index-page source", async () => {
+  useFullConfig();
+  target();
+  server.editConfig(tenant, pkg => {
+    pkg.web_sources = [
+      { knowledge_base_name: "Handbook", source_type: "index_page", source_urls: [] },
+      { knowledge_base_name: "Handbook", source_type: "url_list", source_urls: [{ url: "https://example.test/" }] },
+    ];
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect((await cli(sb, ["validate"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect((await cli(sb, ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id])).code).toBe(0);
+});
+
 it("preserves the exporter's text refusal when a lower level cannot carry review history", async () => {
   const detail = "These link targets require local review on import. Export at package format level 5 or later.";
   server.state.failures.push({ method: "GET", path: /^\/api\/v1\/agent-graph\/export$/, status: 422, detail });
@@ -412,11 +467,14 @@ it.each(["config.urls", "source_urls"])("locates both duplicate web targets in %
   const first = `web_sources[0].${section}[0]`;
   const duplicate = `web_sources[0].${section}[1]`;
   const message = `Rebind the duplicate URL targets at ${first} and ${duplicate} before importing.`;
-  const url = "https://example.test/guide";
-  server.editConfig(tenant, pkg => {
-    pkg.web_sources = [{ knowledge_base_name: "Handbook", source_type: "url_list", config: { urls: [url, url] }, source_urls: [{ url }, { url }] }];
-  });
+  const url = "https://example.test/guide?token={{secret:REDACTED_ON_EXPORT}}";
   expect((await cli(sb, ["pull"])).code).toBe(0);
+  // An authored package can contain colliding targets in either list.
+  writeFileSync(path.join(sb.home, "package", "web_sources.yaml"), stringify([{
+    knowledge_base_name: "Handbook", source_type: "url_list",
+    config: { urls: section === "config.urls" ? [url, url] : [url] },
+    source_urls: section === "source_urls" ? [{ url }, { url }] : [{ url }],
+  }]));
   server.state.previewBlockers = [message];
   // Older previews return only the sentence, which still names both entries.
   expect((await cli(sb, ["apply"])).stdout).toContain(message);
@@ -428,4 +486,23 @@ it.each(["config.urls", "source_urls"])("locates both duplicate web targets in %
   const text = await cli(sb, ["apply"]);
   expect(text.stdout).toContain(detail.code);
   expect(text.stdout).toContain(message);
+});
+
+it("validates optional discovery labels and sends them from a locally authored package", async () => {
+  useFullConfig();
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const index = "https://example.test/guides";
+  const pdf = "https://example.test/guides.pdf";
+  const web_sources = [{
+    knowledge_base_name: "Handbook", source_type: "index_page", config: { urls: [index] },
+    source_urls: [{ url: pdf, discovery_context: {
+      mode: "index_page", title: "Guides", anchor_text: "PDF guide", linked_pdf_urls: [pdf],
+      approved_by: "own_site", review_decision: "approved",
+    } }],
+  }];
+  writeFileSync(path.join(sb.home, "package", "web_sources.yaml"), stringify(web_sources));
+  expect((await cli(sb, ["validate"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { web_sources } });
 });

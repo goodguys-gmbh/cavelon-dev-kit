@@ -86,3 +86,11 @@ describe("documentation links", () => {
     expect(broken).toEqual([]);
   });
 });
+
+it("qualifies automatic OCR for stamped scans and gives the reconversion operation", () => {
+  const guide = readFileSync(path.join(ROOT, "docs/document-processing.md"), "utf8").replace(/\s+/g, " ");
+  expect(guide).toMatch(/short.{0,50}margin stamp/);
+  expect(guide).toMatch(/(?:nearly|almost) the (?:entire|whole) page/);
+  expect(guide).toMatch(/can qualify for (?:automatic )?OCR/);
+  expect(guide).toContain('reprocess_document kb_id="$KB_ID" doc_id="$DOC_ID" reconvert=true');
+});

@@ -361,7 +361,8 @@ A format level 5 export can carry discovery history on `web_sources[].source_url
 Review decisions describe the source instance. The destination keeps its own
 decisions and reviews newly imported link targets locally. If an export for
 an older target says the links require local review, upgrade the target to a
-release that reads level 5 and pull again. A preview with
+release that reads level 5 and pull again. The kit checks index-page URL rows
+for this requirement even when the source understates the manifest level. A preview with
 `duplicate_web_source_target` names both package paths. Rebind the entries to
 distinct URLs or remove the duplicate before previewing again.
 

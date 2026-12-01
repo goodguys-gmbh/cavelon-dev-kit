@@ -293,6 +293,8 @@ export interface RefusedCredential {
   method: string;
   /** The path the request went to. */
   path: string;
+  /** The tenant ID selected by the request header. */
+  selectedTenant?: string;
 }
 
 /**
@@ -313,6 +315,16 @@ export function forbiddenHint(message: string, refused: RefusedCredential): { hi
     };
   }
   const named = permissionsNamed(message);
+  // Listing keys checks settings.view in the path tenant. The same 403 can mean a different tenant was selected.
+  const keyTenant = refused.method === "GET" && named.includes("settings.view")
+    ? /\/api\/v1\/tenants\/([0-9a-f-]+)\/api-keys$/i.exec(refused.path)?.[1]
+    : undefined;
+  if (keyTenant && refused.selectedTenant && keyTenant.toLowerCase() !== refused.selectedTenant.toLowerCase()) {
+    return {
+      hint: `The request selected tenant ${refused.selectedTenant}. To list keys for tenant ${keyTenant}, select it with --tenant ${keyTenant} using a credential with settings.view there.`,
+      details: { selected_tenant: refused.selectedTenant, requested_tenant: keyTenant },
+    };
+  }
   const scope = scopeNamed(message);
   // What it lacks: as the refusal names it ("Missing permissions: a, b" all of them, "Missing one of permissions: a, b" any),
   // else as the published permissions and the kit's table say; "needs" where only the table says.

@@ -20,16 +20,28 @@ afterEach(async () => {
   await server.close();
 });
 
-it("keeps the selected tenant and the instance's scope refusal when listing another tenant's keys", async () => {
-  const other = server.addTenant("other", "Other");
-  const detail = "Platform mode is required, or this tenant selected: the request acts in another tenant";
+it.each([true, false])("explains the key-list 403 for a matching tenant: %s", async sameTenant => {
+  const requested = sameTenant ? tenant : server.addTenant("other", "Other");
+  sb.env.CAVELON_TOKEN = server.addToken({
+    kind: "pat", tenantIds: [tenant], defaultTenant: tenant,
+    ...(sameTenant ? { permissions: [] } : { globalRole: "platform_admin", ceilingRole: "platform_admin", platform: true, permissions: ["settings.view"] }),
+  });
+  const detail = "Missing permission: settings.view";
   server.state.failures.push({ method: "GET", path: /\/api-keys$/, status: 403, detail });
-  const result = await cli(sb, ["api", "list_api_keys", `tenant_id=${other}`, "--json"]);
+  const result = await cli(sb, ["api", "list_api_keys", `tenant_id=${requested}`, "--json"]);
   expect(result.code).toBe(ExitCode.unauthorized);
-  expect(result.json().error).toMatchObject({ status: 403, message: expect.stringContaining(detail) });
-  expect(result.stdout).not.toContain("outside any tenant");
+  const { error } = result.json<{ error: { status: number; hint: string; message: string; details?: Record<string, unknown> } }>();
+  expect(error).toMatchObject({ status: 403, message: expect.stringContaining(detail) });
+  if (sameTenant) {
+    expect(error.hint).toContain("lacks settings.view");
+  } else {
+    expect(error.hint).toContain(`--tenant ${requested}`);
+    expect(error.hint).toContain(tenant);
+    expect(error.hint).not.toContain("lacks");
+    expect(error.details).not.toHaveProperty("permissions");
+  }
   const calls = server.state.requests.filter(r => r.path.endsWith("/api-keys"));
-  expect(calls.map(r => [r.path, r.headers["x-tenant-id"]])).toEqual([[`/api/v1/tenants/${other}/api-keys`, tenant]]);
+  expect(calls.map(r => [r.path, r.headers["x-tenant-id"]])).toEqual([[`/api/v1/tenants/${requested}/api-keys`, tenant]]);
 });
 
 it.each(["tenant_suspended", "tenant_inactive", undefined])("shows the issuance refusal from a discovered operation (%s)", async code => {

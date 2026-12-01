@@ -287,7 +287,7 @@ export class ApiClient {
       const kind = this.target.token.startsWith("cbp_") ? "api_key" : this.target.token.startsWith("cvpat_") ? "personal_access_token" : undefined;
       // What the credential may do, for a hint that names what it lacks; asked once per client, and only on a refusal.
       const access = await accessFor(this).catch(() => undefined);
-      sent = { ...sent, credential: { kind, access, method: sent.method, path: sent.path } };
+      sent = { ...sent, credential: { kind, access, method: sent.method, path: sent.path, selectedTenant: this.headers()["X-Tenant-Id"] } };
       if (forbiddenHint("", sent.credential!).details.needs_a_person === true) {
         this.genericForbiddenHint ??= this.get<ErrorCatalog>("/api/v1/meta/error-catalog", { allow: [400, 401, 403, 404, 405], timeoutMs: 10_000 })
           .then((response) => response.data?.api_error_codes?.find((entry) => entry.code === "forbidden")?.hint ?? undefined)

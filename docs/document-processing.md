@@ -53,8 +53,8 @@ The existing `ocr_engine`, `do_ocr` and `table_mode` values are unchanged.
 
 ### A ready scan contains only its margin stamp
 
-On instances with stamp-aware automatic OCR, a scanned page whose only text
-is a stamp in the outer margin qualifies for OCR. If an earlier conversion
+A scan with a short outer-margin stamp as its only text can qualify for
+automatic OCR when the scanned image covers nearly the entire page. If an earlier conversion
 marked the PDF ready with just the stamp, run the conversion again on that
 document after the instance is updated. With its IDs in `KB_ID` and `DOC_ID`, run
 
