@@ -873,3 +873,50 @@ describe("limits set is safe for agents", () => {
     expect(result.stdout).toContain("A tenant admin changes these with: cavelon limits set <key> <value> (shows the change; --confirm sends it)");
   });
 });
+
+it.each([
+  { key: "kb_upload_max_file_size_mb", value: "50", method: "PATCH", path: "/api/v1/tenants/current/upload-defaults", platform: false },
+  { key: "orchestration_parallel_branches", value: "false", method: "PUT", path: "/api/v1/admin/feature-flags/{tenant_id}/{flag_key}", platform: true },
+])("refuses withheld $key using the acting principal and resolved OpenAPI template", async ({ key, value, method, path, platform }) => {
+  const local = sandbox();
+  try {
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], platform, globalRole: platform ? "platform_admin" : undefined,
+      withheldOperations: actingTenant => (platform ? !actingTenant : actingTenant === tenant) ? [{ method, path, surface: "restricted", operation: null }] : [] }) };
+    for (const flags of [[], ["--confirm"]]) {
+      const result = await cli(local, ["limits", "set", key, value, "--tenant", "acme", "--json", ...flags], { env });
+      expect.soft(result.json()).toMatchObject({ error: { message: expect.stringContaining("withheld from this role"), details: { sent: false } } });
+    }
+    expect(server.state.requests.some(r => r.method === method)).toBe(false);
+  } finally { local.cleanup(); }
+});
+
+it.each([
+  { name: "matching operation", suffix: "{flag_key}", id: "set_flag_api_v1_admin_feature_flags__tenant_id___flag_key__put", denied: true, uncertain: false },
+  { name: "matching operation_id", suffix: "{flag_key}", id: "set_flag_api_v1_admin_feature_flags__tenant_id___flag_key__put", denied: true, uncertain: false },
+  { name: "literal path without an identifier", suffix: "ORCHESTRATION_PARALLEL_FANOUT_ENABLED", id: null, denied: true, uncertain: false },
+  { name: "unidentified template", suffix: "{flag_key}", id: null, denied: false, uncertain: true },
+  { name: "conflicting identifier", suffix: "{flag_key}", id: "another_operation", denied: false, uncertain: true },
+  { name: "distinct static neighbor", suffix: "OTHER_FLAG", id: null, denied: false, uncertain: false },
+])("checks a partially filled limit path without OpenAPI against a $name", async ({ name, suffix, id, denied, uncertain }) => {
+  const local = sandbox();
+  server.state.serveOpenapi = false;
+  try {
+    const path = `/api/v1/admin/feature-flags/{tenant_id}/${suffix}`;
+    const route = { method: "PUT", path, ...(name === "matching operation_id" ? { operation_id: id } : { operation: id }) };
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], platform: true, globalRole: "platform_admin",
+      withheldOperations: actingTenant => actingTenant ? [] : [route] }) };
+    const args = ["limits", "set", "orchestration_parallel_branches", "false", "--tenant", "acme"];
+    const preview = await cli(local, [...args, "--json"], { env });
+    const shown = await cli(local, args, { env });
+    const confirmed = await cli(local, [...args, "--confirm", "--json"], { env });
+    expect.soft(preview.code).toBe(denied ? 7 : 0);
+    expect.soft(confirmed.code).toBe(denied ? 7 : 0);
+    if (denied) expect.soft(preview.json()).toMatchObject({ error: { details: { operation: `PUT ${path}`, sent: false } } });
+    if (uncertain) {
+      expect.soft(preview.json()).toMatchObject({ operation_access: { allowed: null } });
+      expect.soft(shown.stdout).toContain("The instance decides");
+      expect.soft(shown.stdout).not.toContain("Allowed:");
+    }
+    expect(server.state.requests.filter(r => r.method === "PUT")).toHaveLength(denied ? 0 : 1);
+  } finally { server.state.serveOpenapi = true; local.cleanup(); }
+});

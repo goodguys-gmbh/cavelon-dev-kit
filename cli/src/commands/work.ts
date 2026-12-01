@@ -976,8 +976,8 @@ export const testRun: CommandSpec = {
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
     "Where the instance publishes the matching needs_a_person_when restriction, an API key cannot choose this reader\n" +
-    "(exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key can still run a\n" +
-    "suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.",
+    "(exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key with access to the run operation can use\n" +
+    "a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.",
   readOnly: false,
   mcpTool: "test_run",
   operations: ["POST /api/v1/test-suites/{suite_id}/runs"],
@@ -1526,6 +1526,14 @@ export const trace: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "trace",
+  operationModes: {
+    "test results": ["GET /api/v1/test-runs/{run_id}/results"],
+    "trigger traces": ["GET /api/v1/triggers/runs/{run_id}/traces"],
+    "trigger span details": ["GET /api/v1/triggers/runs/{run_id}/traces/{trace_id}"],
+    "conversation traces": ["GET /api/v1/conversations/{conversation_id}/traces"],
+    "conversation span details": ["GET /api/v1/conversations/{conversation_id}/traces/{trace_id}"],
+    "a conversation trace export": [`GET ${TRACE_EXPORT}`],
+  },
   positionals: [{ name: "run", description: "Run, conversation or operation id.", required: true }],
   options: {
     kind: { type: "string", value: "<kind>", description: "trigger, test or conversation (default: found out)." },

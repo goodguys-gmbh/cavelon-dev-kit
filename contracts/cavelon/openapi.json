@@ -16579,6 +16579,22 @@
             "type": "array",
             "title": "Needs A Person When",
             "default": []
+          },
+          "withheld_surfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld Surfaces",
+            "default": []
+          },
+          "withheld_operations": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldOperation"
+            },
+            "type": "array",
+            "title": "Withheld Operations",
+            "default": []
           }
         },
         "type": "object",
@@ -29131,6 +29147,41 @@
         },
         "type": "object",
         "title": "AgentDefinitionUpdate"
+      },
+      "WithheldOperation": {
+        "properties": {
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "surface": {
+            "type": "string",
+            "title": "Surface"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "method",
+          "path",
+          "surface"
+        ],
+        "title": "WithheldOperation"
       }
     }
   }

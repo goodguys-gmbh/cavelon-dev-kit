@@ -9,6 +9,12 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- `api list` marks operations the instance withholds from this role and
+  `--usable` leaves them out of operation lists and tag counts. MCP tools
+  mark withheld primary operations and identify unavailable modes. Package
+  import, activation, default changes, chat, secret changes and limit changes
+  check the selected operation. Without OpenAPI, a limit preview reports
+  uncertainty when it cannot identify a withheld route (#379).
 - The authoring skill shows how to file webhook and email documents into a
   named knowledge base and how to address the two Experience workflow warnings.
   The package guide explains how existing skill and voice tool pins migrate (#371).

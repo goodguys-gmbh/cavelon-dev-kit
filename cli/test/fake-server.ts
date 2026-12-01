@@ -244,6 +244,9 @@ export interface TokenInfo {
   needsAPerson?: Array<{ method: string; path: string; reason: string }>;
   /** Optional conditional guidance; unknown also exercises malformed published entries. */
   needsAPersonWhen?: unknown;
+  withheldSurfaces?: string[];
+  /** Tests also serve partial entries from an evolving principal contract. */
+  withheldOperations?: unknown[] | ((actingTenant: string | undefined) => unknown[]);
   /**
    * An operator's token without a tenant allowlist: with X-Tenant-Id it enters
    * any tenant, and without one /meta/principal says it reaches every tenant
@@ -469,6 +472,8 @@ export interface FakeState {
   personas: Map<string, Record<string, unknown>>;
   /** An older instance whose solution list has no is_default. */
   harnessesWithoutDefault: boolean;
+  singleHarnessWithoutDefault?: boolean;
+  harnessListResponse?: () => { status: number; body?: unknown } | undefined;
   /** Merged into every import preview (impact, target_needs, loop_budgets). */
   previewExtras: Record<string, unknown>;
   previewBlockers: string[];
@@ -1113,6 +1118,8 @@ export async function startFakeServer(): Promise<FakeServer> {
             }
           : {}),
         ...(state.serveConditionalPersonAccess ? { needs_a_person_when: info.needsAPersonWhen === undefined ? [] : info.needsAPersonWhen } : {}),
+        withheld_surfaces: info.withheldSurfaces,
+        withheld_operations: typeof info.withheldOperations === "function" ? info.withheldOperations(tenantId) : info.withheldOperations,
         ...(info.kind === "pat" && state.serveTenantReach ? reachOf(info, url.searchParams) : {}),
       });
     }
@@ -1219,6 +1226,8 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (tenantLimitsRoute && method === "PATCH") return handleInferenceBudget(res, tenantLimitsRoute[1]!, tid, body.json, info);
 
     if (p === "/api/v1/harnesses" && method === "GET") {
+      const response = state.harnessListResponse?.();
+      if (response) return send(res, response.status, response.body);
       const listed = state.harnesses.filter((h) => h.tenant_id === tid && !state.harnessListOmitIds?.includes(h.id))
         .map((h) => state.harnessListWithoutChannelCount ? { ...h, channel_count: null } : h);
       if (state.harnessesWithoutDefault) return send(res, 200, listed.map(({ is_default: _d, ...h }) => h));
@@ -1833,7 +1842,10 @@ export async function startFakeServer(): Promise<FakeServer> {
   }
 
   function singleHarness(h: Record<string, unknown>): Record<string, unknown> {
-    return state.singleHarnessWithoutChannelCount ? { ...h, channel_count: null } : h;
+    const item = { ...h };
+    if (state.singleHarnessWithoutChannelCount) item.channel_count = null;
+    if (state.singleHarnessWithoutDefault) delete item.is_default;
+    return item;
   }
 
   function previewRoute(h: Record<string, unknown>): FakeActivationRoute {

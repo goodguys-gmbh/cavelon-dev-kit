@@ -139,6 +139,7 @@ export const engagementPreview: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "engagement_preview",
+  operations: [`POST ${PREVIEW_ROUTE}`],
   options: {
     harness: { type: "string", value: "<harness>", description: "The solution: its name, slug or id; default: env file, then cavelon.yaml." },
     env: { type: "string", value: "<name>", description: "Use env/<name>.yaml: its tenant and solution." },

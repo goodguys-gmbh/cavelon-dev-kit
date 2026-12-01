@@ -243,11 +243,12 @@ the Admin. Then:
   groups, and queries bind their identity. The override is on each run
   request: never edit a saved suite just to choose a test reader.
 - A person chooses the test identity in the Admin or with their personal
-  access token. With the matching published `needs_a_person_when`, the kit
+  access token. When `needs_a_person_when` matches and no unconditional restriction applies, the kit
   refuses an API key on `test run --as-chat-user` and on `db test-run` for
   a query with `end_user.*` parameters before execution (`key_needs_a_person`,
   exit 5). Ordinary key query tests, unrestricted readers and a suite's
-  reader already saved by a person remain usable in CI. `whoami` and
+  reader already saved by a person remain usable in CI if the credential may
+  send the operation. A role-withheld operation exits 7 before execution. `whoami` and
   `api describe` show the instance's condition. Do not parse its reason or
   refuse an unknown conditional operation; generic API calls and instances
   that omit the list leave authority to the server.

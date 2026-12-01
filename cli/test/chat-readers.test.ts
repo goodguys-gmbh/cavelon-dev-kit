@@ -1,6 +1,7 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
@@ -49,6 +50,17 @@ async function withPermissions(permissions: string[]) {
 }
 
 describe("chosen Chat User readers", () => {
+  it.each(["draft", "as-chat-user"])("refuses withheld chat before uploading a file in %s mode", async mode => {
+    await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant,
+      permissions: [...readerPermissions, "playground.use"], withheldOperations: [{ method: "POST", path: "/api/v1/chat" }] }));
+    writeFileSync(path.join(sb.home, "attachment.txt"), "example");
+    const flags = mode === "draft" ? ["--draft"] : ["--as-chat-user", reader];
+    const result = await cli(sb, [...commands[0]!, ...flags, "--file", "attachment.txt", "--json"]);
+    expect.soft(result.code).toBe(7);
+    expect.soft(result.json()).toMatchObject({ error: { details: { operation: "POST /api/v1/chat", sent: false } } });
+    expect(server.state.requests.filter(r => r.method === "POST" && r.path.startsWith("/api/v1/chat"))).toHaveLength(0);
+  });
+
   it("sends the PAT chat reader with the message and carries it in the continuation", async () => {
     const result = await cli(sb, [...commands[0]!, "--as-chat-user", reader, "--json"]);
     expect(result.code, result.stderr + result.stdout).toBe(0);

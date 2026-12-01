@@ -947,19 +947,54 @@ A person stores either with `cavelon login`. In CI, set `CAVELON_URL` and
 `whoami` shows the instance's unconditional `needs_a_person` operations and
 its optional `needs_a_person_when` conditions separately. `api list` and
 `api describe` show each operation's condition too; `api list --usable`
-keeps conditionally restricted operations available for ordinary requests.
+keeps conditionally restricted operations available for ordinary requests
+when the credential passes the unconditional access checks.
 The kit displays the reason without interpreting its wording. Unknown
 conditional operations are advisory, and generic API requests leave the
 decision to the instance.
 
-For a matching published restriction, the dedicated `db test-run` refuses
-an API key on a query with `end_user.*` parameters, and `test run
---as-chat-user` refuses a key choosing that identity for one run. Both exit
-5 with `key_needs_a_person` before sending the execution request. A person
-chooses the identity in the Admin or with their personal access token.
-Ordinary query tests, unrestricted reader requests and runs using a suite's
-saved reader remain usable in CI. Omitted conditional metadata leaves the
-decision to the server; token and session behavior stays as before.
+When the acting role withholds a surface, `/meta/principal` lists the
+affected operations in `withheld_operations`. For each listed method and
+path, `api list` reports `may_send: false` with the reason “withheld from
+this role”. `api list --usable` leaves it out of both the operation list
+and the tag counts. A surface name alone marks no routes.
+
+MCP tool descriptions check their declared operations with the principal
+for the current tenant or, for tenantless tools, the tenantless principal.
+A tool that needs a withheld operation says “Not for this credential”.
+For tools with alternative modes, the description identifies which mode
+is unavailable. For workflows that resolve routes from arguments, switch
+tenant or Platform mode, or can work from a cache, check the selected
+operation with `api describe` in the acting context. An unmarked tool
+description alone cannot establish access to every step.
+
+When only package import is withheld, `apply` can still preview. Explicit
+confirmation and automatic import both stop before sending the import request.
+For `artifacts_export`, starting a job and retrieving an existing job use
+different operations. The tool description names each unavailable mode.
+
+Activation checks the changes the solution needs. An active solution can be
+made default even when activation is withheld. If ownership and readiness show
+that a draft requires a separate, withheld default change, the kit stops before
+either mutation. When the instance leaves ownership or the route effect uncertain,
+the preview explains that the solution may become active without becoming the
+default. Confirmation permits that partial outcome. The result reports whether
+activation completed and whether the instance identifies the solution as default.
+
+`limits set` checks the principal that will send the change. Without OpenAPI,
+a capability can name a partially filled path. A matching published operation
+identifier and compatible template establish which route it uses. If that
+identity is uncertain, the preview says so and the instance decides access.
+
+When `needs_a_person_when` matches and no unconditional restriction applies,
+`db test-run` refuses an API key on a query with `end_user.*` parameters,
+and `test run --as-chat-user` refuses a key choosing that identity for one
+run. Both exit 5 with `key_needs_a_person` before execution. A person chooses
+the identity in the Admin or with their personal access token. A role-withheld
+operation takes precedence and exits 7. Ordinary query tests, unrestricted
+readers and a suite's saved reader remain usable in CI when the credential
+may send the operation. Instances that omit conditional metadata decide
+conditional access on the server.
 
 ## Platform mode
 

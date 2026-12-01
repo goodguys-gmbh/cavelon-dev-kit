@@ -136,6 +136,7 @@ export const modelsList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "models_list",
+  operations: [`GET ${LIST_ROUTE}`],
   options: { limit: LIMIT_OPTION, cursor: CURSOR_OPTION, env: ENV_OPTION },
   examples: ["cavelon models list", "cavelon models list --json"],
   async run(ctx, input) {

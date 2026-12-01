@@ -11,7 +11,7 @@ import { callStable, workflowOperation } from "../invoke.js";
 import type { Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { MCP_MAX_WAIT_MS } from "./async.js";
-import { accessFor, activationStep, mayActivate } from "../access.js";
+import { accessFor, activationStep, mayActivate, withheldRefusal } from "../access.js";
 import { AS_CHAT_USER_OPTION, chatUserReader, chatUserReaderError } from "../chat-reader.js";
 import type { OpenApiDoc } from "../contracts.js";
 import { deref, jsonBodySchema, schemaErrors } from "../openapi.js";
@@ -331,6 +331,8 @@ export const chat: CommandSpec = {
     const timeout = Math.min(parseDuration(raw ?? DEFAULT_CHAT_TIMEOUT), ctx.mode === "mcp" ? MCP_MAX_WAIT_MS - LOOKUP_MS : Number.MAX_SAFE_INTEGER);
     const deadline = started + timeout;
     const session = await ctx.session();
+    const withheld = withheldRefusal(await accessFor(await ctx.client()), `POST ${CHAT_ROUTE}`);
+    if (withheld) throw withheld;
     const reader = await chatUserReader(ctx, input, CHAT_ROUTE);
     const { ref, source } = harnessRef(session, input);
     const harness = ref ? await findHarness(ctx, ref, source, (slug) => cavelonCommand("chat", fill("message"), "--harness", slug)) : undefined;

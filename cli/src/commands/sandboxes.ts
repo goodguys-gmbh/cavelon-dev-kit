@@ -206,6 +206,7 @@ export const sandboxList: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_list",
+  operations: ["GET /api/v1/sandboxes"],
   options: { limit: { ...LIMIT_OPTION, description: "Return at most n Sandboxes (at most 100)." }, cursor: CURSOR_OPTION },
   examples: ["cavelon sandbox list", "cavelon sandbox list --json"],
   async run(ctx, input) {
@@ -268,6 +269,7 @@ export const sandboxFiles: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_files",
+  operations: ["GET /api/v1/sandboxes/{sandbox_id}/files"],
   positionals: [
     { name: "sandbox", description: "Sandbox name or id.", required: true },
     { name: "path", description: "Folder in the workspace (default: its root)." },
@@ -310,6 +312,7 @@ export const sandboxCat: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_cat",
+  operations: ["GET /api/v1/sandboxes/{sandbox_id}/files/content"],
   positionals: [
     { name: "sandbox", description: "Sandbox name or id.", required: true },
     { name: "path", description: "File in the workspace.", required: true },
@@ -365,6 +368,10 @@ export const sandboxActivity: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_activity",
+  operationModes: {
+    "the activity list": ["GET /api/v1/sandboxes/{sandbox_id}/activity"],
+    "one activity entry": ["GET /api/v1/sandboxes/{sandbox_id}/activity/{operation_link_id}"],
+  },
   positionals: [
     { name: "sandbox", description: "Sandbox name or id.", required: true },
     { name: "activity", description: "One activity's id, for its detail." },
@@ -425,6 +432,7 @@ export const sandboxLogs: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_logs",
+  operations: ["GET /api/v1/sandboxes/{sandbox_id}/activity/{operation_link_id}/logs"],
   positionals: [
     { name: "sandbox", description: "Sandbox name or id.", required: true },
     { name: "activity", description: "The activity id (from `sandbox activity`).", required: true },
@@ -469,6 +477,7 @@ export const sandboxReceipt: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "sandbox_receipt",
+  operations: ["GET /api/v1/sandboxes/{sandbox_id}/activity/{operation_link_id}/receipt"],
   positionals: [
     { name: "sandbox", description: "Sandbox name or id.", required: true },
     { name: "activity", description: "The activity id (from `sandbox activity`).", required: true },
@@ -742,7 +751,10 @@ export const artifactsExport: CommandSpec = {
     "(default sandbox-<job>.tar), never over an existing file. On a customer VM, read results with `sandbox cat`.",
   readOnly: false,
   mcpTool: "artifacts_export",
-  operations: ["POST /api/v1/sandboxes/{sandbox_id}/artifact-jobs"],
+  operationModes: {
+    "starting an export": ["POST /api/v1/sandboxes/{sandbox_id}/artifact-jobs"],
+    "retrieving an export": [`GET ${JOB_ROUTE}`, `GET ${JOB_ROUTE}/content`],
+  },
   positionals: [{ name: "sandbox", description: "Sandbox name or id.", required: true }],
   options: {
     path: { type: "string", multiple: true, value: "<path>", description: "Export only these workspace paths (repeatable; default: all)." },

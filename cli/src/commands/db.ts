@@ -347,6 +347,7 @@ export const dbInstance: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "db_instance",
+  operations: ["GET /api/v1/database-connectors/instance"],
   examples: ["cavelon db instance", "cavelon db instance --json"],
   async run(ctx) {
     let offer: InstanceOffer;
@@ -400,6 +401,7 @@ export const dbConnections: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "db_connections",
+  operations: ["GET /api/v1/database-connectors/connections"],
   options: { limit: { ...LIMIT_OPTION, description: "Return at most n connections (default 50)." }, cursor: CURSOR_OPTION },
   examples: ["cavelon db connections", "cavelon db connections --json"],
   async run(ctx, input) {
@@ -455,6 +457,11 @@ export const dbQueries: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "db_queries",
+  operationModes: {
+    "the query list": ["GET /api/v1/database-connectors/queries"],
+    "the list for a connection or a query by slug": ["GET /api/v1/database-connectors/queries", "GET /api/v1/database-connectors/connections"],
+    "a query by id": ["GET /api/v1/database-connectors/queries/{query_id}", "GET /api/v1/database-connectors/connections"],
+  },
   positionals: [{ name: "query", description: "A query's tool slug or id: show it in full." }],
   options: {
     connection: { type: "string", value: "<connection>", description: "Only the queries of this connection (name or id)." },
@@ -537,6 +544,7 @@ export const dbRuns: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "db_runs",
+  operations: ["GET /api/v1/database-connectors/queries/{query_id}/runs"],
   positionals: [{ name: "query", description: "The query's tool slug or id.", required: true }],
   options: {
     limit: { ...LIMIT_OPTION, description: "Return at most n runs (default 20, at most 200)." },
@@ -755,7 +763,7 @@ export const dbTestRun: CommandSpec = {
     "The instance records the run (counts only; a list by its item count) and audits it with your\n" +
     "name. Where the instance publishes the matching needs_a_person_when restriction, the kit refuses an API key on an\n" +
     "end_user.* query before sending (exit 5): a person tests it in the Admin or with their personal access token. Ordinary queries\n" +
-    "remain usable with an API key. On an older instance that omits the restriction, the server decides.\n" +
+    "can use an API key that has access to the test operation. On an older instance that omits the restriction, the server decides.\n" +
     "The rows come back once and are never stored. A failed run names its code; `cavelon explain <code>` says more.\n" +
     "A write query's test is a dry run that rolls back; it still needs the connection to allow writes. The result reports\n" +
     "kind, dry_run, rolled_back, affected_rows and committed only where published; an omitted value stays unknown. Never\n" +
@@ -767,8 +775,10 @@ export const dbTestRun: CommandSpec = {
   idempotent: true,
   mcpEffect: "Tests a saved query or unsaved package definition once on the instance; writes are dry runs that roll back. The instance keeps audit evidence and changes no setting or saved query. Never retry an ambiguous write outcome.",
   mcpTool: "db_test_run",
-  operations: ["POST /api/v1/database-connectors/queries/{query_id}/test-run", "POST /api/v1/database-connectors/queries/test-run"],
-  operationsAreAlternatives: true,
+  operationModes: {
+    "a saved query": ["POST /api/v1/database-connectors/queries/{query_id}/test-run"],
+    "a draft query": ["POST /api/v1/database-connectors/queries/test-run"],
+  },
   positionals: [{ name: "query", description: "The query's tool slug or id.", required: true }],
   options: {
     draft: { type: "boolean", description: "Validate package/ and test its unsaved query definition before apply (database_connectors.manage)." },

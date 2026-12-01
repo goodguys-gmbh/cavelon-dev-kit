@@ -56,6 +56,18 @@ function check(method: string, template: string, status: number, data: unknown) 
 }
 
 describe("contract snapshots", () => {
+  it("publishes each withheld list independently with an empty default", async () => {
+    const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
+    const properties = schemas.MetaPrincipal!.properties;
+    expect(properties.withheld_surfaces).toMatchObject({ type: "array", default: [], items: { type: "string" } });
+    expect(properties.withheld_operations).toMatchObject({ type: "array", default: [], items: { $ref: "#/components/schemas/WithheldOperation" } });
+    const base = (await call("GET", "/api/v1/meta/principal")).data as Record<string, unknown>;
+    const restricted = { operation: null, method: "GET", path: "/api/v1/harnesses", surface: "catalog" };
+    for (const metadata of [{}, { withheld_surfaces: ["catalog"] }, { withheld_operations: [restricted] }]) {
+      check("GET", "/api/v1/meta/principal", 200, { ...base, ...metadata });
+    }
+  });
+
   it("publishes optional conditional principal guidance in the existing operation-entry shape", async () => {
     const schemas = doc.components!.schemas! as Record<string, unknown>;
     const principal = schemas.MetaPrincipal as { properties: Record<string, unknown>; required: string[] };

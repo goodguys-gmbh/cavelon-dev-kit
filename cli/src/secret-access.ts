@@ -1,4 +1,4 @@
-import { pathMatches } from "./access.js";
+import { accessOf, operationAccess, pathMatches } from "./access.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import type { MetaPrincipal } from "./principal.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -47,8 +47,9 @@ export function secretsInAdminOnly(principal: MetaPrincipal | undefined, method:
 export function maySetSecrets(principal: MetaPrincipal | undefined): boolean | null {
   if (!principal) return null;
   if (principal.kind === "api_key" || secretsInAdminOnly(principal)) return false;
-  if (!principal.permissions || principal.mode !== "tenant") return null;
-  return SECRETS_PERMISSIONS.some((p) => principal.permissions!.includes(p));
+  const mark = operationAccess(accessOf(principal), `PUT ${SECRET_ROUTE}`);
+  if (mark.withheld) return false;
+  return principal.mode === "tenant" ? mark.allowed : null;
 }
 
 export { permissionsNamed } from "./access.js";

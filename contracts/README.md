@@ -6,6 +6,13 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,
+`MetaPrincipal.withheld_operations` and their `WithheldOperation` schema
+from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit
+`0ecabd15a0d30463c0a0437a9f2b9be4dc3b9a20`), with prose removed.
+The published entry calls its nullable operation identifier `operation`.
+The kit matches its method and path. The fake server can omit either list.
+
 On 2026-12-01 three fields of the v3 package schema were selected from the
 instance's schema publisher, `app/services/package_config_schemas.py`.
 The webhook and email_received trigger definitions use the published

@@ -1,7 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { CURSOR_OPTION, intOption, LIMIT_OPTION, listOption, pageOf, positional, stringOption, type CommandSpec, type Context, type Input, type OptionSpec } from "../command.js";
-import { accessFor, allOf, operationAccess, principalOf } from "../access.js";
+import { accessFor, allOf, operationAccess, principalOf, withheldRefusal } from "../access.js";
 import { confirmation } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError, validationError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
@@ -19,7 +19,11 @@ const manageHint = "This needs database_connectors.manage in Tenant mode: the te
 export async function managementPreflight(ctx: Context, method: string, route: string) {
   await connectorOn(ctx);
   const { doc, op } = await workflowOperation(ctx, method, route, "database connection and query management");
-  const access = operationAccess(await accessFor(await ctx.client()), `${method} ${route}`);
+  const credential = await accessFor(await ctx.client());
+  const operation = `${method} ${route}`;
+  const access = operationAccess(credential, operation);
+  const withheld = withheldRefusal(credential, operation, access);
+  if (withheld) throw withheld;
   if (op.personOnly?.marked || access.person) {
     const reason = op.personOnly?.marked ? op.personOnly.reason : access.person;
     throw new CavelonError(ExitCode.needsAction, {
@@ -27,8 +31,8 @@ export async function managementPreflight(ctx: Context, method: string, route: s
       hint: "A person manages database connections and queries in the Admin under Settings › Security & access › Databases. This instance may be older than management with a personal access token.",
     });
   }
-  if (access.allowed === false) throw new CavelonError(ExitCode.unauthorized, {
-    code: "permission_missing", status: 403, message: `This credential lacks ${allOf(access.missing!)} for ${method} ${route}.`,
+  if (access.missing) throw new CavelonError(ExitCode.unauthorized, {
+    code: "permission_missing", status: 403, message: `This credential lacks ${allOf(access.missing)} for ${method} ${route}.`,
     hint: manageHint, details: { permissions: access.missing, sent: false },
   });
   return { doc, op };
@@ -261,7 +265,11 @@ export const dbLoginScript: CommandSpec = {
     "Only variants this instance publishes are offered; this build publishes read_only. Omitted inputs use its defaults.\n" +
     "For SQL Server, connection_limit_enforced is false; --schema scopes SELECT instead of granting db_datareader.\n" +
     "For Oracle, --schema names the one schema READ covers (omitted: the placeholder YOUR_SCHEMA); a profile sets the limit.",
-  readOnly: true, idempotent: true, mcpTool: "db_login_script", operations: ["GET /api/v1/database-connectors/login-script", `GET ${CONNECTION}/login-script`],
+  readOnly: true, idempotent: true, mcpTool: "db_login_script",
+  operationModes: {
+    "a dialect": ["GET /api/v1/database-connectors/login-script"],
+    "a saved connection": [`GET ${CONNECTIONS}`, `GET ${CONNECTION}/login-script`],
+  },
   positionals: [{ name: "dialect", description: "Database dialect; omit only with --connection." }],
   options: {
     // The MCP tool already takes `dialect` as its argument, so the option is the terminal's spelling only.
