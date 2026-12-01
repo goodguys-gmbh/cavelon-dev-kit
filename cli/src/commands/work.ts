@@ -25,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, readTestBatch, runExperience, runVerdict, type TestResultState, type TestRunState } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, runExperience, runVerdict, type TestResultState, type TestRunState as TestRun } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -915,14 +915,6 @@ async function requireRunField(ctx: Context, field: "profile" | "tags" | "experi
   });
 }
 
-interface TestRun extends TestRunState {
-  operation_id?: string | null;
-  /** The batch whose first pass this run is, for a profile that repeats its cases as separate runs. */
-  batch_id?: string | null;
-  /** Runs until the batch's last pass ended. Unset on an instance older than batches. */
-  batch_operation_id?: string | null;
-}
-
 /** What a run is waited for by: its batch when it is a pass of one, so --wait covers every pass. */
 function waitIdOf(run: TestRun): string | null {
   return run.batch_operation_id ?? run.operation_id ?? null;
@@ -1032,7 +1024,8 @@ export const testRun = {
     "what the run's stages were handed.\n" +
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
     "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
-    "starts a batch: --wait waits for every pass of it and judges each, and its operation id is the batch's.\n" +
+    "starts a batch: --wait judges each finished pass. A known failure exits 1 even if the timeout leaves a later pass\n" +
+    "running. Resume with the batch operation id.\n" +
     "--as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries;\n" +
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
@@ -1098,7 +1091,12 @@ export const testRun = {
         }).catch((error: unknown) => { throw chatUserReaderError(error, reader); }),
       );
     }
-    const operationIds = runs.map(waitIdOf).filter((id): id is string => Boolean(id));
+    const starts = new Map<string, TestRun>();
+    for (const run of runs) {
+      const id = waitIdOf(run);
+      if (id) starts.set(id, run);
+    }
+    const operationIds = [...starts.keys()];
     const started = runs.map((r) => ({
       run_id: r.id,
       suite: r.suite_name ?? r.suite_id,
@@ -1108,16 +1106,14 @@ export const testRun = {
     }));
     if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
       const rawTimeout = stringOption(input, "timeout");
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout));
+      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
       for (const run of runs) {
         const result = waited.testResults.get(waitIdOf(run) ?? "");
-        const batch = result?.batch ?? (run.batch_id && run.batch_operation_id ? await readTestBatch(ctx, run.suite_id, run.batch_id) : undefined);
-        const passes = batch?.runs.length ? batch.runs : [
-          result?.run ?? await callStable<TestRunState>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [run.id] } }),
-        ];
+        const batch = result?.batch;
+        const passes = batch?.runs ?? [result?.run ?? run];
         for (const [index, pass] of passes.entries()) {
           const summary = pass.summary ?? {};
           const { failed, errors } = caseCounts(summary);

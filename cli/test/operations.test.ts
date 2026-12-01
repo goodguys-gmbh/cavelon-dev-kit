@@ -537,13 +537,19 @@ describe("test run", () => {
     const offset = state.requests.length;
     state.runBatchContract = false;
     state.runSummary = { failed: 1 };
+    const delayedRun = { method: "GET", path: /^\/api\/v1\/test-runs\/[^/]+$/, status: 404, remaining: 1 };
+    state.failures.push(delayedRun);
     try {
       const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
-      expect(result.code).toBe(1);
       const id = state.runs.at(-1)!.id;
       expect(result.json()).toMatchObject({ runs: [{ run_id: id }], operations: [{ id: `op_test_run_${id.replaceAll("-", "")}` }], failed_cases: 1 });
-      expect(state.requests.slice(offset).some((r) => r.path.includes("/batches/"))).toBe(false);
+      const reads = state.requests.slice(offset).filter((r) => r.method === "GET");
+      expect(reads.filter((r) => r.path === `/api/v1/test-runs/${id}`)).toHaveLength(2);
+      expect(reads.some((r) => r.path.includes("/batches/"))).toBe(false);
+      expect(result.code).toBe(1);
+      expect(result.json()).toMatchObject({ failed_results: [{ id, exit_code: 1, failed_cases: 1 }] });
     } finally {
+      state.failures = state.failures.filter((f) => f !== delayedRun);
       state.runBatchContract = true;
       state.runSummary = { passed: 2, failed: 0, pass_rate: 1 };
     }
@@ -616,23 +622,27 @@ describe("test run", () => {
     });
 
     it("keeps suite names stable in JSON and reports pass numbers and Experience for every pass", async () => {
-      server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 2 } }];
-      server.state.runExperienceStamp = { enabled: true, insights: 3, handed: { stages: 2, insights: 1 } };
+      server.state.batchPasses = [4, 9].map((insights, i) => ({
+        summary: { passed: i + 1 },
+        experienceStamp: { enabled: true, insights, handed: { stages: 2, insights: i + 1 } },
+      }));
       const args = ["test", "run", "--suite", "smoke", "--experience", "waiting", "--wait"];
       try {
         const json = await cli(sb, [...args, "--json"]);
         expect(json.code, json.stdout).toBe(0);
-        const experience = { measured: "waiting", insights: 3, handed: { stages: 2, insights: 1 } };
+        const ids = server.state.batches.at(-1)!.runs;
         expect(json.json()).toMatchObject({
           measurement: true, experience: "waiting",
-          runs: [1, 2].map((pass) => ({ suite: "smoke", pass, planned_passes: 2, summary: { passed: pass }, experience })),
+          runs: [4, 9].map((insights, i) => ({
+            run_id: ids[i], suite: "smoke", pass: i + 1, planned_passes: 2, summary: { passed: i + 1 },
+            experience: { measured: "waiting", insights, handed: { stages: 2, insights: i + 1 } },
+          })),
         });
         const text = await cli(sb, args);
-        expect(text.stdout.match(/the agents held 3 released insights/g)).toHaveLength(2);
+        expect(text.stdout).toMatch(/the agents held 4 released insights[\s\S]*the agents held 9 released insights/);
         expect(text.stdout.match(/a measurement/g)).toHaveLength(1);
       } finally {
         server.state.batchPasses = null;
-        server.state.runExperienceStamp = null;
       }
     });
 

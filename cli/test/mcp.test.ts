@@ -381,6 +381,60 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it.each([
+    {
+      scenario: "a worker failed while the next pass is running",
+      operationStatus: "running" as const,
+      passes: [{ status: "failed", summary: { error: "Worker stopped during setup" } }, { status: "running", summary: { pending_review: 1 } }],
+      affected: [{ exit_code: 1, status: "failed", error: "Worker stopped during setup" }],
+    },
+    {
+      scenario: "a pass needs review and a later pass failed",
+      operationStatus: "succeeded" as const,
+      passes: [{ status: "completed", summary: { pending_review: 1 } }, { status: "completed", summary: { failed: 1 } }],
+      affected: [{ exit_code: 5, counts: { pending_review: 1 } }, { exit_code: 1, counts: { failed: 1 } }],
+    },
+    {
+      scenario: "the batch operation failed after a pass needed review",
+      operationStatus: "failed" as const,
+      passes: [{ status: "completed", summary: { pending_review: 1 } }],
+      affected: [{ exit_code: 5, counts: { pending_review: 1 } }],
+    },
+  ])("returns exit 1 across wait paths when $scenario", async ({ operationStatus, passes, affected }) => {
+    const suite = { tenant_id: tenant, harness_id: null, archived_at: null, name: "Batch verdict", id: "5a17e000-0000-4000-8000-0000000000c1" };
+    server.state.suites.push({ ...suite, operationSteps: [operationStatus] });
+    server.state.batchPasses = passes;
+    try {
+      const direct = await cli(sb, ["test", "run", "--suite", suite.id, "--wait", "--timeout", "0", "--json"]);
+      const data = direct.json<{ operations: Array<{ id: string }> }>();
+      const operation = data.operations[0]!.id;
+      const batch = server.state.batches.at(-1)!;
+      const pending = operationStatus === "running";
+      const expected = {
+        settled: !pending, operations: [{ id: operation, status: operationStatus }],
+        failed_results: affected.map((failure, i) => ({ ...failure, id: batch.runs[i], operation_id: operation })),
+      };
+      const standalone = await cli(sb, ["wait", operation, "--timeout", "0", "--json"]);
+      const mcp = payload(await client.callTool({ name: "operation_status", arguments: { operation: [operation] } }));
+      expect([direct.code, standalone.code, mcp.exit_code]).toEqual([1, 1, 1]);
+      expect(data).toMatchObject(expected);
+      expect(standalone.json()).toMatchObject(expected);
+      expect(mcp).toMatchObject(expected);
+      if (pending) {
+        expect(data).toMatchObject({ resume: `cavelon wait ${operation} --timeout 0` });
+        expect(standalone.json()).toMatchObject({ resume: `cavelon wait ${operation}` });
+        expect(mcp.resume).toContain(operation);
+        const watch = await cli(sb, ["watch", operation, "--timeout", "0", "--json"]);
+        expect(watch.code).toBe(1);
+        expect(watch.stdout).toContain(batch.runs[0]);
+        expect(watch.stderr).toContain(`cavelon watch ${operation}`);
+      }
+    } finally {
+      server.state.batchPasses = null;
+      server.state.suites.pop();
+    }
+  });
+
   it("operation_status waits up to its timeout, reports waited_ms, and caps a long timeout", async () => {
     const op = server.addOperation("document_ingestion", tenant, ["queued", "running", "running", "running", "succeeded"]);
     const waited = payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id], timeout: "20s" } }));

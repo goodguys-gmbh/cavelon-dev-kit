@@ -33,20 +33,18 @@ export function isSettled(op: Operation): boolean {
   return TERMINAL.has(op.status) || op.status === "needs_action";
 }
 
+const OPERATION_EXIT_CODES: Record<OperationStatus, ExitCodeValue> = {
+  queued: ExitCode.timeout,
+  running: ExitCode.timeout,
+  succeeded: ExitCode.ok,
+  failed: ExitCode.failure,
+  cancelled: ExitCode.failure,
+  needs_action: ExitCode.needsAction,
+};
+
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
-  const failures = note?.test_result?.failures;
-  if (failures?.length) return worstExitCode(failures.map((f) => f.exit_code));
-  switch (op.status) {
-    case "succeeded":
-      return ExitCode.ok;
-    case "needs_action":
-      return ExitCode.needsAction;
-    case "failed":
-    case "cancelled":
-      return ExitCode.failure;
-    default:
-      return ExitCode.timeout;
-  }
+  const passCodes = note?.test_result?.failures.map((failure) => failure.exit_code) ?? [];
+  return worstExitCode([OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
 }
 
 /** The worst exit code of several operations, in the order an agent must act on them. */

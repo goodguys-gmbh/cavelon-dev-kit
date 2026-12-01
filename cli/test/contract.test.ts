@@ -648,7 +648,7 @@ describe("the fake server answers in the published shapes", () => {
     const uploadForm = operationAt(doc, "POST", "/api/v1/knowledge-bases/{kb_id}/documents/upload")!.requestBody!.content["multipart/form-data"]!.schema!;
     expect(Object.keys((deref(doc, uploadForm) as { properties: Record<string, unknown> }).properties)).toContain("replace_doc_ids");
 
-    server.state.suites.push({ id: "5a17e000-0000-4000-8000-0000000000aa", tenant_id: tenant, name: "s", harness_id: null, archived_at: null });
+    server.state.suites.push({ id: "5a17e000-0000-4000-8000-0000000000aa", tenant_id: tenant, name: "s", harness_id: null, archived_at: null, operationSteps: ["running", "succeeded"] });
     check("GET", "/api/v1/test-suites", 200, (await call("GET", "/api/v1/test-suites")).data);
     const run = await call("POST", "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa/runs", {});
     check("POST", "/api/v1/test-suites/{suite_id}/runs", 201, run.data);
@@ -656,14 +656,21 @@ describe("the fake server answers in the published shapes", () => {
     check("GET", "/api/v1/test-runs/{run_id}", 200, (await call("GET", `/api/v1/test-runs/${runId}`)).data);
     check("GET", "/api/v1/test-runs/{run_id}/results", 200, (await call("GET", `/api/v1/test-runs/${runId}/results`)).data);
     expect(run.data).toMatchObject({ batch_id: null, batch_operation_id: null });
-    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { failed: 1 } }];
+    server.state.batchPasses = [{ status: "completed", summary: { passed: 1 } }, { summary: { failed: 1 } }];
     try {
       const suitePath = "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa";
       const first = await call("POST", `${suitePath}/runs`, { profile: "repeat" });
       check("POST", "/api/v1/test-suites/{suite_id}/runs", 201, first.data);
-      const batch = await call("GET", `${suitePath}/batches/${(first.data as { batch_id: string }).batch_id}`);
-      check("GET", "/api/v1/test-suites/{suite_id}/batches/{batch_id}", 200, batch.data);
-      expect(batch.data).toMatchObject({ profile: "repeat", repetitions: 2, runs: [{ summary: { passed: 1 } }, { summary: { failed: 1 } }] });
+      const { batch_id, batch_operation_id } = first.data as { batch_id: string; batch_operation_id: string };
+      for (const status of ["running", "completed"]) {
+        await call("GET", `/api/v1/operations/${batch_operation_id}`);
+        const batch = await call("GET", `${suitePath}/batches/${batch_id}`);
+        check("GET", "/api/v1/test-suites/{suite_id}/batches/{batch_id}", 200, batch.data);
+        expect(batch.data).toMatchObject({
+          profile: "repeat", repetitions: 2, status, completed_at: status === "running" ? null : expect.any(String),
+          runs: [{ status: "completed", summary: { passed: 1 } }, { status, summary: { failed: 1 } }],
+        });
+      }
     } finally {
       server.state.batchPasses = null;
     }

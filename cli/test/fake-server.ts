@@ -380,7 +380,7 @@ export interface FakeState {
   }>;
   runBatchContract: boolean;
   /** A new run starts a batch with these passes, as a profile that repeats as separate runs; null starts one run. */
-  batchPasses: Array<{ summary: Record<string, unknown>; status?: string }> | null;
+  batchPasses: Array<{ summary: Record<string, unknown>; status?: string; experienceStamp?: Record<string, unknown> }> | null;
   batches: Array<{ id: string; tenant_id: string; suite_id: string; profile: string | null; runs: string[] }>;
   operations: Map<string, FakeOperation>;
   /** By "trigger:<run id>" or "conversation:<conversation id>". */
@@ -1556,14 +1556,14 @@ export async function startFakeServer(): Promise<FakeServer> {
       const asked = (body.json as { harness_id?: unknown } | undefined)?.harness_id;
       // Like the instance: the run's config answers the Experience choice, and its stamp records what the agents held.
       const experience = (body.json as { experience?: unknown } | undefined)?.experience;
-      const config: Record<string, unknown> = {
-        ...(typeof experience === "string" && experience !== "on" ? { experience } : {}),
-        ...(state.runExperienceStamp ? { stamp: { experience: { ...state.runExperienceStamp } } } : {}),
-      };
       const harnessId = typeof asked === "string" ? asked : suite.harness_id;
       const passes = state.runBatchContract ? state.batchPasses : null;
+      const configForPass = (stamp = state.runExperienceStamp) => ({
+        ...(typeof experience === "string" && experience !== "on" ? { experience } : {}),
+        ...(stamp ? { stamp: { experience: { ...stamp } } } : {}),
+      });
       const batchId = passes ? randomUUID() : null;
-      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config };
+      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config: configForPass(passes?.[0]?.experienceStamp) };
       state.runs.push(run);
       const steps = suite.operationSteps ?? state.defaultSteps;
       const op = addOperation("test_run", tid, [...steps], {
@@ -1572,7 +1572,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       });
       if (passes && batchId) {
         // Like the instance: the later passes start one after another; here they are there when the batch ends.
-        const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status }));
+        const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status, config: configForPass(pass.experienceStamp) }));
         state.runs.push(...later);
         state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null, runs: [id, ...later.map((pass) => pass.id)] });
         addOperation("test_run_batch", tid, [...steps], {
@@ -1587,19 +1587,28 @@ export async function startFakeServer(): Promise<FakeServer> {
       if (!state.runBatchContract) return send(res, 404, { detail: "Not Found" });
       const batch = state.batches.find((b) => b.tenant_id === tid && b.suite_id === m![1] && b.id === m![2]);
       if (!batch) return send(res, 404, { detail: "Run batch not found" });
+      // GET observes the last operation poll. Reading the batch must not advance the operation.
+      const op = state.operations.get(opId("test_run_batch", batch.id))!;
+      const observed = op.steps[Math.min(Math.max(0, op.reads - 1), op.steps.length - 1)];
+      const status = observed === "succeeded" ? "completed" : observed === "failed" || observed === "cancelled" ? observed : "running";
       return send(res, 200, {
         id: batch.id,
         suite_id: batch.suite_id,
         repetitions: batch.runs.length,
-        status: "completed",
+        status,
         profile: batch.profile,
         suite_name: state.suites.find((suite) => suite.id === batch.suite_id)?.name ?? null,
         created_by: "cavelon",
         created_at: now(),
-        completed_at: now(),
+        completed_at: status === "running" ? null : now(),
         runs: batch.runs.map((id) => {
           const run = state.runs.find((r) => r.id === id)!;
-          return { id, status: run.status ?? "completed", created_at: now(), started_at: now(), completed_at: now(), progress_current: 2, progress_total: 2, summary: run.summary };
+          const passStatus = run.status ?? status;
+          const finished = ["completed", "failed", "cancelled"].includes(passStatus);
+          return {
+            id, status: passStatus, created_at: now(), started_at: passStatus === "pending" ? null : now(),
+            completed_at: finished ? now() : null, progress_current: finished ? 2 : 0, progress_total: 2, summary: run.summary,
+          };
         }),
         summary: {},
       });

@@ -2,7 +2,7 @@ import { capacityNotes, type CapacityNote } from "../capacity.js";
 import { stringOption, parseDuration, type CommandSpec, type Context } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { combinedExitCode, describe, exitCodeFor, getOperation, isSettled, TERMINAL, waitFor, type Operation } from "../operations.js";
-import { failureLines, readOperationTestResult } from "../results.js";
+import { failureLines, readOperationTestResult, type TestRunState } from "../results.js";
 import { cavelonCommand } from "../printed.js";
 import { readEvents } from "../sse.js";
 
@@ -49,7 +49,7 @@ function waitTimeoutMs(ctx: Context, raw: string | undefined): number {
 }
 
 /** Wait for operations and shape the answer every waiting command prints. */
-export async function waitAndReport(ctx: Context, ids: string[], timeout: number) {
+export async function waitAndReport(ctx: Context, ids: string[], timeout: number, starts?: ReadonlyMap<string, TestRunState>) {
   const client = await ctx.client();
   const progress = !ctx.json && ctx.io.stderr.isTTY && ctx.mode === "cli";
   const { operations, timedOut, waitedMs } = await waitFor(ctx, client, ids, {
@@ -62,7 +62,7 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
   // A run queued past a normal start waits for run capacity; a failure for capacity says which limit to raise;
   // a finished test run whose cases failed is a failure.
   const note = capacityNotes(ctx, client);
-  const notes = await Promise.all(operations.map(async (op) => ({ ...await note(op), test_result: await readOperationTestResult(ctx, op) })));
+  const notes = await Promise.all(operations.map(async (op) => ({ ...await note(op), test_result: await readOperationTestResult(ctx, op, starts?.get(op.id)) })));
   const exitCode = combinedExitCode(operations, notes);
   const waits = notes.flatMap((n, i) => (n?.capacity_wait ? [{ operation_id: operations[i]!.id, ...n.capacity_wait }] : []));
   const refusals = notes.flatMap((n, i) => (n?.capacity_refusal ? [{ operation_id: operations[i]!.id, ...n.capacity_refusal }] : []));
@@ -97,7 +97,8 @@ export const wait: CommandSpec = {
   description:
     "Exit 0 when all succeeded, 1 when one failed or was cancelled, 5 when one needs a person,\n" +
     "6 when one still runs at the end (timed_out says whether it waited the whole timeout; --timeout 0 reads the state once).\n" +
-    "A test run that finished with failed cases counts as failed, and its cases are named.\n" +
+    "A test run that finished with failed cases counts as failed, and its cases are named. A failed pass exits 1\n" +
+    "even while the batch is running. The resume command includes every pending operation.\n" +
     "The state is printed in every case with waited_ms, and a second `wait` resumes. As the MCP tool operation_status it\n" +
     `returns the state at once unless given a timeout, and waits at most ${MCP_MAX_WAIT_MS / 1000} s.`,
   readOnly: true,
@@ -238,8 +239,8 @@ export const watch: CommandSpec = {
     }
     if (!last) last = await getOperation(client, id);
     const settled = TERMINAL.has(last.status);
-    // The operation says the work finished; a test run's summary says whether its cases passed.
-    const result = settled ? await readOperationTestResult(ctx, last) : undefined;
+    // A terminal pass can fail before the batch operation finishes.
+    const result = await readOperationTestResult(ctx, last);
     for (const failure of result?.failures ?? []) {
       if (ctx.json) ctx.io.stdout.write(`${JSON.stringify({ type: "result", operation_id: id, result_failure: failure })}\n`);
       else ctx.io.stdout.write(`${failureLines(failure)}\n`);
@@ -249,7 +250,6 @@ export const watch: CommandSpec = {
       ctx.io.stderr.write(`Stopped watching; ${id} is still ${last.status}. Resume: ${cavelonCommand("watch", id)}\n${wait ? `  ${wait.note}\n` : ""}`);
     }
     // Lines were streamed already; print nothing more.
-    const unsettled = last.status === "needs_action" ? ExitCode.needsAction : ExitCode.timeout;
-    return { data: undefined, text: "", exitCode: settled ? exitCodeFor(last, { test_result: result }) : unsettled };
+    return { data: undefined, text: "", exitCode: exitCodeFor(last, { test_result: result }) };
   },
 };
