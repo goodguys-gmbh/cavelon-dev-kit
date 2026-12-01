@@ -106,6 +106,7 @@ export const wait: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "operation_status",
+  operations: ["GET /api/v1/operations/{operation_id}"],
   positionals: [{ name: "operation", description: "Operation ids (op_…).", required: true, variadic: true }],
   options: {
     timeout: {

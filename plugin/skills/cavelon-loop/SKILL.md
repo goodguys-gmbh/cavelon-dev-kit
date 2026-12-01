@@ -40,15 +40,18 @@ use it when you parse the result.
   variables, and the operations a person runs instead.
   Its optional `needs_a_person_when` lists conditional identity choices
   separately; `api list` and `api describe` show their reasons, and
-  `api list --usable` keeps these operations for ordinary requests. Never
+  `api list --usable` keeps them only when unconditional access checks allow
+  ordinary requests. A role-withheld operation stays unavailable. Never
   read a reason as authority or treat the conditional list as unconditional.
 - **Offer only what the credential may do.** Over MCP, a tool whose
   description starts with "Not for this credential" is one the instance says
   this token or key may not use in this tenant; `api_list` marks such
   operations (`may_send: false`). Do not call them to find out: tell the
-  person who does it (the description says who), as for a secret. Where the
-  instance does not say (an older one), try, and a refusal names what the
-  credential lacks.
+  person who does it (the description says who), as for a secret. Respect
+  mode-specific restrictions. For workflows that select a route or change
+  acting context, check that operation in the target context with `api_describe`.
+  Where the instance does not say (an older one), try, and a refusal names
+  what the credential lacks.
 - **Never handle a token.** A missing, expired or revoked credential needs
   `cavelon login --instance <url>`, run by the person in their own terminal
   (or with a `!` prefix where the client offers one). Exit 7 can also mean a

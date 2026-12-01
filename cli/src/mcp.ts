@@ -1,7 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type RequestId, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { accessFor, allOf, credentialWords, operationAccess, whoInstead, type CredentialAccess } from "./access.js";
-import { formerlyWarning, ownsTenant, propertyName, type CommandSpec, type Input, type PersonAnswer, type PersonApproval } from "./command.js";
+import { accessFor, allOf, credentialWords, operationAccess, whoInstead, type CredentialAccess, type OperationAccess } from "./access.js";
+import { formerlyWarning, ownsTenant, propertyName, type CommandSpec, type Context, type Input, type PersonAnswer, type PersonApproval } from "./command.js";
 import { MCP_MAX_WAIT_MS } from "./commands/async.js";
 import { PERSON_WAIT_MS } from "./confirm-token.js";
 import { createContext, withWarnings } from "./context.js";
@@ -54,7 +54,7 @@ const INSTRUCTIONS =
   "the instance marks as a secret value (x-cavelon-secret): leave the field out and let a person enter the value. " +
   "A tool whose description starts with \"Not for this credential\" is one the instance says this token or key may not use " +
   "in this tenant (whoami lists its permissions, an API key's scopes and the operations a person runs): do not call it to " +
-  "find out; tell the person who does it. api_list marks such operations (may_send false) and leaves them out with usable. " +
+  "find out; tell the person who does it. api_list marks such operations (may_send false) and leaves them out with usable. For workflows that choose a route at runtime or switch acting context, check the selected operation with api_describe in that context. " +
   "Run from your shell, cavelon's api command applies the same policy. Tools read and write files only " +
   "inside the solution folder (the folder of cavelon.yaml, or the one the server started in), never in cavelon's own " +
   "directories. In a repository with several solutions, pass solution_dir to select a folder inside the server's startup workspace. " +
@@ -158,35 +158,36 @@ export function inputSchema(spec: CommandSpec, commands: readonly CommandSpec[] 
   return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
 }
 
-/**
- * What the tool's description says where the instance publishes that this
- * credential may not send the operation the tool exists for: the agent reads
- * it before it calls, instead of learning it from a 403. Undefined where it
- * may, or the instance does not say.
- */
-export function notForThisCredential(spec: CommandSpec, access: CredentialAccess | undefined): string | undefined {
-  if (!access) return undefined;
-  if (spec.operationsAreAlternatives && spec.operations?.some(operation => operationAccess(access, operation).allowed !== false)) return undefined;
-  for (const operation of spec.operations ?? []) {
-    const refused = operationAccess(access, operation);
-    if (refused.allowed !== false) continue;
-    const why = refused.withheld ?? (refused.person ? "a person runs it" : `it needs ${allOf(refused.missing!)}, which it does not hold`);
-    return `Not for this credential: ${credentialWords(access)} may not send ${operation} (${why}). ${whoInstead(access, refused)} Do not call it to find out; tell the person.`;
+/** Common routes must be usable in every mode. A refusal specific to one mode only rules out that mode. */
+function credentialGuidance(spec: CommandSpec, access: CredentialAccess | undefined): string[] {
+  if (!access) return [];
+  const check = (operation: string) => ({ operation, mark: operationAccess(access, operation) });
+  const required = (spec.operations ?? []).map(check);
+  const modes = Object.entries(spec.operationModes ?? {}).map(([mode, operations]) => ({ mode, routes: operations.map(check) }));
+  const refusedModes = modes.flatMap(({ mode, routes }) => {
+    const refused = routes.find(r => r.mark.allowed === false);
+    return refused ? [{ mode, ...refused }] : [];
+  });
+  const refused = required.find(r => r.mark.allowed === false) ?? (refusedModes.length === modes.length ? refusedModes[0] : undefined);
+  const reason = (mark: OperationAccess) => mark.withheld ?? (mark.person ? "a person runs it" : `it needs ${allOf(mark.missing!)}, which it does not hold`);
+  if (refused) {
+    return [`Not for this credential: ${credentialWords(access)} may not send ${refused.operation} (${reason(refused.mark)}). ${whoInstead(access, refused.mark)} Do not call it to find out; tell the person.`];
   }
-  return undefined;
+
+  const guidance = refusedModes.map(r => `Unavailable for ${r.mode}: ${r.operation} (${reason(r.mark)}).`);
+  const availableRoutes = [...required, ...modes.filter(m => !refusedModes.some(r => r.mode === m.mode)).flatMap(m => m.routes)];
+  for (const { operation, mark } of availableRoutes) {
+    if (mark.personWhen !== undefined) guidance.push(`Needs a person only when (${operation}): ${mark.personWhen}. Ordinary requests remain usable; the instance decides every request.`);
+  }
+  return guidance;
 }
 
 export function toolFor(spec: CommandSpec, commands: readonly CommandSpec[] = [], access?: CredentialAccess): Tool {
   const marked =
     spec.mcpEffect ?? (spec.readOnly ? "Read-only." : spec.destructive ? "Changes the instance; may delete or overwrite." : "Changes the instance.");
-  const refused = notForThisCredential(spec, access);
-  const conditional = (spec.operations ?? []).flatMap(operation => {
-    const reason = operationAccess(access, operation).personWhen;
-    return reason === undefined ? [] : [`Needs a person only when (${operation}): ${reason}. Ordinary requests remain usable; the instance decides every request.`];
-  });
   return {
     name: toolName(spec)!,
-    description: mcpSpelling([refused, spec.summary, spec.description, ...conditional, marked].filter(Boolean).join("\n"), spec, commands),
+    description: mcpSpelling([...credentialGuidance(spec, access), spec.summary, spec.description, marked].filter(Boolean).join("\n"), spec, commands),
     inputSchema: inputSchema(spec, commands) as Tool["inputSchema"],
     annotations: {
       title: spec.summary,
@@ -317,12 +318,11 @@ export function createMcpServer(io: Io, commands: CommandSpec[], updates: Sessio
    * marks what it may not. Bounded: the list never waits long for it, and
    * without an instance, a token or an answer the tools are listed as they are.
    */
-  async function credentialAccess(): Promise<CredentialAccess | undefined> {
+  async function credentialAccess(ctx: Context, tenant: boolean): Promise<CredentialAccess | undefined> {
     const read = (async () => {
-      const ctx = createContext(mcpIo(io), { ...launch, json: true, sessionTenants }, "mcp");
       const session = await ctx.session();
       if (!session.url || !session.token) return undefined;
-      return accessFor(await ctx.client());
+      return accessFor(await ctx.client({ tenant }));
     })().catch(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<undefined>((resolve) => {
@@ -337,8 +337,10 @@ export function createMcpServer(io: Io, commands: CommandSpec[], updates: Sessio
   }
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const access = await credentialAccess();
-    return { tools: tools.map((t) => toolFor(t, commands, access)) };
+    const ctx = createContext(mcpIo(io), { ...launch, json: true, sessionTenants }, "mcp");
+    // A tenant role can differ from the role of the very same token on a tenantless request.
+    const [tenant, tenantless] = await Promise.all([credentialAccess(ctx, true), credentialAccess(ctx, false)]);
+    return { tools: tools.map(t => toolFor(t, commands, t.tenantless ? tenantless : tenant)) };
   });
 
   /** The tool's `--json` document, or its error. */

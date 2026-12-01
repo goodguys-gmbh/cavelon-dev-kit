@@ -481,6 +481,7 @@ export const loopIterations: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "loop_iterations",
+  operations: ["GET /api/v1/triggers/runs/{run_id}/loops/{loop_id}/iterations"],
   positionals: [{ name: "run", description: "The trigger run id.", required: true }],
   options: {
     loop: LOOP_OPTION,

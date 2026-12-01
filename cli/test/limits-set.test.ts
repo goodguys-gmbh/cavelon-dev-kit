@@ -873,3 +873,19 @@ describe("limits set is safe for agents", () => {
     expect(result.stdout).toContain("A tenant admin changes these with: cavelon limits set <key> <value> (shows the change; --confirm sends it)");
   });
 });
+
+it.each([
+  { key: "kb_upload_max_file_size_mb", value: "50", method: "PATCH", path: "/api/v1/tenants/current/upload-defaults", platform: false },
+  { key: "orchestration_parallel_branches", value: "false", method: "PUT", path: "/api/v1/admin/feature-flags/{tenant_id}/{flag_key}", platform: true },
+])("refuses withheld $key using the acting principal and resolved OpenAPI template", async ({ key, value, method, path, platform }) => {
+  const local = sandbox();
+  try {
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], platform, globalRole: platform ? "platform_admin" : undefined,
+      withheldOperations: actingTenant => (platform ? !actingTenant : actingTenant === tenant) ? [{ method, path, surface: "restricted", operation: null }] : [] }) };
+    for (const flags of [[], ["--confirm"]]) {
+      const result = await cli(local, ["limits", "set", key, value, "--tenant", "acme", "--json", ...flags], { env });
+      expect.soft(result.json()).toMatchObject({ error: { message: expect.stringContaining("withheld from this role"), details: { sent: false } } });
+    }
+    expect(server.state.requests.some(r => r.method === method)).toBe(false);
+  } finally { local.cleanup(); }
+});

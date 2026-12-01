@@ -51,7 +51,7 @@ export interface MetaPrincipal {
   needs_a_person_when?: OperationNeedingAPerson[];
   withheld_surfaces?: string[];
   /** Operation names are advisory. The method and OpenAPI path identify the route. */
-  withheld_operations?: Array<{ method: string; path: string; surface: string }>;
+  withheld_operations?: Array<{ method: string; path: string }>;
 }
 
 /** An operation the instance says this credential cannot run, because a person runs it. */
@@ -77,7 +77,7 @@ export async function readPrincipal(client: ApiClient, options: { sendTenant?: b
     ...rest,
     withheld_surfaces: Array.isArray(rest.withheld_surfaces) ? rest.withheld_surfaces.filter(s => typeof s === "string") : [],
     withheld_operations: Array.isArray(rest.withheld_operations)
-      ? rest.withheld_operations.filter(o => typeof o?.method === "string" && typeof o.path === "string" && typeof o.surface === "string")
+      ? rest.withheld_operations.filter(o => typeof o?.method === "string" && typeof o.path === "string")
       : [],
   };
   if (Array.isArray(permissions)) principal.permissions = permissions.filter((p) => typeof p === "string");

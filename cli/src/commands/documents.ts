@@ -78,7 +78,11 @@ export const kbDownload: CommandSpec = {
   description: "Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.",
   readOnly: true,
   mcpTool: "kb_download",
-  operations: [`GET ${FILES}`, `GET ${FILES}/{file_id}`, `GET ${DOCUMENTS}/{doc_id}/download`],
+  operations: [`GET ${FILES}`],
+  operationModes: {
+    "the document": [`GET ${DOCUMENTS}/{doc_id}/download`],
+    "a conversion file": [`GET ${FILES}/{file_id}`],
+  },
   positionals: [{ name: "document", description: "Document id.", required: true }],
   options: { kb: kbOption, file: { type: "string", value: "<file-id>", description: "Id of an agent-readable conversion file from kb files." }, output: { type: "string", value: "<path>", description: "New local file to write; required." } },
   examples: ["cavelon kb download <document-id> --kb Records --output record.pdf", "cavelon kb download <document-id> --kb Records --file <file-id> --output tables.xlsx"],

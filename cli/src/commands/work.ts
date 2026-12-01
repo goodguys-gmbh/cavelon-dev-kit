@@ -1526,6 +1526,14 @@ export const trace: CommandSpec = {
   readOnly: true,
   idempotent: true,
   mcpTool: "trace",
+  operationModes: {
+    "test results": ["GET /api/v1/test-runs/{run_id}/results"],
+    "trigger traces": ["GET /api/v1/triggers/runs/{run_id}/traces"],
+    "trigger span details": ["GET /api/v1/triggers/runs/{run_id}/traces/{trace_id}"],
+    "conversation traces": ["GET /api/v1/conversations/{conversation_id}/traces"],
+    "conversation span details": ["GET /api/v1/conversations/{conversation_id}/traces/{trace_id}"],
+    "a conversation trace export": [`GET ${TRACE_EXPORT}`],
+  },
   positionals: [{ name: "run", description: "Run, conversation or operation id.", required: true }],
   options: {
     kind: { type: "string", value: "<kind>", description: "trigger, test or conversation (default: found out)." },

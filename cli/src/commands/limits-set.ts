@@ -1,3 +1,4 @@
+import { accessOf, withheldRefusal } from "../access.js";
 import { originText } from "../capacity.js";
 import { positional, type CommandSpec, type Context } from "../command.js";
 import type { OpenApiDoc } from "../contracts.js";
@@ -692,7 +693,7 @@ export const limitsSet: CommandSpec = {
     } else {
       principal = await readPrincipal(client);
     }
-    const refused = permissionRefusal(principal, target);
+    const refused = withheldRefusal(accessOf(principal), `${op.method} ${op.path}`) ?? permissionRefusal(principal, target);
     if (refused) throw refused;
     const params = { ...fixed, ...(await pathParams(ctx, change, operator ? undefined : principal)) };
 

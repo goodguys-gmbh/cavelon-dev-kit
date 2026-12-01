@@ -183,7 +183,7 @@ describe("conditional identity restrictions", () => {
     expect(toolFor(spec, COMMANDS, accessOf(principal)).description).toMatch(/^Not for this credential/);
     // Other workflows may need every listed operation, rather than choosing one mode.
     const savedOnly = { ...principal, permissions: ["database_connectors.test"] } as unknown as MetaPrincipal;
-    expect(toolFor({ ...spec, operationsAreAlternatives: false }, COMMANDS, accessOf(savedOnly)).description).toMatch(/^Not for this credential/);
+    expect(toolFor({ ...spec, operationModes: undefined, operations: Object.values(spec.operationModes!).flat() }, COMMANDS, accessOf(savedOnly)).description).toMatch(/^Not for this credential/);
   });
 
   it.each(["end_user.id", "end_user.external_subject", "end_user.email", "end_user.future_field"])("detects published %s parameter sources regardless of supplied values", async source => {

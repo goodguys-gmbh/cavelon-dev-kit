@@ -490,3 +490,160 @@ describe("a 403 names what the credential lacks, by its kind", () => {
     expect(error.details).toMatchObject({ credential: "api_key", needs_a_person: true });
   });
 });
+
+describe("role-withheld operations across discovery and preflight", () => {
+  const entry = (method: string, path: string) => ({ method, path, surface: "restricted", operation: null });
+  const credential = (withheldOperations: unknown[], extra: Partial<Parameters<FakeServer["addToken"]>[0]> = {}) =>
+    signedIn({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, mayActivate: true, withheldOperations, ...extra });
+  const reason = "withheld from this role";
+  async function descriptions(sb: Sandbox) {
+    const mcp = await mcpFor(sb);
+    try {
+      const { tools } = await mcp.client.listTools();
+      return Object.fromEntries(tools.map(t => [t.name, t.description!]));
+    } finally { await mcp.close(); }
+  }
+
+  it("marks dedicated readers while leaving adjacent routes available", async () => {
+    const sb = await credential([entry("GET", "/api/v1/harnesses"), entry("GET", "/api/v1/variables/{name}")]);
+    const tools = await descriptions(sb);
+    for (const name of ["harness_list", "variables_get"]) expect.soft(tools[name]).toMatch(/^Not for this credential: .*withheld from this role/);
+    for (const name of ["harness_new", "variables_list"]) expect(tools[name]).not.toMatch(/^Not for this credential/);
+  });
+
+  it("marks the denied trace mode and leaves other trace routes available", async () => {
+    const path = "/api/v1/conversations/{conversation_id}/traces/{trace_id}/export";
+    const tools = await descriptions(await credential([entry("GET", path)]));
+    expect(tools.trace).not.toMatch(/^Not for this credential/);
+    expect(tools.trace).toContain(`Unavailable for a conversation trace export: GET ${path} (${reason})`);
+  });
+
+  it("uses the current principal when an older OpenAPI is cached", async () => {
+    const sb = sandbox();
+    sandboxes.push(sb);
+    Object.assign(sb.env, { CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }) });
+    const route = entry("POST", "/api/v1/harnesses");
+    const describe = async (env?: Record<string, string>) =>
+      (await cli(sb, ["api", "describe", "create_harness", "--json"], { env })).json();
+    const fetches = () => server.state.requests.filter(r => r.path === "/openapi.json").length;
+    const before = fetches();
+    server.state.openapiEdit = doc => {
+      const properties = doc.components.schemas.MetaPrincipal.properties;
+      delete properties.withheld_operations;
+      delete properties.withheld_surfaces;
+    };
+    try {
+      expect(await describe()).toMatchObject({ may_send: true });
+    } finally { server.state.openapiEdit = null; }
+    const token = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, withheldOperations: [route] });
+    expect(await describe({ CAVELON_URL: server.url, CAVELON_TOKEN: token })).toMatchObject({ may_send: false, reason });
+    expect(await describe()).toMatchObject({ may_send: true });
+    expect(fetches() - before).toBe(1);
+  });
+
+  it("counts only usable operations in each tag", async () => {
+    const sb = await credential([entry("POST", "/api/v1/chat"), entry("GET", "/api/v1/conversations")]);
+    const tags = async (...flags: string[]) => (await cli(sb, ["api", "list", "--tags", ...flags, "--json"])).json<{items: {tag: string; operations: number}[]}>().items;
+    const all = await tags();
+    const usable = await tags("--usable");
+    expect(all).toContainEqual({ tag: "chat", operations: 1 });
+    expect.soft(usable.some(t => t.tag === "chat")).toBe(false);
+    expect.soft(usable).toContainEqual({ tag: "conversations", operations: all.find(t => t.tag === "conversations")!.operations - 1 });
+    expect(usable).toContainEqual({ tag: "chat-files", operations: 1 });
+  });
+
+  it("retains identifiable routes in a mixed withheld list", async () => {
+    const routes = ["/api/v1/harnesses", "/api/v1/harnesses/{harness_id}/clone", "/api/v1/harnesses/{harness_id}/default"];
+    const sb = await credential([
+      {method: "post", path: routes[0]}, null, {method: 3, path: "/api/v1/harnesses"},
+      {method: "POST", path: routes[1], surface: null}, {method: "POST", path: routes[2], surface: 3},
+      {method: "POST"}, entry("GET", "/api/v1/harnesses/{harness_id}"),
+    ]);
+    const result = await cli(sb, ["api", "list", "--search", "/api/v1/harnesses", "--limit", "0", "--json"]);
+    const items = result.json<{items: {method: string; path: string; may_send: boolean | null; reason?: string}[]}>().items;
+    for (const path of routes) expect.soft(items.find(i => i.method === "POST" && i.path === path)).toMatchObject({ may_send: false, reason });
+    expect(items).toContainEqual(expect.objectContaining({ method: "GET", path: "/api/v1/harnesses", may_send: null }));
+  });
+
+  const login = "/api/v1/database-connectors/login-script";
+  const savedLogin = "/api/v1/database-connectors/connections/{connection_id}/login-script";
+  const document = "/api/v1/knowledge-bases/{kb_id}/documents/{doc_id}";
+  const files = `${document}/files`;
+  const file = `${files}/{file_id}`;
+  const download = `${document}/download`;
+  it.each([
+    { tool: "db_login_script", paths: [savedLogin], mode: "connection" },
+    { tool: "db_login_script", paths: [login], mode: "dialect" },
+    { tool: "kb_download", paths: [file], mode: "file" },
+    { tool: "kb_download", paths: [download], mode: "document" },
+  ])("identifies the withheld $mode mode of $tool", async ({ tool, paths, mode }) => {
+    const text = (await descriptions(await credential(paths.map(p => entry("GET", p)), { permissions: ["database_connectors.view"] })))[tool]!;
+    expect.soft(text).not.toMatch(/^Not for this credential/);
+    expect.soft(text.split("\n").some(line => line.includes(reason) && line.includes(mode) && line.includes(paths[0]!))).toBe(true);
+  });
+  it.each([
+    { tool: "kb_download", paths: [files] }, { tool: "kb_download", paths: [file, download] },
+    { tool: "db_login_script", paths: [login, savedLogin] },
+  ])("marks $tool unavailable when every mode needs a refused route ($paths)", async ({ tool, paths }) => {
+    const text = (await descriptions(await credential(paths.map(p => entry("GET", p)))))[tool]!;
+    expect(text).toMatch(/^Not for this credential: .*withheld from this role/);
+  });
+
+  it.each([true, false])("qualifies conditional advice when another restriction applies (%s)", async withheld => {
+    const route = entry("POST", "/api/v1/harnesses");
+    const sb = await credential(withheld ? [route] : [], { needsAPersonWhen: [{ ...route, reason: "When choosing a reader" }] });
+    server.state.serveConditionalPersonAccess = true;
+    try {
+      const describe = await cli(sb, ["api", "describe", "create_harness"]);
+      const list = await cli(sb, ["api", "list", "--search", "create_harness"]);
+      for (const text of [describe.stdout, list.stdout, (await descriptions(sb)).harness_new!]) {
+        expect.soft(/ordinary requests remain usable/i.test(text)).toBe(!withheld);
+        expect.soft(text.includes(reason)).toBe(withheld);
+      }
+    } finally { server.state.serveConditionalPersonAccess = false; }
+  });
+
+  it("reflects withheld secret writes in whoami and the secret preflight", async () => {
+    const sb = await credential([entry("PUT", "/api/v1/secrets/{name}")], { permissions: ["settings.manage"], needsAPerson: [] });
+    expect.soft((await cli(sb, ["whoami", "--json"])).json()).toMatchObject({ credential: { may_set_secrets: false } });
+    const set = await cli(sb, ["secrets", "set", "example", "--json"]);
+    expect.soft(set.json()).toMatchObject({ error: { message: expect.stringContaining(reason), details: { sent: false } } });
+  });
+
+  it("refuses a withheld database management route before sending", async () => {
+    const route = entry("POST", "/api/v1/database-connectors/connections");
+    const features = server.state.features;
+    server.state.features = { ...features, database_connector_enabled: true };
+    const before = server.state.requests.length;
+    try {
+      const sb = await credential([route], { permissions: ["database_connectors.manage"] });
+      const result = await cli(sb, ["db", "connections", "create", "shop", "--dialect", "postgresql", "--host", "db.example.com",
+        "--port", "5432", "--database-name", "shop", "--username", "reader", "--json"]);
+      expect(result.json()).toMatchObject({ error: { code: "forbidden", message: expect.stringContaining(reason), details: { sent: false } } });
+      expect(server.state.requests.slice(before).some(r => r.method === route.method && r.path === route.path)).toBe(false);
+    } finally { server.state.features = features; }
+  });
+
+  it("refuses tenant creation withheld by the Platform principal", async () => {
+    const route = entry("POST", "/api/v1/tenants");
+    const sb = sandbox();
+    sandboxes.push(sb);
+    const token = server.addToken({ kind: "pat", tenantIds: [tenant], platform: true, globalRole: "superadmin",
+      withheldOperations: actingTenant => actingTenant ? [] : [route] });
+    Object.assign(sb.env, { CAVELON_URL: server.url, CAVELON_TOKEN: token, CAVELON_TENANT: tenant });
+    const text = (await descriptions(sb)).tenant_create;
+    expect.soft(text).toMatch(/^Not for this credential: .*withheld from this role/);
+    const before = server.state.requests.length;
+    const result = await cli(sb, ["tenant", "create", "withheld-test", "--confirm", "--json"]);
+    expect(result.json()).toMatchObject({ error: { code: "forbidden", message: expect.stringContaining(reason), details: { sent: false } } });
+    expect(server.state.requests.slice(before).some(r => r.method === route.method && r.path === route.path)).toBe(false);
+  });
+
+  it("refuses withheld activation before preview or execution", async () => {
+    const sb = await credential([entry("POST", "/api/v1/harnesses/{harness_id}/activate")]);
+    const before = server.state.requests.length;
+    const result = await cli(sb, ["activate", "--harness", "support", "--confirm", "--json"]);
+    expect.soft(result.json()).toMatchObject({ error: { message: expect.stringContaining(reason), details: { sent: false } } });
+    expect(server.state.requests.slice(before).some(r => r.method === "POST" && r.path.endsWith("/activate"))).toBe(false);
+  });
+});

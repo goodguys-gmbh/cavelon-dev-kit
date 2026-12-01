@@ -301,3 +301,18 @@ it.each([undefined, { target: "draft" }, { target: "draft", harness_id: "another
   expect(result.json()).toMatchObject({ previewed: true, show_to_person: true });
   expect(imports()).toEqual([]);
 });
+
+it.each([false, true])("keeps a withheld import previewable and refuses manual and automatic import (also person-only: %s)", async overlap => {
+  const route = { method: "POST", path: "/api/v1/agent-graph/import" };
+  const env = { ...agent, CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: ["agents.edit"],
+    withheldOperations: [{ ...route, surface: "restricted", operation: null }], needsAPerson: overlap ? [{ ...route, reason: "A person imports" }] : [] }) };
+  const preview = await cli(sb, ["apply"], { cwd: dir, env });
+  expect.soft(preview.stdout).toContain("withheld from this role");
+  expect.soft(preview.stdout).not.toContain("Import exactly this");
+  const id = /preview id: (pv_\S+)/.exec(preview.stdout)![1]!;
+  const confirm = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir, env });
+  expect.soft(confirm.json()).toMatchObject({ error: { message: expect.stringContaining("withheld from this role"), details: { sent: false } } });
+  const automatic = await cli(sb, ["--yolo", "apply", "--json"], { cwd: dir, env });
+  expect.soft(automatic.json()).toMatchObject({ previewed: true, import_access: { allowed: false, reason: "withheld from this role", ...(overlap && { needs_a_person: "A person imports" }) } });
+  expect(imports().length).toBe(0);
+});

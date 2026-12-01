@@ -921,7 +921,8 @@ A person stores either with `cavelon login`. In CI, set `CAVELON_URL` and
 `whoami` shows the instance's unconditional `needs_a_person` operations and
 its optional `needs_a_person_when` conditions separately. `api list` and
 `api describe` show each operation's condition too; `api list --usable`
-keeps conditionally restricted operations available for ordinary requests.
+keeps conditionally restricted operations available for ordinary requests
+when the credential passes the unconditional access checks.
 The kit displays the reason without interpreting its wording. Unknown
 conditional operations are advisory, and generic API requests leave the
 decision to the instance.
@@ -929,8 +930,20 @@ decision to the instance.
 When the acting role withholds a surface, `/meta/principal` lists the
 affected operations in `withheld_operations`. For each listed method and
 path, `api list` reports `may_send: false` with the reason “withheld from
-this role”, and `api list --usable` leaves it out. The corresponding MCP
-tool says “Not for this credential”. A surface name alone marks no routes.
+this role”. `api list --usable` leaves it out of both the operation list
+and the tag counts. A surface name alone marks no routes.
+
+MCP tool descriptions check their declared operations with the principal
+for the current tenant or, for tenantless tools, the tenantless principal.
+A tool that needs a withheld operation says “Not for this credential”.
+For tools with alternative modes, the description identifies which mode
+is unavailable. For workflows that resolve routes from arguments, switch
+tenant or Platform mode, or can work from a cache, check the selected
+operation with `api describe` in the acting context. An unmarked tool
+description alone cannot establish access to every step.
+
+A withheld package import still allows a preview. Both explicit confirmation
+and automatic import stop before sending the import request.
 
 For a matching published restriction, the dedicated `db test-run` refuses
 an API key on a query with `end_user.*` parameters, and `test run

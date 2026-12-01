@@ -184,10 +184,16 @@ export function operationAccess(access: CredentialAccess | undefined, operation:
 }
 
 function unconditionalOperationAccess(access: CredentialAccess, operation: string): OperationAccess {
-  if (access.withheldOperations.has(operation)) return { allowed: false, withheld: "withheld from this role" };
   const [method, template] = operation.split(" ");
   const person = access.needsAPerson.find((o) => o.method === method && (o.path === template || pathMatches(o.path, template!)));
-  if (person) return { allowed: false, person: person.reason || "a person runs it" };
+  const withheld = access.withheldOperations.has(operation);
+  if (withheld || person) {
+    return {
+      allowed: false,
+      ...(withheld && { withheld: "withheld from this role" }),
+      ...(person && { person: person.reason || "a person runs it" }),
+    };
+  }
   const needs = OPERATION_PERMISSIONS[operation];
   if (!needs || !access.permissions) return { allowed: null };
   const held = (need: string | AnyOf) => (typeof need === "string" ? [need] : need).some((p) => access.permissions!.includes(p));
@@ -245,14 +251,25 @@ export function credentialWords(access: CredentialAccess | undefined): string {
 
 /** Who acts instead, where this credential may not: a sentence for a hint. */
 export function whoInstead(access: CredentialAccess | undefined, refused: OperationAccess): string {
-  if (refused.withheld) return "A person with a role that can use this operation does it.";
   if (refused.person) return `A person does it, in the Admin or with their own token: the instance says ${JSON.stringify(refused.person)}.`;
+  if (refused.withheld) return "A person with a role that can use this operation does it.";
   const needs = allOf(refused.missing ?? []);
   if (access?.kind === "api_key") {
     return `An API key's scopes grant its permissions, and this one's (${access.scopes?.join(", ") || "none"}) hold no ${needs}: a person with ${needs} does it, or a tenant administrator issues a key that may.`;
   }
   const ceiling = access?.principal.token?.ceiling_role;
   return `A person whose role holds ${needs} does it, in the Admin or with their own token${ceiling ? ` (this token acts at most as ${ceiling})` : ""}.`;
+}
+
+/** Local preflights share the exact operation key and reason used in discovery. */
+export function withheldRefusal(access: CredentialAccess | undefined, operation: string, mark = operationAccess(access, operation)): CavelonError | undefined {
+  if (!mark.withheld) return undefined;
+  return new CavelonError(ExitCode.unauthorized, {
+    code: "forbidden",
+    message: `${operation} is ${mark.withheld}.`,
+    hint: whoInstead(access, mark),
+    details: { operation, reason: mark.withheld, sent: false },
+  });
 }
 
 /** The permissions a refusal names ("Missing one of permissions: a, b", "Missing permission: a"); empty when it names none. */

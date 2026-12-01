@@ -60,7 +60,7 @@ import { cavelonCommand, personCommand, printedCommand, spoken } from "../printe
 import { secretStep, variableSetCommand } from "./values.js";
 import { maySetSecrets, SECRET_SETTER, SECRET_SETTER_IN_ADMIN, secretsInAdminOnly, VARIABLE_SETTER } from "../secret-access.js";
 import { publicationNotice } from "./publication.js";
-import { ACTIVATOR, accessFor, accessOf, mayActivate, operationAccess, principalOf, type CredentialAccess } from "../access.js";
+import { ACTIVATOR, accessFor, accessOf, mayActivate, operationAccess, principalOf, withheldRefusal, type CredentialAccess } from "../access.js";
 
 /**
  * The repository loop (plan 04, "Working with a coding agent"): `pull` brings
@@ -338,6 +338,7 @@ export const pull: CommandSpec = {
     "overwrite or remove a package file that changed since the last pull or apply and is not committed, unless force.",
   idempotent: true,
   mcpTool: "pull",
+  operations: [`GET ${EXPORT_ROUTE}`],
   options: {
     harness: { type: "string", value: "<harness>", description: "The solution to export, by name, slug or id; its slug is recorded in cavelon.yaml when it names none." },
     force: { type: "boolean", description: "Overwrite package files that have uncommitted changes since the last pull or apply." },
@@ -1059,9 +1060,13 @@ function personApplyCommand(stored: Pick<StoredPreview, "preview_id" | "env">): 
   return personCommand("apply", ...(stored.env ? ["--env", stored.env] : []), "--confirm", stored.preview_id);
 }
 
+const IMPORT_OPERATION = "POST /api/v1/agent-graph/import";
+
 /** The published restriction belongs to this credential, not to every token on the instance. */
-function importNeedsAPerson(access: CredentialAccess | undefined): CavelonError | undefined {
-  const { person } = operationAccess(access, "POST /api/v1/agent-graph/import");
+function importRefusal(access: CredentialAccess | undefined, mark = operationAccess(access, IMPORT_OPERATION)): CavelonError | undefined {
+  const withheld = withheldRefusal(access, IMPORT_OPERATION, mark);
+  if (withheld) return withheld;
+  const { person } = mark;
   if (!person) return undefined;
   return new CavelonError(ExitCode.needsAction, {
     code: "import_needs_a_person",
@@ -1109,7 +1114,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     });
   }
   if (stored.tenant_id && session.tokenKind !== "api_key") client.target.tenantId = stored.tenant_id;
-  const refusal = importNeedsAPerson(await accessFor(client));
+  const refusal = importRefusal(accessOf(await readPrincipal(client).catch(() => undefined)));
   if (refusal) throw refusal;
   const driven = drivenByAgent(ctx);
   // The preview's query writes are guarded even on a draft; only the person's yes permits asking for the instance's nonce.
@@ -1388,6 +1393,7 @@ export const apply: CommandSpec = {
     "secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent.\n" +
     "Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm\n" +
     "command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5).\n" +
+    "A role-withheld import stays previewable. Manual and automatic import refuse it before sending (exit 7).\n" +
     "Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work.\n" +
     "Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person.\n" +
     "Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and\n" +
@@ -1401,7 +1407,7 @@ export const apply: CommandSpec = {
   readOnly: false,
   destructive: true,
   mcpTool: "apply",
-  operations: ["POST /api/v1/agent-graph/import"],
+  operations: [IMPORT_OPERATION],
   options: {
     env: ENV_OPTION,
     harness: HARNESS_OPTION,
@@ -1554,8 +1560,12 @@ export const apply: CommandSpec = {
           ? `tenant-wide: ${sharedLeftOut.join(", ")} left out (\`${cavelonCommand("apply", "--include-tenant-wide")}\` imports them, for every solution of the tenant${reachText ? `; they would reach ${reachText}` : ""})`
           : undefined;
     const access = await accessFor(await ctx.client());
-    const refusal = importNeedsAPerson(access);
-    if (refusal) data.import_access = { allowed: false, needs_a_person: (refusal.details as { reason: string }).reason, hint: refusal.hint };
+    const mark = operationAccess(access, IMPORT_OPERATION);
+    const refusal = importRefusal(access, mark);
+    if (refusal) {
+      data.import_access = { allowed: false, ...(mark.person && { needs_a_person: mark.person }), ...(mark.withheld && { reason: mark.withheld }), hint: refusal.hint };
+    }
+    const refusalLines = refusal ? [...(mark.withheld ? [refusal.message] : []), refusal.hint] : [];
     const commands = setCommands(preview, undefined, secretsInAdminOnly(access?.principal) === true);
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
@@ -1589,7 +1599,7 @@ export const apply: CommandSpec = {
           ...(pair ? [`hint: ${pair.hint}`] : []),
           ...(sharedHint ? [`hint: ${sharedHint}`] : []),
           ...(queryHint ? [`hint: ${queryHint}`] : []),
-          ...(refusal ? [refusal.hint] : []),
+          ...refusalLines,
           `The preview has blockers; fix them and run \`${cavelonCommand("apply")}\` again.`,
         ].join("\n"),
         exitCode: ExitCode.validation,
@@ -1667,9 +1677,9 @@ export const apply: CommandSpec = {
       "",
       targetLine(acting),
       ...(preview.preview_id ? [`preview id: ${preview.preview_id}`] : []),
-      ...(reason ? [`This ${reason}: show this preview to a person before confirming.`] : []),
+      ...(reason && !mark.withheld ? [`This ${reason}: show this preview to a person before confirming.`] : []),
       ...(confirmLine ? [`Import exactly this: ${confirmLine}`] : []),
-      ...(refusal ? [refusal.hint] : []),
+      ...refusalLines,
     ].join("\n");
     return { data, text };
   },
@@ -2293,6 +2303,8 @@ export const activate: CommandSpec = {
     }
     const client = await ctx.client();
     const principal = await readPrincipal(client);
+    const withheld = withheldRefusal(accessOf(principal), "POST /api/v1/harnesses/{harness_id}/activate");
+    if (withheld) throw withheld;
     if (principal?.kind === "personal_access_token" && principal.token && !principal.token.may_activate) {
       throw new CavelonError(ExitCode.unauthorized, {
         code: "token_activation_refused",
