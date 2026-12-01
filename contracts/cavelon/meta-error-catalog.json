@@ -289,6 +289,14 @@
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
+      "code": "filing_tool_without_knowledge_base",
+      "rule": "filing_tool_names_a_knowledge_base",
+      "message": "A filing tool whose assignment names no knowledge base can file into none.",
+      "explanation": "A filing tool whose assignment names no knowledge base can file into none.",
+      "hint": "Name the knowledge base on the tool assignment of the agent itself (knowledge_base_names).",
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
       "code": "for_each_item_body_does_not_return",
       "rule": "for_each_item_body_returns_to_the_loop",
       "message": "A loop body has to come back, or the loop runs once and the run ends.",
@@ -510,6 +518,22 @@
       "message": "Orchestration nodes on an order-bound harness are unreachable.",
       "explanation": "Orchestration nodes on an order-bound harness are unreachable.",
       "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
+      "code": "learning_agent_outside_workflow",
+      "rule": "learning_agent_can_be_taught",
+      "message": "A learning agent that is no workflow step, or that no Approval follows, is told so.",
+      "explanation": "A learning agent that is no workflow step, or that no Approval follows, is told so.",
+      "hint": "Make the agent a step of this workflow with an Approval step after it, or switch its learning off.",
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
+      "code": "learning_agent_without_approval",
+      "rule": "learning_agent_can_be_taught",
+      "message": "A learning agent that is no workflow step, or that no Approval follows, is told so.",
+      "explanation": "A learning agent that is no workflow step, or that no Approval follows, is told so.",
+      "hint": "Make the agent a step of this workflow with an Approval step after it, or switch its learning off.",
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
@@ -1976,6 +2000,13 @@
       "area": "package",
       "message": "The package references something that is neither in the package nor in the target.",
       "hint": "Add it to the package or create it in the target first, or remove the reference at the path.",
+      "docs": "/docs/concepts/harnesses#import-export-and-backup"
+    },
+    {
+      "code": "web_source_kb_not_in_package",
+      "area": "package",
+      "message": "A solution's import has a web source for an existing knowledge base its knowledge_bases section does not carry. The pages would be crawled and indexed for every solution that reads that knowledge base.",
+      "hint": "Add the knowledge base to the package's knowledge_bases, so the import binds it to this solution, or remove the web source at the path. To add it to a knowledge base the tenant shares, import with include_tenant_wide.",
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {

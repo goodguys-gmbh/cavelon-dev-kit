@@ -21,6 +21,16 @@ from ChatFlow #7427. The Save Document step's `kb_name` comes from
 [`_ACCEPTED_NODE_KEYS["document_save"]`](https://github.com/goodguys-gmbh/ChatFlow/blob/bd0fe55286039e344a68f9db078cc87242d1aecb/app/services/package_config_schemas.py)
 in ChatFlow #7489.
 
+On 2026-12-01 four entries in `meta-error-catalog.json` were selected from
+the [source of the instance's `/meta/error-catalog` at ChatFlow #7562](https://github.com/goodguys-gmbh/ChatFlow/blob/8a1566ce453c9a4c013c39c6fd637d318bf4fa8a/app/services/instance_meta.py#L197-L227).
+The package entry `web_source_kb_not_in_package` comes from
+`agent_graph_package.PREVIEW_BLOCKER_CODES`. The catalog reads the registered
+rules in `agent_graph_rules/rules/filing.py` and `experience.py` for
+`filing_tool_without_knowledge_base`, `learning_agent_outside_workflow` and
+`learning_agent_without_approval`. Both Experience codes share the published
+rule's explanation and hint. The usual snapshot scrub keeps the first
+paragraph of each rule's explanation.
+
 On 2026-11-30 `PackageAgent.experience_config` in the package schema was typed
 as instance release 2026.11.19 publishes it (goodguys-gmbh/ChatFlow#7525): an
 object without other keys, `enabled`, `scope_path` (at most 200 characters,

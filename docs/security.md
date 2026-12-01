@@ -430,6 +430,7 @@ your requested work; critical previews are presented in the approval step.
 | `~/.config/cavelon/setup.json` | `%APPDATA%\cavelon\setup.json` | what `cavelon setup` changed in your coding agents' settings, so `setup --remove` undoes exactly that; never a token |
 | `~/.cache/cavelon/<instance>/<version>/` | `%LOCALAPPDATA%\cavelon\cache\…` | what the instance publishes: OpenAPI, error catalog and package schema; the capabilities once per tenant, as they carry its limits (`capabilities.<hash>.json`, named by a SHA-256 prefix of the tenant); and the docs index once per token and tenant (`llms.<hash>.txt`, named by a SHA-256 prefix of the two, never the token). Files `0600`, folders `0700` |
 | `~/.cache/cavelon/update-check.json` | `%LOCALAPPDATA%\cavelon\cache\update-check.json` | when the latest release was last looked up, its number, and when `cavelon` last said so |
+| `~/.cache/cavelon/import-warnings/` | Terminal output only | complete warning arrays from shortened text previews and confirmed imports on Linux and macOS, kept until you delete them |
 
 `CAVELON_CONFIG_DIR` and `CAVELON_CACHE_DIR` move them; `XDG_CONFIG_HOME` and
 `XDG_CACHE_HOME` are honoured.

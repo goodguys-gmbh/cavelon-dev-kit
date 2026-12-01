@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseDocument } from "yaml";
 import { CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE, capacityCodeIn, capacityHint, MODEL_ENDPOINT_BUSY } from "../capacity.js";
@@ -8,8 +10,9 @@ import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../error
 import { drivenByAgent } from "../agent-env.js";
 import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_HELP, personApproves, personRoute, shellTokenRequired } from "../confirm-token.js";
 import { actingTarget, targetLine, targetText } from "../acting.js";
-import { clip, keyValues } from "../format.js";
+import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
+import { cacheDir, realPath, within } from "../paths.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema } from "../openapi.js";
@@ -811,7 +814,31 @@ function changesNothing(p: Preview): boolean {
   return !counts(s.creates) && !counts(s.updates) && !counts(s.deletes) && !readChanges(p.changes).sections.size;
 }
 
-export function previewText(p: Preview, context: PreviewContext = {}): string {
+/** A whole-solution seed collects even ignored files, so only store reports outside the solution. */
+async function saveImportWarnings(ctx: Context, root: string, warnings: string[]): Promise<string | undefined> {
+  // POSIX mode bits cannot restrict a Windows file's inherited ACL.
+  if (process.platform === "win32") return undefined;
+  const dir = path.join(await realPath(cacheDir(ctx.io.env)), "import-warnings");
+  if (within(await realPath(root), dir, true)) return undefined;
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const stat = await lstat(dir);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) return undefined;
+  const file = path.join(dir, `${randomUUID()}.json`);
+  await writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  return file;
+}
+
+async function humanImportWarnings(ctx: Context, root: string, warnings?: string[]): Promise<string | undefined> {
+  if (!warnings?.length) return undefined;
+  const { text, shortened } = importWarningLines(warnings);
+  if (ctx.json || !shortened) return text;
+  const file = await saveImportWarnings(ctx, root, warnings).catch(() => undefined);
+  if (file) return `${text}\n  Full warnings: open ${file}`;
+  // A completed import cannot be replayed to recover its warnings.
+  return warnings.map(warning => `\n  - ${warning}`).join("");
+}
+
+export function previewText(p: Preview, context: PreviewContext = {}, warnings = p.warnings?.length ? importWarningLines(p.warnings).text : undefined): string {
   const lines: Array<[string, unknown]> = [["ready", p.ready ? "yes" : "no"]];
   const publication = publicationNotice(p.publication, context.live);
   if (publication) lines.push(["publication", publication]);
@@ -828,7 +855,7 @@ export function previewText(p: Preview, context: PreviewContext = {}): string {
   const details = blockerDetails(p.blocker_details, context.disk);
   if (details.length) lines.push(["blockers", blockerLines(details)]);
   else if (p.blockers?.length) lines.push(["blockers", p.blockers.map((b) => `\n  - ${clip(b, 300)}`).join("")]);
-  if (p.warnings?.length) lines.push(["warnings", p.warnings.slice(0, 10).map((w) => `\n  - ${clip(w, 300)}`).join("") + (p.warnings.length > 10 ? `\n  … ${p.warnings.length - 10} more` : "")]);
+  lines.push(["warnings", warnings]);
   const ignored = [...(p.ignored?.sections ?? []), ...(p.ignored?.fields ?? [])];
   if (ignored.length) lines.push(["ignored", list(ignored)]);
   const skipped = notApplied(p.ignored?.not_applied, context.disk?.package, context.harness, mayActivate(context.access));
@@ -1188,7 +1215,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       ["created", counts(summary?.creates) || undefined],
       ["updated", counts(summary?.updates) || undefined],
       ["deleted", counts(summary?.deletes) || undefined],
-      ["warnings", Array.isArray(result.warnings) && result.warnings.length ? (result.warnings as string[]).map((w) => `\n  - ${clip(w, 300)}`).join("") : undefined],
+      ["warnings", await humanImportWarnings(ctx, project.root, Array.isArray(result.warnings) ? result.warnings : undefined)],
       ["set secrets", still.secrets.length ? indented(still.secrets) + "\n  (a person runs these; never the agent)" : undefined],
       ["set variables", still.variables.length ? indented(still.variables) : undefined],
     ]);
@@ -1579,6 +1606,7 @@ export const apply: CommandSpec = {
     const commands = setCommands(preview, undefined, secretsInAdminOnly(access?.principal) === true);
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
+    const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
     Object.assign(data, previewReport(preview, context));
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
     if (!preview.ready) {
@@ -1603,7 +1631,7 @@ export const apply: CommandSpec = {
       return {
         data,
         text: [
-          previewText(preview, context),
+          await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
           ...(pair ? [`hint: ${pair.hint}`] : []),
@@ -1623,7 +1651,7 @@ export const apply: CommandSpec = {
         data,
         text: [
           `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
-          previewText(preview, context),
+          await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
           "Nothing to import: the instance already holds what the package files say. No preview was stored.",
@@ -1682,7 +1710,7 @@ export const apply: CommandSpec = {
           : cavelonCommand("apply", "--confirm", preview.preview_id);
     const text = [
       `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
-      previewText(preview, context),
+      await describePreview(),
       ...(sharedLine ? [sharedLine] : []),
       "",
       targetLine(acting),

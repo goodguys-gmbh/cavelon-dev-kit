@@ -439,6 +439,17 @@ grants), and the instance's warnings. The two warnings here are expected:
 - *Config only*: the package carries the knowledge base's settings, never its
   documents. They come in step 7.
 
+On Windows, the preview and the confirmed import print every warning in full
+in the terminal. On Linux and macOS, each shows up to ten warnings in text.
+A long warning shows its beginning and end. A filing fix or package path can
+extend into the omitted middle. When text leaves anything out, open the JSON
+file named under `Full warnings` for every complete warning from that response.
+The confirmation report includes warnings that first appeared during the import.
+Reports stay under `import-warnings/` in the kit's cache until you delete them.
+If the kit cannot save a private report outside the solution, the terminal
+shows the warnings in full. With `--json`, read the preview's `warnings` or
+the confirmed import's `result.warnings` directly.
+
 A solution that uses a secret (`{{secret:<name>}}`, declared in
 `package/required_secrets.yaml`) lists it under "needs secrets" with the
 `cavelon secrets set <name>` command that sets it. Only a role allowed to

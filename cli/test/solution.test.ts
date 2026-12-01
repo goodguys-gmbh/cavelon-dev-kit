@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { shellWord } from "../src/shell.js";
 import * as localState from "../src/local-state.js";
+import { archiveFrom } from "../src/tar.js";
 import { CONTRACTS, modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -80,6 +81,8 @@ beforeEach(() => {
   server.state.configs.clear();
   server.state.previewExtras = {};
   server.state.previewBlockers = [];
+  server.state.importWarnings = [];
+  server.state.catalogWithout = [];
   server.state.importRequirementsChanged = null;
   server.state.requests.length = 0;
   server.state.ready = true;
@@ -2063,12 +2066,176 @@ describe("apply", () => {
     expect(result.stdout).toContain("more: cavelon explain web_source_kb_not_in_package");
   });
 
+  it("locates a web source blocked by a knowledge base being cleared", async () => {
+    const dir = await pulled();
+    writeFileSync(path.join(dir, "package", "web_sources.yaml"), stringify([{ knowledge_base_name: "Old", source_type: "website" }]));
+    const message = "A web source is for knowledge base 'Old', which is being deleted, cleared or prepared. An import changes nothing on it: remove the web source, or import again when that is done.";
+    const detail = { code: "import_blocked", message, path: "web_sources[0].knowledge_base_name", hint: "Correct what the message names in the package or the target, and preview again." };
+    server.state.previewBlockers = [message];
+    server.state.previewExtras = { blocker_details: [detail] };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.code).toBe(3);
+    expect(text.stdout).toContain(`import_blocked  package/web_sources.yaml:1 ${detail.path}: ${message}`);
+    expect(text.stdout).toContain(`hint: ${detail.hint}`);
+    const json = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(json.code).toBe(3);
+    expect(json.json()).toMatchObject({ blockers: [message], blocker_details: [{ ...detail, file: "package/web_sources.yaml", line: 1 }] });
+  });
+
+  // ChatFlow's two-condition filing warning: either fix alone leaves the KB unable to accept a document.
+  const filingWarning = "Agent 'filer' tool 'save_document': (1) 'Documents into this KB' is off for knowledge base 'Posteingang'; " +
+    "(2) knowledge base 'Posteingang' has no default access groups; a document generated or uploaded in the run cannot be filed there " +
+    "(only an already-placed document passes, and it keeps its placement). In the package: (1) set knowledge_bases[0].accepts_email_attachments to true; " +
+    '(2) give knowledge_bases[0].default_acl_groups at least one group, or set knowledge_bases[0].filing_access to "kb_readers" ' +
+    "so every reader of the knowledge base reads what is filed. (agents[0].tool_assignments[0].config_overrides.knowledge_base_names)";
+
+  function warningReport(stdout: string): string {
+    const file = stdout.match(/Full warnings: open (.+\.json)/)?.[1];
+    expect(file, stdout).toBeDefined();
+    return file!;
+  }
+
+  it.skipIf(process.platform === "win32")("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
+    const dir = await pulled();
+    const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];
+    const imported = [...warnings, "Only the completed import reports this warning."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    const preview = await cli(sb, ["apply"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+    const confirmed = await cli(sb, ["apply", "--confirm", id], { cwd: dir });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain("  - Additional warning 9.\n  … 1 more");
+    expect(confirmed.stdout).not.toContain("Only the completed import reports this warning.");
+    const again = await cli(sb, ["apply", "--confirm", id, "--json"], { cwd: dir });
+    expect(again.code).toBe(4);
+    expect(again.json()).toMatchObject({ error: { code: "preview_applied" } });
+    const seed = Buffer.from((await archiveFrom(dir, 64 * 1024 * 1024)).bytes);
+    expect(seed.includes("cavelon.yaml")).toBe(true);
+    expect(seed.includes("Only the completed import reports this warning.")).toBe(false);
+    for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+      expect(result.stdout).toContain("(agents[0].tool_assignments[0].config_overrides.knowledge_base_names)");
+      const file = warningReport(result.stdout);
+      expect(seed.includes(path.basename(file))).toBe(false);
+      expect(path.dirname(file)).toBe(realpathSync.native(path.join(sb.env.CAVELON_CACHE_DIR!, "import-warnings")));
+      expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
+      expect(statSync(file).mode & 0o077).toBe(0);
+      expect(JSON.parse(read(file))).toEqual(full);
+    }
+    expect(server.state.requests.filter((r) => r.path === "/api/v1/agent-graph/import")).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32").each(["preview", "confirmation"])("cuts at whole graphemes at both ends of a long warning in text %s", async (phase) => {
+    const dir = await pulled();
+    // The first cuts crossed surrogate pairs in the original renderer. The second cuts cross grapheme clusters.
+    const emoji = "A".repeat(79) + "🚀" + "B".repeat(120) + "📁" + "C".repeat(192);
+    const combining = "D".repeat(79) + "e\u0301" + "E".repeat(120) + "👩🏿‍🚀" + "F".repeat(215);
+    const warnings = [emoji, combining];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = warnings;
+    const args = ["apply"];
+    if (phase === "confirmation") {
+      const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+      args.push("--confirm", preview.json<{ preview_id: string }>().preview_id);
+    }
+    const result = await cli(sb, args, { cwd: dir });
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n").filter((line) => /^ {2}- [AD]/.test(line));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.length).toBeLessThanOrEqual(304);
+      expect(line).not.toMatch(/[\uD800-\uDFFF]/u);
+    }
+    expect(lines[1]).toBe("  - " + "D".repeat(79) + " … " + "F".repeat(215));
+  });
+
+  it("prints every preview and import warning in full on Windows without writing a report", async () => {
+    const dir = await pulled();
+    const cache = folder("relocated-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
+    const warnings = [filingWarning, ...Array.from({ length: 10 }, (_, i) => `Preview warning ${i + 1}.`)];
+    const imported = [...warnings, "First reported at import."];
+    server.state.previewExtras = { warnings };
+    server.state.importWarnings = imported;
+    await onPlatform("win32", async () => {
+      const preview = await cli(sb, ["apply"], options);
+      expect(preview.code, preview.stderr).toBe(0);
+      const id = preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+      const confirmed = await cli(sb, ["apply", "--confirm", id], options);
+      expect(confirmed.code, confirmed.stderr).toBe(0);
+      for (const [result, full] of [[preview, warnings], [confirmed, imported]] as const) {
+        expect(result.stdout).toContain(full.map(w => `  - ${w}`).join("\n"));
+        expect(result.stdout).not.toContain("Full warnings: open");
+      }
+      expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
+    });
+  });
+
+  it("keeps preview and confirmed warnings complete in JSON without writing a report", async () => {
+    const dir = await pulled();
+    const cache = folder("json-cache");
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: cache } };
+    server.state.previewExtras = { warnings: [filingWarning] };
+    server.state.importWarnings = [filingWarning, "Reported at import."];
+    const preview = await cli(sb, ["apply", "--json"], options);
+    expect(preview.code).toBe(0);
+    const data = preview.json<{ preview_id: string; warnings: string[] }>();
+    expect(data.warnings).toEqual([filingWarning]);
+    const result = await cli(sb, ["apply", "--confirm", data.preview_id, "--json"], options);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({ result: { warnings: server.state.importWarnings } });
+    expect(existsSync(path.join(cache, "import-warnings"))).toBe(false);
+  });
+
+  it("prints complete warnings if the report cannot be saved after import", async () => {
+    const dir = await pulled();
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    const cache = folder("unavailable-cache");
+    const file = path.join(cache, "import-warnings");
+    writeFileSync(file, "existing file");
+    server.state.importWarnings = [filingWarning];
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
+    expect(confirmed.code).toBe(0);
+    expect(confirmed.stdout).toContain(filingWarning);
+    expect(read(file)).toBe("existing file");
+  });
+
+  it.each(["cache inside the solution", "report directory linked into the solution"])("prints all warnings for a %s", async (location) => {
+    const dir = await pulled();
+    const cache = location === "cache inside the solution" ? path.join(dir, "custom-cache") : folder("linked-cache");
+    if (location === "report directory linked into the solution") symlinkSync(dir, path.join(cache, "import-warnings"), "junction");
+    server.state.previewExtras = { warnings: [filingWarning] };
+    const result = await cli(sb, ["apply"], { cwd: dir, env: { CAVELON_CACHE_DIR: cache } });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(filingWarning);
+    expect(result.stdout).not.toContain("Full warnings: open");
+    expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toEqual([]);
+    expect(existsSync(path.join(dir, "custom-cache", "import-warnings"))).toBe(false);
+  });
+
+  it("leaves out the warnings heading when an instance omits warnings", async () => {
+    const dir = await pulled();
+    server.state.previewExtras = { warnings: undefined };
+    server.state.importWarnings = undefined;
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(preview.code).toBe(0);
+    const result = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain("warnings:");
+  });
+
   it("stops at blockers and at local validation errors, before importing", async () => {
     const dir = await pulled();
     server.state.previewBlockers = ["Tool crm needs a connection."];
+    server.state.previewExtras = { warnings: undefined };
+    const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.stdout).toContain("  - Tool crm needs a connection.");
+    expect(text.stdout).not.toContain("warnings:");
     const blocked = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(blocked.code).toBe(3);
     expect(blocked.json<{ blockers: string[] }>().blockers).toEqual(["Tool crm needs a connection."]);
+    expect(blocked.json()).not.toHaveProperty("blocker_details");
     expect(readdirSync(path.join(dir, ".cavelon")).includes("previews")).toBe(false);
 
     server.state.previewBlockers = [];
@@ -2100,6 +2267,28 @@ describe("apply", () => {
 });
 
 describe("explain", () => {
+  it.each(["recent", "older"])("looks up the four package and graph codes against a %s catalog", async (version) => {
+    const dir = await initSolution();
+    const options = { cwd: dir, env: { CAVELON_CACHE_DIR: path.join(dir, "cache") } };
+    const entries = [
+      { code: "web_source_kb_not_in_package", kind: "api", area: "package" },
+      { code: "filing_tool_without_knowledge_base", kind: "rule", rule: "filing_tool_names_a_knowledge_base" },
+      { code: "learning_agent_outside_workflow", kind: "rule", rule: "learning_agent_can_be_taught" },
+      { code: "learning_agent_without_approval", kind: "rule", rule: "learning_agent_can_be_taught" },
+    ];
+    if (version === "older") server.state.catalogWithout = entries.map((entry) => entry.code);
+    for (const entry of entries) {
+      const result = await cli(sb, ["explain", entry.code, "--json"], options);
+      if (version === "older") {
+        expect(result.code).toBe(1);
+        expect(result.json()).toMatchObject({ error: { code: "code_unknown", message: expect.stringContaining(entry.code) } });
+      } else {
+        expect(result.code).toBe(0);
+        expect(result.json()).toMatchObject({ ...entry, message: expect.any(String), hint: expect.any(String) });
+      }
+    }
+  });
+
   it("looks a rule code and an API error code up in the catalog", async () => {
     const dir = await initSolution();
     const rule = await cli(sb, ["explain", "agent_pipeline_fanout_unsupported", "--json"], { cwd: dir });

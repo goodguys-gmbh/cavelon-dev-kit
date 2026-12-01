@@ -25,6 +25,11 @@ CLI, the skills and the plugin.
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
+- On Linux and macOS, `cavelon apply` shows the beginning and end of long
+  warnings in previews and confirmed imports. When it leaves out text, it
+  prints the path to a private cache file with every warning from that response,
+  including the complete filing fixes and package paths. On Windows it
+  prints every warning in full (#371).
 
 ### Fixed
 
