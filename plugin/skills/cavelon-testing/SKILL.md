@@ -138,11 +138,12 @@ failed assertions; fix and rerun those before calling the suite passed.
 A test run never waits for a person and never approves anything. A run that
 reaches an Approval node ends there: its trace records that the approval was
 reached (`test_approval_reached`), with the approval's title and instructions,
-and the judge grades the step against those. So write the criteria about what
-the person would see: that the approval was reached, who approves, the facts
-and the recommendation in the instructions. The branches after the decision
-(approved, rejected, expired) are never reached by a test; a person checks them
-on a draft solution by deciding a real approval, and you never decide one.
+and the scored answer may instead show the preceding agent's structured output.
+For a required approver, gate on the selected role in the answer's approver field
+or memo row. Check the approval span for routing evidence. The branches after
+the decision (approved, rejected, expired) are never reached by a test; a
+person checks them on a draft solution by deciding a real approval, and you
+never decide one.
 Who may decide (`approvers`, `forbid_self_approval`) is enforced when a person
 decides, not in a test: with tiers by amount, write one case per tier that
 reaches the approval, and leave the refusals to the instance.
