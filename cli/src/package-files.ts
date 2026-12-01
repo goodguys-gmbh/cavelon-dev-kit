@@ -457,13 +457,12 @@ export async function writePackage(
   const skip = options.skip ?? new Set<string>();
   const report: WriteReport = { written: [], unchanged: [], removed: [], kept: [], refused: [], tenant_wide: [] };
   const known = new Set(schemaSections(schema));
-  const required = new Set(schema?.required ?? []);
   const dir = path.join(root, layout.package);
   const existing = new Map<string, string>();
   for (const name of await listFiles(dir)) existing.set(name.replace(PACKAGE_FILE, ""), name);
 
-  // Writes are planned first: a required section (the manifest, with its
-  // export time) is rewritten only when anything else changed.
+  // A new export time alone keeps the manifest byte-stable, unless this pull changes another file.
+  let timestampOnly = false;
   const plans: Array<{ file: string; content: string; section: string }> = [];
   const same: Array<{ file: string; section: string }> = [];
   // Removing a link removes the link only; it never reaches the file behind it.
@@ -486,7 +485,14 @@ export async function writePackage(
     const file = path.join(dir, current ?? `${section}.yaml`);
     const old = await readValue(root, file);
     if (old.ok && sameSectionValue(section, old.value, value, schema)) same.push({ file, section });
-    else plans.push({ file, section, content: sectionContent(section, value, schema, /\.json$/i.test(file)) });
+    else {
+      if (section === MANIFEST_SECTION && old.ok && old.value && typeof old.value === "object" && value && typeof value === "object") {
+        const previous = old.value as Record<string, unknown>;
+        const currentTime = (value as Record<string, unknown>).exported_at;
+        timestampOnly = typeof previous.exported_at === "string" && typeof currentTime === "string" && sameSectionValue(section, { ...previous, exported_at: currentTime }, value, schema);
+      }
+      plans.push({ file, section, content: sectionContent(section, value, schema, /\.json$/i.test(file)) });
+    }
   }
 
   for (const [section, folder] of Object.entries(layout.items)) {
@@ -546,11 +552,11 @@ export async function writePackage(
     else report.kept.push(rel(root, file));
   }
 
-  const othersChanged = plans.some((p) => !required.has(p.section));
+  const othersChanged = removals.length > 0 || plans.some((p) => p.section !== MANIFEST_SECTION);
   const writes: Array<{ file: string; target: string; content: string }> = [];
   const outside: string[] = [];
   for (const plan of plans) {
-    if (required.has(plan.section) && !othersChanged && existing.has(plan.section)) {
+    if (plan.section === MANIFEST_SECTION && timestampOnly && !othersChanged) {
       same.push({ file: plan.file, section: plan.section });
       continue;
     }

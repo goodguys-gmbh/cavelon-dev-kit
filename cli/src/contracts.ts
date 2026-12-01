@@ -23,7 +23,7 @@ import { SUPPORTED_CONTRACTS } from "./version.js";
 
 export interface Capabilities {
   instance: { version: string; phase?: string };
-  contracts: { api_version: string; package_versions?: { current: string; accepted: string[] } };
+  contracts: { api_version: string; package_versions?: { current: string; accepted: string[]; format_level?: number } };
   features: Record<string, boolean>;
   [key: string]: unknown;
 }
@@ -60,6 +60,7 @@ export interface PackageSchema {
   properties?: Record<string, Record<string, unknown>>;
   required?: string[];
   "x-package-version"?: string;
+  "x-format-level"?: number;
   "x-current-package-version"?: string;
   "x-accepted-package-versions"?: string[];
   [key: string]: unknown;
@@ -107,6 +108,8 @@ export class Contracts {
   private versionValue?: string;
   /** True when the instance needs a tenant before it answers (a token in Platform mode). */
   needsTenant = false;
+  /** Whether the capabilities endpoint explicitly answered 404. */
+  capabilitiesNotFound = false;
   /** When the capabilities this command uses were read from the instance, if they came from the cache; undefined when read now. */
   cachedAt?: string;
 
@@ -166,6 +169,7 @@ export class Contracts {
       }
     }
     const response = await this.client.get<Capabilities>("/api/v1/meta/capabilities", { allow: [400, 404] });
+    this.capabilitiesNotFound = response.status === 404;
     this.live = true;
     this.cachedAt = undefined;
     if (response.status === 400) {
@@ -307,13 +311,14 @@ export class Contracts {
    * The package JSON Schema of one package version (the instance's current
    * one when none is named), or null when the instance does not publish it.
    */
-  async packageSchema(version?: string, options: { refresh?: boolean } = {}): Promise<PackageSchema | null> {
-    const wanted = version ?? (await this.capabilities())?.contracts?.package_versions?.current;
-    const file = Contracts.packageSchemaFile(wanted ?? "current");
+  async packageSchema(version?: string, options: { refresh?: boolean; uncached?: boolean } = {}): Promise<PackageSchema | null> {
+    const wanted = version ?? (options.uncached ? undefined : (await this.capabilities())?.contracts?.package_versions?.current);
+    const route = "/api/v1/meta/package-schema";
     try {
+      if (options.uncached) return (await this.client.get<PackageSchema>(route, { query: { version: wanted } })).data;
       return await this.cached(
-        file,
-        (etag) => this.getRequired<PackageSchema>("/api/v1/meta/package-schema", etag, { version: wanted }),
+        Contracts.packageSchemaFile(wanted ?? "current"),
+        (etag) => this.getRequired<PackageSchema>(route, etag, { version: wanted }),
         (text) => JSON.parse(text) as PackageSchema,
         options,
       );

@@ -217,3 +217,20 @@ it.each(["CAVELON_CONFIG_DIR", "CAVELON_CACHE_DIR"])("a child MCP call cannot re
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+it("directs a format-level mismatch to the source MCP solution", async () => {
+  const file = path.join(root, directories[0]!, "package", "manifest.yaml");
+  const original = readFileSync(file, "utf8");
+  const s = await session();
+  try {
+    writeFileSync(file, stringify({ ...parse(original), format_level: 5 }));
+    const result = await s.call("validate", { solution_dir: directories[0] });
+    const message = result.body.findings[0].message;
+    expect(message).toContain("format level 5");
+    expect(message).not.toContain(directories[0]);
+    expect(message).toMatch(/source (solution|MCP)/);
+  } finally {
+    writeFileSync(file, original);
+    await s.client.close();
+  }
+});
