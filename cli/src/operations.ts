@@ -2,7 +2,7 @@ import type { Context } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import type { ApiClient } from "./http.js";
 import { cavelonCommand } from "./printed.js";
-import { failureLines, type ResultFailure } from "./results.js";
+import { failureLines, type OperationTestResult } from "./results.js";
 
 /**
  * The instance's one resource for asynchronous work. Every kind reads as the
@@ -33,25 +33,27 @@ export function isSettled(op: Operation): boolean {
   return TERMINAL.has(op.status) || op.status === "needs_action";
 }
 
+const OPERATION_EXIT_CODES: Record<OperationStatus, ExitCodeValue> = {
+  queued: ExitCode.timeout,
+  running: ExitCode.timeout,
+  succeeded: ExitCode.ok,
+  failed: ExitCode.failure,
+  cancelled: ExitCode.failure,
+  needs_action: ExitCode.needsAction,
+};
+
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
-  if (note?.result_failure) return note.result_failure.exit_code;
-  switch (op.status) {
-    case "succeeded":
-      return ExitCode.ok;
-    case "needs_action":
-      return ExitCode.needsAction;
-    case "failed":
-    case "cancelled":
-      return ExitCode.failure;
-    default:
-      return ExitCode.timeout;
-  }
+  const passCodes = note?.test_result?.failures.map((failure) => failure.exit_code) ?? [];
+  return worstExitCode([OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
 }
 
 /** The worst exit code of several operations, in the order an agent must act on them. */
 export function combinedExitCode(ops: Operation[], notes: Array<OperationNote | undefined> = []): ExitCodeValue {
-  const codes = new Set(ops.map((op, i) => exitCodeFor(op, notes[i])));
-  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.has(code)) return code;
+  return worstExitCode(ops.map((op, i) => exitCodeFor(op, notes[i])));
+}
+
+function worstExitCode(codes: ExitCodeValue[]): ExitCodeValue {
+  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
   return ExitCode.ok;
 }
 
@@ -138,7 +140,7 @@ export async function waitFor(
 export interface OperationNote {
   capacity_wait?: { note: string };
   capacity_refusal?: { code: string; hint: string };
-  result_failure?: ResultFailure;
+  test_result?: OperationTestResult;
 }
 
 export function describe(op: Operation, note?: OperationNote): string {
@@ -150,7 +152,7 @@ export function describe(op: Operation, note?: OperationNote): string {
   if (note?.capacity_wait) line += `\n  ${note.capacity_wait.note}`;
   if (op.error) line += `\n  error ${op.error.code}: ${op.error.message}`;
   if (note?.capacity_refusal) line += `\n  ${note.capacity_refusal.code}: ${note.capacity_refusal.hint}`;
-  if (note?.result_failure) line += `\n${failureLines(note.result_failure)}`;
+  for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure)}`;
   if (op.action) line += `\n  needs a person: ${op.action.reason}\n  ${op.action.admin_url}`;
   return line;
 }

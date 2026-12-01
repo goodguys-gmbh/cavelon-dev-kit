@@ -8,12 +8,20 @@ import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 let server: FakeServer;
 let sb: Sandbox;
 let tenant: string;
+let supportHarnessId: string;
 
 beforeAll(async () => {
   server = await startFakeServer();
   tenant = server.addTenant("acme", "Acme");
   sb = sandbox();
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
+  const created = await cli(sb, ["harness", "new", "support", "--json"]);
+  supportHarnessId = created.json<{ id: string }>().id;
+  server.state.suites.push(
+    { id: "5a17e000-0000-4000-8000-000000000001", tenant_id: tenant, name: "smoke", harness_id: supportHarnessId, archived_at: null },
+    { id: "5a17e000-0000-4000-8000-000000000002", tenant_id: tenant, name: "regression", harness_id: supportHarnessId, archived_at: null },
+    { id: "5a17e000-0000-4000-8000-000000000003", tenant_id: tenant, name: "old", harness_id: supportHarnessId, archived_at: "2026-01-01T00:00:00Z" },
+  );
 });
 afterAll(async () => {
   sb.cleanup();
@@ -54,6 +62,15 @@ describe("wait", () => {
     const second = await cli(sb, ["wait", op.id, "--timeout", "30s", "--json"]);
     expect(second.code).toBe(0);
     expect(second.json<WaitOutput>().operations[0]!.status).toBe("succeeded");
+  });
+
+  it("refuses a completed batch whose result links to a different batch", async () => {
+    const op = server.addOperation("test_run_batch", tenant, ["succeeded"], {
+      resultRef: { type: "test_run_batch", id: "batch-a", href: "/api/v1/test-suites/suite/batches/batch-b" },
+    });
+    const result = await cli(sb, ["wait", op.id, "--json"]);
+    expect(result.code).toBe(1);
+    expect(result.json()).toMatchObject({ error: { code: "invalid_batch_reference" } });
   });
 
   it("returns on needs_action with the reason and the Admin link (exit 5)", async () => {
@@ -204,20 +221,13 @@ describe("kb upload", () => {
 
 describe("test run", () => {
   it("starts every suite of a harness and returns operation ids", async () => {
-    const created = await cli(sb, ["harness", "new", "support", "--json"]);
-    const harnessId = created.json<{ id: string }>().id;
-    server.state.suites.push(
-      { id: "5a17e000-0000-4000-8000-000000000001", tenant_id: tenant, name: "smoke", harness_id: harnessId, archived_at: null },
-      { id: "5a17e000-0000-4000-8000-000000000002", tenant_id: tenant, name: "regression", harness_id: harnessId, archived_at: null },
-      { id: "5a17e000-0000-4000-8000-000000000003", tenant_id: tenant, name: "old", harness_id: harnessId, archived_at: "2026-01-01T00:00:00Z" },
-    );
     const result = await cli(sb, ["test", "run", "--harness", "support", "--json"]);
     expect(result.code, result.stderr).toBe(0);
     const data = result.json<{ runs: Array<{ suite: string; operation_id: string }>; operation_ids: string[] }>();
     expect(data.runs.map((r) => r.suite)).toEqual(["smoke", "regression"]);
     expect(data.operation_ids).toHaveLength(2);
     const start = server.state.requests.filter((r) => r.method === "POST" && r.path.endsWith("/runs")).pop()!;
-    expect(start.body).toEqual({ harness_id: harnessId });
+    expect(start.body).toEqual({ harness_id: supportHarnessId });
   });
 
   describe("suites that never vote in readiness (a campaign's question checks)", () => {
@@ -522,6 +532,29 @@ describe("test run", () => {
     expect(data.runs[0]!.summary.passed).toBe(2);
   });
 
+  it("waits on the run operation without reading a batch on an instance older than batches", async () => {
+    const state = server.state;
+    const offset = state.requests.length;
+    state.runBatchContract = false;
+    state.runSummary = { failed: 1 };
+    const delayedRun = { method: "GET", path: /^\/api\/v1\/test-runs\/[^/]+$/, status: 404, remaining: 1 };
+    state.failures.push(delayedRun);
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      const id = state.runs.at(-1)!.id;
+      expect(result.json()).toMatchObject({ runs: [{ run_id: id }], operations: [{ id: `op_test_run_${id.replaceAll("-", "")}` }], failed_cases: 1 });
+      const reads = state.requests.slice(offset).filter((r) => r.method === "GET");
+      expect(reads.filter((r) => r.path === `/api/v1/test-runs/${id}`)).toHaveLength(2);
+      expect(reads.some((r) => r.path.includes("/batches/"))).toBe(false);
+      expect(result.code).toBe(1);
+      expect(result.json()).toMatchObject({ failed_results: [{ id, exit_code: 1, failed_cases: 1 }] });
+    } finally {
+      state.failures = state.failures.filter((f) => f !== delayedRun);
+      state.runBatchContract = true;
+      state.runSummary = { passed: 2, failed: 0, pass_rate: 1 };
+    }
+  });
+
   it("exits 1 when a case failed, though the run itself finished", async () => {
     server.state.runSummary = { passed: 1, failed: 1, pass_rate: 0.5 };
     try {
@@ -570,6 +603,91 @@ describe("test run", () => {
       expect(wait.json<{ failed_results: Array<Record<string, unknown>> }>().failed_results[0]).toMatchObject({ counts: { pending_review: 2 }, exit_code: 5 });
     });
 
+    it("waits for every pass of a batch and fails when a case failed in one of them", async () => {
+      // A profile that repeats its cases as separate runs: the first pass passed, the second did not.
+      server.state.batchPasses = [{ summary: { passed: 2, failed: 0, pass_rate: 1 } }, { summary: { passed: 1, failed: 1, pass_rate: 0.5 } }];
+      try {
+        const started = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
+        expect(started.code, started.stdout).toBe(0);
+        const data = started.json<{ runs: Array<{ batch_id?: string }>; operation_ids: string[] }>();
+        expect(data.operation_ids[0]).toMatch(/^op_test_run_batch_/);
+        expect(data.runs[0]!.batch_id).toBeTruthy();
+        const waited = await cli(sb, ["test", "run", "--suite", "smoke", "--wait"]);
+        expect(waited.code, waited.stdout).toBe(1);
+        expect(waited.stdout).toMatch(/smoke \(pass 1 of 2\): completed {2}passed 2 {2}failed 0/);
+        expect(waited.stdout).toMatch(/smoke \(pass 2 of 2\): completed {2}passed 1 {2}failed 1/);
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
+    it("keeps suite names stable in JSON and reports pass numbers and Experience for every pass", async () => {
+      server.state.batchPasses = [4, 9].map((insights, i) => ({
+        summary: { passed: i + 1 },
+        experienceStamp: { enabled: true, insights, handed: { stages: 2, insights: i + 1 } },
+      }));
+      const args = ["test", "run", "--suite", "smoke", "--experience", "waiting", "--wait"];
+      try {
+        const json = await cli(sb, [...args, "--json"]);
+        expect(json.code, json.stdout).toBe(0);
+        const ids = server.state.batches.at(-1)!.runs;
+        expect(json.json()).toMatchObject({
+          measurement: true, experience: "waiting",
+          runs: [4, 9].map((insights, i) => ({
+            run_id: ids[i], suite: "smoke", pass: i + 1, planned_passes: 2, summary: { passed: i + 1 },
+            experience: { measured: "waiting", insights, handed: { stages: 2, insights: i + 1 } },
+          })),
+        });
+        const text = await cli(sb, args);
+        expect(text.stdout).toMatch(/the agents held 4 released insights[\s\S]*the agents held 9 released insights/);
+        expect(text.stdout.match(/a measurement/g)).toHaveLength(1);
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
+    it("traces a batch operation to each pass and opens the returned run commands", async () => {
+      server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 2 } }];
+      try {
+        const started = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
+        const operation = started.json<{ operation_ids: string[] }>().operation_ids[0]!;
+        const batch = server.state.batches.at(-1)!;
+        const trace = await cli(sb, ["trace", operation]);
+        expect(trace.code, trace.stdout).toBe(0);
+        for (const [index, id] of batch.runs.entries()) {
+          const page = await cli(sb, ["trace", operation, "--limit", "1", "--cursor", String(index), "--json"]);
+          const command = `cavelon trace ${id}`;
+          expect(page.json()).toMatchObject({
+            kind: "test_run_batch", batch_id: batch.id, planned_passes: 2,
+            passes: { total: 2, next_cursor: index === 0 ? "1" : null, items: [{ pass: index + 1, run_id: id, trace_command: command }] },
+          });
+          expect(trace.stdout).toContain(command);
+          const opened = await cli(sb, [...command.split(" ").slice(1), "--json"]);
+          expect(opened.json()).toMatchObject({ kind: "test", run_id: id });
+        }
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
+    it("fails a completed batch when a pass worker failed without case counters", async () => {
+      server.state.batchPasses = [{ summary: { passed: 1 } }, { status: "failed", summary: { error: "Worker stopped during setup" } }];
+      try {
+        const direct = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+        expect(direct.code, direct.stdout).toBe(1);
+        const data = direct.json<WaitOutput>();
+        expect(data).toMatchObject({
+          failed_cases: 0,
+          failed_results: [{ id: server.state.batches.at(-1)!.runs[1], status: "failed", error: "Worker stopped during setup", counts: {}, exit_code: 1 }],
+        });
+        const resumed = await cli(sb, ["wait", data.operations[0]!.id]);
+        expect(resumed.code).toBe(1);
+        expect(resumed.stdout).toContain("worker failed: Worker stopped during setup");
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
     it("says why a case waits: the short reason next to the count, the case's own reason, and the explain to run", async () => {
       server.state.runResults = [
         { name: "Refund policy", status: "calibration_required", error_message: "knowledge_base_not_ready: Policies has no ready documents" },
@@ -606,6 +724,27 @@ describe("test run", () => {
       expect(testRun.code, testRun.stdout).toBe(0);
       expect(wait.code, wait.stdout).toBe(0);
     });
+  });
+
+  it.each([
+    { summary: { failed: 1 }, code: 1 },
+    { summary: { pending_review: 1 }, code: 5 },
+    { summary: { passed: 1 }, code: 6 },
+  ])("returns $code and the pending operation when another suite's batch has settled", async ({ summary, code }) => {
+    const suite = { id: "5a17e000-0000-4000-8000-0000000000ce", name: "Pending suite", tenant_id: tenant, harness_id: null, archived_at: null };
+    server.state.suites.push({ ...suite, operationSteps: ["running"] });
+    server.state.defaultSteps = ["succeeded"];
+    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary }];
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--suite", suite.id, "--wait", "--timeout", "0", "--json"]);
+      expect(result.code, result.stdout).toBe(code);
+      const data = result.json<WaitOutput>();
+      expect(data.operations).toMatchObject([{ status: "succeeded" }, { status: "running" }]);
+      expect(data.resume).toBe(`cavelon wait ${data.operations[1]!.id} --timeout 0`);
+    } finally {
+      server.state.batchPasses = null;
+      server.state.suites.pop();
+    }
   });
 
   it("--wait ends its output with the one command that resumes, with the same timeout (exit 6)", async () => {

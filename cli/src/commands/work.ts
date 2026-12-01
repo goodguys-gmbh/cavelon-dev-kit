@@ -16,7 +16,7 @@ import {
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote } from "../capacity.js";
 import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, type RetrievalView } from "../trace-view.js";
-import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../errors.js";
+import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { confirmation } from "../confirm-token.js";
 import { confinedPath } from "../paths.js";
 import { clip, keyValues, moreHint, table } from "../format.js";
@@ -25,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, runExperience, runVerdict, type TestResultState } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, runExperience, runVerdict, type TestResultState, type TestRunState as TestRun } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -915,14 +915,9 @@ async function requireRunField(ctx: Context, field: "profile" | "tags" | "experi
   });
 }
 
-interface TestRun {
-  id: string;
-  suite_id: string;
-  suite_name?: string | null;
-  status: string;
-  summary?: Record<string, unknown>;
-  config?: Record<string, unknown>;
-  operation_id?: string | null;
+/** What a run is waited for by: its batch when it is a pass of one, so --wait covers every pass. */
+function waitIdOf(run: TestRun): string | null {
+  return run.batch_operation_id ?? run.operation_id ?? null;
 }
 
 const EXPERIENCE_CHOICES = ["on", "off", "waiting"];
@@ -1028,7 +1023,9 @@ export const testRun = {
     "Experience refuses off and waiting before anything is sent. A waited run's result says what the agents held and\n" +
     "what the run's stages were handed.\n" +
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
-    "5 when answers wait for a manual verdict or a value a case needs.\n" +
+    "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
+    "starts a batch: --wait judges each finished pass. A known failure exits 1 even if the timeout leaves a later pass\n" +
+    "running. Resume with the batch operation id.\n" +
     "--as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries;\n" +
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
@@ -1094,42 +1091,52 @@ export const testRun = {
         }).catch((error: unknown) => { throw chatUserReaderError(error, reader); }),
       );
     }
-    const operationIds = runs.map((r) => r.operation_id).filter((id): id is string => Boolean(id));
-    const started = runs.map((r) => ({ run_id: r.id, suite: r.suite_name ?? r.suite_id, status: r.status, operation_id: r.operation_id ?? null }));
+    const starts = new Map<string, TestRun>();
+    for (const run of runs) {
+      const id = waitIdOf(run);
+      if (id) starts.set(id, run);
+    }
+    const operationIds = [...starts.keys()];
+    const started = runs.map((r) => ({
+      run_id: r.id,
+      suite: r.suite_name ?? r.suite_id,
+      status: r.status,
+      operation_id: waitIdOf(r),
+      ...(r.batch_id ? { batch_id: r.batch_id } : {}),
+    }));
     if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
       const rawTimeout = stringOption(input, "timeout");
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout));
+      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
-      let verdictCode: ExitCodeValue = ExitCode.ok;
       for (const run of runs) {
-        const latest = await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [run.id] } });
-        const { failed, errors } = caseCounts(latest.summary);
-        failedCases += failed + errors;
-        // A run that is still going has no verdict yet; the wait's own exit code says so.
-        if (!waited.pending.includes(run.operation_id ?? "")) {
-          const code = runVerdict(latest.summary).exit_code;
-          if (code === ExitCode.failure || (code === ExitCode.needsAction && verdictCode === ExitCode.ok)) verdictCode = code;
+        const result = waited.testResults.get(waitIdOf(run) ?? "");
+        const batch = result?.batch;
+        const passes = batch?.runs ?? [result?.run ?? run];
+        for (const [index, pass] of passes.entries()) {
+          const summary = pass.summary ?? {};
+          const { failed, errors } = caseCounts(summary);
+          failedCases += failed + errors;
+          // The batch response carries the status and counts. Only the individual run carries its Experience stamp.
+          const exp = batch ? await testRunExperience(ctx, pass.id) : runExperience("config" in pass ? pass.config : undefined);
+          results.push({
+            run_id: pass.id,
+            suite: batch?.suite_name ?? result?.run?.suite_name ?? run.suite_name ?? run.suite_id,
+            status: pass.status,
+            summary,
+            ...(exp ? { experience: exp } : {}),
+            ...(batch ? { batch_id: batch.id, pass: index + 1, planned_passes: batch.repetitions } : {}),
+          });
         }
-        const exp = runExperience(latest.config);
-        results.push({
-          run_id: latest.id,
-          suite: latest.suite_name ?? latest.suite_id,
-          status: latest.status,
-          summary: latest.summary ?? {},
-          ...(exp ? { experience: exp } : {}),
-        });
       }
-      let exitCode = waited.exitCode;
-      if (exitCode === ExitCode.ok) exitCode = verdictCode;
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
       const text = [
         waited.body,
         "",
         ...results.flatMap((r) => [
-          `${r.suite}: ${r.status}  ${summaryText(r.summary)}`,
+          `${r.suite}${r.pass ? ` (pass ${r.pass} of ${r.planned_passes})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
@@ -1149,7 +1156,7 @@ export const testRun = {
           ...(resume ? { resume } : {}),
         },
         text: reader ? `Reading as Chat User ${reader.reader_chat_user_id} for these runs only.\n${text}` : text,
-        exitCode,
+        exitCode: waited.exitCode,
       };
     }
     return {
@@ -1530,6 +1537,7 @@ export const trace: CommandSpec = {
   summary: "Summarise the traces of a run, with a command for each span's detail.",
   description:
     "<run> is a trigger run id, a test run id, a conversation id or an operation id (op_…).\n" +
+    "A test run batch operation lists its passes with a trace command for each.\n" +
     "Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full.\n" +
     "With --kind conversation --trace <id> --export <file>: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.",
   readOnly: true,
@@ -1537,6 +1545,7 @@ export const trace: CommandSpec = {
   mcpTool: "trace",
   operationModes: {
     "test results": ["GET /api/v1/test-runs/{run_id}/results"],
+    "test run batch passes": ["GET /api/v1/test-suites/{suite_id}/batches/{batch_id}"],
     "trigger traces": ["GET /api/v1/triggers/runs/{run_id}/traces"],
     "trigger span details": ["GET /api/v1/triggers/runs/{run_id}/traces/{trace_id}"],
     "conversation traces": ["GET /api/v1/conversations/{conversation_id}/traces"],
@@ -1572,6 +1581,16 @@ export const trace: CommandSpec = {
       const op = await getOperation(await ctx.client(), id);
       const ref = op.result_ref;
       if (!ref) throw new CavelonError(ExitCode.failure, { code: "no_result", message: `${id} has no result yet (${op.status}).` });
+      if (ref.type === "test_run_batch") {
+        if (stringOption(input, "trace") || stringOption(input, "span")) throw usageError("Choose a pass from the batch before opening its traces.");
+        const batch = await readLinkedBatch(ctx, ref);
+        const passes = pageOf(batch.runs.map((r, i) => ({ pass: i + 1, run_id: r.id, status: r.status, trace_command: cavelonCommand("trace", r.id) })), limit, cursor);
+        return {
+          data: { kind: "test_run_batch", batch_id: batch.id, planned_passes: batch.repetitions, passes },
+          text: `Batch ${batch.id} (${batch.repetitions} planned passes)\n` +
+            table(passes.items, ["pass", "status", "trace_command"], 60, ["trace_command"]) + moreHint(passes.next_cursor, cavelonCommand("trace", id)),
+        };
+      }
       // A trigger run (what `loop start` starts) has traces of its own; a test run, its results'.
       const triggerRun = ref.type === "agent_run" || Boolean(ref.href?.startsWith("/api/v1/triggers/runs/"));
       if (ref.type !== "test_run" && !triggerRun) {

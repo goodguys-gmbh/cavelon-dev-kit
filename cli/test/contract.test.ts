@@ -648,13 +648,32 @@ describe("the fake server answers in the published shapes", () => {
     const uploadForm = operationAt(doc, "POST", "/api/v1/knowledge-bases/{kb_id}/documents/upload")!.requestBody!.content["multipart/form-data"]!.schema!;
     expect(Object.keys((deref(doc, uploadForm) as { properties: Record<string, unknown> }).properties)).toContain("replace_doc_ids");
 
-    server.state.suites.push({ id: "5a17e000-0000-4000-8000-0000000000aa", tenant_id: tenant, name: "s", harness_id: null, archived_at: null });
+    server.state.suites.push({ id: "5a17e000-0000-4000-8000-0000000000aa", tenant_id: tenant, name: "s", harness_id: null, archived_at: null, operationSteps: ["running", "succeeded"] });
     check("GET", "/api/v1/test-suites", 200, (await call("GET", "/api/v1/test-suites")).data);
     const run = await call("POST", "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa/runs", {});
     check("POST", "/api/v1/test-suites/{suite_id}/runs", 201, run.data);
     const runId = (run.data as { id: string }).id;
     check("GET", "/api/v1/test-runs/{run_id}", 200, (await call("GET", `/api/v1/test-runs/${runId}`)).data);
     check("GET", "/api/v1/test-runs/{run_id}/results", 200, (await call("GET", `/api/v1/test-runs/${runId}/results`)).data);
+    expect(run.data).toMatchObject({ batch_id: null, batch_operation_id: null });
+    server.state.batchPasses = [{ status: "completed", summary: { passed: 1 } }, { summary: { failed: 1 } }];
+    try {
+      const suitePath = "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa";
+      const first = await call("POST", `${suitePath}/runs`, { profile: "repeat" });
+      check("POST", "/api/v1/test-suites/{suite_id}/runs", 201, first.data);
+      const { batch_id, batch_operation_id } = first.data as { batch_id: string; batch_operation_id: string };
+      for (const status of ["running", "completed"]) {
+        await call("GET", `/api/v1/operations/${batch_operation_id}`);
+        const batch = await call("GET", `${suitePath}/batches/${batch_id}`);
+        check("GET", "/api/v1/test-suites/{suite_id}/batches/{batch_id}", 200, batch.data);
+        expect(batch.data).toMatchObject({
+          profile: "repeat", repetitions: 2, status, completed_at: status === "running" ? null : expect.any(String),
+          runs: [{ status: "completed", summary: { passed: 1 } }, { status, summary: { failed: 1 } }],
+        });
+      }
+    } finally {
+      server.state.batchPasses = null;
+    }
     // A failed trigger case: what the instance records for it, in the published fields.
     server.state.runResults = [
       { name: "Loop", status: "fail", error_message: "Assertion failed: x", llm_judge_reasoning: "x", judge_breakdown: { evaluation_kind: "deterministic" }, agent_run_id: randomUUID() },
@@ -671,6 +690,25 @@ describe("the fake server answers in the published shapes", () => {
     check("GET", "/api/v1/triggers/runs/{run_id}/traces", 200, traces.data);
     const detail = await call("GET", "/api/v1/triggers/runs/7aace000-0000-4000-8000-0000000000bb/traces/7aace000-0000-4000-8000-0000000000cc");
     check("GET", "/api/v1/triggers/runs/{run_id}/traces/{trace_id}", 200, detail.data);
+  });
+
+  it("serves the pre-batch run response and OpenAPI together", async () => {
+    server.state.runBatchContract = false;
+    try {
+      const suite = { id: randomUUID(), tenant_id: tenant, name: "Legacy suite", harness_id: null, archived_at: null };
+      server.state.suites.push(suite);
+      const old = (await call("GET", "/openapi.json")).data as OpenApiDoc;
+      expect(old.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"]).toBeUndefined();
+      const run = await call("POST", `/api/v1/test-suites/${suite.id}/runs`, {});
+      const schema = operationAt(old, "POST", "/api/v1/test-suites/{suite_id}/runs")!.responses["201"]!.content!["application/json"]!.schema!;
+      expect(schemaErrors(old, schema, run.data)).toEqual([]);
+      for (const key of ["batch_id", "batch_operation_id"]) {
+        expect(run.data).not.toHaveProperty(key);
+        expect(deref(old, schema)).not.toHaveProperty(`properties.${key}`);
+      }
+    } finally {
+      server.state.runBatchContract = true;
+    }
   });
 
   it("database connections, queries, runs, connection tests and test runs", async () => {

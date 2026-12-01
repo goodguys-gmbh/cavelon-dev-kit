@@ -363,11 +363,25 @@ export interface FakeState {
     counts_for_readiness?: boolean;
     /** Its run profiles' keys; left out, the listing plays an instance older than run profiles. */
     profiles?: string[];
+    operationSteps?: OpStatus[];
   }>;
   chatUsers: FakeChatUser[];
   readerOverrides: boolean;
   chatUserEmailVerified: boolean;
-  runs: Array<{ id: string; tenant_id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; config?: Record<string, unknown> }>;
+  runs: Array<{
+    id: string;
+    tenant_id: string;
+    suite_id: string;
+    summary: Record<string, unknown>;
+    harness_id?: string | null;
+    config?: Record<string, unknown>;
+    batch_id?: string | null;
+    status?: string;
+  }>;
+  runBatchContract: boolean;
+  /** A new run starts a batch with these passes, as a profile that repeats as separate runs; null starts one run. */
+  batchPasses: Array<{ summary: Record<string, unknown>; status?: string; experienceStamp?: Record<string, unknown> }> | null;
+  batches: Array<{ id: string; tenant_id: string; suite_id: string; profile: string | null; runs: string[] }>;
   operations: Map<string, FakeOperation>;
   /** By "trigger:<run id>" or "conversation:<conversation id>". */
   traces: Map<string, Array<Record<string, unknown>>>;
@@ -865,6 +879,9 @@ export async function startFakeServer(): Promise<FakeServer> {
     runSummary: { passed: 2, failed: 0, pass_rate: 1 },
     runExperienceStamp: null,
     runResults: null,
+    runBatchContract: true,
+    batchPasses: null,
+    batches: [],
     rootPathsReachApi: true,
     serveOpenapi: true,
     chatUsers: [],
@@ -986,8 +1003,15 @@ export async function startFakeServer(): Promise<FakeServer> {
       res.writeHead(200, { "content-type": "application/json" });
       const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (!state.openapiEdit && state.lr.publishStepErrors) return res.end(served);
+      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit) return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
+      if (!state.runBatchContract) {
+        delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
+        const run = edited.components.schemas.TestRunResponse;
+        delete run.properties.batch_id;
+        delete run.properties.batch_operation_id;
+        run.required = run.required.filter((key: string) => key !== "batch_operation_id");
+      }
       if (!state.lr.publishStepErrors) delete edited.components.schemas.AgentRunResponse.properties.steps_with_error;
       state.openapiEdit?.(edited);
       return res.end(JSON.stringify(edited));
@@ -1532,24 +1556,69 @@ export async function startFakeServer(): Promise<FakeServer> {
       const asked = (body.json as { harness_id?: unknown } | undefined)?.harness_id;
       // Like the instance: the run's config answers the Experience choice, and its stamp records what the agents held.
       const experience = (body.json as { experience?: unknown } | undefined)?.experience;
-      const config: Record<string, unknown> = {
+      const harnessId = typeof asked === "string" ? asked : suite.harness_id;
+      const passes = state.runBatchContract ? state.batchPasses : null;
+      const configForPass = (stamp = state.runExperienceStamp) => ({
         ...(typeof experience === "string" && experience !== "on" ? { experience } : {}),
-        ...(state.runExperienceStamp ? { stamp: { experience: { ...state.runExperienceStamp } } } : {}),
-      };
-      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...state.runSummary }, harness_id: typeof asked === "string" ? asked : suite.harness_id, config };
+        ...(stamp ? { stamp: { experience: { ...stamp } } } : {}),
+      });
+      const batchId = passes ? randomUUID() : null;
+      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config: configForPass(passes?.[0]?.experienceStamp) };
       state.runs.push(run);
-      const op = addOperation("test_run", tid, [...state.defaultSteps], {
+      const steps = suite.operationSteps ?? state.defaultSteps;
+      const op = addOperation("test_run", tid, [...steps], {
         id: opId("test_run", id),
         resultRef: { type: "test_run", id, href: `/api/v1/test-runs/${id}/results` },
       });
-      return send(res, 201, runView(run, suite.name, "pending", state.serveOperations ? op.id : null));
+      if (passes && batchId) {
+        // Like the instance: the later passes start one after another; here they are there when the batch ends.
+        const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status, config: configForPass(pass.experienceStamp) }));
+        state.runs.push(...later);
+        state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null, runs: [id, ...later.map((pass) => pass.id)] });
+        addOperation("test_run_batch", tid, [...steps], {
+          id: opId("test_run_batch", batchId),
+          resultRef: { type: "test_run_batch", id: batchId, href: `/api/v1/test-suites/${suite.id}/batches/${batchId}` },
+        });
+      }
+      return send(res, 201, runView(run, suite.name, "pending", state.serveOperations ? op.id : null, state.runBatchContract));
+    }
+    m = /^\/api\/v1\/test-suites\/([^/]+)\/batches\/([^/]+)$/.exec(p);
+    if (m && method === "GET") {
+      if (!state.runBatchContract) return send(res, 404, { detail: "Not Found" });
+      const batch = state.batches.find((b) => b.tenant_id === tid && b.suite_id === m![1] && b.id === m![2]);
+      if (!batch) return send(res, 404, { detail: "Run batch not found" });
+      // GET observes the last operation poll. Reading the batch must not advance the operation.
+      const op = state.operations.get(opId("test_run_batch", batch.id))!;
+      const observed = op.steps[Math.min(Math.max(0, op.reads - 1), op.steps.length - 1)];
+      const status = observed === "succeeded" ? "completed" : observed === "failed" || observed === "cancelled" ? observed : "running";
+      return send(res, 200, {
+        id: batch.id,
+        suite_id: batch.suite_id,
+        repetitions: batch.runs.length,
+        status,
+        profile: batch.profile,
+        suite_name: state.suites.find((suite) => suite.id === batch.suite_id)?.name ?? null,
+        created_by: "cavelon",
+        created_at: now(),
+        completed_at: status === "running" ? null : now(),
+        runs: batch.runs.map((id) => {
+          const run = state.runs.find((r) => r.id === id)!;
+          const passStatus = run.status ?? status;
+          const finished = ["completed", "degraded", "failed", "cancelled"].includes(passStatus);
+          return {
+            id, status: passStatus, created_at: now(), started_at: passStatus === "pending" ? null : now(),
+            completed_at: finished ? now() : null, progress_current: finished ? 2 : 0, progress_total: 2, summary: run.summary,
+          };
+        }),
+        summary: {},
+      });
     }
     m = /^\/api\/v1\/test-runs\/([^/]+)$/.exec(p);
     if (m) {
       const run = state.runs.find((r) => r.tenant_id === tid && r.id === m![1]);
       if (!run) return send(res, 404, { detail: "Run not found" });
       const suite = state.suites.find((s) => s.id === run.suite_id);
-      return send(res, 200, runView(run, suite?.name ?? null, "completed", opId("test_run", run.id)));
+      return send(res, 200, runView(run, suite?.name ?? null, run.status ?? "completed", opId("test_run", run.id), state.runBatchContract));
     }
     m = /^\/api\/v1\/test-runs\/([^/]+)\/results$/.exec(p);
     if (m) {
@@ -2775,7 +2844,13 @@ function suiteView(s: FakeState["suites"][number]) {
   };
 }
 
-function runView(run: { id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; config?: Record<string, unknown> }, suiteName: string | null, status: string, operationId: string | null) {
+function runView(
+  run: { id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; batch_id?: string | null; config?: Record<string, unknown> },
+  suiteName: string | null,
+  status: string,
+  operationId: string | null,
+  batchContract: boolean,
+) {
   return {
     id: run.id,
     suite_id: run.suite_id,
@@ -2785,7 +2860,7 @@ function runView(run: { id: string; suite_id: string; summary: Record<string, un
     started_at: now(),
     completed_at: status === "completed" ? now() : null,
     config: run.config ?? {},
-    summary: status === "completed" ? run.summary : {},
+    summary: status === "pending" ? {} : run.summary,
     triggered_by: "cavelon",
     notes: null,
     compare_run_id: null,
@@ -2794,6 +2869,7 @@ function runView(run: { id: string; suite_id: string; summary: Record<string, un
     created_at: now(),
     covers_suite: true,
     operation_id: operationId,
+    ...(batchContract ? { batch_id: run.batch_id ?? null, batch_operation_id: run.batch_id ? opId("test_run_batch", run.batch_id) : null } : {}),
   };
 }
 
