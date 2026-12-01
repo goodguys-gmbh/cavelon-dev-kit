@@ -1979,6 +1979,57 @@ describe("apply", () => {
     expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
   });
 
+  const agentEdit = { section: "agents", key: "helper", action: "update", fields: [{ field: "temperature", old: 0.2, new: 0.5 }] };
+
+  it.each([
+    { section: "tool_bindings", action: "create", fields: [] },
+    { section: "skills", action: "update", fields: [{ field: "description" }] },
+    { section: "tools", action: "update", fields: [{ field: "config", redacted: true }] },
+    { section: "guardrails", action: "create", fields: [] },
+    { section: "knowledge_bases", action: "delete", fields: [] },
+    { section: "web_sources", action: "update", fields: [] },
+  ])("requires review for a listed $section $action alongside a displayable agent edit", async (row) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: undefined, changes: [agentEdit, { ...row, key: "example" }] };
+    const result = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    const preview = result.json<{ preview_id: string; field_changes: unknown[] }>();
+    expect(preview.field_changes).toEqual([{ object: "agents:helper", ...agentEdit.fields[0] }]);
+    expect(preview).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+    const saved = await localState.loadPreview(dir, preview.preview_id);
+    expect(saved?.person_reason).toContain(`changes ${row.section.replace(/_/g, " ")} that other solutions may use`);
+    if (row.action === "delete") expect(saved?.person_reason).toContain("deletes rows");
+  });
+
+  it.each([
+    { summary: { creates: { agents: 1 }, deletes: {} } },
+    { summary: { creates: {}, updates: { agents: 1 } } },
+  ])("accounts for carried shared rows outside the bounded list when a count map is absent ($summary)", async ({ summary }) => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: { active_harnesses: [] }, summary, changes: [agentEdit] };
+    const result = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    const preview = result.json<{ preview_id: string }>();
+    expect(preview).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+    expect((await localState.loadPreview(dir, preview.preview_id))?.person_reason).toContain("may change");
+  });
+
+  it("keeps an agent-only edit routine when the count maps account for the carried rows", async () => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: { creates: {}, updates: { agents: 1 }, deletes: {} }, changes: [agentEdit] };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: false });
+  });
+
+  it("keeps a listed binding creation with no field values as a changing preview", async () => {
+    const dir = await pulled();
+    const env = { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") };
+    server.state.previewExtras = { impact: undefined, summary: {}, changes: [{ section: "tool_bindings", key: "search", action: "create", fields: [] }] };
+    const preview = await cli(sb, ["apply", "--json"], { cwd: dir, env });
+    expect(preview.json()).toMatchObject({ preview_id: expect.any(String), show_to_person: true, needs_person: "terminal" });
+  });
+
   it("rechecks a previous release's routine decision using the saved preview", async () => {
     const dir = await pulled();
     const agent = { cwd: dir, env: { CLAUDECODE: "1", CAVELON_CACHE_DIR: path.join(dir, ".cache") } };
