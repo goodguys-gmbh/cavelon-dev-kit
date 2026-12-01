@@ -97,6 +97,7 @@ export interface CredentialAccess {
   needsAPerson: OperationNeedingAPerson[];
   /** Null where conditional guidance is not published; never an unconditional refusal. */
   needsAPersonWhen: OperationNeedingAPerson[] | null;
+  withheldOperations: ReadonlySet<string>;
   principal: MetaPrincipal;
 }
 
@@ -119,6 +120,7 @@ export function accessOf(principal: MetaPrincipal | undefined): CredentialAccess
     scopes: principal.api_key ? [...principal.api_key.scopes] : null,
     needsAPerson: principal.needs_a_person ?? [],
     needsAPersonWhen: principal.needs_a_person_when ?? null,
+    withheldOperations: new Set((principal.withheld_operations ?? []).map(o => `${o.method.toUpperCase()} ${o.path}`)),
     principal,
   };
 }
@@ -163,6 +165,7 @@ export interface OperationAccess {
   allowed: boolean | null;
   /** What it needs that the credential does not hold, in words: each a permission, or "a or b". */
   missing?: string[];
+  withheld?: "withheld from this role";
   /** Where a person runs it, the instance's reason. */
   person?: string;
   /** Advisory condition from the instance; does not change `allowed`. */
@@ -171,7 +174,7 @@ export interface OperationAccess {
 
 /**
  * Whether the credential may send `METHOD /template`: refused where the
- * instance lists it among those a person runs, or where the published
+ * instance withholds it from the role, lists it among those a person runs, or where the published
  * permissions hold none the operation needs; unknown otherwise.
  */
 export function operationAccess(access: CredentialAccess | undefined, operation: string): OperationAccess {
@@ -181,6 +184,7 @@ export function operationAccess(access: CredentialAccess | undefined, operation:
 }
 
 function unconditionalOperationAccess(access: CredentialAccess, operation: string): OperationAccess {
+  if (access.withheldOperations.has(operation)) return { allowed: false, withheld: "withheld from this role" };
   const [method, template] = operation.split(" ");
   const person = access.needsAPerson.find((o) => o.method === method && (o.path === template || pathMatches(o.path, template!)));
   if (person) return { allowed: false, person: person.reason || "a person runs it" };
@@ -241,6 +245,7 @@ export function credentialWords(access: CredentialAccess | undefined): string {
 
 /** Who acts instead, where this credential may not: a sentence for a hint. */
 export function whoInstead(access: CredentialAccess | undefined, refused: OperationAccess): string {
+  if (refused.withheld) return "A person with a role that can use this operation does it.";
   if (refused.person) return `A person does it, in the Admin or with their own token: the instance says ${JSON.stringify(refused.person)}.`;
   const needs = allOf(refused.missing ?? []);
   if (access?.kind === "api_key") {

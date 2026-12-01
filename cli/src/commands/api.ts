@@ -528,7 +528,7 @@ export const apiList: CommandSpec = {
       data: { ...page, credential_published: Boolean(access) },
       text:
         table(
-          page.items.map((i) => ({ ...i, access: i.needs_a_person ? "a person" : i.needs?.length ? `needs ${i.needs.join(" and ")}` : "" })),
+          page.items.map((i) => ({ ...i, access: i.reason ?? (i.needs_a_person ? "a person" : i.needs?.length ? `needs ${i.needs.join(" and ")}` : "") })),
           marked ? ["operation", "method", "path", "access", "summary"] : ["operation", "method", "path", "summary"],
         ) +
         (conditional ? `\nNeeds a person only when (ordinary requests remain usable):${page.items.filter(i => i.needs_a_person_when !== null).map(i => `\n  ${i.method} ${i.path}: ${clip(i.needs_a_person_when!, 240)}`).join("")}` : "") +
@@ -550,8 +550,14 @@ async function listAccess(ctx: Context): Promise<CredentialAccess | undefined> {
 }
 
 /** An operation's entry as the credential may send it: may_send null where the instance does not say. */
-function accessFields(mark: OperationAccess): { may_send: boolean | null; needs_a_person: string | null; needs_a_person_when: string | null; needs: string[] | null } {
-  return { may_send: mark.allowed, needs_a_person: mark.person ?? null, needs_a_person_when: mark.personWhen ?? null, needs: mark.missing ?? null };
+function accessFields(mark: OperationAccess) {
+  return {
+    may_send: mark.allowed,
+    ...(mark.withheld && { reason: mark.withheld }),
+    needs_a_person: mark.person ?? null,
+    needs_a_person_when: mark.personWhen ?? null,
+    needs: mark.missing ?? null,
+  };
 }
 
 export const apiDescribe: CommandSpec = {
@@ -603,6 +609,7 @@ export const apiDescribe: CommandSpec = {
       responses,
     };
     const lines = [`${op.method} ${op.path}  (${op.readOnly ? "read-only" : "changing"})`, op.summary ?? ""];
+    if (data.reason) lines.push(`Not for this credential: ${data.reason}.`);
     if (data.needs_a_person_when !== null) lines.push(`Needs a person only when: ${data.needs_a_person_when}. Ordinary requests remain usable; the instance decides every request.`);
     if (kept) {
       lines.push(

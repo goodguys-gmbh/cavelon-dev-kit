@@ -27,8 +27,11 @@ export async function managementPreflight(ctx: Context, method: string, route: s
       hint: "A person manages database connections and queries in the Admin under Settings › Security & access › Databases. This instance may be older than management with a personal access token.",
     });
   }
-  if (access.allowed === false) throw new CavelonError(ExitCode.unauthorized, {
-    code: "permission_missing", status: 403, message: `This credential lacks ${allOf(access.missing!)} for ${method} ${route}.`,
+  if (access.withheld) throw new CavelonError(ExitCode.unauthorized, {
+    code: "forbidden", message: `${method} ${route} is ${access.withheld}.`, details: { sent: false },
+  });
+  if (access.missing) throw new CavelonError(ExitCode.unauthorized, {
+    code: "permission_missing", status: 403, message: `This credential lacks ${allOf(access.missing)} for ${method} ${route}.`,
     hint: manageHint, details: { permissions: access.missing, sent: false },
   });
   return { doc, op };

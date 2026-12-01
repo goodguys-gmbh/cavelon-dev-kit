@@ -49,6 +49,9 @@ export interface MetaPrincipal {
   needs_a_person?: OperationNeedingAPerson[];
   /** Conditional identity restrictions; the operation remains usable outside the named case. */
   needs_a_person_when?: OperationNeedingAPerson[];
+  withheld_surfaces?: string[];
+  /** Operation names are advisory. The method and OpenAPI path identify the route. */
+  withheld_operations?: Array<{ method: string; path: string; surface: string }>;
 }
 
 /** An operation the instance says this credential cannot run, because a person runs it. */
@@ -70,7 +73,13 @@ export async function readPrincipal(client: ApiClient, options: { sendTenant?: b
   const response = await client.get<MetaPrincipal>("/api/v1/meta/principal", { allow: [400, 403, 404, 405], sendTenant: options.sendTenant });
   if (response.status !== 200 || !response.data?.kind) return undefined;
   const { permissions, needs_a_person: needsAPerson, needs_a_person_when: needsAPersonWhen, tenant, ...rest } = response.data;
-  const principal: MetaPrincipal = rest;
+  const principal: MetaPrincipal = {
+    ...rest,
+    withheld_surfaces: Array.isArray(rest.withheld_surfaces) ? rest.withheld_surfaces.filter(s => typeof s === "string") : [],
+    withheld_operations: Array.isArray(rest.withheld_operations)
+      ? rest.withheld_operations.filter(o => typeof o?.method === "string" && typeof o.path === "string" && typeof o.surface === "string")
+      : [],
+  };
   if (Array.isArray(permissions)) principal.permissions = permissions.filter((p) => typeof p === "string");
   if (Array.isArray(needsAPerson)) principal.needs_a_person = operationsNeedingAPerson(needsAPerson);
   if (Array.isArray(needsAPersonWhen)) principal.needs_a_person_when = conditionalOperations(needsAPersonWhen);

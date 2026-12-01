@@ -10,7 +10,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import { ApiClient, errorFromResponse } from "../src/http.js";
 import type { InStream, Io } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
-import type { MetaPrincipal } from "../src/principal.js";
+import { readPrincipal, type MetaPrincipal } from "../src/principal.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -247,6 +247,56 @@ describe("the MCP server marks the tools the credential may not use", () => {
 });
 
 describe("api list marks what the credential may not send", () => {
+  const create = { method: "POST", path: "/api/v1/harnesses", surface: "catalog" };
+  const read = { method: "GET", path: "/api/v1/harnesses/{harness_id}", surface: "catalog" };
+  const operations = [
+    { ...create, operation: "create_harness_api_v1_harnesses_post" },
+    { ...read, operation: null },
+  ];
+
+  it.each([
+    { instance: "both lists", withheldSurfaces: ["catalog"], withheldOperations: operations },
+    { instance: "only operations", withheldOperations: [{ ...create, operation_id: "create_harness_api_v1_harnesses_post" }, { ...read, operation_id: "get_harness_api_v1_harnesses__harness_id__get" }] },
+    { instance: "only surfaces", withheldSurfaces: ["catalog"] },
+    { instance: "neither list" },
+    { instance: "empty lists", withheldSurfaces: [], withheldOperations: [] },
+  ])("uses only the reported operations on an instance with $instance", async ({ withheldSurfaces, withheldOperations }) => {
+    const sb = sandbox();
+    sandboxes.push(sb);
+    const token = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: BUILDER, withheldSurfaces, withheldOperations });
+    Object.assign(sb.env, { CAVELON_URL: server.url, CAVELON_TOKEN: token });
+    const principal = await readPrincipal(new ApiClient({ url: server.url, token }));
+    expect(principal?.withheld_surfaces).toEqual(withheldSurfaces ?? []);
+    expect(principal?.withheld_operations).toEqual(withheldOperations ?? []);
+
+    const withheld = Boolean(withheldOperations?.length);
+    const reason = "withheld from this role";
+    const list = async (...flags: string[]) => (await cli(sb, ["api", "list", "--search", "/api/v1/harnesses", "--limit", "0", "--json", ...flags]))
+      .json<{ items: Array<{ method: string; path: string; may_send: boolean | null; reason?: string }> }>().items;
+    const items = await list();
+    const usable = await list("--usable");
+    for (const [route, usualAccess] of [[create, true], [read, null]] as const) {
+      const matches = (i: { method: string; path: string }) => i.method === route.method && i.path === route.path;
+      const entry = items.find(matches);
+      expect(entry?.may_send).toBe(withheld ? false : usualAccess);
+      expect(entry?.reason).toBe(withheld ? reason : undefined);
+      expect(usable.some(matches)).toBe(!withheld);
+    }
+    expect(usable).toContainEqual(expect.objectContaining({ method: "GET", path: create.path, may_send: null }));
+    const text = await cli(sb, ["api", "list", "--search", "create_harness"]);
+    expect(text.stdout.includes(reason)).toBe(withheld);
+
+    const mcp = await mcpFor(sb);
+    try {
+      const { tools } = await mcp.client.listTools();
+      const description = tools.find(t => t.name === "harness_new")!.description!;
+      expect(description.startsWith("Not for this credential")).toBe(withheld);
+      expect(description.includes(reason)).toBe(withheld);
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it("marks, and with --usable leaves out, the operations a person runs or whose permission it lacks", async () => {
     const key = await signedIn({ kind: "key", tenantIds: [tenant], tokenName: "uploader", scopes: ["knowledge_base"] });
     type Page = { items: Array<{ method: string; path: string; may_send: boolean | null; needs_a_person: string | null; needs: string[] | null }>; total: number; credential_published: boolean };

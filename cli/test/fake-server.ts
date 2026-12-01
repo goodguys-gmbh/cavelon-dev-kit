@@ -244,6 +244,8 @@ export interface TokenInfo {
   needsAPerson?: Array<{ method: string; path: string; reason: string }>;
   /** Optional conditional guidance; unknown also exercises malformed published entries. */
   needsAPersonWhen?: unknown;
+  withheldSurfaces?: string[];
+  withheldOperations?: Array<{ operation?: string | null; operation_id?: string; method: string; path: string; surface: string }>;
   /**
    * An operator's token without a tenant allowlist: with X-Tenant-Id it enters
    * any tenant, and without one /meta/principal says it reaches every tenant
@@ -1113,6 +1115,8 @@ export async function startFakeServer(): Promise<FakeServer> {
             }
           : {}),
         ...(state.serveConditionalPersonAccess ? { needs_a_person_when: info.needsAPersonWhen === undefined ? [] : info.needsAPersonWhen } : {}),
+        withheld_surfaces: info.withheldSurfaces,
+        withheld_operations: info.withheldOperations,
         ...(info.kind === "pat" && state.serveTenantReach ? reachOf(info, url.searchParams) : {}),
       });
     }

@@ -9,6 +9,9 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- `api list` marks operations the instance withholds from this role and
+  `--usable` leaves them out. MCP tools for those operations say
+  “Not for this credential” even when the role holds the permissions (#379).
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).

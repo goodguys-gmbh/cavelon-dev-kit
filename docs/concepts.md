@@ -926,6 +926,12 @@ The kit displays the reason without interpreting its wording. Unknown
 conditional operations are advisory, and generic API requests leave the
 decision to the instance.
 
+When the acting role withholds a surface, `/meta/principal` lists the
+affected operations in `withheld_operations`. For each listed method and
+path, `api list` reports `may_send: false` with the reason “withheld from
+this role”, and `api list --usable` leaves it out. The corresponding MCP
+tool says “Not for this credential”. A surface name alone marks no routes.
+
 For a matching published restriction, the dedicated `db test-run` refuses
 an API key on a query with `end_user.*` parameters, and `test run
 --as-chat-user` refuses a key choosing that identity for one run. Both exit

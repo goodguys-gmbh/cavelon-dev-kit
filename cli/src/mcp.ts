@@ -170,7 +170,7 @@ export function notForThisCredential(spec: CommandSpec, access: CredentialAccess
   for (const operation of spec.operations ?? []) {
     const refused = operationAccess(access, operation);
     if (refused.allowed !== false) continue;
-    const why = refused.person ? "a person runs it" : `it needs ${allOf(refused.missing!)}, which it does not hold`;
+    const why = refused.withheld ?? (refused.person ? "a person runs it" : `it needs ${allOf(refused.missing!)}, which it does not hold`);
     return `Not for this credential: ${credentialWords(access)} may not send ${operation} (${why}). ${whoInstead(access, refused)} Do not call it to find out; tell the person.`;
   }
   return undefined;
