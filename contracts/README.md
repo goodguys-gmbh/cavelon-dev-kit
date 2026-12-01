@@ -66,8 +66,8 @@ instance build's own OpenAPI generator, without running an instance:
 `.batch_operation_id`, and `TestRunSummary` with the counts it references
 (`TestRunCaseCounts`, `TestRunTagResult`, `TestRunRepetition`,
 `TestRunScoreSpread`). Everything else stays as recorded. The fake server
-plays a run without a batch, whose two fields are null, as the instance sends
-them.
+plays a run outside a batch with both fields null and an older instance
+that omits both fields and the batch route.
 
 On 2026-11-02 the response-rule contracts were selectively refreshed from a
 running instance: `PackageAgent.response_rules`, `PackagePersona.plain_language`

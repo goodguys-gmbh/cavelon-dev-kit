@@ -683,6 +683,25 @@ describe("the fake server answers in the published shapes", () => {
     check("GET", "/api/v1/triggers/runs/{run_id}/traces/{trace_id}", 200, detail.data);
   });
 
+  it("serves the pre-batch run response and OpenAPI together", async () => {
+    server.state.runBatchContract = false;
+    try {
+      const suite = { id: randomUUID(), tenant_id: tenant, name: "Legacy suite", harness_id: null, archived_at: null };
+      server.state.suites.push(suite);
+      const old = (await call("GET", "/openapi.json")).data as OpenApiDoc;
+      expect(old.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"]).toBeUndefined();
+      const run = await call("POST", `/api/v1/test-suites/${suite.id}/runs`, {});
+      const schema = operationAt(old, "POST", "/api/v1/test-suites/{suite_id}/runs")!.responses["201"]!.content!["application/json"]!.schema!;
+      expect(schemaErrors(old, schema, run.data)).toEqual([]);
+      for (const key of ["batch_id", "batch_operation_id"]) {
+        expect(run.data).not.toHaveProperty(key);
+        expect(deref(old, schema)).not.toHaveProperty(`properties.${key}`);
+      }
+    } finally {
+      server.state.runBatchContract = true;
+    }
+  });
+
   it("database connections, queries, runs, connection tests and test runs", async () => {
     const { connection, query } = seedQueryTool(server.state.db, tenant);
     server.state.features.database_connector_enabled = true;

@@ -1006,9 +1006,10 @@ export async function startFakeServer(): Promise<FakeServer> {
       const edited = JSON.parse(served) as Record<string, any>;
       if (!state.runBatchContract) {
         delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
-        const fields = edited.components.schemas.TestRunResponse.properties;
-        delete fields.batch_id;
-        delete fields.batch_operation_id;
+        const run = edited.components.schemas.TestRunResponse;
+        delete run.properties.batch_id;
+        delete run.properties.batch_operation_id;
+        run.required = run.required.filter((key: string) => key !== "batch_operation_id");
       }
       state.openapiEdit?.(edited);
       return res.end(JSON.stringify(edited));
