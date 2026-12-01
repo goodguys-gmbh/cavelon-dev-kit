@@ -8,12 +8,20 @@ import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 let server: FakeServer;
 let sb: Sandbox;
 let tenant: string;
+let supportHarnessId: string;
 
 beforeAll(async () => {
   server = await startFakeServer();
   tenant = server.addTenant("acme", "Acme");
   sb = sandbox();
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
+  const created = await cli(sb, ["harness", "new", "support", "--json"]);
+  supportHarnessId = created.json<{ id: string }>().id;
+  server.state.suites.push(
+    { id: "5a17e000-0000-4000-8000-000000000001", tenant_id: tenant, name: "smoke", harness_id: supportHarnessId, archived_at: null },
+    { id: "5a17e000-0000-4000-8000-000000000002", tenant_id: tenant, name: "regression", harness_id: supportHarnessId, archived_at: null },
+    { id: "5a17e000-0000-4000-8000-000000000003", tenant_id: tenant, name: "old", harness_id: supportHarnessId, archived_at: "2026-01-01T00:00:00Z" },
+  );
 });
 afterAll(async () => {
   sb.cleanup();
@@ -213,20 +221,13 @@ describe("kb upload", () => {
 
 describe("test run", () => {
   it("starts every suite of a harness and returns operation ids", async () => {
-    const created = await cli(sb, ["harness", "new", "support", "--json"]);
-    const harnessId = created.json<{ id: string }>().id;
-    server.state.suites.push(
-      { id: "5a17e000-0000-4000-8000-000000000001", tenant_id: tenant, name: "smoke", harness_id: harnessId, archived_at: null },
-      { id: "5a17e000-0000-4000-8000-000000000002", tenant_id: tenant, name: "regression", harness_id: harnessId, archived_at: null },
-      { id: "5a17e000-0000-4000-8000-000000000003", tenant_id: tenant, name: "old", harness_id: harnessId, archived_at: "2026-01-01T00:00:00Z" },
-    );
     const result = await cli(sb, ["test", "run", "--harness", "support", "--json"]);
     expect(result.code, result.stderr).toBe(0);
     const data = result.json<{ runs: Array<{ suite: string; operation_id: string }>; operation_ids: string[] }>();
     expect(data.runs.map((r) => r.suite)).toEqual(["smoke", "regression"]);
     expect(data.operation_ids).toHaveLength(2);
     const start = server.state.requests.filter((r) => r.method === "POST" && r.path.endsWith("/runs")).pop()!;
-    expect(start.body).toEqual({ harness_id: harnessId });
+    expect(start.body).toEqual({ harness_id: supportHarnessId });
   });
 
   describe("suites that never vote in readiness (a campaign's question checks)", () => {
