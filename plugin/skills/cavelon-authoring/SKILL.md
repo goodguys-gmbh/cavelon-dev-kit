@@ -367,7 +367,11 @@ personal access token holding `playground.use` reaches the draft; without
      accepts the name of a KB its own assignment allows.
 
   Have a person enable **Knowledge Base Ingestion** in **Settings → Documents**
-  for the tenant. Once the solution and trigger are active, deliver one file
+  for the tenant. If `apply` reports `publication.target: draft` for an already
+  active solution, review the revised graph with `cavelon publish --harness <solution>`
+  and follow the preview's confirmation instructions to publish it. Until then,
+  live webhook and email deliveries use the previously published graph.
+  Once the solution and trigger are active, deliver one file
   the tenant accepts, as a multipart file field or an email attachment.
   Check that it appears in Inbox. Use the target's package schema and apply
   preview to check the configuration. See `cavelon docs get reference/trigger-payloads`
