@@ -350,7 +350,7 @@ describe("cavelon mcp", () => {
     server.state.suites.push(suite);
     const previousSteps = server.state.defaultSteps;
     server.state.defaultSteps = ["running", "succeeded"];
-    server.state.batchPasses = [{ passed: 7 }, summary];
+    server.state.batchPasses = [{ summary: { passed: 7 } }, { summary }];
     server.state.runResults = Array.from({ length: 7 }, (_, i) => ({ name: `Case ${i + 1}`, status, error_message: "Review this answer" }));
     const command = ["test", "run", "--suite", suite.id, "--wait"];
     try {

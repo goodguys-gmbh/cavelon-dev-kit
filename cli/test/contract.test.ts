@@ -654,7 +654,7 @@ describe("the fake server answers in the published shapes", () => {
     check("GET", "/api/v1/test-runs/{run_id}", 200, (await call("GET", `/api/v1/test-runs/${runId}`)).data);
     check("GET", "/api/v1/test-runs/{run_id}/results", 200, (await call("GET", `/api/v1/test-runs/${runId}/results`)).data);
     expect(run.data).toMatchObject({ batch_id: null, batch_operation_id: null });
-    server.state.batchPasses = [{ passed: 1 }, { failed: 1 }];
+    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { failed: 1 } }];
     try {
       const suitePath = "/api/v1/test-suites/5a17e000-0000-4000-8000-0000000000aa";
       const first = await call("POST", `${suitePath}/runs`, { profile: "repeat" });

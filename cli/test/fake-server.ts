@@ -375,10 +375,11 @@ export interface FakeState {
     harness_id?: string | null;
     config?: Record<string, unknown>;
     batch_id?: string | null;
+    status?: string;
   }>;
   runBatchContract: boolean;
-  /** A new run starts a batch with one pass per summary, as a profile that repeats as separate runs; null starts one run. */
-  batchPasses: Array<Record<string, unknown>> | null;
+  /** A new run starts a batch with these passes, as a profile that repeats as separate runs; null starts one run. */
+  batchPasses: Array<{ summary: Record<string, unknown>; status?: string }> | null;
   batches: Array<{ id: string; tenant_id: string; suite_id: string; profile: string | null; runs: string[] }>;
   operations: Map<string, FakeOperation>;
   /** By "trigger:<run id>" or "conversation:<conversation id>". */
@@ -1558,7 +1559,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       const harnessId = typeof asked === "string" ? asked : suite.harness_id;
       const passes = state.runBatchContract ? state.batchPasses : null;
       const batchId = passes ? randomUUID() : null;
-      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes ? passes[0] : state.runSummary) }, harness_id: harnessId, batch_id: batchId, config };
+      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config };
       state.runs.push(run);
       const op = addOperation("test_run", tid, [...state.defaultSteps], {
         id: opId("test_run", id),
@@ -1566,7 +1567,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       });
       if (passes && batchId) {
         // Like the instance: the later passes start one after another; here they are there when the batch ends.
-        const later = passes.slice(1).map((summary) => ({ id: randomUUID(), tenant_id: tid, suite_id: suite.id, summary: { ...summary }, harness_id: harnessId, batch_id: batchId, config }));
+        const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status }));
         state.runs.push(...later);
         state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null, runs: [id, ...later.map((pass) => pass.id)] });
         addOperation("test_run_batch", tid, [...state.defaultSteps], {
@@ -1593,7 +1594,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         completed_at: now(),
         runs: batch.runs.map((id) => {
           const run = state.runs.find((r) => r.id === id)!;
-          return { id, status: "completed", created_at: now(), started_at: now(), completed_at: now(), progress_current: 2, progress_total: 2, summary: run.summary };
+          return { id, status: run.status ?? "completed", created_at: now(), started_at: now(), completed_at: now(), progress_current: 2, progress_total: 2, summary: run.summary };
         }),
         summary: {},
       });
@@ -1603,7 +1604,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       const run = state.runs.find((r) => r.tenant_id === tid && r.id === m![1]);
       if (!run) return send(res, 404, { detail: "Run not found" });
       const suite = state.suites.find((s) => s.id === run.suite_id);
-      return send(res, 200, runView(run, suite?.name ?? null, "completed", opId("test_run", run.id), state.runBatchContract));
+      return send(res, 200, runView(run, suite?.name ?? null, run.status ?? "completed", opId("test_run", run.id), state.runBatchContract));
     }
     m = /^\/api\/v1\/test-runs\/([^/]+)\/results$/.exec(p);
     if (m) {
@@ -2840,7 +2841,7 @@ function runView(
     started_at: now(),
     completed_at: status === "completed" ? now() : null,
     config: run.config ?? {},
-    summary: status === "completed" ? run.summary : {},
+    summary: status === "pending" ? {} : run.summary,
     triggered_by: "cavelon",
     notes: null,
     compare_run_id: null,

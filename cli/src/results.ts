@@ -321,6 +321,8 @@ export interface FailedCase {
 
 export interface ResultFailure {
   type: "test_run";
+  status?: "failed";
+  error?: string;
   id: string;
   suite: string;
   failed_cases: number;
@@ -371,7 +373,9 @@ export interface OperationTestResult {
 
 async function runFailure(ctx: Context, run: TestRunState): Promise<ResultFailure | undefined> {
   const verdict = runVerdict(run.summary);
-  if (verdict.exit_code === 0) return undefined;
+  const workerFailed = run.status === "failed";
+  const exitCode = workerFailed ? 1 : verdict.exit_code;
+  if (exitCode === 0) return undefined;
   const { failed, errors } = caseCounts(run.summary);
   let cases: FailedCase[] = [];
   try {
@@ -389,7 +393,9 @@ async function runFailure(ctx: Context, run: TestRunState): Promise<ResultFailur
     failed_cases: failed,
     errored_cases: errors,
     ...verdict,
-    exit_code: verdict.exit_code,
+    exit_code: exitCode,
+    ...(workerFailed ? { status: "failed" } : {}),
+    ...(workerFailed && typeof run.summary?.error === "string" ? { error: clip(run.summary.error, REASON_CHARS) } : {}),
     cases,
     trace: cavelonCommand("trace", run.id),
   };
@@ -430,15 +436,17 @@ export function caseLabel(c: Pick<FailedCase, "case" | "step">): string {
   return c.step === null ? c.case : `${c.case} (step ${c.step})`;
 }
 
+function failureHeading(failure: ResultFailure): string {
+  const head = `  test run ${failure.id} (${failure.suite})`;
+  if (failure.status === "failed") return `${head} worker failed${failure.error ? ": " + failure.error : ""}`;
+  const counts = countsText(failure.counts);
+  if (!counts) return `${head} finished, but it measured nothing comparable and has no pass rate`;
+  return `${head} finished, but ${failure.exit_code === 5 ? "answers wait for a person" : "cases did not pass"}: ${counts}`;
+}
+
 /** The failure as lines under the operation. */
 export function failureLines(failure: ResultFailure): string {
-  const head = `  test run ${failure.id} (${failure.suite}) finished, but`;
-  const counts = countsText(failure.counts);
-  const lines = [
-    counts
-      ? `${head} ${failure.exit_code === 5 ? "answers wait for a person" : "cases did not pass"}: ${counts}`
-      : `${head} it measured nothing comparable and has no pass rate`,
-  ];
+  const lines = [failureHeading(failure)];
   if (failure.comparable === false && failure.non_comparable_reasons.length) lines.push(`  Not comparable: ${failure.non_comparable_reasons.join(", ")}`);
   for (const c of failure.cases) {
     lines.push(`    ${caseLabel(c)}  ${c.status}${c.reason ? ": " + c.reason : ""}`);

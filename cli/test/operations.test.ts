@@ -592,7 +592,7 @@ describe("test run", () => {
 
     it("waits for every pass of a batch and fails when a case failed in one of them", async () => {
       // A profile that repeats its cases as separate runs: the first pass passed, the second did not.
-      server.state.batchPasses = [{ passed: 2, failed: 0, pass_rate: 1 }, { passed: 1, failed: 1, pass_rate: 0.5 }];
+      server.state.batchPasses = [{ summary: { passed: 2, failed: 0, pass_rate: 1 } }, { summary: { passed: 1, failed: 1, pass_rate: 0.5 } }];
       try {
         const started = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
         expect(started.code, started.stdout).toBe(0);
@@ -603,6 +603,24 @@ describe("test run", () => {
         expect(waited.code, waited.stdout).toBe(1);
         expect(waited.stdout).toMatch(/smoke \(pass 1 of 2\): completed {2}passed 2 {2}failed 0/);
         expect(waited.stdout).toMatch(/smoke \(pass 2 of 2\): completed {2}passed 1 {2}failed 1/);
+      } finally {
+        server.state.batchPasses = null;
+      }
+    });
+
+    it("fails a completed batch when a pass worker failed without case counters", async () => {
+      server.state.batchPasses = [{ summary: { passed: 1 } }, { status: "failed", summary: { error: "Worker stopped during setup" } }];
+      try {
+        const direct = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+        expect(direct.code, direct.stdout).toBe(1);
+        const data = direct.json<WaitOutput>();
+        expect(data).toMatchObject({
+          failed_cases: 0,
+          failed_results: [{ id: server.state.batches.at(-1)!.runs[1], status: "failed", error: "Worker stopped during setup", counts: {}, exit_code: 1 }],
+        });
+        const resumed = await cli(sb, ["wait", data.operations[0]!.id]);
+        expect(resumed.code).toBe(1);
+        expect(resumed.stdout).toContain("worker failed: Worker stopped during setup");
       } finally {
         server.state.batchPasses = null;
       }
