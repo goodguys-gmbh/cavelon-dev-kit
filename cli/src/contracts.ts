@@ -108,6 +108,8 @@ export class Contracts {
   private versionValue?: string;
   /** True when the instance needs a tenant before it answers (a token in Platform mode). */
   needsTenant = false;
+  /** Whether the capabilities endpoint explicitly answered 404. */
+  capabilitiesNotFound = false;
   /** When the capabilities this command uses were read from the instance, if they came from the cache; undefined when read now. */
   cachedAt?: string;
 
@@ -167,6 +169,7 @@ export class Contracts {
       }
     }
     const response = await this.client.get<Capabilities>("/api/v1/meta/capabilities", { allow: [400, 404] });
+    this.capabilitiesNotFound = response.status === 404;
     this.live = true;
     this.cachedAt = undefined;
     if (response.status === 400) {

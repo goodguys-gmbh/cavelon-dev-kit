@@ -287,3 +287,60 @@ it("honors a legacy ceiling that recovers after reading an unversioned schema", 
   expect(result.code).toBe(ExitCode.validation);
   expect(server.state.requests.some(r => r.path === preview)).toBe(false);
 });
+
+it("caches a legacy schema for offline validation when capabilities returns 404", async () => {
+  target();
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/capabilities$/, status: 404 });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect((await cli(sb, ["validate"])).code).toBe(0);
+  server.state.requests.length = 0;
+  const offline = await cli(sb, ["validate", "--offline", "--json"]);
+  expect.soft(offline.code, offline.stdout).toBe(0);
+  expect(server.state.requests).toHaveLength(0);
+  writeFileSync(manifestFile(), stringify({ ...manifest(), format_level: 4 }));
+  const marked = await cli(sb, ["validate", "--json"]);
+  expect(marked.code, marked.stdout).toBe(ExitCode.validation);
+  expect(marked.stdout).toContain("reads up to level 0");
+});
+
+it("keeps the tenant's cached branch limit for strict validation during a capabilities outage", async () => {
+  target();
+  server.state.capsPatch.instance = { version: "v1.0.0" };
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  writeFileSync(path.join(sb.home, "package", "registry_entities.yaml"), stringify({
+    orchestration_nodes: [{ slug: "review", node_type: "for_each_item", harness_slug: "support", config: { source: "$.sections", mode: "map", max_concurrency: 12 } }],
+  }));
+  expect((await cli(sb, ["validate", "--strict"])).code).toBe(ExitCode.validation);
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/capabilities$/, status: 503 });
+  const result = await cli(sb, ["validate", "--strict", "--json"]);
+  expect(result.code, result.stdout).toBe(ExitCode.validation);
+  expect(result.stdout).toContain("branch_width_capped");
+  expect(result.stderr).toMatch(/capabilities cached at \d{4}-/);
+});
+
+it.each([
+  { action: "preview", version: "v1.0.0" },
+  { action: "confirm", version: "v1.0.0" },
+  { action: "confirm", version: "v2.0.0" },
+])("protects a level-4 KB merge key at $action after a rollback to $version within the default TTL", async ({ action, version }) => {
+  target(4);
+  server.state.capsPatch.instance = { version: "v2.0.0" };
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 4 });
+    Object.assign((pkg.knowledge_bases as object[])[0]!, { metadata_schema: {
+      document_types: { invoice: { columns: [{ name: "items", type: "json", role: "hidden", items: { type: "object", properties: { sku: { type: "string" } } }, merge_key: ["sku"] }] } },
+    } });
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const original = await cli(sb, ["apply", "--json"]);
+  const { preview_id } = original.json<{ preview_id: string }>();
+  expect(preview_id, original.stdout).toBeTruthy();
+  target();
+  server.state.capsPatch.instance = { version };
+  server.state.requests.length = 0;
+  const result = await cli(sb, ["apply", ...(action === "confirm" ? ["--confirm", preview_id] : []), "--json"]);
+  expect.soft(result.code, result.stdout).toBe(ExitCode.validation);
+  expect.soft(result.stdout).toContain("reads up to level 0");
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});

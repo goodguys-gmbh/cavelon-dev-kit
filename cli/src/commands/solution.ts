@@ -163,23 +163,27 @@ async function cachedFirst<T>(
  * offline. A development build keeps its version while its schema changes, so
  * its copy is read again once past the time-to-live.
  */
-export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean) {
+export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean, verifyRelease = false) {
   const contracts = await ctx.contracts();
   // Online, the capabilities TTL determines which release owns the cached schema.
   const caps = offline
     ? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value
-    : await contracts.capabilities().catch(() => undefined);
+    : await (verifyRelease ? contracts.liveCapabilities() : contracts.capabilities()).catch(() => undefined);
   const wanted = version ?? caps?.contracts?.package_versions?.current;
   const cached = wanted ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted)) : undefined;
   // A capabilities outage leaves the release unknown. Read the schema directly before falling back to an old copy.
-  const uncached = !offline && !caps;
+  const legacy = caps === null && contracts.capabilitiesNotFound;
+  const uncached = !offline && !caps && !legacy;
   if (uncached && cached) cached.stale = true;
   const { value: schema, source } = await cachedFirst(ctx, "package schema", cached, offline, () => contracts.packageSchema(wanted, { uncached }));
   const copy = source === "instance" && schema && !uncached ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted ?? "current")) : source === "cache" ? cached : undefined;
   const schemaLevel = offline || source === "instance" || !copy?.stale ? schema?.["x-format-level"] : undefined;
+  const declared = caps?.contracts?.package_versions?.format_level;
+  const nativeLevel = caps || legacy ? declared ?? 0 : undefined;
   return {
     schema, caps,
-    formatLevel: caps?.contracts?.package_versions?.format_level ?? schemaLevel ?? (caps ? 0 : undefined),
+    // At a send boundary the live answer also wins when the release name was reused across a rollback.
+    formatLevel: (verifyRelease ? nativeLevel : declared) ?? schemaLevel ?? nativeLevel,
     used: {
       package_version: schema?.["x-package-version"] ?? wanted ?? null,
       source: schema ? source : "none",
@@ -540,10 +544,12 @@ export async function validatePackage(
 ) {
   const disk = await readPackage(project.root, project.layout);
   const version = packageVersionOf(disk.package) ?? project.packageVersion;
-  let metadata = await schemaFor(ctx, version, offline);
+  // Pre-level importers can store unknown fields. Verify the release before sending a marked package.
+  const markedImport = forImport && packageLevelOf(disk.package) > 0;
+  let metadata = await schemaFor(ctx, version, offline, markedImport);
   const catalog = await catalogFor(ctx, offline);
   // Before sending a marked package, give a transient capabilities failure a chance to recover.
-  if (forImport && !metadata.caps && packageLevelOf(disk.package) > 0) metadata = await schemaFor(ctx, version, offline);
+  if (markedImport && metadata.caps === undefined) metadata = await schemaFor(ctx, version, offline, true);
   const { schema, used, caps, formatLevel } = metadata;
   if (!schema) {
     throw new CavelonError(ExitCode.failure, {
@@ -563,14 +569,18 @@ export async function validatePackage(
       ctx.warn("The write-query connection check was skipped: the instance's connections could not be read, so allows_writes is unknown.");
     }
   }
-  const versions = caps?.contracts?.package_versions;
+  // Local advisory checks can still use the tenant's last published limits and accepted versions during an outage.
+  const cachedCaps = !offline && caps === undefined ? await (await ctx.contracts()).cachedOnly<Capabilities>("capabilities.json") : undefined;
+  if (cachedCaps) ctx.warn(`Using this tenant's capabilities cached at ${cachedCaps.fetched_at ?? "an unknown time"} for limits and accepted package versions.`);
+  const advisoryCaps = caps ?? cachedCaps?.value;
+  const versions = advisoryCaps?.contracts?.package_versions;
   const findings = checkPackage(disk, {
     schema,
     catalog,
     accepted: versions?.accepted,
     formatLevel: formatLevel ?? null,
     forImport,
-    limits: caps ? parseLimits(caps) : undefined,
+    limits: advisoryCaps ? parseLimits(advisoryCaps) : undefined,
     inventory,
     solution: project.harness,
     queryBaseline: await readQueryBaseline(project.root),
@@ -1201,7 +1211,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   }
   // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
   if (packageLevelOf(stored.request.package) > 0) {
-    const { formatLevel } = await schemaFor(ctx, packageVersionOf(stored.request.package), false);
+    const { formatLevel } = await schemaFor(ctx, packageVersionOf(stored.request.package), false, true);
     const message = formatLevelProblem(stored.request.package, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
   }
