@@ -5,7 +5,7 @@ import { parseDocument } from "yaml";
 import { CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE, capacityCodeIn, capacityHint, MODEL_ENDPOINT_BUSY } from "../capacity.js";
 import { boolOption, intOption, positional, stringOption, type CommandSpec, type Context } from "../command.js";
 import type { WarningEntry } from "../context.js";
-import { Contracts, type CachedContract, type ErrorCatalog, type PackageSchema } from "../contracts.js";
+import { Contracts, type CachedContract, type Capabilities, type ErrorCatalog, type PackageSchema } from "../contracts.js";
 import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../errors.js";
 import { drivenByAgent } from "../agent-env.js";
 import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_HELP, personApproves, personRoute, shellTokenRequired } from "../confirm-token.js";
@@ -128,8 +128,6 @@ export interface SchemaUsed {
   stale: boolean;
 }
 
-type CapsShape = { contracts?: { package_versions?: { current?: string; accepted?: string[] } } };
-
 /**
  * A contract file as `validate` reads it: the cached copy while it is trusted
  * (a release's, or a development build's within its time-to-live), else the
@@ -167,13 +165,17 @@ async function cachedFirst<T>(
  */
 export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean): Promise<{ schema: PackageSchema | null; used: SchemaUsed }> {
   const contracts = await ctx.contracts();
-  let wanted = version ?? (await contracts.cachedOnly<CapsShape>("capabilities.json"))?.value?.contracts?.package_versions?.current;
+  let wanted = version ?? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value?.contracts?.package_versions?.current;
   const cached = wanted ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted)) : undefined;
+  let cacheable = true;
   const { value: schema, source } = await cachedFirst(ctx, "package schema", cached, offline, async () => {
-    wanted ??= (await contracts.capabilities())?.contracts?.package_versions?.current;
-    return contracts.packageSchema(wanted);
+    const caps = await contracts.capabilities().catch(() => undefined);
+    // A schema can answer for itself during a capabilities outage, but its instance version is unknown.
+    cacheable = caps !== undefined;
+    wanted ??= caps?.contracts?.package_versions?.current;
+    return contracts.packageSchema(wanted, { uncached: !cacheable });
   });
-  const copy = source === "instance" && schema ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted ?? "current")) : source === "cache" ? cached : undefined;
+  const copy = source === "instance" && schema && cacheable ? await contracts.cachedOnly<PackageSchema>(Contracts.packageSchemaFile(wanted ?? "current")) : source === "cache" ? cached : undefined;
   return {
     schema,
     used: {
@@ -195,25 +197,13 @@ export async function catalogFor(ctx: Context, offline: boolean): Promise<ErrorC
   return (await cachedFirst(ctx, "error catalog", cached, offline, () => contracts.errorCatalog()).catch(() => ({ value: null }))).value;
 }
 
-/** The capabilities the instance last published: the cached ones first, else read now (never offline). */
-async function capabilitiesFor(ctx: Context, offline: boolean): Promise<Record<string, unknown> | null> {
+/** Null means the target publishes no capabilities. Undefined means the read was unavailable. */
+async function capabilitiesFor(ctx: Context, offline: boolean): Promise<Capabilities | null | undefined> {
   const contracts = await ctx.contracts();
-  const cached = await contracts.cachedOnly<Record<string, unknown>>("capabilities.json");
-  const read = () => contracts.capabilities() as Promise<Record<string, unknown> | null>;
-  return (await cachedFirst(ctx, "capabilities", cached, offline, read).catch(() => ({ value: null }))).value;
-}
-
-/**
- * The limits the instance last published, for validate's branch concurrency
- * warnings. Undefined when nothing is known; then nothing is checked.
- */
-async function limitsFor(ctx: Context, offline: boolean): Promise<PublishedLimits | undefined> {
-  const caps = await capabilitiesFor(ctx, offline);
-  return caps ? parseLimits(caps) : undefined;
-}
-
-async function acceptedVersions(ctx: Context, offline: boolean): Promise<string[] | undefined> {
-  return ((await capabilitiesFor(ctx, offline)) as CapsShape | null)?.contracts?.package_versions?.accepted;
+  const cached = await contracts.cachedOnly<Capabilities>("capabilities.json");
+  const result = await cachedFirst(ctx, "capabilities", cached, offline, () => contracts.capabilities()).catch(() => undefined);
+  if (!result || result.source === "none" || (result.value === null && contracts.needsTenant)) return undefined;
+  return result.value;
 }
 
 /** Warnings about what the import preview blocks on: a name it cannot resolve on the instance. */
@@ -346,6 +336,10 @@ export const pull: CommandSpec = {
   options: {
     harness: { type: "string", value: "<harness>", description: "The solution to export, by name, slug or id; its slug is recorded in cavelon.yaml when it names none." },
     force: { type: "boolean", description: "Overwrite package files that have uncommitted changes since the last pull or apply." },
+    "format-level": {
+      type: "string", value: "<n>",
+      description: "Ask the exporter to write for a target that reads up to this package format level (0 or higher). Omit for a full-fidelity export. Pull reports what the exporter left out.",
+    },
     "include-tenant-wide": {
       type: "boolean",
       formerly: "tenant-wide",
@@ -355,6 +349,8 @@ export const pull: CommandSpec = {
   },
   examples: ["cavelon pull --harness support", "cavelon pull --include-tenant-wide", "cavelon pull && git status --short -- package tests"],
   async run(ctx, input) {
+    if (stringOption(input, "format-level")?.trim() === "") throw usageError("--format-level needs a whole number from 0.");
+    const formatLevel = intOption(input, "format-level", { min: 0 });
     const session = await ctx.session();
     const project = requireSolution(session, stringOption(input, "harness"));
     const url = requireInstance(session);
@@ -376,14 +372,26 @@ export const pull: CommandSpec = {
     if (tenantWide && !harness) ctx.warn("--include-tenant-wide applies to a solution's pull; the tenant's full configuration carries the tenant-wide sections anyway.");
     // A recent instance's export carries a solution's tenant-wide sections only when asked.
     const askTenantWide = Boolean(harness) && tenantWide && (await takesTenantWide(ctx, "export"));
+    if (formatLevel !== undefined) {
+      const { doc, op } = await workflowOperation(ctx, "GET", EXPORT_ROUTE, "exporting packages");
+      if (!doc || !op.parameters.some((p) => p.in === "query" && p.name === "format_level")) {
+        throw new CavelonError(ExitCode.failure, {
+          code: "operation_unavailable",
+          message: doc ? "This instance's export does not take format_level." : "Could not verify format_level support from the instance's OpenAPI.",
+          hint: `Run \`${cavelonCommand("pull")}\` for the source instance's native export, or use an exporter that publishes format_level.`,
+        });
+      }
+    }
     const kindsQuery = await exportKindsQuery(ctx, project.managed);
     const exported = await callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "exporting packages", {
-      query: { scope, harness_id: harness?.id, ...(askTenantWide ? { [INCLUDE_TENANT_WIDE]: true } : {}), ...kindsQuery },
+      query: { scope, harness_id: harness?.id, format_level: formatLevel, ...(askTenantWide ? { [INCLUDE_TENANT_WIDE]: true } : {}), ...kindsQuery },
       timeoutMs: 120_000,
     });
     if (!exported || typeof exported !== "object" || Array.isArray(exported)) {
       throw new CavelonError(ExitCode.server, { code: "export_invalid", message: "The instance's export is not a package." });
     }
+    const omissions = (exported.manifest as { left_out?: unknown } | null)?.left_out;
+    const leftOut = Array.isArray(omissions) ? omissions.filter((item): item is string => typeof item === "string") : [];
     const version = packageVersionOf(exported);
     const { schema } = await schemaFor(ctx, version, false);
     if (!schema) ctx.warn("The instance does not publish its package schema; every top-level key became a file of its own.");
@@ -437,6 +445,7 @@ export const pull: CommandSpec = {
       `Pulled ${harness ? `solution ${harness.name} (${harness.slug})` : "the tenant's full configuration"} into ${project.layout.package}/` +
         (Object.keys(project.layout.items).length ? ` and ${Object.values(project.layout.items).join("/, ")}/` : "") +
         ` (format ${version ?? "unknown"}).`,
+      ...leftOut.map((sentence) => `Left out: ${sentence}`),
       ...report.written.map((f) => `written    ${f}`),
       ...report.removed.map((f) => `removed    ${f}`),
       `${report.unchanged.length} file${report.unchanged.length === 1 ? "" : "s"} unchanged.`,
@@ -461,7 +470,7 @@ export const pull: CommandSpec = {
           ? "See what changed: the files listed above (this folder is not in a git repository)."
           : `See what changed: git status --short -- ${layoutDirs.join(" ")} (new files), then git diff -- ${layoutDirs.join(" ")}`,
     ];
-    return { data: { ...record, inventory, ...(pulledShared ? { tenant_wide_pulled: pulledShared } : {}) }, text: lines.join("\n") };
+    return { data: { ...record, inventory, left_out: leftOut, ...(pulledShared ? { tenant_wide_pulled: pulledShared } : {}) }, text: lines.join("\n") };
   },
 };
 
@@ -534,11 +543,14 @@ export async function validatePackage(
       ctx.warn("The write-query connection check was skipped: the instance's connections could not be read, so allows_writes is unknown.");
     }
   }
+  const caps = await capabilitiesFor(ctx, offline);
+  const versions = caps?.contracts?.package_versions;
   const findings = checkPackage(disk, {
     schema,
     catalog: await catalogFor(ctx, offline),
-    accepted: await acceptedVersions(ctx, offline),
-    limits: await limitsFor(ctx, offline),
+    accepted: versions?.accepted,
+    formatLevel: versions?.format_level ?? schema["x-format-level"] ?? (caps === undefined ? undefined : 0),
+    limits: caps ? parseLimits(caps) : undefined,
     inventory,
     solution: project.harness,
     queryBaseline: await readQueryBaseline(project.root),

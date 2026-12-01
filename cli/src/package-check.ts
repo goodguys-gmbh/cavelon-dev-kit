@@ -463,6 +463,8 @@ export interface CheckOptions {
   catalog?: ErrorCatalog | null;
   /** The package versions the instance accepts, from its capabilities. */
   accepted?: string[];
+  /** Highest package format level the target reads, when its contracts are available. */
+  formatLevel?: number;
   /** The instance's published limits, for the branch concurrency warnings; none checks nothing. */
   limits?: PublishedLimits;
   /** What the tenant held at the last pull, for references to it and agents' models; none checks only the package. */
@@ -479,6 +481,21 @@ export interface CheckOptions {
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {
   const findings: Finding[] = [...disk.findings];
+  const level = (disk.package.manifest as { format_level?: unknown } | null)?.format_level ?? 0;
+  if (typeof level === "number" && Number.isInteger(level) && level > 0) {
+    const ceiling = options.formatLevel ?? options.schema["x-format-level"];
+    if (ceiling === undefined || level > ceiling) {
+      findings.unshift({
+        code: SCHEMA_CODE,
+        severity: ceiling === undefined ? "warning" : "error",
+        ...locate(disk, "/manifest/format_level"),
+        message: ceiling === undefined
+          ? `This package needs package format level ${level}. The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`
+          : `This package needs package format level ${level}. This instance reads up to level ${ceiling}. Update the target or run \`${folderCommand("pull", "--format-level", String(ceiling))}\` on the source instance.`,
+      });
+      if (ceiling !== undefined) return findings;
+    }
+  }
   const known = new Set(schemaSections(options.schema));
   for (const section of Object.keys(disk.package)) {
     if (known.has(section)) continue;

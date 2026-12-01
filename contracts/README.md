@@ -12,6 +12,14 @@ The run list and detail GETs populate the count, including steps whose error
 edge the run followed (ChatFlow #7450 and #7495). Other routes returning the
 same model leave the default zero.
 
+On 2026-12-01 the export's `format_level` query parameter and the
+`PackageVersions` OpenAPI component were selected from ChatFlow's checked-in
+`docs/openapi.json`, with prose removed. The capabilities and v3 package
+schema publishers (`instance_meta.py` and `package_schema.py`) both report
+level 4 at this revision. The two optional `PackageManifest` fields were
+generated from its Pydantic definitions in `agent_graph_package.py`.
+[ChatFlow source at 0ff85b9](https://github.com/goodguys-gmbh/ChatFlow/tree/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/app/services)
+
 On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,
 `MetaPrincipal.withheld_operations` and their `WithheldOperation` schema
 from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit

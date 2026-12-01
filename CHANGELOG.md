@@ -13,6 +13,10 @@ CLI, the skills and the plugin.
   the run's detail, it shows the number of steps with errors if the instance
   supplies it. A run that continued along an error edge keeps its
   `completed` status (#371).
+- `pull --format-level <n>` and the MCP pull tool can request an export for
+  an older target and report the exporter's omissions. Repeated pulls update
+  the manifest when its content changes. Validate and apply explain how to
+  recover when the package declares a higher level than the target reads (#371).
 
 ### Added
 

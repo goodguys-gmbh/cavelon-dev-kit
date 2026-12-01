@@ -454,7 +454,7 @@ export interface FakeState {
    */
   interruptions: Array<{ method: string; path: RegExp; mode: "cut" | "stall"; skip?: number }>;
   /** Routes that answer this status instead, as a failing route of an otherwise working instance. */
-  failures: Array<{ method: string; path: RegExp; status: number; detail?: string; code?: string }>;
+  failures: Array<{ method: string; path: RegExp; status: number; detail?: unknown; code?: string }>;
   /** Uploads after this many succeed answer 500 (for partial failures). */
   uploadsBeforeFailure: number;
   /** Event streams to cut off after their first frame. */
@@ -1579,7 +1579,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         ? handleVariable(res, method, tid, decodeURIComponent(rest), body.json, info)
         : handleSecret(res, method, tid, decodeURIComponent(rest), body.json, info);
     }
-    const caps = capabilitiesFor(tid) as { features?: Record<string, boolean> };
+    const caps = capabilitiesFor(tid) as { features?: Record<string, boolean>; contracts?: { package_versions?: { format_level?: number } } };
     if (handleDatabase(state.db, { method, path: p, url, json: body.json, tenantId: tid, enabled: caps.features?.database_connector_enabled === true, mayManage: info.kind !== "key" && (!info.permissions || info.permissions.includes("database_connectors.manage")), send: (status, payload) => send(res, status, payload) })) return;
     const handled = handleLongRunning(state.lr, {
       method,
@@ -1603,6 +1603,11 @@ export async function startFakeServer(): Promise<FakeServer> {
       const scope = url.searchParams.get("scope") ?? "agent_graph";
       if (scope === "full_config" && info.kind === "key") {
         return send(res, 403, { detail: "full_config export requires admin authentication (JWT), not API key" });
+      }
+      const requestedLevel = url.searchParams.get("format_level");
+      const ceiling = caps.contracts?.package_versions?.format_level;
+      if (requestedLevel !== null && ceiling !== undefined && Number(requestedLevel) > ceiling) {
+        return send(res, 422, { detail: [{ loc: ["query", "format_level"], msg: `Input should be less than or equal to ${ceiling}`, type: "less_than_equal" }] });
       }
       const config = configFor(tid);
       const pkg = state.exportFillsDefaults ? withSchemaDefaults(packageSchema(), config.pkg) : structuredClone(config.pkg);
