@@ -9,13 +9,12 @@ CLI, the skills and the plugin.
 
 ### Changed
 
-- `cavelon test run --wait` waits for every pass of a profile that repeats its
-  cases as separate runs, not only the first. Such a profile starts a run
-  batch; the run the instance returns names it (`batch_id`,
-  `batch_operation_id`), the operation id `test run` prints is the batch's, and
-  `--wait` judges each pass, so a case that failed in one of them exits 1. An
-  instance older than batches publishes neither field, and the run is waited
-  for as before.
+- `cavelon test run --wait` waits for every pass of a repeated run profile.
+  Standalone `wait` and MCP `operation_status` report the same failed passes
+  and cases. A failed worker exits 1, and manual review exits 5. JSON keeps
+  the suite name and adds `pass` and `planned_passes` to each batch row.
+  `cavelon trace <batch-operation-id>` lists the trace command for each pass.
+  Thanks to @sniippii for the batch support and two-pass regression test (#362).
 
 ## [0.2.21] - 2026-12-01
 

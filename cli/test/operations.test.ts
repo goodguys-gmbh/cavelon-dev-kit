@@ -608,6 +608,27 @@ describe("test run", () => {
       }
     });
 
+    it("keeps suite names stable in JSON and reports pass numbers and Experience for every pass", async () => {
+      server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 2 } }];
+      server.state.runExperienceStamp = { enabled: true, insights: 3, handed: { stages: 2, insights: 1 } };
+      const args = ["test", "run", "--suite", "smoke", "--experience", "waiting", "--wait"];
+      try {
+        const json = await cli(sb, [...args, "--json"]);
+        expect(json.code, json.stdout).toBe(0);
+        const experience = { measured: "waiting", insights: 3, handed: { stages: 2, insights: 1 } };
+        expect(json.json()).toMatchObject({
+          measurement: true, experience: "waiting",
+          runs: [1, 2].map((pass) => ({ suite: "smoke", pass, planned_passes: 2, summary: { passed: pass }, experience })),
+        });
+        const text = await cli(sb, args);
+        expect(text.stdout.match(/the agents held 3 released insights/g)).toHaveLength(2);
+        expect(text.stdout.match(/a measurement/g)).toHaveLength(1);
+      } finally {
+        server.state.batchPasses = null;
+        server.state.runExperienceStamp = null;
+      }
+    });
+
     it("traces a batch operation to each pass and opens the returned run commands", async () => {
       server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 2 } }];
       try {

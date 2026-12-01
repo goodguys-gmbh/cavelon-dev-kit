@@ -1115,21 +1115,22 @@ export const testRun = {
       for (const run of runs) {
         const result = waited.testResults.get(waitIdOf(run) ?? "");
         const batch = result?.batch ?? (run.batch_id && run.batch_operation_id ? await readTestBatch(ctx, run.suite_id, run.batch_id) : undefined);
-        const passes = batch?.runs.length ? batch.runs : [run];
+        const passes = batch?.runs.length ? batch.runs : [
+          result?.run ?? await callStable<TestRunState>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [run.id] } }),
+        ];
         for (const [index, pass] of passes.entries()) {
-          // A batch row carries the verdict. The run carries the Experience stamp.
-          const latest = result?.run ?? await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [pass.id] } });
-          const { failed, errors } = caseCounts(latest.summary);
+          const summary = pass.summary ?? {};
+          const { failed, errors } = caseCounts(summary);
           failedCases += failed + errors;
-          const exp = runExperience(latest.config);
-          const suite = latest.suite_name ?? latest.suite_id;
+          // The batch response carries the status and counts. Only the individual run carries its Experience stamp.
+          const exp = batch ? await testRunExperience(ctx, pass.id) : runExperience("config" in pass ? pass.config : undefined);
           results.push({
-            run_id: latest.id,
-            suite: run.batch_id ? `${suite} (pass ${index + 1} of ${batch?.repetitions ?? passes.length})` : suite,
-            status: latest.status,
-            summary: latest.summary ?? {},
+            run_id: pass.id,
+            suite: batch?.suite_name ?? result?.run?.suite_name ?? run.suite_name ?? run.suite_id,
+            status: pass.status,
+            summary,
             ...(exp ? { experience: exp } : {}),
-            ...(run.batch_id ? { batch_id: run.batch_id } : {}),
+            ...(batch ? { batch_id: batch.id, pass: index + 1, planned_passes: batch.repetitions } : {}),
           });
         }
       }
@@ -1139,7 +1140,7 @@ export const testRun = {
         waited.body,
         "",
         ...results.flatMap((r) => [
-          `${r.suite}: ${r.status}  ${summaryText(r.summary)}`,
+          `${r.suite}${r.pass ? ` (pass ${r.pass} of ${r.planned_passes})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
