@@ -14,6 +14,12 @@ CLI, the skills and the plugin.
   supplies it. A run that continued along an error edge keeps its
   `completed` status (#371).
 
+### Added
+
+- `validate` warns at a Save Document step when it names a
+  knowledge base whose package settings disable promotion of documents
+  generated or uploaded in the run (#371).
+
 ## [0.2.21] - 2026-12-01
 
 ### Changed

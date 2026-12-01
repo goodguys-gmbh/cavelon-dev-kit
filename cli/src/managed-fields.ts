@@ -127,6 +127,14 @@ export function kindedList(schema: PackageSchema, pointer: string): KindedList |
 }
 
 const kindOf = (entry: unknown, discriminator: string) => asObject(entry)?.[discriminator];
+
+/** A list without a published partial-import field must be left out when only some kinds are managed. */
+export function managedKindSelection(shape: KindedList | undefined, kinds: string[]) {
+  if (!shape?.kindsField || !shape.discriminator) return undefined;
+  const discriminator = shape.discriminator;
+  return { field: shape.kindsField, includes: (entry: unknown) => kinds.includes(String(kindOf(entry, discriminator))) };
+}
+
 const label = (entry: unknown) => {
   const id = asObject(entry)?.id;
   return typeof id === "string" ? id : "?";
@@ -167,7 +175,8 @@ export function packageToSend(pkg: Record<string, unknown>, managed: ManagedFiel
     // Left out (or null), the target keeps its list: nothing to narrow.
     if (!parent || !Array.isArray(list)) continue;
     const shape = schema ? kindedList(schema, pointer) : undefined;
-    if (!shape?.kindsField || !shape.discriminator) {
+    const selection = managedKindSelection(shape, kinds);
+    if (!selection) {
       delete parent[last];
       result.left_out.push(pointer);
       result.kinds.push({
@@ -179,10 +188,9 @@ export function packageToSend(pkg: Record<string, unknown>, managed: ManagedFiel
       });
       continue;
     }
-    const discriminator = shape.discriminator;
-    const other = list.filter((entry) => !kinds.includes(String(kindOf(entry, discriminator))));
-    parent[last] = list.filter((entry) => kinds.includes(String(kindOf(entry, discriminator))));
-    parent[shape.kindsField] = [...kinds];
+    const other = list.filter((entry) => !selection.includes(entry));
+    parent[last] = list.filter(selection.includes);
+    parent[selection.field] = [...kinds];
     result.kinds.push({ pointer, kinds, sent: true, other_kinds_left_out: other.map(label) });
   }
   return result;

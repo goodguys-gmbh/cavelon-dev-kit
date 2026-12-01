@@ -5,13 +5,15 @@ import type { PublishedLimits } from "./limits.js";
 import type { TenantInventory } from "./commands/inventory.js";
 import { checkQueryTools, QUERY_CHANGED_CODE, QUERY_FIELDS_IGNORED_CODE, type QueryBaseline, type QueryConnection } from "./database-queries.js";
 import { locate, schemaSections, tenantWideSections, type Finding, type PackageOnDisk } from "./package-files.js";
-import { MANIFEST_SECTION, PERSONA_SECTION, sectionFields } from "./package-format.js";
+import { MANIFEST_SECTION, PERSONA_SECTION, nodeConfigFields, sectionFields } from "./package-format.js";
 import { kitErrorEntry } from "./kit-codes.js";
 import { checkWorkflowQueries } from "./workflow-queries.js";
 import { checkWritePaths } from "./database-write-paths.js";
 import { ATTACHED_DOCUMENTS_CODES, checkAttachedDocuments, inAttachedDocuments } from "./attached-documents.js";
 import {
   checkManagedFields,
+  kindedList,
+  managedKindSelection,
   MANAGED_KINDS_LEFT_OUT_CODE,
   MANAGED_KINDS_UNSUPPORTED_CODE,
   MANAGED_SETTING_UNKNOWN_CODE,
@@ -62,6 +64,7 @@ const LIST_TOOL = "list_documents";
 
 /** A knowledge base that accepts email attachments, and who may read what it files. */
 const KB_FILING_CODE = "kb_filing_access_invalid";
+const KB_FILING_TARGET_CLOSED = "kb_filing_target_closed";
 const KB_FILING_DOCS = "/docs/concepts/agent-graph#what-a-solutions-package-may-change";
 const KB_READERS = "kb_readers";
 
@@ -172,6 +175,13 @@ export const KIT_CODES: CatalogEntry[] = [
     hint:
       "Name the group that reads the filed attachments in default_acl_groups, or set filing_access: kb_readers and leave " +
       "default_acl_groups empty. The import preview blocks the knowledge base until then.",
+    docs: KB_FILING_DOCS,
+  },
+  {
+    code: KB_FILING_TARGET_CLOSED,
+    area: "package",
+    message: "A Save Document step names a knowledge base whose package settings disable promotion of documents generated or uploaded in the run.",
+    hint: "Check the effective settings in the apply preview. If run uploads should go to this base, enable accepts_email_attachments and configure its readers, or choose another filing target.",
     docs: KB_FILING_DOCS,
   },
   {
@@ -533,6 +543,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkBranchConcurrency(disk, options.limits));
   findings.push(...checkKnowledgeSearch(disk));
   findings.push(...checkFilingAccess(disk, options.schema));
+  findings.push(...checkClosedFilingTargets(disk, options.schema, options.managed));
   findings.push(...checkAttachedDocuments(disk, options.schema));
   findings.push(...checkUnknownFields(disk, options.schema, findings));
   findings.push(...checkReferences(disk, options.inventory));
@@ -802,6 +813,61 @@ function checkFilingAccess(disk: PackageOnDisk, schema: PackageSchema): Finding[
       };
     }
     if (problem) findings.push({ code: KB_FILING_CODE, severity: problem.certain ? "error" : "warning", ...locate(disk, problem.pointer), message: problem.message });
+  });
+  return findings;
+}
+
+/** Visit rows with their original file indices, even when another row is malformed. */
+function eachRow(value: unknown, visit: (row: Record<string, unknown>, index: number) => void): void {
+  if (Array.isArray(value)) value.forEach((item: unknown, index) => {
+    const row = asObject(item);
+    if (row) visit(row, index);
+  });
+}
+
+/** Python str.strip() includes the ASCII separators U+001C–001F and preserves U+FEFF. */
+function stripFilingReference(value: string): string {
+  const isSpace = (c: string) => /\p{White_Space}/u.test(c) || (c >= "\u001c" && c <= "\u001f");
+  let start = 0;
+  let end = value.length;
+  while (start < end && isSpace(value[start]!)) start++;
+  while (end > start && isSpace(value[end - 1]!)) end--;
+  return value.slice(start, end);
+}
+
+function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema, managed: ManagedFields | undefined): Finding[] {
+  const kbFields = entryProperties(schema, "knowledge_bases");
+  if (!kbFields?.name || !kbFields.accepts_email_attachments || !nodeConfigFields(schema, "document_save")?.kb_name) return [];
+  const closed = new Map<string, number>();
+  const declared = new Set<string>();
+  eachRow(disk.package.knowledge_bases, (kb, index) => {
+    if (typeof kb.name !== "string") return;
+    // A duplicate declaration already has its own finding and leaves the target ambiguous.
+    if (!declared.has(kb.name) && kb.accepts_email_attachments === false) closed.set(kb.name, index);
+    else closed.delete(kb.name);
+    declared.add(kb.name);
+  });
+  if (!closed.size) return [];
+
+  const nodeList = "/registry_entities/orchestration_nodes";
+  if (managed?.unmanaged.includes(nodeList)) return [];
+  const kinds = managed?.kinds[nodeList];
+  const selection = kinds && managedKindSelection(kindedList(schema, nodeList), kinds);
+  if (kinds && !selection) return [];
+
+  // Tool assignments and Tool Calls resolve against destination rows, including tenant tools shadowing platform slugs.
+  const findings: Finding[] = [];
+  eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
+    if (node.node_type !== "document_save" || !active(node) || (selection && !selection.includes(node))) return;
+    const target = asObject(node.config)?.kb_name;
+    if (typeof target !== "string") return;
+    const name = stripFilingReference(target);
+    const index = name ? closed.get(name) : undefined;
+    if (index === undefined) return;
+    findings.push({
+      code: KB_FILING_TARGET_CLOSED, severity: "warning", ...locate(disk, `${nodeList}/${i}/config/kb_name`),
+      message: `This Save Document step names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false. If these settings are applied, a document generated or uploaded in the run cannot be promoted into this base.`,
+    });
   });
   return findings;
 }

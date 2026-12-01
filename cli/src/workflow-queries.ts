@@ -2,6 +2,7 @@ import type { PackageSchema } from "./contracts.js";
 import type { TenantInventory } from "./commands/inventory.js";
 import { parameterSchema, QUERY_TOOL_TYPE, querySchema, queryTools, schemaKnowsLists, schemaKnowsQueries, schemaKnowsWrites, type QueryBaseline } from "./database-queries.js";
 import { locate, type Finding, type PackageOnDisk } from "./package-files.js";
+import { nodeConfigFields } from "./package-format.js";
 
 export const WORKFLOW_QUERY_MISSING_CODE = "tool_call_database_query_missing";
 
@@ -33,29 +34,10 @@ export function workflowQueryNodes(pkg: Json): QueryNode[] {
   });
 }
 
-function resolve(schema: PackageSchema, raw: unknown): Json | undefined {
-  let value = object(raw);
-  for (let hops = 0; value && typeof value.$ref === "string" && hops < 10; hops++) {
-    if (!value.$ref.startsWith("#/$defs/")) return undefined;
-    value = object((schema.$defs as Json | undefined)?.[value.$ref.slice("#/$defs/".length)]);
-  }
-  return value;
-}
-
-/** Follow the published conditional config schema rather than a definition's name. */
 export function schemaRunsQueryNodes(schema: PackageSchema): boolean {
   if (!schemaKnowsQueries(schema)) return false;
-  const registry = resolve(schema, schema.properties?.registry_entities);
-  const nodes = resolve(schema, object(registry?.properties)?.orchestration_nodes);
-  const entry = resolve(schema, nodes?.items);
-  for (const branch of rows(entry?.allOf)) {
-    const types = object(object(object(branch.if)?.properties)?.node_type)?.enum;
-    if (!Array.isArray(types) || !types.includes("tool_call")) continue;
-    const config = resolve(schema, object(object(branch.then)?.properties)?.config);
-    const allowed = object(object(config?.properties)?.tool_type)?.enum;
-    return Array.isArray(allowed) && allowed.includes(QUERY_TOOL_TYPE);
-  }
-  return false;
+  const allowed = object(nodeConfigFields(schema, "tool_call")?.tool_type)?.enum;
+  return Array.isArray(allowed) && allowed.includes(QUERY_TOOL_TYPE);
 }
 
 /** Walk only the query's own solution and active edges; a disconnected trigger proves nothing. */
