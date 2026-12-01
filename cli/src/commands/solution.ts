@@ -39,7 +39,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, formatLevelProblem, KIT_CODES, packageLevelOf, packageVersionOf } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, KIT_CODES, requiredPackageLevel, packageVersionOf } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -394,7 +394,16 @@ export const pull: CommandSpec = {
       query: { scope, harness_id: harness?.id, format_level: formatLevel, ...(askTenantWide ? { [INCLUDE_TENANT_WIDE]: true } : {}), ...kindsQuery },
       timeoutMs: 120_000,
     }).catch((error: unknown) => {
-      if (!(error instanceof CavelonError) || error.status !== 422 || formatLevel === undefined || !Array.isArray(error.details)) throw error;
+      if (!(error instanceof CavelonError) || error.status !== 422 || formatLevel === undefined) throw error;
+      // The exporter refuses to omit review history with a text detail, separate from query validation.
+      if (!Array.isArray(error.details)) {
+        const required = /Export at package format level (\d+) or later\./.exec(error.message);
+        if (!required) throw error;
+        throw new CavelonError(error.exitCode, {
+          ...error, message: error.message,
+          hint: `Upgrade the target to an instance that reads package format level ${required[1]} or later, then pull at that level.`,
+        });
+      }
       const bound = error.details.find(entry => entry?.type === "less_than_equal" && Array.isArray(entry.loc) &&
         entry.loc.length === 2 && entry.loc[0] === "query" && entry.loc[1] === "format_level");
       if (!bound) throw error;
@@ -544,12 +553,12 @@ export async function validatePackage(
 ) {
   const disk = await readPackage(project.root, project.layout);
   const version = packageVersionOf(disk.package) ?? project.packageVersion;
-  // Pre-level importers can store unknown fields. Verify the release before sending a marked package.
-  const markedImport = forImport && packageLevelOf(disk.package) > 0;
-  let metadata = await schemaFor(ctx, version, offline, markedImport);
+  // Pre-level importers can store unknown fields. Verify the release before sending content that needs a specific level.
+  const verifyImportLevel = forImport && requiredPackageLevel(disk.package) > 0;
+  let metadata = await schemaFor(ctx, version, offline, verifyImportLevel);
   const catalog = await catalogFor(ctx, offline);
-  // Before sending a marked package, give a transient capabilities failure a chance to recover.
-  if (markedImport && metadata.caps === undefined) metadata = await schemaFor(ctx, version, offline, true);
+  // A transient capabilities failure can recover before an import.
+  if (verifyImportLevel && metadata.caps === undefined) metadata = await schemaFor(ctx, version, offline, true);
   const { schema, used, caps, formatLevel } = metadata;
   if (!schema) {
     throw new CavelonError(ExitCode.failure, {
@@ -1210,7 +1219,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     );
   }
   // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
-  if (packageLevelOf(stored.request.package) > 0) {
+  if (requiredPackageLevel(stored.request.package) > 0) {
     const { formatLevel } = await schemaFor(ctx, packageVersionOf(stored.request.package), false, true);
     const message = formatLevelProblem(stored.request.package, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });

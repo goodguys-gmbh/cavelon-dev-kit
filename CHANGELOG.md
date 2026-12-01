@@ -7,6 +7,17 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Changed
+
+- Package format level 5 preserves web-source discovery history through pull,
+  validation and import. When link targets need local review, the kit explains
+  which target upgrade allows the transfer, including for exports that understate
+  the level. Duplicate targets in a preview
+  identify the package entries to rebind.
+- When a key lookup names a different tenant, the CLI keeps the instance's
+  refusal and identifies which tenant to select. The troubleshooting and document guides cover
+  read-only tenant errors, stored source URL lookup and reconverting stamped scans.
+
 ## [0.2.22] - 2026-12-01
 
 ### Changed

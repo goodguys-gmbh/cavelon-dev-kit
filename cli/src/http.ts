@@ -287,7 +287,7 @@ export class ApiClient {
       const kind = this.target.token.startsWith("cbp_") ? "api_key" : this.target.token.startsWith("cvpat_") ? "personal_access_token" : undefined;
       // What the credential may do, for a hint that names what it lacks; asked once per client, and only on a refusal.
       const access = await accessFor(this).catch(() => undefined);
-      sent = { ...sent, credential: { kind, access, method: sent.method, path: sent.path } };
+      sent = { ...sent, credential: { kind, access, method: sent.method, path: sent.path, selectedTenant: this.headers()["X-Tenant-Id"] } };
       if (forbiddenHint("", sent.credential!).details.needs_a_person === true) {
         this.genericForbiddenHint ??= this.get<ErrorCatalog>("/api/v1/meta/error-catalog", { allow: [400, 401, 403, 404, 405], timeoutMs: 10_000 })
           .then((response) => response.data?.api_error_codes?.find((entry) => entry.code === "forbidden")?.hint ?? undefined)
@@ -396,10 +396,8 @@ export interface RefusalContext {
 }
 
 /**
- * Whether a path is a platform route, outside any one tenant: the tenants
- * themselves (`/api/v1/tenants`, `/api/v1/tenants/{id}…`, but not
- * `/api/v1/tenants/current/…`), the platform's settings and the
- * administration routes. Only a refusal's hint reads it.
+ * A tenant id in the path can identify work inside the selected tenant.
+ * Only the collection and cloning imply a platform hint for tenant routes.
  */
 export function isPlatformRoute(pathname: string): boolean {
   const words = pathname.split("/").filter(Boolean);
@@ -407,13 +405,13 @@ export function isPlatformRoute(pathname: string): boolean {
   const first = at < 0 ? undefined : words[at + 1];
   if (!first) return false;
   if (first.startsWith("platform") || first === "admin") return true;
-  return first === "tenants" && words[at + 2] !== "current";
+  return first === "tenants" && (words.length === at + 2 || (words.length === at + 4 && words[at + 3] === "clone"));
 }
 
 /** Said where a platform route refused a token: what it takes, and where to look; never the tenant. */
 export const PLATFORM_ROUTE_HINT =
   "This is a platform route, outside any tenant: it needs a personal access token that allows Platform mode, with a ceiling and " +
-  "an owner's global role that grant the permission (creating a tenant needs tenants.manage). `cavelon whoami` shows whether " +
+  "an owner's global role that grant the permission (creating or cloning a tenant needs tenants.manage). `cavelon whoami` shows whether " +
   "this token may enter Platform mode; a platform operator can also do this in the Admin.";
 
 /** Said where a personal access token was refused without a tenant. */

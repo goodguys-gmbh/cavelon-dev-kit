@@ -293,6 +293,16 @@ export interface RefusedCredential {
   method: string;
   /** The path the request went to. */
   path: string;
+  /** The tenant ID selected by the request header. */
+  selectedTenant?: string;
+}
+
+/** A key-list path can carry UUID braces URL-encoded. The CLI tenant selector uses the dashed spelling. */
+function canonicalTenantId(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const digits = value.toLowerCase().replace(/^(?:\{|%7b)|(?:\}|%7d)$/g, "").replaceAll("-", "");
+  const groups = /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/.exec(digits);
+  return groups?.slice(1).join("-");
 }
 
 /**
@@ -313,6 +323,17 @@ export function forbiddenHint(message: string, refused: RefusedCredential): { hi
     };
   }
   const named = permissionsNamed(message);
+  // Listing keys checks settings.view in the path tenant. The same 403 can mean a different tenant was selected.
+  if (refused.method === "GET" && named.includes("settings.view")) {
+    const keyTenant = canonicalTenantId(/\/api\/v1\/tenants\/([^/]+)\/api-keys$/i.exec(refused.path)?.[1]);
+    const selected = canonicalTenantId(refused.selectedTenant);
+    if (keyTenant && selected && keyTenant !== selected) {
+      return {
+        hint: `The request selected tenant ${selected}. To list keys for tenant ${keyTenant}, select it with --tenant ${keyTenant} using a credential with settings.view there.`,
+        details: { selected_tenant: selected, requested_tenant: keyTenant },
+      };
+    }
+  }
   const scope = scopeNamed(message);
   // What it lacks: as the refusal names it ("Missing permissions: a, b" all of them, "Missing one of permissions: a, b" any),
   // else as the published permissions and the kit's table say; "needs" where only the table says.

@@ -51,6 +51,17 @@ reported unchanged. Agent-driven writes retain the ordinary approval policy.
 The existing `ocr_engine`, `do_ocr` and `table_mode` values are unchanged.
 `bitmap_area_threshold` has no effect with the instance's current OCR engine.
 
+### A ready scan contains only its margin stamp
+
+A scan with a short outer-margin stamp as its only text can qualify for
+automatic OCR when the scanned image covers nearly the entire page. If an earlier conversion
+marked the PDF ready with just the stamp, run the conversion again on that
+document after the instance is updated. With its IDs in `KB_ID` and `DOC_ID`, run
+
+```sh
+cavelon api reprocess_document kb_id="$KB_ID" doc_id="$DOC_ID" reconvert=true
+```
+
 ## Inspect and download files
 
 ```sh
@@ -99,6 +110,11 @@ release request. KB orders continue waiting while a document is held.
 
 This is a built-in tool inside a Cavelon solution, separate from the kit's
 MCP tools. Bind it as usual and let the instance supply its parameter schema.
+Use the document ID from a search or list to select an exact entry. On instances
+with source URL lookup, `document_id` also accepts a search hit's stored HTTP(S)
+address. When a crawled page and a FAQ or text entry share that address, the
+crawled page is preferred. Use the ID on older instances.
+
 Its optional `file` argument takes a **kind**, `redacted_pdf` or `tables_xlsx`,
 or null for an ordinary text read. The fetched file becomes a document of the
 conversation. The answer is `{ok, file, document_id, filename, size_bytes, ref}`;
