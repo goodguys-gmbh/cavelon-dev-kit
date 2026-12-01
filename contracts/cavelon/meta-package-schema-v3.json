@@ -4,6 +4,173 @@
   "title": "AgentGraphPackage",
   "description": "A Cavelon solution package, format v3. Optional sections and fields are added without a new major version; an instance accepts its current major and the two before it, and drops one only after 12 months' notice.",
   "$defs": {
+    "DiscoveryHistory": {
+      "description": "Describes the source instance. Its decisions never grant local approval.",
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "index_page",
+                "linked_pdf"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "review_decision": {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "approved",
+                "declined"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Decision"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "const": "own_site",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approved By"
+        },
+        "pdf_hint": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pdf Hint"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "External"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "body",
+                "main",
+                "role=main",
+                "article"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "index_url": {
+          "anyOf": [
+            {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Index Url"
+        },
+        "final_index_url": {
+          "anyOf": [
+            {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Index Url"
+        },
+        "linked_pdf_urls": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linked Pdf Urls"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "anchor_text": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Anchor Text"
+        }
+      },
+      "title": "DiscoveryHistory",
+      "type": "object"
+    },
     "PackageAgent": {
       "properties": {
         "slug": {
@@ -1390,7 +1557,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 4.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 5.",
           "title": "Format Level"
         },
         "left_out": {
@@ -2499,6 +2666,17 @@
         "url": {
           "title": "Url",
           "type": "string"
+        },
+        "discovery_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryHistory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "category": {
           "anyOf": [
@@ -10510,5 +10688,5 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 4
+  "x-format-level": 5
 }

@@ -394,7 +394,16 @@ export const pull: CommandSpec = {
       query: { scope, harness_id: harness?.id, format_level: formatLevel, ...(askTenantWide ? { [INCLUDE_TENANT_WIDE]: true } : {}), ...kindsQuery },
       timeoutMs: 120_000,
     }).catch((error: unknown) => {
-      if (!(error instanceof CavelonError) || error.status !== 422 || formatLevel === undefined || !Array.isArray(error.details)) throw error;
+      if (!(error instanceof CavelonError) || error.status !== 422 || formatLevel === undefined) throw error;
+      // The exporter refuses to omit review history with a text detail, separate from query validation.
+      if (!Array.isArray(error.details)) {
+        const required = /Export at package format level (\d+) or later\./.exec(error.message);
+        if (!required) throw error;
+        throw new CavelonError(error.exitCode, {
+          ...error, message: error.message,
+          hint: `Upgrade the target to an instance that reads package format level ${required[1]} or later, then pull at that level.`,
+        });
+      }
       const bound = error.details.find(entry => entry?.type === "less_than_equal" && Array.isArray(entry.loc) &&
         entry.loc.length === 2 && entry.loc[0] === "query" && entry.loc[1] === "format_level");
       if (!bound) throw error;

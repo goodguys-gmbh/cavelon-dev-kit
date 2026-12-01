@@ -36,11 +36,15 @@ function target(level?: number) {
   else contracts.package_versions.format_level = level;
   server.state.capsPatch = { contracts };
   server.state.packageSchemaEdit = (schema) => {
+    const legacy = schema as typeof schema & { "x-format-level"?: number; $defs: Record<string, { properties: Record<string, unknown> }> };
+    if ((level ?? 0) < 5) {
+      delete legacy.$defs.DiscoveryHistory;
+      delete legacy.$defs.PackageSourceURL!.properties.discovery_context;
+    }
     if (level === undefined) {
-      const legacy = schema as typeof schema & { "x-format-level"?: number; $defs: { PackageManifest: { properties: Record<string, unknown> } } };
       delete legacy["x-format-level"];
-      delete legacy.$defs.PackageManifest.properties.format_level;
-      delete legacy.$defs.PackageManifest.properties.left_out;
+      delete legacy.$defs.PackageManifest!.properties.format_level;
+      delete legacy.$defs.PackageManifest!.properties.left_out;
     } else Object.assign(schema, { "x-format-level": level });
   };
 }
@@ -50,7 +54,7 @@ it("sends an explicit export level (including zero) and leaves the full export a
     expect((await cli(sb, ["pull", `--format-level=${invalid}`])).code).toBe(ExitCode.usage);
   }
   expect(server.state.requests.some(r => r.path === route)).toBe(false);
-  for (const level of [undefined, 0, 1, 2, 3, 4]) {
+  for (const level of [undefined, 0, 1, 2, 3, 4, 5]) {
     const args = level === undefined ? [] : ["--format-level", String(level)];
     const result = await cli(sb, ["pull", "--json", ...args]);
     expect(result.code, result.stdout).toBe(0);
@@ -118,7 +122,7 @@ it("validates hand-written skill pins without a marker and every compatible decl
   const entries = parse(readFileSync(skills, "utf8"));
   entries[0].tool_assignments[0].config_overrides = { knowledge_base_names: ["Handbook"] };
   writeFileSync(skills, stringify(entries));
-  for (const level of [undefined, 0, 1, 2, 3, 4]) {
+  for (const level of [undefined, 0, 1, 2, 3, 4, 5]) {
     if (level !== undefined) writeFileSync(manifestFile(), stringify({ ...manifest(), format_level: level }));
     const result = await cli(sb, ["validate", "--offline", "--json"]);
     expect(result.code, result.stdout).toBe(0);
@@ -236,6 +240,12 @@ it("validates and previews a level-4 Approval step with an edit schema", async (
 });
 
 it("reports the requested export level and a scoped retry for a 422", async () => {
+  // Level 4 exporters still offer a lower ceiling for a query outside their range.
+  target(4);
+  server.state.openapiEdit = doc => {
+    const parameter = doc.paths[route].get.parameters.find((p: { name: string }) => p.name === "format_level");
+    parameter.schema.anyOf[0].maximum = 4;
+  };
   const result = await cli(sb, ["pull", "--format-level", "5", "--harness", "support", "--include-tenant-wide", "--json"]);
   expect(result.json().error).toMatchObject({
     status: 422, message: expect.stringMatching(/level 5/),
@@ -343,4 +353,79 @@ it.each([
   expect.soft(result.code, result.stdout).toBe(ExitCode.validation);
   expect.soft(result.stdout).toContain("reads up to level 0");
   expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("keeps the web source's discovery history from export through confirmed import", async () => {
+  const url = "https://example.test/guides.pdf";
+  const history = {
+    mode: "linked_pdf", review_decision: "approved", approved_by: "own_site", pdf_hint: true, external: false,
+    scope: "main", index_url: "https://example.test/", final_index_url: "https://example.test/index",
+    linked_pdf_urls: [url], title: "Guides", anchor_text: "PDF guide",
+  };
+  const web_sources = [{
+    knowledge_base_name: "Handbook", source_type: "url_list", config: { urls: [url] },
+    source_urls: [{ url, discovery_context: history }],
+  }];
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 5 });
+    pkg.web_sources = web_sources;
+  });
+  const result = await cli(sb, ["pull", "--format-level", "5"]);
+  expect(result.code, result.stderr).toBe(0);
+  expect(manifest().format_level).toBe(5);
+  expect(parse(readFileSync(path.join(sb.home, "package", "web_sources.yaml"), "utf8"))).toEqual(web_sources);
+  expect((await cli(sb, ["validate", "--json"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  const { preview_id } = draft.json<{ preview_id: string }>();
+  const applied = await cli(sb, ["apply", "--confirm", preview_id, "--json"]);
+  expect(applied.code, applied.stdout).toBe(0);
+  const writes = server.state.requests.filter(r => r.path.startsWith("/api/v1/agent-graph/import"));
+  expect(writes.map(r => r.path)).toEqual([preview, "/api/v1/agent-graph/import"]);
+  for (const write of writes) expect(write.body).toMatchObject({ package: { manifest: { format_level: 5 }, web_sources } });
+
+  target(4);
+  server.state.requests.length = 0;
+  for (const command of ["validate", "apply"]) {
+    const mismatch = await cli(sb, [command, "--json"]);
+    expect(mismatch.code).toBe(ExitCode.validation);
+    expect(mismatch.stdout).toContain("Upgrade the target to read level 5");
+    expect(mismatch.stdout).not.toContain("--format-level 4");
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("preserves the exporter's text refusal when a lower level cannot carry review history", async () => {
+  const detail = "These link targets require local review on import. Export at package format level 5 or later.";
+  server.state.failures.push({ method: "GET", path: /^\/api\/v1\/agent-graph\/export$/, status: 422, detail });
+  const result = await cli(sb, ["pull", "--format-level", "4", "--json"]);
+  expect(result.code).toBe(ExitCode.validation);
+  expect(result.json().error).toMatchObject({
+    code: "validation_failed", status: 422, message: expect.stringContaining(detail),
+    hint: expect.stringContaining("Upgrade the target to an instance that reads package format level 5"),
+  });
+  expect(result.stdout).not.toContain("--format-level");
+  expect(server.state.requests.filter(r => r.path === route)).toHaveLength(1);
+});
+
+it.each(["config.urls", "source_urls"])("locates both duplicate web targets in %s", async section => {
+  const first = `web_sources[0].${section}[0]`;
+  const duplicate = `web_sources[0].${section}[1]`;
+  const message = `Rebind the duplicate URL targets at ${first} and ${duplicate} before importing.`;
+  const url = "https://example.test/guide";
+  server.editConfig(tenant, pkg => {
+    pkg.web_sources = [{ knowledge_base_name: "Handbook", source_type: "url_list", config: { urls: [url, url] }, source_urls: [{ url }, { url }] }];
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  server.state.previewBlockers = [message];
+  // Older previews return only the sentence, which still names both entries.
+  expect((await cli(sb, ["apply"])).stdout).toContain(message);
+  const detail = { code: "duplicate_web_source_target", path: duplicate, message, hint: "Rebind the listed package entries to distinct destination URLs, or remove the duplicate." };
+  server.state.previewExtras = { blocker_details: [detail] };
+  const refused = await cli(sb, ["apply", "--json"]);
+  expect(refused.code).toBe(ExitCode.validation);
+  expect(refused.json().blocker_details).toMatchObject([{ ...detail, file: "package/web_sources.yaml" }]);
+  const text = await cli(sb, ["apply"]);
+  expect(text.stdout).toContain(detail.code);
+  expect(text.stdout).toContain(message);
 });

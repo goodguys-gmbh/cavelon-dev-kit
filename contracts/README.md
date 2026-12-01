@@ -6,6 +6,15 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-01 the export query ceiling, the capabilities format level and
+the v3 package schema were refreshed from ChatFlow main ahead of its Hub
+release. The v3 schema takes the level 5 marker and manifest description,
+`PackageSourceURL.discovery_context` and its `DiscoveryHistory` definition
+from the schema publisher. The error catalog takes
+`duplicate_web_source_target` from its package blocker entries. The Regression
+Testing page takes the Causes paragraph under Quality reports.
+[Published OpenAPI and generators at 39585a8](https://github.com/goodguys-gmbh/ChatFlow/tree/39585a8f8bdb333be2bbcb04750cd1fa165db213)
+
 On 2026-12-01 `AgentRunResponse.steps_with_error` was selected from
 [ChatFlow's checked-in OpenAPI](https://github.com/goodguys-gmbh/ChatFlow/blob/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/docs/openapi.json).
 The run list and detail GETs populate the count, including steps whose error

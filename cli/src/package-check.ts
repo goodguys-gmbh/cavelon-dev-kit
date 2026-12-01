@@ -486,15 +486,33 @@ export function packageLevelOf(pkg: Record<string, unknown>): number {
   return typeof level === "number" && Number.isInteger(level) && level > 0 ? level : 0;
 }
 
+/** An exporter cannot omit these rows' local review requirement for targets below level 5. */
+function hasLinkReviewTargets(sources: unknown): boolean {
+  if (!Array.isArray(sources)) return false;
+  for (const source of sources) {
+    if (!Array.isArray(source?.source_urls)) continue;
+    for (const page of source.source_urls) {
+      if (!asObject(page)) continue;
+      const mode = page.discovery_context?.mode;
+      if (source.source_type === "index_page" || mode === "linked_pdf" || mode === "index_page") return true;
+    }
+  }
+  return false;
+}
+
 export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number | undefined): string | undefined {
   const level = packageLevelOf(pkg);
   if (!level || (ceiling !== undefined && level <= ceiling)) return undefined;
   const needs = `This package needs package format level ${level}.`;
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
+  const supported = `${needs} This instance reads up to level ${ceiling}.`;
+  if (ceiling < 5 && hasLinkReviewTargets(pkg.web_sources)) {
+    return `${supported} Upgrade the target to read level ${level}. These link targets require local review on import.`;
+  }
   const retry = printMode() === "mcp"
     ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
     : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
-  return `${needs} This instance reads up to level ${ceiling}. Update the target or ${retry}.`;
+  return `${supported} Update the target or ${retry}.`;
 }
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {

@@ -142,7 +142,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 4,
+                  "maximum": 5,
                   "minimum": 0
                 },
                 {

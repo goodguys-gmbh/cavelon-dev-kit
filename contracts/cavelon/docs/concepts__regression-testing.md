@@ -379,6 +379,10 @@ Each run names the judge that scored it: its model, samples and strictness, and 
 > [!NOTE]
 > If a comparison shows every step as "new", the two runs do not share cases — cases were added or removed between them. Comparison can only pair results for cases present in both runs.
 
+## Quality reports
+
+**Causes.** A deviation's likely cause is the [root-cause](/docs/concepts/evaluators#root-cause) verdict on a step that made its change and failed. A verdict on an answer that passed but another check flagged explains no deviation, and neither does one on another step of the case. In a batch, the verdict comes from a pass in which the step made that change, since a case edited between passes changes differently in each. A step that ended in an error is never analysed: its deviation says *not analysed, since the step ended in an error*. A failed step without a verdict says *cause not analysed*. In both cases the evaluator does not guess one.
+
 ## The LLM judge
 
 When Auto-Evaluate is on, the judge scores each generated answer after the run completes. It receives the user's question, the bot's answer, the reference answer (if given), and the evaluation criteria (if defined), and returns a structured evaluation: an overall score from 0.0 to 1.0 (shown as 0–100%), a per-criterion score with reasoning, and overall reasoning.

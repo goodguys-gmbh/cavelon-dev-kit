@@ -1968,6 +1968,13 @@
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
+      "code": "duplicate_web_source_target",
+      "area": "package",
+      "message": "Multiple package entries identify the same web source target.",
+      "hint": "Rebind the listed package entries to distinct destination URLs, or remove the duplicate.",
+      "docs": "/docs/concepts/harnesses#import-export-and-backup"
+    },
+    {
       "code": "handoff_target_inactive",
       "area": "package",
       "message": "An active agent hands off to an inactive agent, which the graph leaves out.",
