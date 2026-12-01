@@ -5672,6 +5672,11 @@
           "type": "string",
           "description": "JSON path starting with '$' (e.g. $.previous_output.field)."
         },
+        "kb_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The knowledge base the step files into, by name as in knowledge_bases. The import turns the name into kb_id, and it wins over a kb_id beside it; an export carries both. In a package write kb_name; a kb_id that is not the id of a knowledge base of the workspace is refused."
+        },
         "external_source_url": {
           "type": "string",
           "description": "A single-valued JSON path to the document's source URL, kept with the filed document; needs kb_id."
@@ -7307,6 +7312,35 @@
         },
         "quote_original_in_reply": {
           "type": "boolean"
+        },
+        "document_handling": {
+          "type": "object",
+          "properties": {
+            "persistence": {
+              "enum": [
+                "run_only",
+                "workflow_decides",
+                "always_to_kb"
+              ],
+              "default": "run_only",
+              "description": "run_only: documents live for the run and no step may file them. workflow_decides: a step may file into the target knowledge bases. always_to_kb: every accepted document goes into them without a step."
+            },
+            "target_kb_names": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The knowledge bases a run may file into, by name as in knowledge_bases. The import turns the names into target_kb_ids."
+            },
+            "target_kb_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The same as internal ids, which is what an export also carries. In a package write target_kb_names; an entry here that is not a knowledge base's id is refused."
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -7464,7 +7498,33 @@
           "description": "Needs auth_mode secret_header."
         },
         "document_handling": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "persistence": {
+              "enum": [
+                "run_only",
+                "workflow_decides",
+                "always_to_kb"
+              ],
+              "default": "run_only",
+              "description": "run_only: documents live for the run and no step may file them. workflow_decides: a step may file into the target knowledge bases. always_to_kb: every accepted document goes into them without a step."
+            },
+            "target_kb_names": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The knowledge bases a run may file into, by name as in knowledge_bases. The import turns the names into target_kb_ids."
+            },
+            "target_kb_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The same as internal ids, which is what an export also carries. In a package write target_kb_names; an entry here that is not a knowledge base's id is refused."
+            }
+          }
         },
         "output": {
           "type": "object",

@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- The authoring skill shows how to file webhook and email documents into a
+  named knowledge base and how to address the two Experience workflow warnings.
+  The package guide explains how existing skill and voice tool pins migrate (#371).
+
 - The authoring skill says to keep the slug of an agent that learns: its
   insights are stored under the solution and the agent's slug, so an agent
   applied under a new slug starts with none (#376).
