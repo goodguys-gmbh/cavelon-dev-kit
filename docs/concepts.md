@@ -363,6 +363,8 @@ before moving a filing workflow. Format level 1 supports names in a trigger's
 `config.config_overrides.knowledge_base_names` and a Save Document step's
 `config.kb_name`. Older instances can ignore names in open objects or reject
 an unknown Save Document config key.
+When preparing an apply preview, the CLI checks the package's declared format
+level against the target contract it reads at preview time.
 
 A local `kb_filing_target_closed` warning points to a Save Document step
 that names a base declared with `accepts_email_attachments: false`.
