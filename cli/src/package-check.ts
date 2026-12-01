@@ -5,7 +5,7 @@ import type { PublishedLimits } from "./limits.js";
 import type { TenantInventory } from "./commands/inventory.js";
 import { checkQueryTools, QUERY_CHANGED_CODE, QUERY_FIELDS_IGNORED_CODE, type QueryBaseline, type QueryConnection } from "./database-queries.js";
 import { locate, schemaSections, tenantWideSections, type Finding, type PackageOnDisk } from "./package-files.js";
-import { MANIFEST_SECTION, PERSONA_SECTION, sectionFields } from "./package-format.js";
+import { MANIFEST_SECTION, PERSONA_SECTION, nodeConfigFields, sectionFields } from "./package-format.js";
 import { kitErrorEntry } from "./kit-codes.js";
 import { checkWorkflowQueries } from "./workflow-queries.js";
 import { checkWritePaths } from "./database-write-paths.js";
@@ -62,6 +62,7 @@ const LIST_TOOL = "list_documents";
 
 /** A knowledge base that accepts email attachments, and who may read what it files. */
 const KB_FILING_CODE = "kb_filing_access_invalid";
+const KB_FILING_TARGET_CLOSED = "kb_filing_target_closed";
 const KB_FILING_DOCS = "/docs/concepts/agent-graph#what-a-solutions-package-may-change";
 const KB_READERS = "kb_readers";
 
@@ -172,6 +173,13 @@ export const KIT_CODES: CatalogEntry[] = [
     hint:
       "Name the group that reads the filed attachments in default_acl_groups, or set filing_access: kb_readers and leave " +
       "default_acl_groups empty. The import preview blocks the knowledge base until then.",
+    docs: KB_FILING_DOCS,
+  },
+  {
+    code: KB_FILING_TARGET_CLOSED,
+    area: "package",
+    message: "A filing assignment or step targets a knowledge base that the package closes to new documents.",
+    hint: "Choose a knowledge base that accepts filings, or set accepts_email_attachments to true on the intended base and choose who may read its filings. The apply preview checks the effective settings on the instance.",
     docs: KB_FILING_DOCS,
   },
   {
@@ -533,6 +541,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkBranchConcurrency(disk, options.limits));
   findings.push(...checkKnowledgeSearch(disk));
   findings.push(...checkFilingAccess(disk, options.schema));
+  findings.push(...checkClosedFilingTargets(disk, options.schema));
   findings.push(...checkAttachedDocuments(disk, options.schema));
   findings.push(...checkUnknownFields(disk, options.schema, findings));
   findings.push(...checkReferences(disk, options.inventory));
@@ -802,6 +811,95 @@ function checkFilingAccess(disk: PackageOnDisk, schema: PackageSchema): Finding[
       };
     }
     if (problem) findings.push({ code: KB_FILING_CODE, severity: problem.certain ? "error" : "warning", ...locate(disk, problem.pointer), message: problem.message });
+  });
+  return findings;
+}
+
+/** Visit rows with their original file indices, even when another row is malformed. */
+function eachRow(value: unknown, visit: (row: Record<string, unknown>, index: number) => void): void {
+  if (Array.isArray(value)) value.forEach((item: unknown, index) => {
+    const row = asObject(item);
+    if (row) visit(row, index);
+  });
+}
+
+/** Assignment and Tool Call overrides are open objects on the published schema. */
+function supportsFilingPins(schema: PackageSchema, fields: Record<string, unknown> | undefined): boolean {
+  if (!fields?.tool_slug) return false;
+  return branches(schema, fields.config_overrides).some((b) =>
+    b.type === "object" && (b.additionalProperties !== false || asObject(b.properties)?.knowledge_base_names !== undefined));
+}
+
+function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+  const kbFields = entryProperties(schema, "knowledge_bases");
+  if (!kbFields?.name || !kbFields.accepts_email_attachments) return [];
+  const closed = new Map<string, number>();
+  const declared = new Set<string>();
+  eachRow(disk.package.knowledge_bases, (kb, index) => {
+    if (typeof kb.name !== "string") return;
+    // A duplicate declaration already has its own finding and leaves the target ambiguous.
+    if (!declared.has(kb.name) && kb.accepts_email_attachments === false) closed.set(kb.name, index);
+    else closed.delete(kb.name);
+    declared.add(kb.name);
+  });
+  if (!closed.size) return [];
+
+  const filingTools = new Set(["save_document"]);
+  const toolFields = entryProperties(schema, "tools");
+  eachRow(disk.package.tools, (tool) => {
+    if (typeof tool.slug !== "string" || !toolFields?.slug || !toolFields.tool_type) return;
+    const builtin = (toolFields.builtin_key && tool.builtin_key) || tool.slug;
+    if (active(tool) && tool.tool_type === "builtin" && builtin === "save_document") filingTools.add(tool.slug);
+    else filingTools.delete(tool.slug);
+  });
+
+  const findings: Finding[] = [];
+  function warn(name: string, pointer: string): void {
+    const index = closed.get(name);
+    if (index === undefined) return;
+    findings.push({
+      code: KB_FILING_TARGET_CLOSED, severity: "warning", ...locate(disk, pointer),
+      message: `This filing target names "${name}". The package sets knowledge_bases[${index}].accepts_email_attachments to false, so this base cannot accept a document generated or uploaded in the run.`,
+    });
+  }
+  function checkPins(config: Record<string, unknown>, pointer: string): void {
+    if (typeof config.tool_slug !== "string" || !filingTools.has(config.tool_slug)) return;
+    const names = asObject(config.config_overrides)?.knowledge_base_names;
+    if (!Array.isArray(names)) return;
+    const seen = new Set<string>();
+    names.forEach((raw: unknown, index) => {
+      const name = typeof raw === "string" && raw.trim();
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      warn(name, `${pointer}/config_overrides/knowledge_base_names/${index}`);
+    });
+  }
+  const level = schema["x-format-level"];
+  for (const section of ["agents", "skills"]) {
+    // Older skill overrides accept arbitrary keys but the import ignores names below level 2.
+    if (section === "skills" && !(typeof level === "number" && level >= 2)) continue;
+    const assignment = listItems(schema, entryProperties(schema, section)?.tool_assignments);
+    const fields = asObject(schemaNode(schema, assignment)?.properties);
+    if (!supportsFilingPins(schema, fields)) continue;
+    eachRow(disk.package[section], (owner, i) => {
+      if (!active(owner) || (section === "skills" && owner.scope !== undefined && owner.scope !== "tenant_local")) return;
+      eachRow(owner.tool_assignments, (tool, j) => {
+        if (active(tool)) checkPins(tool, `/${section}/${i}/tool_assignments/${j}`);
+      });
+    });
+  }
+
+  const callPins = typeof level === "number" && level >= 1 && supportsFilingPins(schema, nodeConfigFields(schema, "tool_call"));
+  const save = nodeConfigFields(schema, "document_save");
+  eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
+    const config = asObject(node.config);
+    if (!config || !active(node)) return;
+    const pointer = `/registry_entities/orchestration_nodes/${i}/config`;
+    if (node.node_type === "document_save" && save?.kb_name && typeof config.kb_name === "string") {
+      warn(config.kb_name.trim(), `${pointer}/kb_name`);
+    } else if (node.node_type === "tool_call" && callPins) {
+      checkPins(config, pointer);
+    }
   });
   return findings;
 }

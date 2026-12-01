@@ -364,6 +364,11 @@ before moving a filing workflow. Format level 1 supports names in a trigger's
 `config.kb_name`. Older instances can ignore names in open objects or reject
 an unknown Save Document config key.
 
+A local `kb_filing_target_closed` warning points to the filing assignment or
+step that names a base declared with `accepts_email_attachments: false`.
+Choose another target or enable filings on that base and configure its readers.
+The apply preview checks the tenant's ingestion policy and effective settings.
+
 Review existing `skills[].tool_assignments[].config_overrides.knowledge_base_names`
 before the next ordinary apply to an instance supporting level 2. A name
 that used to be ignored now binds the skill's tool to that knowledge base.

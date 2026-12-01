@@ -47,6 +47,22 @@ function branches(schema: PackageSchema, node: SchemaNode, depth = 0): SchemaNod
 
 const propertiesOf = (node: SchemaNode | undefined) => (isObject(node?.properties) ? (node.properties as Record<string, unknown>) : undefined);
 
+/** The fields a workflow node's conditional config schema publishes for its type. */
+export function nodeConfigFields(schema: PackageSchema, type: string): SchemaNode | undefined {
+  const registry = resolve(schema, schema.properties?.registry_entities);
+  const nodes = resolve(schema, propertiesOf(registry)?.orchestration_nodes);
+  const entry = resolve(schema, nodes?.items);
+  if (!Array.isArray(entry?.allOf)) return undefined;
+  for (const branch of entry.allOf) {
+    if (!isObject(branch)) continue;
+    const types = resolve(schema, propertiesOf(resolve(schema, branch.if))?.node_type)?.enum;
+    if (Array.isArray(types) && types.includes(type)) {
+      return propertiesOf(resolve(schema, propertiesOf(resolve(schema, branch.then))?.config));
+    }
+  }
+  return undefined;
+}
+
 /** Whether a field's value is one its schema allows, as far as a `const` or an `enum` says. */
 function allowed(schema: PackageSchema, node: unknown, value: unknown): boolean {
   const field = resolve(schema, node);

@@ -12,6 +12,12 @@ The run list and detail GETs populate the count, including steps whose error
 edge the run followed (ChatFlow #7450 and #7495). Other routes returning the
 same model leave the default zero.
 
+On 2026-12-01 the v3 package schema snapshot took `x-format-level` from the
+[package schema publisher](https://github.com/goodguys-gmbh/ChatFlow/blob/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/app/services/package_schema.py).
+Its [format additions](https://github.com/goodguys-gmbh/ChatFlow/blob/0ff85b95a91362cbaf76f813eabeac7059e8e5cc/app/services/package_format_level.py)
+set the published level to 4. Tool Call overrides resolve knowledge base names
+from level 1 and skill tool assignments from level 2.
+
 On 2026-12-01 the OpenAPI snapshot took `MetaPrincipal.withheld_surfaces`,
 `MetaPrincipal.withheld_operations` and their `WithheldOperation` schema
 from the checked-in OpenAPI of goodguys-gmbh/ChatFlow#7655 (merge commit

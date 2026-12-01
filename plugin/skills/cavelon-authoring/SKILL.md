@@ -352,6 +352,7 @@ personal access token holding `playground.use` reaches the draft; without
      choose the groups with the person, set `filing_access: default_groups`
      and list at least one group in `default_acl_groups`. Resolve reader
      conflicts from `cavelon validate` (`kb_filing_access_invalid`) before apply.
+     If validate reports `kb_filing_target_closed`, fix the named filing target or enable filings on that base.
   2. In `registry_entities.triggers[]`, set the `webhook` or `email_received`
      trigger's `config.document_handling` to
      `{persistence: workflow_decides, target_kb_names: [Inbox]}`.

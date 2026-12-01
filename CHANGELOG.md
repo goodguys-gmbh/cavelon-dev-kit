@@ -14,6 +14,11 @@ CLI, the skills and the plugin.
   supplies it. A run that continued along an error edge keeps its
   `completed` status (#371).
 
+### Added
+
+- `validate` warns at a filing assignment or workflow step when it names a
+  knowledge base the same package closes to new documents (#371).
+
 ## [0.2.21] - 2026-12-01
 
 ### Changed
