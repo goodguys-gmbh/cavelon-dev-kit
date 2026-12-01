@@ -338,9 +338,11 @@ describe("contract snapshots", () => {
     expect(Object.keys(samplePackage()).filter((k) => !(k in schema.properties))).toEqual([]);
   });
 
-  it("a trigger run says whether it waits for run capacity", () => {
-    const schemas = (doc.components as { schemas: Record<string, { properties: Record<string, Record<string, unknown>> }> }).schemas;
+  it("a trigger run reports its capacity wait and step error count", () => {
+    const schemas = (doc.components as { schemas: Record<string, { properties: Record<string, Record<string, unknown>>; required: string[] }> }).schemas;
     expect(schemas.AgentRunResponse!.properties.waiting_for_capacity).toMatchObject({ type: "boolean", default: false });
+    expect(schemas.AgentRunResponse!.properties.steps_with_error).toMatchObject({ type: "integer", default: 0 });
+    expect(schemas.AgentRunResponse!.required).not.toContain("steps_with_error");
     // Both routes the commands read a run from answer with it.
     for (const template of ["/api/v1/triggers/runs", "/api/v1/triggers/runs/{run_id}"]) {
       expect(JSON.stringify(operationAt(doc, "GET", template)!.responses["200"]), template).toContain("#/components/schemas/AgentRunResponse");
