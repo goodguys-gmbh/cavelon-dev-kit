@@ -437,7 +437,11 @@ identifies an invalid marker with `config_invalid` at
 A native export with an effective `true` declares `manifest.format_level: 7`.
 Validate and apply check the content even if the manifest understates the level.
 On a scoped solution apply, a retained registry file adds no implicit level
-requirement when the target skips tenant-wide sections. Passing
+requirement when the target skips tenant-wide sections. When compatibility
+depends on skipping the registry, preview and confirmation each check that
+the current package schema marks `model_registry` as tenant-wide and that
+the receiving operation skips tenant-wide sections by default. If either
+check is inconclusive, the enabled registry row still requires level 7. Passing
 `--include-tenant-wide` includes the registry in the check. An explicit
 manifest requirement applies to the whole package.
 For a level-6 destination, request `pull --format-level 6` from the source

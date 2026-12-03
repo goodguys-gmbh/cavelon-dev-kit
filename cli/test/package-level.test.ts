@@ -8,6 +8,7 @@ import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 const route = "/api/v1/agent-graph/export";
 const preview = "/api/v1/agent-graph/import/preview";
+const schemaRoute = "/api/v1/meta/package-schema";
 const capabilities = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-capabilities.json"), "utf8"));
 let server: FakeServer;
 let sb: Sandbox;
@@ -503,12 +504,16 @@ it("previews and confirms a level-6 solution update while retaining a marked reg
   const existing = modelEntry({ default_when_unset: false });
   server.editConfig(tenant, pkg => { pkg.model_registry = [existing]; });
 
+  server.state.requests.length = 0;
   const draft = await cli(sb, ["apply", "--json"]);
   expect(draft.code, draft.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
   const result = draft.json<{ preview_id: string; tenant_wide: unknown }>();
   expect(result.tenant_wide).toMatchObject({ applied: false, would_import: [], left_out: expect.arrayContaining(["model_registry"]) });
+  server.state.requests.length = 0;
   const done = await cli(sb, ["apply", "--confirm", result.preview_id, "--json"]);
   expect(done.code, done.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
   expect(server.state.configs.get(tenant)!.pkg.model_registry).toEqual([existing]);
   expect(parse(readFileSync(registry, "utf8"))).toEqual([entry]);
 
@@ -525,6 +530,51 @@ it("previews and confirms a level-6 solution update while retaining a marked reg
     writeFileSync(manifestFile(), stringify(original));
   }
   expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(false);
+});
+
+for (const boundary of ["preview", "confirm"]) {
+  it.each(["missing registry marker", "changed registry scope", "no scope markers", "missing schema", "schema read denied"])(`rechecks cached registry scope on ${boundary}: %s`, async change => {
+    target(6);
+    expect((await cli(sb, ["pull"])).code).toBe(0);
+    writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+    const draft = await cli(sb, ["apply", "--json"]);
+    expect(draft.code, draft.stdout).toBe(0);
+    const args = boundary === "confirm" ? ["--confirm", draft.json<{ preview_id: string }>().preview_id] : [];
+    const before = structuredClone(server.state.configs.get(tenant));
+    const levelSixSchema = server.state.packageSchemaEdit;
+    if (change === "missing schema") server.state.servePackageSchema = false;
+    else if (change === "schema read denied") server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/package-schema$/, status: 403 });
+    else server.state.packageSchemaEdit = schema => {
+      levelSixSchema?.(schema);
+      const registry = schema.properties.model_registry as Record<string, unknown>;
+      if (change === "changed registry scope") registry["x-cavelon-scope"] = "solution";
+      else if (change === "missing registry marker") delete registry["x-cavelon-scope"];
+      else {
+        for (const section of Object.values(schema.properties)) delete (section as Record<string, unknown>)["x-cavelon-scope"];
+      }
+    };
+
+    server.state.requests.length = 0;
+    const refused = await cli(sb, ["apply", ...args, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("format level 7");
+    expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
+    expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+    expect(server.state.configs.get(tenant)).toEqual(before);
+  });
+}
+
+it("keeps the schema cached when the target supports the whole package", async () => {
+  target(7);
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+  server.state.requests.length = 0;
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  const done = await cli(sb, ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(done.code, done.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(false);
 });
 
 it("rechecks whether an older target will import the retained registry before sending a saved preview", async () => {

@@ -288,17 +288,26 @@ function tenantWideParameter(doc: OpenApiDoc, op: Operation) {
   return deref(doc, body?.properties?.[INCLUDE_TENANT_WIDE]) as { default?: unknown } | undefined;
 }
 
-/** A retained registry stays in the request so the instance can report it under left_out.
- * Before relying on that exclusion, check the operation that will receive this request. */
-async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, schema: PackageSchema | null, ceiling: number | undefined, solutionOnly: boolean, route: string) {
+/** A retained registry stays in the request so the instance can report it under left_out. */
+async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, solutionOnly: boolean, route: string) {
   const scope = (pkg.manifest as { scope?: unknown } | null)?.scope ?? "agent_graph";
-  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningDefault(pkg) || !tenantWideSections(schema).has("model_registry")) return pkg;
-  if (ceiling !== undefined && requiredPackageLevel(pkg) <= ceiling) return pkg;
-  // The target may have rolled back since a pull or preview, even under the same release name.
-  const doc = await (await ctx.contracts()).openapi({ refresh: true }).catch(() => undefined);
+  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningDefault(pkg)) return pkg;
+  const supported = ceiling ?? 0;
+  if (requiredPackageLevel(pkg) <= supported) return pkg;
+  const scoped = { ...pkg, model_registry: undefined };
+  if (requiredPackageLevel(scoped) > supported) return pkg;
+
+  // Either contract can change under the same release name. Only an explicit current
+  // scope marker and a current default-false opt-in establish that the receiver skips the registry.
+  const contracts = await ctx.contracts();
+  const [schema, doc] = await Promise.all([
+    contracts.packageSchema(version, { refresh: true }).catch(() => null),
+    contracts.openapi({ refresh: true }).catch(() => undefined),
+  ]);
+  if (schema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return pkg;
   const op = doc && operationAt(doc, "POST", route);
   if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return pkg;
-  return { ...pkg, model_registry: undefined };
+  return scoped;
 }
 
 /**
@@ -607,7 +616,7 @@ export async function validatePackage(
     catalog,
     accepted: versions?.accepted,
     formatLevel: formatLevel ?? null,
-    formatPackage: importScope === "solution" ? await importLevelContent(ctx, disk.package, schema, formatLevel, true, PREVIEW_ROUTE) : undefined,
+    formatPackage: importScope === "solution" ? await importLevelContent(ctx, disk.package, version, formatLevel, true, PREVIEW_ROUTE) : undefined,
     forImport,
     limits: advisoryCaps ? parseLimits(advisoryCaps) : undefined,
     inventory,
@@ -1276,10 +1285,11 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   }
   // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
   if (requiredPackageLevel(stored.request.package) > 0) {
-    const { formatLevel, schema } = await schemaFor(ctx, packageVersionOf(stored.request.package), false, true);
+    const version = packageVersionOf(stored.request.package);
+    const { formatLevel } = await schemaFor(ctx, version, false, true);
     const shared = tenantWideReport(stored.preview.tenant_wide);
     const solutionOnly = Boolean(stored.request.harness_id) && !stored.request.include_tenant_wide && !shared?.imports.includes("model_registry");
-    const content = await importLevelContent(ctx, stored.request.package, schema, formatLevel, solutionOnly, IMPORT_ROUTE);
+    const content = await importLevelContent(ctx, stored.request.package, version, formatLevel, solutionOnly, IMPORT_ROUTE);
     const message = formatLevelProblem(content, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
   }
@@ -1645,7 +1655,8 @@ export const apply: CommandSpec = {
     if (!caps && currentCaps) {
       // Capabilities recovered after the schema was read without an instance version.
       const ceiling = currentCaps.contracts?.package_versions?.format_level ?? 0;
-      const content = await importLevelContent(ctx, sent.package, schema, ceiling, solutionImport && !tenantWide, PREVIEW_ROUTE);
+      const version = packageVersionOf(sent.package) ?? project.packageVersion;
+      const content = await importLevelContent(ctx, sent.package, version, ceiling, solutionImport && !tenantWide, PREVIEW_ROUTE);
       const message = formatLevelProblem(content, ceiling);
       if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
     }
