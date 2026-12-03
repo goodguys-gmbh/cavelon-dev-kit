@@ -436,12 +436,19 @@ identifies an invalid marker with `config_invalid` at
 
 A native export with an effective `true` declares `manifest.format_level: 7`.
 Validate and apply check the content even if the manifest understates the level.
+On a scoped solution apply, a retained registry file adds no implicit level
+requirement when the target skips tenant-wide sections. Passing
+`--include-tenant-wide` includes the registry in the check. An explicit
+manifest requirement applies to the whole package.
 For a level-6 destination, request `pull --format-level 6` from the source
 tenant's full-configuration folder (no harness). Registry rows come from a
 full-configuration export, which requires an authorized Admin session.
 The exporter drops the enabled marker, reports the loss in `manifest.left_out`
 and keeps named client certificate references. Give agents an explicit effort
 when the destination should keep using the same level.
+The minimum export level for a package with a named client certificate is 6.
+Review-required link history needs at least level 5. Both projections from
+level 7 report the loss of an enabled reasoning default.
 
 ### Moving web sources between instances
 
