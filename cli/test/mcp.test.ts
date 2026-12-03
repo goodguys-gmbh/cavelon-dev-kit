@@ -110,6 +110,27 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it("returns bounded errors from both certificate metadata tools and their generic API operations", async () => {
+    const marker = "synthetic_mcp_response_marker";
+    for (const tool of [
+      { name: "client_certificates_list", arguments: {} },
+      { name: "api", arguments: { operation: "client_certificates.list" } },
+      { name: "client_certificates_get", arguments: { name: "absent" } },
+      { name: "api", arguments: { operation: "client_certificates.get", params: ["name=absent"] } },
+    ]) {
+      const list = tool.name.endsWith("list") || tool.arguments.operation?.endsWith(".list");
+      const code = list ? marker : "client_certificate_not_found";
+      const status = list ? 503 : 404;
+      server.state.failures.push({ method: "GET", path: /\/client-certificates\b/, status, code, remaining: 1,
+        detail: { other: marker, hint: marker, docs: marker, changed: [marker] } });
+      const result = await client.callTool(tool);
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).not.toContain(marker);
+      expect(payload(result).error).toMatchObject({ status, code: list ? "server_error" : code });
+      expect(payload(result).error).not.toHaveProperty("details");
+    }
+  });
+
   it("exposes connection inputs without passwords/write flags and confines public CA uploads", async () => {
     const { tools } = await client.listTools();
     const create = tools.find(t => t.name === "db_connection_create")!;

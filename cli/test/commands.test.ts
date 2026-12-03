@@ -60,6 +60,41 @@ describe("api", () => {
     }
   });
 
+  it("bounds certificate GET errors in JSON, text and file output", async () => {
+    const marker = "synthetic_response_marker";
+    const file = path.join(sb.home, "certificate-error-output.json");
+    writeFileSync(file, "existing output");
+    const cases = [
+      { args: ["client-certificates", "get", "missing", "--json"], status: 404, code: "client_certificate_not_found",
+        detail: { error: "client_certificate_not_found", message: marker, docs: marker, hint: marker, blockers: [marker] } },
+      { args: ["api", "client_certificates.list", "--json", "--output", file], status: 422, code: "validation_failed",
+        detail: [{ loc: [marker], msg: marker, input: marker }] },
+      { args: ["client-certificates", "list"], status: 403, text: "settings.view or tools.view", detail: marker },
+      { args: ["api", "client_certificates.get", "name=missing"], status: 404, text: "was not found",
+        detail: { code: "client_certificate_not_found", detail: marker } },
+    ];
+    for (const { args, status, code, text, detail } of cases) {
+      server.state.failures.push({ method: "GET", path: /\/client-certificates\b/, status, code: marker, detail, remaining: 1 });
+      const result = await cli(sb, args);
+      expect(result.code).toBeGreaterThan(0);
+      expect(result.stdout + result.stderr).not.toContain(marker);
+      if (code) {
+        expect(result.json().error).toMatchObject({ status, code });
+        expect(result.json().error).not.toHaveProperty("details");
+      }
+      if (text) expect(result.stderr).toContain(text);
+    }
+    expect(readFileSync(file, "utf8")).toBe("existing output");
+  });
+
+  it.each([".", ".."])("refuses a certificate name that normalizes away (%s) before either GET", async name => {
+    const before = server.state.requests.length;
+    for (const args of [["api", "client_certificates.get", `name=${name}`], ["client-certificates", "get", name]]) {
+      expect((await cli(sb, [...args, "--json"])).json().error).toMatchObject({ code: "usage" });
+    }
+    expect(server.state.requests.slice(before).some(r => r.path === "/api/v1/" || r.path.includes("client-certificates"))).toBe(false);
+  });
+
   it.each([
     ["discover_mcp_tools", "McpDiscoverRequest", "/api/v1/tools/discover-mcp"],
     ["fetch_webhook_schema", "WebhookSchemaRequest", "/api/v1/tools/fetch-webhook-schema"],

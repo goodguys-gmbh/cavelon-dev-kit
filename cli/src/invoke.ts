@@ -1,8 +1,9 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { CERTIFICATE } from "./client-certificate-routes.js";
 import type { Context } from "./command.js";
 import type { OpenApiDoc } from "./contracts.js";
-import { CavelonError, ExitCode, validationError } from "./errors.js";
+import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
 import { bodyBytes, isPlatformRoute, type ApiClient, type QueryValue } from "./http.js";
 import { coerceParameter, isArrayParameter, operationAt, validateBody, type Operation } from "./openapi.js";
 import { confirmationRefused } from "./change-confirmation.js";
@@ -68,7 +69,11 @@ export function buildRequest(op: Operation, args: CallArguments): { path: string
       continue;
     }
     if (param.in === "path") {
-      filled = filled.replace(`{${param.name}}`, encodeURIComponent(values[values.length - 1]!));
+      const value = values[values.length - 1]!;
+      if (op.method === "GET" && op.path === CERTIFICATE && (value === "." || value === "..")) {
+        throw usageError("The certificate name must be an addressable URL path segment.");
+      }
+      filled = filled.replace(`{${param.name}}`, encodeURIComponent(value));
     } else if (param.in === "query") {
       query[param.name] = isArrayParameter(param)
         ? values.map((v) => coerceParameter(param, v) as string)

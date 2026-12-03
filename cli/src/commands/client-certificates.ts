@@ -1,6 +1,5 @@
 import { CURSOR_OPTION, intOption, LIMIT_OPTION, pageOf, positional, stringOption, type CommandSpec, type Context } from "../command.js";
 import { CERTIFICATE, CERTIFICATE_ADMIN, CERTIFICATES, certificateMetadata, listCertificates, type CertificateSummary } from "../client-certificates.js";
-import { usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
 import { callStable } from "../invoke.js";
 import { cavelonCommand } from "../printed.js";
@@ -43,7 +42,6 @@ export const clientCertificatesGet: CommandSpec = {
   options: { env: ENV_OPTION },
   async run(ctx, input) {
     const name = positional(input, "name")!;
-    if (name === "." || name === "..") throw usageError("The certificate name must be an addressable URL path segment.");
     const data = certificateMetadata(await callStable(ctx, "GET", CERTIFICATE, "reading client certificate metadata", { params: { name: [name] } }));
     warnExpiry(ctx, data);
     return { data, text: keyValues(Object.entries(data)) };

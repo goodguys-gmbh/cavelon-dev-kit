@@ -2,9 +2,9 @@ import { z } from "zod";
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import { callStable } from "./invoke.js";
+import { CERTIFICATES } from "./client-certificate-routes.js";
 
-export const CERTIFICATES = "/api/v1/client-certificates";
-export const CERTIFICATE = `${CERTIFICATES}/{name}`;
+export { CERTIFICATE, CERTIFICATES } from "./client-certificate-routes.js";
 export const CERTIFICATE_ADMIN = "Admin → Settings → Client certificates";
 
 // Project every certificate read, including generic API downloads, onto public metadata.
