@@ -1,26 +1,33 @@
+import { z } from "zod";
 import type { Context } from "./command.js";
+import { CavelonError, ExitCode } from "./errors.js";
 import { callStable } from "./invoke.js";
 
 export const CERTIFICATES = "/api/v1/client-certificates";
 export const CERTIFICATE = `${CERTIFICATES}/{name}`;
 export const CERTIFICATE_ADMIN = "Admin → Settings → Client certificates";
 
-export interface CertificateSummary {
-  name: string;
-  allowed_hosts: string[];
-  expires_at: string;
+// Project every certificate read, including generic API downloads, onto public metadata.
+const summary = z.object({ name: z.string(), allowed_hosts: z.array(z.string()), expires_at: z.string() });
+const metadata = summary.extend({ subject: z.string(), issuer: z.string(), serial_number: z.string(), sha256_fingerprint: z.string() });
+const items = z.array(summary);
+const listing = z.union([z.object({ items }), items]);
+export type CertificateSummary = z.infer<typeof summary>;
+
+function publicMetadata<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new CavelonError(ExitCode.server, {
+    code: "certificate_metadata_invalid", message: "The instance returned an invalid client certificate metadata response.",
+  });
+  return parsed.data;
 }
 
-export interface CertificateMetadata extends CertificateSummary {
-  subject: string;
-  issuer: string;
-  serial_number: string;
-  sha256_fingerprint: string;
-}
+export const certificateList = (value: unknown) => publicMetadata(listing, value);
+export const certificateMetadata = (value: unknown) => publicMetadata(metadata, value);
 
 export async function listCertificates(ctx: Context): Promise<CertificateSummary[]> {
-  const { items } = await callStable<{ items: CertificateSummary[] }>(ctx, "GET", CERTIFICATES, "listing client certificates");
-  return items.map(({ name, allowed_hosts, expires_at }) => ({ name, allowed_hosts, expires_at }));
+  const result = certificateList(await callStable(ctx, "GET", CERTIFICATES, "listing client certificates"));
+  return Array.isArray(result) ? result : result.items;
 }
 
 /** Only the outbound configuration slots carry an identity. Payloads and templates may use the same field name. */

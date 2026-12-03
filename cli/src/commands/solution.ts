@@ -843,7 +843,8 @@ function needsLines(needs: NonNullable<Preview["target_needs"]>, access?: Creden
     const rows = certs.slice(0, 10).map(cert => {
       const step = cert.message || `A person adds it in ${CERTIFICATE_ADMIN}.`;
       const path = cert.admin_path ? ` (${cert.admin_path})` : "";
-      return `- ${cert.name}: ${step}${path}`;
+      const row = `- ${cert.name}: ${step}${path}`;
+      return cert.references?.length ? row + "\n    referenced by: " + list(cert.references) : row;
     });
     if (certs.length > rows.length) rows.push(`… ${certs.length - rows.length} more`);
     lines.push(["needs client certificates", indented(rows)]);

@@ -88,12 +88,15 @@ describe("cavelon mcp", () => {
     expect(certificates.every(tool => tool.annotations?.readOnlyHint)).toBe(true);
     const cert = { name: "test-identity", allowed_hosts: ["partner.example"], expires_at: "2099-01-01T00:00:00Z",
       subject: "CN=Synthetic", issuer: "CN=Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) };
-    server.state.clientCertificates.set(tenant, [cert]);
+    const extended = { ...cert, extra_field: "synthetic field outside the public contract" };
+    server.state.clientCertificates.set(tenant, [extended]);
+    server.state.certificateListResponse = { items: [extended], extra_field: extended.extra_field };
     try {
-      expect(payload(await client.callTool({ name: "client_certificates_list", arguments: {} })).items).toEqual([
-        { name: cert.name, allowed_hosts: cert.allowed_hosts, expires_at: cert.expires_at },
-      ]);
-      expect(payload(await client.callTool({ name: "client_certificates_get", arguments: { name: cert.name } }))).toMatchObject(cert);
+      const summaries = [{ name: cert.name, allowed_hosts: cert.allowed_hosts, expires_at: cert.expires_at }];
+      expect(payload(await client.callTool({ name: "client_certificates_list", arguments: {} })).items).toEqual(summaries);
+      expect(payload(await client.callTool({ name: "client_certificates_get", arguments: { name: cert.name } }))).toEqual(cert);
+      expect(payload(await client.callTool({ name: "api", arguments: { operation: "client_certificates.list" } }))).toEqual({ items: summaries });
+      expect(payload(await client.callTool({ name: "api", arguments: { operation: "client_certificates.get", params: [`name=${cert.name}`] } }))).toEqual(cert);
       for (const action of ["set", "delete"]) {
         const refused = await client.callTool({ name: "api", arguments: {
           operation: `client_certificates.${action}`, params: [`name=${cert.name}`], body: "@missing-file",
@@ -101,7 +104,10 @@ describe("cavelon mcp", () => {
         expect(payload(refused).error).toMatchObject({ code: "operation_for_a_person", hint: expect.stringContaining("Client certificates") });
       }
       expect(server.state.requests.some(r => r.path.includes("client-certificates") && r.method !== "GET")).toBe(false);
-    } finally { server.state.clientCertificates.delete(tenant); }
+    } finally {
+      server.state.clientCertificates.delete(tenant);
+      delete server.state.certificateListResponse;
+    }
   });
 
   it("exposes connection inputs without passwords/write flags and confines public CA uploads", async () => {

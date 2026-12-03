@@ -1,4 +1,4 @@
-import { CERTIFICATE, CERTIFICATE_ADMIN } from "../client-certificates.js";
+import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -20,7 +20,8 @@ import { clip, moreHint, table } from "../format.js";
 import { readAll } from "../io.js";
 import { callOperation, previewRequest, type CallArguments } from "../invoke.js";
 import { confinedPath } from "../paths.js";
-import { describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
+import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
+import type { OpenApiDoc } from "../contracts.js";
 import { harnessNotFoundError, lookupHarness } from "../harness-ref.js";
 import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, confirmTokenRequired, personApproves, personRoute } from "../confirm-token.js";
 import { actingTarget, targetLine } from "../acting.js";
@@ -244,6 +245,19 @@ function truncate(data: unknown, limit: number): { data: unknown; total?: number
   return { data };
 }
 
+/** An older open request schema may silently ignore the identity and discover without mTLS. */
+function checkDiscoveryCertificate(doc: OpenApiDoc, op: Operation, args: CallArguments): void {
+  if (op.method !== "POST" || !["/api/v1/tools/discover-mcp", "/api/v1/tools/fetch-webhook-schema"].includes(op.path)) return;
+  const name = (args.body as { client_certificate?: unknown } | null)?.client_certificate;
+  if (name == null && !args.files?.some(file => file.field === "client_certificate")) return;
+  const schema = deref(doc, jsonBodySchema(op)) as { properties?: Record<string, unknown> } | undefined;
+  if (!Object.hasOwn(schema?.properties ?? {}, "client_certificate")) throw new CavelonError(ExitCode.failure, {
+    code: "operation_unavailable", message: `This instance does not publish client_certificate in the request schema for ${op.alias}.`,
+    hint: "Use an instance that supports client certificates for this discovery operation.", details: { sent: false },
+  });
+  if (args.files?.length) throw validationError("Discovery with a client certificate requires a JSON body with the certificate name.");
+}
+
 /**
  * The persona routes: without `harness_id` they read and write the persona of
  * the tenant's default route, which in a solution folder is rarely the
@@ -366,6 +380,7 @@ export const api: CommandSpec = {
     }
     const secrets = secretsIn(doc, op, args);
     if (secrets.length) throw secretRefusal(op, secrets);
+    checkDiscoveryCertificate(doc, op, args);
     if (driven && (!op.readOnly || op.method === "POST")) {
       // The same call as the person types it in their own terminal, where it sends at once.
       const words = [
@@ -383,6 +398,10 @@ export const api: CommandSpec = {
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
     const client = await ctx.client();
     const result = await callOperation(ctx, client, doc, op, args);
+    if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {
+      result.data = op.path === CERTIFICATES ? certificateList(result.data) : certificateMetadata(result.data);
+      delete result.bytes;
+    }
     if (output) {
       const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
       await fs.writeFile(output, content);

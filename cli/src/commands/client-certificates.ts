@@ -1,5 +1,5 @@
 import { CURSOR_OPTION, intOption, LIMIT_OPTION, pageOf, positional, stringOption, type CommandSpec, type Context } from "../command.js";
-import { CERTIFICATE, CERTIFICATE_ADMIN, CERTIFICATES, listCertificates, type CertificateMetadata, type CertificateSummary } from "../client-certificates.js";
+import { CERTIFICATE, CERTIFICATE_ADMIN, CERTIFICATES, certificateMetadata, listCertificates, type CertificateSummary } from "../client-certificates.js";
 import { usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
 import { callStable } from "../invoke.js";
@@ -44,9 +44,7 @@ export const clientCertificatesGet: CommandSpec = {
   async run(ctx, input) {
     const name = positional(input, "name")!;
     if (name === "." || name === "..") throw usageError("The certificate name must be an addressable URL path segment.");
-    const cert = await callStable<CertificateMetadata>(ctx, "GET", CERTIFICATE, "reading client certificate metadata", { params: { name: [name] } });
-    const { allowed_hosts, expires_at, subject, issuer, serial_number, sha256_fingerprint } = cert;
-    const data = { name: cert.name, allowed_hosts, expires_at, subject, issuer, serial_number, sha256_fingerprint };
+    const data = certificateMetadata(await callStable(ctx, "GET", CERTIFICATE, "reading client certificate metadata", { params: { name: [name] } }));
     warnExpiry(ctx, data);
     return { data, text: keyValues(Object.entries(data)) };
   },

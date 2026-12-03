@@ -496,7 +496,9 @@ it("checks outbound identities in each published slot and preserves the preview'
   const draft = await cli(sb, ["apply", "--json"]);
   expect(draft.code).toBe(ExitCode.validation);
   expect(draft.json().target_needs).toEqual({ client_certificates: [need] });
-  expect((await cli(sb, ["apply"])).stdout).toContain(need.admin_path);
+  const text = (await cli(sb, ["apply"])).stdout;
+  expect(text).toContain(need.admin_path);
+  expect(text).toContain("referenced by: " + references.join(", "));
 
   server.state.clientCertificates.set(tenant, [{ name: certName, allowed_hosts: ["partner.example"], expires_at: "2030-01-31T00:00:00Z",
     subject: "Example", issuer: "Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) }]);

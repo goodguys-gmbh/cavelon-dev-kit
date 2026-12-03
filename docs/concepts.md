@@ -386,7 +386,12 @@ Remote MCP uses SSE or Streamable HTTP. MCP discovery and webhook schema
 discovery take the name as `client_certificate` in the request. Configured MCP
 discovery takes the saved tool's slug. Use `cavelon api list --search discover`
 and `cavelon api list --search webhook_schema` to find the operations on your
-instance. Certificate upload has no custom server CA field. The published
+instance. Discovery with a certificate requires the operation's published JSON
+request schema to declare `client_certificate`. If an older instance omits
+the field, the kit refuses the request before preview or send. Discovery
+without a certificate remains available on that instance.
+
+Certificate upload has no custom server CA field. The published
 egress IP list is part of the database connector interface.
 
 Online `validate` checks referenced names against this tenant's metadata.
