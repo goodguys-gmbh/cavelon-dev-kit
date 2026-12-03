@@ -1568,7 +1568,7 @@ List the tenant's Model Registry rows with their endpoint and max_concurrent_req
 cavelon models list [options]
 ```
 
-Each row's endpoint (scheme, host, port, path of its base_url) and how many requests it may send there at once (max_concurrent_requests; none means no limit). Rows with the same base_url share that count. A row without a base_url reaches its provider through the platform's routes and takes no limit. Keys are never shown, only their kind.
+Each row's endpoint (scheme, host, port, path of its base_url) and how many requests it may send there at once (max_concurrent_requests; none means no limit). Rows with the same base_url share that count. A row without a base_url reaches its provider through the platform's routes and takes no limit. Keys are never shown, only their kind. When the registry reports default_when_unset, effort_when_unset shows the row's default level or (provider).
 
 | Option | Description | MCP |
 |---|---|---|

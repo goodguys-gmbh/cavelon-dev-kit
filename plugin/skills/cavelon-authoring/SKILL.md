@@ -140,6 +140,12 @@ endpoint.
   leaves it out of the import unless `--include-tenant-wide`, which changes it
   for every solution of the tenant (`validate` says so on each finding in the
   file). For one row's limit, prefer `cavelon models set-limit`.
+- A model's `reasoning_config.default_when_unset: true` selects its
+  `default_level` for agents without an effort. Only `openai_effort`
+  accepts true. An explicit effort wins, including `reasoning_effort: "default"`
+  for the provider's default. Packages with the enabled marker need level 7.
+  A level-6 export reports its omission in `manifest.left_out` and keeps
+  client certificate references.
 
 **Propose a limit; the person decides.** Say which value you would set and
 why (what the endpoint serves, which rows share it, what waits or fails now).

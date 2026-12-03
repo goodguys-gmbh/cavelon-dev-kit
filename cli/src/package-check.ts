@@ -484,11 +484,21 @@ export interface CheckOptions {
 
 const LINK_REVIEW_LEVEL = 5;
 const CLIENT_CERTIFICATE_LEVEL = 6;
+const REASONING_DEFAULT_LEVEL = 7;
+
+function hasReasoningDefault(pkg: Record<string, unknown>): boolean {
+  const rows = pkg[REGISTRY_SECTION];
+  return Array.isArray(rows) && rows.some(row => {
+    const config = row?.reasoning_config;
+    return config?.default_when_unset === true && (config.param_format === undefined || config.param_format === "openai_effort");
+  });
+}
 
 /** Hand-authored packages and older exports can omit the marker required by their content. */
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
+  if (declared < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg)) return REASONING_DEFAULT_LEVEL;
   if (declared < CLIENT_CERTIFICATE_LEVEL && certificateReferences(pkg).length) return CLIENT_CERTIFICATE_LEVEL;
   return declared < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : declared;
 }
@@ -522,7 +532,10 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const retry = printMode() === "mcp"
     ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
     : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
-  return `${supported} Update the target or ${retry}.`;
+  const loss = ceiling < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg)
+    ? " Export registry rows from a source folder configured for the whole tenant (no harness). With that export, the provider chooses the effort for agents that omit it. Review manifest.left_out."
+    : "";
+  return `${supported} Update the target or ${retry}.${loss}`;
 }
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {
