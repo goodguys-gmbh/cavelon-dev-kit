@@ -840,10 +840,13 @@ function needsLines(needs: NonNullable<Preview["target_needs"]>, access?: Creden
   }
   const certs = needs.client_certificates ?? [];
   if (certs.length) {
-    const rows = certs.slice(0, 10).map(cert =>
-      `\n  - ${cert.name}: ${cert.message || `A person adds it in ${CERTIFICATE_ADMIN}.`}${cert.admin_path ? ` (${cert.admin_path})` : ""}`);
-    if (certs.length > rows.length) rows.push(`\n  … ${certs.length - rows.length} more`);
-    lines.push(["needs client certificates", rows.join("")]);
+    const rows = certs.slice(0, 10).map(cert => {
+      const step = cert.message || `A person adds it in ${CERTIFICATE_ADMIN}.`;
+      const path = cert.admin_path ? ` (${cert.admin_path})` : "";
+      return `- ${cert.name}: ${step}${path}`;
+    });
+    if (certs.length > rows.length) rows.push(`… ${certs.length - rows.length} more`);
+    lines.push(["needs client certificates", indented(rows)]);
   }
   const grants = (needs.oauth_grants ?? []).map((g) => [g.kind, g.tool_slug, g.capability].filter(Boolean).join(" "));
   if (grants.length) lines.push(["needs grants", `${list(grants)} (a person connects them in the Admin)`]);
