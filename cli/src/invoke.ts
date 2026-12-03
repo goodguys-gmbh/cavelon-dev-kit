@@ -69,7 +69,7 @@ export function buildRequest(op: Operation, args: CallArguments): { path: string
       continue;
     }
     if (param.in === "path") {
-      const value = values[values.length - 1]!;
+      const value = values.at(-1)!;
       if (op.method === "GET" && op.path === CERTIFICATE && (value === "." || value === "..")) {
         throw usageError("The certificate name must be an addressable URL path segment.");
       }
