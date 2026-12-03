@@ -56,6 +56,36 @@ function check(method: string, template: string, status: number, data: unknown) 
 }
 
 describe("contract snapshots", () => {
+  it("uses reasoning on tenant models and reasoning_config on platform preset models", () => {
+    const registry = "/api/v1/model-registry";
+    const preset = "/api/v1/admin/model-presets/{preset_id}";
+    const model = { model_id: "example", display_name: "Example", provider: "openai" };
+    const reasoning = { levels: ["low", "high"], default_level: "low" };
+    for (const [method, route] of [["POST", registry], ["PATCH", registry + "/{model_registry_id}"]] as const) {
+      const op = operationAt(doc, method, route)!;
+      const schema = op.requestBody!.content["application/json"]!.schema!;
+      for (const marker of [{}, { default_when_unset: false }, { default_when_unset: true }]) {
+        expect(schemaErrors(doc, schema, { ...model, reasoning: { ...reasoning, ...marker } })).toEqual([]);
+      }
+      expect(schemaErrors(doc, schema, { ...model, reasoning: { ...reasoning, default_when_unset: "true" } })).not.toEqual([]);
+      expect(op.responses["422"]).toBeDefined();
+    }
+    const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
+    for (const name of ["ReasoningConfigInput", "ReasoningConfigResponse"]) {
+      expect(schemas[name]!.properties.default_when_unset).toMatchObject({ type: "boolean", default: false });
+    }
+    check("GET", registry + "/reasoning", 200, [{ ...model, reasoning: { ...reasoning, default_when_unset: false } }]);
+    for (const [method, route] of [["POST", preset + "/models"], ["PATCH", preset + "/models/{model_id}"]] as const) {
+      const op = operationAt(doc, method, route)!;
+      expect(op.requestBody!.content["application/json"]!.schema).toMatchObject({ $ref: "#/components/schemas/PresetModelPayload" });
+      expect(op.responses["422"]).toBeDefined();
+    }
+    expect(operationAt(doc, "GET", preset)!.responses["200"]!.content!["application/json"]!.schema).toMatchObject({ $ref: "#/components/schemas/PresetResponse" });
+    for (const name of ["PresetModelPayload", "PresetModelResponse"]) {
+      expect(schemas[name]!.properties.reasoning_config).toMatchObject({ anyOf: [{ type: "object", additionalProperties: true }, { type: "null" }] });
+    }
+  });
+
   it("publishes metadata reads, Admin-only writes and name-based discovery for outbound mTLS", async () => {
     const route = "/api/v1/client-certificates";
     const detail = `${route}/{name}`;

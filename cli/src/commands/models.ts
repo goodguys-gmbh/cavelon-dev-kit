@@ -38,6 +38,7 @@ interface ModelRow {
   base_url?: string | null;
   api_key_type?: string | null;
   capabilities?: string[] | null;
+  reasoning?: { default_level: string; default_when_unset?: boolean } | null;
   max_concurrent_requests?: number | null;
   is_active?: boolean | null;
 }
@@ -132,7 +133,8 @@ export const modelsList: CommandSpec = {
   description:
     "Each row's endpoint (scheme, host, port, path of its base_url) and how many requests it may send there at once\n" +
     "(max_concurrent_requests; none means no limit). Rows with the same base_url share that count. A row without a base_url\n" +
-    "reaches its provider through the platform's routes and takes no limit. Keys are never shown, only their kind.",
+    "reaches its provider through the platform's routes and takes no limit. Keys are never shown, only their kind.\n" +
+    "When the registry reports default_when_unset, effort_when_unset shows the row's default level or (provider).",
   readOnly: true,
   idempotent: true,
   mcpTool: "models_list",
@@ -150,7 +152,12 @@ export const modelsList: CommandSpec = {
       );
     }
     const page = pageOf(rows, limit, stringOption(input, "cursor"));
-    const items = page.items.map((row) => rowView(row, rows));
+    const items = page.items.map(row => ({
+      ...rowView(row, rows),
+      ...(typeof row.reasoning?.default_when_unset === "boolean" && {
+        reasoning: { default_level: row.reasoning.default_level, default_when_unset: row.reasoning.default_when_unset },
+      }),
+    }));
     if (!items.length) {
       return {
         data: { items, next_cursor: page.next_cursor, total: page.total },
@@ -162,10 +169,11 @@ export const modelsList: CommandSpec = {
       endpoint: row.endpoint ?? "(platform route)",
       max_concurrent_requests: limitText(row.max_concurrent_requests),
       active: row.is_active ? "yes" : "no",
+      effort_when_unset: row.reasoning && (row.reasoning.default_when_unset ? row.reasoning.default_level : "(provider)"),
     }));
     const pages = await listedPages(ctx, [CAPACITY_TUTORIAL_PAGE]);
     const lines = [
-      table(shown, ["model_id", "provider", "endpoint", "max_concurrent_requests", "active"], 60) + moreHint(page.next_cursor, cavelonCommand("models", "list")),
+      table(shown, ["model_id", "provider", "endpoint", "max_concurrent_requests", "active", ...(items.some(row => row.reasoning) ? ["effort_when_unset"] : [])], 60) + moreHint(page.next_cursor, cavelonCommand("models", "list")),
       "",
       `Rows with the same endpoint share one max_concurrent_requests count. Change it with: ${cavelonCommand("models", "set-limit", fill("model_id"), fill("n|none"))}`,
       ...pages.map((p) => `Plan it for a self-hosted endpoint: ${cavelonCommand("docs", "get", p)}`),

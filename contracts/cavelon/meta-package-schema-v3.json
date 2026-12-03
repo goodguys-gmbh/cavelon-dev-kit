@@ -1658,8 +1658,54 @@
         "reasoning_config": {
           "anyOf": [
             {
+              "type": "object",
+              "properties": {
+                "levels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The reasoning levels the model takes, lowest first."
+                },
+                "default_level": {
+                  "type": "string",
+                  "description": "The level the agent editor preselects; one of `levels`."
+                },
+                "tool_restricted_levels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "param_format": {
+                  "type": "string",
+                  "default": "openai_effort",
+                  "description": "How a level is sent to the endpoint."
+                },
+                "default_when_unset": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "An agent that states no reasoning level runs at `default_level` (only with `param_format` `openai_effort`). Without it such an agent is sent no level and the provider decides. Needs package format level 7."
+                }
+              },
               "additionalProperties": true,
-              "type": "object"
+              "if": {
+                "properties": {
+                  "default_when_unset": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "default_when_unset"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "param_format": {
+                    "const": "openai_effort"
+                  }
+                }
+              }
             },
             {
               "type": "null"

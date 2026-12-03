@@ -727,7 +727,8 @@ describe("cavelon mcp", () => {
   });
 
   it("lists Model Registry rows read-only, and sets an endpoint's limit only with confirm (destructive)", async () => {
-    const row = modelRow(tenant, { model_id: "llama-70b", provider: "openai", base_url: "http://vllm.internal:8000/v1", max_concurrent_requests: 4 });
+    const row = modelRow(tenant, { model_id: "llama-70b", provider: "openai", base_url: "http://vllm.internal:8000/v1", max_concurrent_requests: 4,
+      reasoning: { levels: ["low", "high"], default_level: "low", default_when_unset: true } });
     server.state.models.push(row);
     const { tools } = await client.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
@@ -737,7 +738,8 @@ describe("cavelon mcp", () => {
     expect(client.getInstructions()).toMatch(/Never change a limit on your own: propose the old and new value .*limits_set.*models_set_limit.* and let the person decide; an operator.s limit goes to the operator/);
 
     const listed = payload(await client.callTool({ name: "models_list", arguments: {} }));
-    expect(listed.items).toEqual([expect.objectContaining({ model_id: "llama-70b", endpoint: "http://vllm.internal:8000/v1", max_concurrent_requests: 4 })]);
+    expect(listed.items).toEqual([expect.objectContaining({ model_id: "llama-70b", endpoint: "http://vllm.internal:8000/v1", max_concurrent_requests: 4,
+      reasoning: { default_level: "low", default_when_unset: true } })]);
     const shown = payload(await client.callTool({ name: "models_set_limit", arguments: { model: "llama-70b", limit: "8" } }));
     expect(shown).toMatchObject({ previous: 4, limit: 8, changed: false, sent: false });
     expect(row.max_concurrent_requests).toBe(4);

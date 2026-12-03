@@ -402,6 +402,58 @@ name and allowed hosts, then preview again. Certificate authentication requires
 package format level 6. An export that would drop that authentication returns
 HTTP 422. Upgrade the destination before transferring that package.
 
+### Reasoning defaults when moving models
+
+A model registry row can supply the effort for an agent that leaves it unset.
+In `package/model_registry.yaml`, set the optional Boolean on the model:
+
+```yaml
+- model_id: example
+  display_name: Example
+  provider: openai
+  reasoning_config:
+    param_format: openai_effort
+    levels: [low, high]
+    default_level: low
+    default_when_unset: true
+```
+
+Only `openai_effort` accepts `true`. Omitting `param_format` selects that
+format. Omitting the marker or setting it to `false` lets the provider choose
+the effort when the agent supplies none. An agent's explicit effort wins,
+including `model_settings_extra.reasoning_effort: "default"`, which selects
+the provider default. A `reasoning` object containing only `summary` keeps
+its summary and can still receive the row's default effort.
+
+The tenant registry uses `reasoning.default_when_unset` on model reads,
+creates and updates. `GET /api/v1/model-registry/reasoning` reports the
+effective Boolean for each reasoning configuration. `cavelon models list`
+and MCP `models_list` show the default when the instance reports it.
+Platform preset model reads and writes use `reasoning_config.default_when_unset`.
+Invalid registry and preset writes return HTTP 422. A package preview
+identifies an invalid marker with `config_invalid` at
+`model_registry[i].reasoning_config.default_when_unset`.
+
+A native export with an effective `true` declares `manifest.format_level: 7`.
+Validate and apply check the content even if the manifest understates the level.
+On a scoped solution apply, a retained registry file adds no implicit level
+requirement when the target skips tenant-wide sections. When compatibility
+depends on skipping the registry, preview and confirmation each check that
+the current package schema marks `model_registry` as tenant-wide and that
+the receiving operation skips tenant-wide sections by default. If either
+check is inconclusive, the enabled registry row still requires level 7. Passing
+`--include-tenant-wide` includes the registry in the check. An explicit
+manifest requirement applies to the whole package.
+For a level-6 destination, request `pull --format-level 6` from the source
+tenant's full-configuration folder (no harness). Registry rows come from a
+full-configuration export, which requires an authorized Admin session.
+The exporter drops the enabled marker, reports the loss in `manifest.left_out`
+and keeps named client certificate references. Give agents an explicit effort
+when the destination should keep using the same level.
+The minimum export level for a package with a named client certificate is 6.
+Review-required link history needs at least level 5. Both projections from
+level 7 report the loss of an enabled reasoning default.
+
 ### Moving web sources between instances
 
 A format level 5 export can carry discovery history on `web_sources[].source_urls[]`.

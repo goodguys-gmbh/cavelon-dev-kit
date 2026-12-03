@@ -44,6 +44,22 @@ afterAll(async () => {
 });
 
 describe("models list", () => {
+  it("shows the effective reasoning default only for rows that report the marker", async () => {
+    const reasoning = { levels: ["low", "high"], default_level: "low" };
+    addModel({ model_id: "marked", reasoning: { ...reasoning, default_when_unset: true } });
+    addModel({ model_id: "unmarked", reasoning: { ...reasoning, default_when_unset: false } });
+    addModel({ model_id: "older", reasoning });
+    const result = await cli(sb, ["models", "list", "--json"]);
+    const { items } = result.json<{ items: Record<string, unknown>[] }>();
+    expect(items.map(row => row.reasoning)).toEqual([
+      { default_level: "low", default_when_unset: true }, { default_level: "low", default_when_unset: false }, undefined,
+    ]);
+    const table = (await cli(sb, ["models", "list"])).stdout;
+    expect(table).toContain("EFFORT_WHEN_UNSET");
+    expect(table).toMatch(/^marked\s+.*\s+low$/m);
+    expect(table).toMatch(/^unmarked\s+.*\s+\(provider\)$/m);
+  });
+
   it("shows each row's endpoint and limit, and which rows share an endpoint", async () => {
     addModel({ model_id: "llama-70b", display_name: "Llama 70B", base_url: "http://vllm.internal:8000/v1/", max_concurrent_requests: 4 });
     addModel({ model_id: "llama-8b", display_name: "Llama 8B", base_url: "http://vllm.internal:8000/v1" });

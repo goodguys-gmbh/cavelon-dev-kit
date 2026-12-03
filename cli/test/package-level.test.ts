@@ -8,6 +8,7 @@ import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 const route = "/api/v1/agent-graph/export";
 const preview = "/api/v1/agent-graph/import/preview";
+const schemaRoute = "/api/v1/meta/package-schema";
 const capabilities = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-capabilities.json"), "utf8"));
 let server: FakeServer;
 let sb: Sandbox;
@@ -44,6 +45,11 @@ function target(level?: number) {
   server.state.capsPatch = { contracts };
   server.state.packageSchemaEdit = (schema) => {
     const legacy = schema as typeof schema & { "x-format-level"?: number; $defs: Record<string, { properties: Record<string, unknown> }> };
+    if ((level ?? 0) < 7) {
+      legacy.$defs.PackageModelRegistryEntry!.properties.reasoning_config = {
+        anyOf: [{ type: "object", additionalProperties: true }, { type: "null" }], default: null,
+      };
+    }
     if ((level ?? 0) < 6) {
       const defs = legacy.$defs;
       const tool = defs.PackageTool as { properties: Record<string, unknown>; allOf: Array<{ then?: { properties?: { webhook_config?: unknown } } }> };
@@ -474,6 +480,238 @@ const certificateRegistry = {
     { slug: "flat", node_type: "output", config: { mode: "webhook_callback", ...callback } },
   ],
 };
+
+function modelEntry(config: Record<string, unknown>) {
+  return { model_id: "example", display_name: "Example", provider: "openai",
+    reasoning_config: { levels: ["low", "high"], default_level: "low", ...config } };
+}
+
+it("previews and confirms a level-6 solution update while retaining a marked registry file", async () => {
+  const entry = modelEntry({ default_when_unset: true });
+  server.editConfig(tenant, pkg => { pkg.model_registry = [entry]; });
+  expect((await cli(sb, ["pull", "--include-tenant-wide"])).code).toBe(0);
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const registry = path.join(sb.home, "package", "model_registry.yaml");
+  expect(parse(readFileSync(registry, "utf8"))).toEqual([entry]);
+  expect(manifest().format_level).toBeUndefined();
+  const inclusiveDraft = await cli(sb, ["apply", "--include-tenant-wide", "--json"]);
+  expect(inclusiveDraft.code, inclusiveDraft.stdout).toBe(0);
+  target(6);
+  const refusedConfirm = await cli(sb, ["apply", "--confirm", inclusiveDraft.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(refusedConfirm.code, refusedConfirm.stdout).toBe(ExitCode.validation);
+  expect(refusedConfirm.stdout).toContain("format level 7");
+  expect(server.state.requests.some(r => r.path === "/api/v1/agent-graph/import")).toBe(false);
+  const existing = modelEntry({ default_when_unset: false });
+  server.editConfig(tenant, pkg => { pkg.model_registry = [existing]; });
+
+  server.state.requests.length = 0;
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
+  const result = draft.json<{ preview_id: string; tenant_wide: unknown }>();
+  expect(result.tenant_wide).toMatchObject({ applied: false, would_import: [], left_out: expect.arrayContaining(["model_registry"]) });
+  server.state.requests.length = 0;
+  const done = await cli(sb, ["apply", "--confirm", result.preview_id, "--json"]);
+  expect(done.code, done.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
+  expect(server.state.configs.get(tenant)!.pkg.model_registry).toEqual([existing]);
+  expect(parse(readFileSync(registry, "utf8"))).toEqual([entry]);
+
+  server.state.requests.length = 0;
+  const inclusive = await cli(sb, ["apply", "--include-tenant-wide", "--json"]);
+  expect(inclusive.code, inclusive.stdout).toBe(ExitCode.validation);
+  expect(inclusive.stdout).toContain("format level 7");
+  for (const change of [{ format_level: 7 }, { scope: "full_config" }]) {
+    const original = manifest();
+    writeFileSync(manifestFile(), stringify({ ...original, ...change }));
+    const refused = await cli(sb, ["apply", "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("format level 7");
+    writeFileSync(manifestFile(), stringify(original));
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(false);
+});
+
+for (const boundary of ["preview", "confirm"]) {
+  it.each(["missing registry marker", "changed registry scope", "no scope markers", "missing schema", "schema read denied"])(`rechecks cached registry scope on ${boundary}: %s`, async change => {
+    target(6);
+    expect((await cli(sb, ["pull"])).code).toBe(0);
+    writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+    const draft = await cli(sb, ["apply", "--json"]);
+    expect(draft.code, draft.stdout).toBe(0);
+    const args = boundary === "confirm" ? ["--confirm", draft.json<{ preview_id: string }>().preview_id] : [];
+    const before = structuredClone(server.state.configs.get(tenant));
+    const levelSixSchema = server.state.packageSchemaEdit;
+    if (change === "missing schema") server.state.servePackageSchema = false;
+    else if (change === "schema read denied") server.state.failures.push({ method: "GET", path: /^\/api\/v1\/meta\/package-schema$/, status: 403 });
+    else server.state.packageSchemaEdit = schema => {
+      levelSixSchema?.(schema);
+      const registry = schema.properties.model_registry as Record<string, unknown>;
+      if (change === "changed registry scope") registry["x-cavelon-scope"] = "solution";
+      else if (change === "missing registry marker") delete registry["x-cavelon-scope"];
+      else {
+        for (const section of Object.values(schema.properties)) delete (section as Record<string, unknown>)["x-cavelon-scope"];
+      }
+    };
+
+    server.state.requests.length = 0;
+    const refused = await cli(sb, ["apply", ...args, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("format level 7");
+    expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(true);
+    expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+    expect(server.state.configs.get(tenant)).toEqual(before);
+  });
+}
+
+it("keeps the schema cached when the target supports the whole package", async () => {
+  target(7);
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+  server.state.requests.length = 0;
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  const done = await cli(sb, ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(done.code, done.stdout).toBe(0);
+  expect(server.state.requests.some(r => r.path === schemaRoute)).toBe(false);
+});
+
+it("rechecks whether an older target will import the retained registry before sending a saved preview", async () => {
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+  target(6);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  server.state.tenantWideFlag = false;
+  server.state.requests.length = 0;
+  for (const args of [["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id], ["apply"]]) {
+    const refused = await cli(sb, [...args, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("format level 7");
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("honors a saved preview that explicitly includes the registry when the target later reads level 6", async () => {
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  writeFileSync(path.join(sb.home, "package", "model_registry.yaml"), stringify([modelEntry({ default_when_unset: true })]));
+  server.state.previewExtras = { tenant_wide: { sections: ["model_registry"], would_import: ["model_registry"] } };
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect(draft.json().tenant_wide).toMatchObject({ would_import: ["model_registry"] });
+  target(6);
+  const refused = await cli(sb, ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+  expect(refused.stdout).toContain("format level 7");
+  expect(server.state.requests.some(r => r.path === "/api/v1/agent-graph/import")).toBe(false);
+});
+
+it.each([
+  { ceiling: 5, minimum: 6, section: { tools: certificateTools }, reason: "client certificate authentication" },
+  { ceiling: 4, minimum: 5, section: { web_sources: [{ knowledge_base_name: "Handbook", source_type: "index_page",
+    source_urls: [{ url: "https://example.test/guide.pdf", discovery_context: { mode: "index_page", review_decision: "pending" } }] }] }, reason: "local review" },
+])("distinguishes native level 7 from the minimum export level $minimum before projection", async ({ ceiling, minimum, section, reason }) => {
+  useFullConfig();
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg, section, { model_registry: [modelEntry({ default_when_unset: true })] });
+    Object.assign(pkg.manifest as object, { format_level: 7 });
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  target(ceiling);
+  for (const command of ["validate", "apply"]) {
+    const refused = await cli(sb, [command, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    for (const message of ["needs package format level 7", `Upgrade the target to read level ${minimum}.`, reason,
+      `level-${minimum} export`, "default_when_unset is left out", "manifest.left_out"]) expect(refused.stdout).toContain(message);
+    expect(refused.stdout).not.toContain(`pull --format-level ${ceiling}`);
+  }
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+});
+
+it.each([{}, { format_level: 6 }])("checks a reasoning default against the target even with manifest %o", async declaration => {
+  useFullConfig();
+  const entry = modelEntry({ default_when_unset: true });
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, declaration);
+    pkg.model_registry = [entry];
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { model_registry: [entry] } });
+
+  target(6);
+  server.state.requests.length = 0;
+  for (const args of [["validate"], ["apply"], ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id]]) {
+    const result = await cli(sb, [...args, "--json"]);
+    expect(result.code, result.stdout).toBe(ExitCode.validation);
+    expect(result.stdout).toContain("format level 7");
+    expect(result.stdout).toContain("pull --format-level 6");
+    expect(result.stdout).toContain("manifest.left_out");
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("keeps the exporter's level-6 loss and certificate while omission and false remain compatible", async () => {
+  useFullConfig();
+  const tools = [certificateTools[0]!];
+  const loss = "An agent that states no reasoning level is sent none, and the provider decides; give such agents a level after the import.";
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 7 });
+    Object.assign(pkg, { tools, model_registry: [modelEntry({ default_when_unset: true, param_format: "openai_effort" })] });
+  });
+  const native = await cli(sb, ["pull", "--json"]);
+  expect(native.code, native.stdout).toBe(0);
+  expect(manifest().format_level).toBe(7);
+  const registry = path.join(sb.home, "package", "model_registry.yaml");
+  expect(parse(readFileSync(registry, "utf8"))[0].reasoning_config.default_when_unset).toBe(true);
+
+  // The source exporter performs the projection. The kit writes and reports its response.
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 6, left_out: [loss] });
+    pkg.model_registry = [modelEntry({}), { ...modelEntry({ default_when_unset: false, param_format: "reasoning_bool" }), model_id: "unmarked" }];
+  });
+  const downlevel = await cli(sb, ["pull", "--format-level", "6", "--json"]);
+  expect(downlevel.json().left_out).toEqual([loss]);
+  expect(manifest()).toMatchObject({ format_level: 6, left_out: [loss] });
+  expect(parse(readFileSync(registry, "utf8"))[0].reasoning_config).not.toHaveProperty("default_when_unset");
+  expect((await cli(sb, ["pull", "--format-level", "6"])).stdout).toContain(loss);
+  target(6);
+  const accepted = await cli(sb, ["apply", "--json"]);
+  expect(accepted.code, accepted.stdout).toBe(0);
+  expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { tools, manifest: { format_level: 6 } } });
+  target(5);
+  const refused = await cli(sb, ["apply", "--json"]);
+  expect(refused.code).toBe(ExitCode.validation);
+  expect(refused.stdout).toContain("cannot preserve client certificate authentication");
+});
+
+it("validates the served reasoning schema and locates a server-side marker refusal in the registry file", async () => {
+  useFullConfig();
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const registry = path.join(sb.home, "package", "model_registry.yaml");
+  for (const config of [{ default_when_unset: "true" }, { default_when_unset: true, param_format: "reasoning_bool" }]) {
+    writeFileSync(registry, stringify([modelEntry(config)]));
+    const invalid = await cli(sb, ["validate", "--offline", "--json"]);
+    expect(invalid.code, invalid.stdout).toBe(ExitCode.validation);
+    const field = config.param_format ? "param_format" : "default_when_unset";
+    expect(invalid.json().findings).toContainEqual(expect.objectContaining({
+      severity: "error", file: "package/model_registry.yaml", path: `model_registry[0].reasoning_config.${field}`,
+    }));
+    expect((await cli(sb, ["apply"])).code).toBe(ExitCode.validation);
+  }
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+  // An older schema may leave the config open even when the preview checks it.
+  target(6);
+  const detail = { code: "config_invalid", path: "model_registry[0].reasoning_config.default_when_unset",
+    message: "Model 'example': reasoning_config.default_when_unset applies to param_format openai_effort only." };
+  server.state.previewBlockers = [detail.message];
+  server.state.previewExtras = { blocker_details: [detail] };
+  const blocked = await cli(sb, ["apply", "--json"]);
+  expect(blocked.code).toBe(ExitCode.validation);
+  expect(blocked.json().blocker_details).toMatchObject([{ ...detail, file: "package/model_registry.yaml" }]);
+});
 
 it("checks outbound identities in each published slot and preserves the preview's grouped Admin step", async () => {
   useFullConfig();

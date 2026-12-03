@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- Validate and apply check model reasoning defaults against the target's
+  package format level. A level-6 export reports the loss of an enabled
+  default and retains outbound certificate references. `models list` and
+  MCP `models_list` show the default reported by the registry.
 - Read outbound client certificate metadata with `client-certificates list|get`
   or the corresponding MCP tools. Validation and apply previews locate missing
   identities and direct a person to the Admin. Certificate references require

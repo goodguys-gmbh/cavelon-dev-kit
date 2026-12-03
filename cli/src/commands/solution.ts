@@ -6,7 +6,7 @@ import { parseDocument } from "yaml";
 import { CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE, capacityCodeIn, capacityHint, MODEL_ENDPOINT_BUSY } from "../capacity.js";
 import { boolOption, intOption, positional, stringOption, type CommandSpec, type Context } from "../command.js";
 import type { WarningEntry } from "../context.js";
-import { Contracts, type CachedContract, type Capabilities, type ErrorCatalog, type PackageSchema } from "../contracts.js";
+import { Contracts, type CachedContract, type Capabilities, type ErrorCatalog, type OpenApiDoc, type PackageSchema } from "../contracts.js";
 import { CavelonError, ExitCode, usageError, type ExitCodeValue } from "../errors.js";
 import { drivenByAgent } from "../agent-env.js";
 import { confirmation, confirmInTerminal, confirmTokenRequired, PERSON_CONFIRMS_HELP, personApproves, personRoute, shellTokenRequired } from "../confirm-token.js";
@@ -16,7 +16,7 @@ import { readTextFile, writeFileAtomic } from "../fsutil.js";
 import { cacheDir, realPath, within } from "../paths.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
-import { deref, jsonBodySchema } from "../openapi.js";
+import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
@@ -40,7 +40,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, formatLevelProblem, KIT_CODES, requiredPackageLevel, packageVersionOf } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningDefault, KIT_CODES, requiredPackageLevel, packageVersionOf } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -263,6 +263,7 @@ async function editedSincePull(project: ProjectConfig, pkg: Record<string, unkno
 
 const EXPORT_ROUTE = "/api/v1/agent-graph/export";
 const PREVIEW_ROUTE = "/api/v1/agent-graph/import/preview";
+const IMPORT_ROUTE = "/api/v1/agent-graph/import";
 /** The flag, on the export's query and the import's body, that takes a solution's tenant-wide sections along. */
 const INCLUDE_TENANT_WIDE = "include_tenant_wide";
 
@@ -279,9 +280,34 @@ async function takesTenantWide(ctx: Context, where: "export" | "import"): Promis
     return Boolean(doc) && op.parameters.some((p) => p.name === INCLUDE_TENANT_WIDE);
   }
   const { doc, op } = await workflowOperation(ctx, "POST", PREVIEW_ROUTE, "previewing imports");
-  const schema = jsonBodySchema(op);
-  const properties = doc && schema ? (deref(doc, schema) as { properties?: Record<string, unknown> } | undefined)?.properties : undefined;
-  return Boolean(properties?.[INCLUDE_TENANT_WIDE]);
+  return Boolean(doc && tenantWideParameter(doc, op));
+}
+
+function tenantWideParameter(doc: OpenApiDoc, op: Operation) {
+  const body = deref(doc, jsonBodySchema(op)) as { properties?: Record<string, unknown> } | undefined;
+  return deref(doc, body?.properties?.[INCLUDE_TENANT_WIDE]) as { default?: unknown } | undefined;
+}
+
+/** A retained registry stays in the request so the instance can report it under left_out. */
+async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, solutionOnly: boolean, route: string) {
+  const scope = (pkg.manifest as { scope?: unknown } | null)?.scope ?? "agent_graph";
+  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningDefault(pkg)) return pkg;
+  const supported = ceiling ?? 0;
+  if (requiredPackageLevel(pkg) <= supported) return pkg;
+  const scoped = { ...pkg, model_registry: undefined };
+  if (requiredPackageLevel(scoped) > supported) return pkg;
+
+  // Either contract can change under the same release name. Only an explicit current
+  // scope marker and a current default-false opt-in establish that the receiver skips the registry.
+  const contracts = await ctx.contracts();
+  const [schema, doc] = await Promise.all([
+    contracts.packageSchema(version, { refresh: true }).catch(() => null),
+    contracts.openapi({ refresh: true }).catch(() => undefined),
+  ]);
+  if (schema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return pkg;
+  const op = doc && operationAt(doc, "POST", route);
+  if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return pkg;
+  return scoped;
 }
 
 /**
@@ -550,8 +576,9 @@ export async function validatePackage(
   ctx: Context,
   project: ProjectConfig,
   offline: boolean,
-  forImport = false,
+  importScope?: "solution" | "tenant",
 ) {
+  const forImport = importScope !== undefined;
   const disk = await readPackage(project.root, project.layout);
   const version = packageVersionOf(disk.package) ?? project.packageVersion;
   // Pre-level importers can store unknown fields. Verify the release before sending content that needs a specific level.
@@ -589,6 +616,7 @@ export async function validatePackage(
     catalog,
     accepted: versions?.accepted,
     formatLevel: formatLevel ?? null,
+    formatPackage: importScope === "solution" ? await importLevelContent(ctx, disk.package, version, formatLevel, true, PREVIEW_ROUTE) : undefined,
     forImport,
     limits: advisoryCaps ? parseLimits(advisoryCaps) : undefined,
     inventory,
@@ -1176,7 +1204,7 @@ function personApplyCommand(stored: Pick<StoredPreview, "preview_id" | "env">): 
   return personCommand("apply", ...(stored.env ? ["--env", stored.env] : []), "--confirm", stored.preview_id);
 }
 
-const IMPORT_OPERATION = "POST /api/v1/agent-graph/import";
+const IMPORT_OPERATION = `POST ${IMPORT_ROUTE}`;
 
 /** The published restriction belongs to this credential, not to every token on the instance. */
 function importRefusal(access: CredentialAccess | undefined, mark = operationAccess(access, IMPORT_OPERATION)): CavelonError | undefined {
@@ -1257,8 +1285,12 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   }
   // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
   if (requiredPackageLevel(stored.request.package) > 0) {
-    const { formatLevel } = await schemaFor(ctx, packageVersionOf(stored.request.package), false, true);
-    const message = formatLevelProblem(stored.request.package, formatLevel);
+    const version = packageVersionOf(stored.request.package);
+    const { formatLevel } = await schemaFor(ctx, version, false, true);
+    const shared = tenantWideReport(stored.preview.tenant_wide);
+    const solutionOnly = Boolean(stored.request.harness_id) && !stored.request.include_tenant_wide && !shared?.imports.includes("model_registry");
+    const content = await importLevelContent(ctx, stored.request.package, version, formatLevel, solutionOnly, IMPORT_ROUTE);
+    const message = formatLevelProblem(content, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
   }
   // Do not interrupt the person for a preview already known to be stale.
@@ -1272,7 +1304,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
-    const result = await callStable<Record<string, unknown>>(ctx, "POST", "/api/v1/agent-graph/import", "importing packages", {
+    const result = await callStable<Record<string, unknown>>(ctx, "POST", IMPORT_ROUTE, "importing packages", {
       body: { ...stored.request, preview_id: stored.preview_id },
       timeoutMs: 300_000,
     });
@@ -1585,7 +1617,9 @@ export const apply: CommandSpec = {
     const mode = (stringOption(input, "mode") ?? envFile?.mode ?? "overwrite") as ImportRequest["mode"];
     if (mode !== "overwrite" && mode !== "replace") throw usageError(`--mode must be overwrite or replace, got "${mode}".`);
 
-    const { disk, findings, schema, caps } = await validatePackage(ctx, project, false, true);
+    const tenantWide = boolOption(input, "include-tenant-wide");
+    const importScope = harnessRef(session, input).ref && !tenantWide ? "solution" : "tenant";
+    const { disk, findings, schema, caps } = await validatePackage(ctx, project, false, importScope);
     if (disk.empty) throw usageError(`No package files in ${project.layout.package}/.`, "Run `cavelon pull --harness <name or slug>` first (`cavelon harness list` shows them), or write the package files.");
     const errors = findings.filter((f) => f.severity === "error");
     if (errors.length) {
@@ -1608,7 +1642,6 @@ export const apply: CommandSpec = {
     if (envFile && Object.keys(envFile.runtimeBindings).length) request.runtime_bindings = envFile.runtimeBindings;
 
     // A solution's import leaves the sections the whole tenant shares out unless asked; an older instance imports them always.
-    const tenantWide = boolOption(input, "include-tenant-wide");
     const solutionImport = Boolean(harness) && scope !== "full_config";
     if (tenantWide && !solutionImport) ctx.warn("--include-tenant-wide applies to a solution's import; this one goes to the whole tenant anyway.");
     const shared = solutionImport ? [...tenantWideSections(schema)].filter((section) => section in disk.package) : [];
@@ -1621,7 +1654,10 @@ export const apply: CommandSpec = {
     const currentCaps = await (await ctx.contracts()).capabilities();
     if (!caps && currentCaps) {
       // Capabilities recovered after the schema was read without an instance version.
-      const message = formatLevelProblem(sent.package, currentCaps.contracts?.package_versions?.format_level ?? 0);
+      const ceiling = currentCaps.contracts?.package_versions?.format_level ?? 0;
+      const version = packageVersionOf(sent.package) ?? project.packageVersion;
+      const content = await importLevelContent(ctx, sent.package, version, ceiling, solutionImport && !tenantWide, PREVIEW_ROUTE);
+      const message = formatLevelProblem(content, ceiling);
       if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
     }
     const queries = applyQueryNotes(

@@ -6,6 +6,12 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-03 the served 2026.12.0 OpenAPI and v3 package schema supplied
+the reasoning contracts for tenant registry reads and writes, platform
+preset models and package model entries. The optional Boolean defaults to
+false. The package schema constrains true to the OpenAI effort format.
+The capabilities, export query and package schema already publish level 7.
+
 On 2026-12-03 the published OpenAPI, v3 package schema, capabilities and error
 catalog supplied the outbound client certificate contracts. The selection covers
 metadata reads, person-only writes and secret input markers, MCP and webhook

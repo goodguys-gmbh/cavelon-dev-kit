@@ -2,6 +2,9 @@
   "$comment": "The instance operations the kit calls or its tests check. cli/scripts/trim-openapi.mjs keeps only these in contracts/cavelon/openapi.json.",
   "operations": [
     "PUT /api/v1/admin/feature-flags/{tenant_id}/{flag_key}",
+    "GET /api/v1/admin/model-presets/{preset_id}",
+    "POST /api/v1/admin/model-presets/{preset_id}/models",
+    "PATCH /api/v1/admin/model-presets/{preset_id}/models/{model_id}",
     "GET /api/v1/agent-graph/export",
     "POST /api/v1/agent-graph/import",
     "POST /api/v1/agent-graph/import/preview",
@@ -66,6 +69,8 @@
     "GET /api/v1/meta/package-schema",
     "GET /api/v1/meta/principal",
     "GET /api/v1/model-registry",
+    "POST /api/v1/model-registry",
+    "GET /api/v1/model-registry/reasoning",
     "PATCH /api/v1/model-registry/{model_registry_id}",
     "GET /api/v1/operations",
     "GET /api/v1/operations/{operation_id}",

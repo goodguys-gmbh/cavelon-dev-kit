@@ -466,6 +466,8 @@ export interface CheckOptions {
   accepted?: string[];
   /** The target ceiling, or null when online metadata could not establish one. Omission uses the supplied schema. */
   formatLevel?: number | null;
+  /** Content the requested import would transfer, when its scope omits a retained registry. */
+  formatPackage?: Record<string, unknown>;
   /** Sending a marked package requires a known ceiling. */
   forImport?: boolean;
   /** The instance's published limits, for the branch concurrency warnings; none checks nothing. */
@@ -484,13 +486,29 @@ export interface CheckOptions {
 
 const LINK_REVIEW_LEVEL = 5;
 const CLIENT_CERTIFICATE_LEVEL = 6;
+const REASONING_DEFAULT_LEVEL = 7;
+
+export function hasReasoningDefault(pkg: Record<string, unknown>): boolean {
+  const rows = pkg[REGISTRY_SECTION];
+  return Array.isArray(rows) && rows.some(row => {
+    const config = row?.reasoning_config;
+    return config?.default_when_unset === true && (config.param_format === undefined || config.param_format === "openai_effort");
+  });
+}
 
 /** Hand-authored packages and older exports can omit the marker required by their content. */
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
-  if (declared < CLIENT_CERTIFICATE_LEVEL && certificateReferences(pkg).length) return CLIENT_CERTIFICATE_LEVEL;
-  return declared < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : declared;
+  if (declared >= REASONING_DEFAULT_LEVEL) return declared;
+  if (hasReasoningDefault(pkg)) return REASONING_DEFAULT_LEVEL;
+  return Math.max(declared, minimumExportLevel(pkg));
+}
+
+/** Below this level the source refuses export even when loss of optional fields is acceptable. */
+function minimumExportLevel(pkg: Record<string, unknown>): number {
+  if (certificateReferences(pkg).length) return CLIENT_CERTIFICATE_LEVEL;
+  return hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : 0;
 }
 
 /** An exporter cannot omit these rows' local review requirement for targets below level 5. */
@@ -513,22 +531,26 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const needs = `This package needs package format level ${level}.`;
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
   const supported = `${needs} This instance reads up to level ${ceiling}.`;
-  if (ceiling < CLIENT_CERTIFICATE_LEVEL && certificateReferences(pkg).length) {
-    return `${supported} Upgrade the target to read level ${level}. A lower-level export cannot preserve client certificate authentication.`;
-  }
-  if (ceiling < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources)) {
-    return `${supported} Upgrade the target to read level ${level}. These link targets require local review on import.`;
+  const minimum = minimumExportLevel(pkg);
+  const loss = ceiling < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg)
+    ? " With that export, default_when_unset is left out and the provider chooses the effort for agents that omit it. Review manifest.left_out."
+    : "";
+  if (ceiling < minimum) {
+    const reason = minimum === CLIENT_CERTIFICATE_LEVEL ? "A lower-level export cannot preserve client certificate authentication." : "These link targets require local review on import.";
+    return `${supported} Upgrade the target to read level ${minimum}. ${reason}` +
+      (level > minimum ? ` Then request a level-${minimum} export from the source.${loss}` : "");
   }
   const retry = printMode() === "mcp"
     ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
     : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
-  return `${supported} Update the target or ${retry}.`;
+  return `${supported} Update the target or ${retry}.` +
+    (loss ? " Export registry rows from a source folder configured for the whole tenant (no harness)." + loss : "");
 }
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {
   const findings: Finding[] = [...disk.findings];
   const ceiling = options.formatLevel === null ? undefined : options.formatLevel ?? options.schema["x-format-level"];
-  const message = formatLevelProblem(disk.package, ceiling);
+  const message = formatLevelProblem(options.formatPackage ?? disk.package, ceiling);
   if (message) {
     const severity = options.forImport || ceiling !== undefined ? "error" : "warning";
     findings.unshift({ code: SCHEMA_CODE, severity, ...locate(disk, "/manifest/format_level"), message });
