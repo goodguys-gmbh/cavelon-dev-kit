@@ -155,6 +155,8 @@ only reads it).
 | `variables_list` | `cavelon variables list` | read-only |
 | `variables_get` | `cavelon variables get` | read-only |
 | `variables_set` | `cavelon variables set` | changing |
+| `client_certificates_list` | `cavelon client-certificates list` | read-only |
+| `client_certificates_get` | `cavelon client-certificates get` | read-only |
 | `secrets_list` | `cavelon secrets list` | read-only |
 | `api_list` | `cavelon api list` | read-only |
 | `api_describe` | `cavelon api describe` | read-only |

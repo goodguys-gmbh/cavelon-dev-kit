@@ -1,3 +1,4 @@
+import { certificateReferences } from "./client-certificates.js";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { BRANCH_WIDTH_KEY, branchConcurrency, offText } from "./branches.js";
 import type { CatalogEntry, ErrorCatalog, PackageSchema } from "./contracts.js";
@@ -482,11 +483,13 @@ export interface CheckOptions {
 }
 
 const LINK_REVIEW_LEVEL = 5;
+const CLIENT_CERTIFICATE_LEVEL = 6;
 
-/** Older exporters can understate the level when the source type alone requires review. */
+/** Hand-authored packages and older exports can omit the marker required by their content. */
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
+  if (declared < CLIENT_CERTIFICATE_LEVEL && certificateReferences(pkg).length) return CLIENT_CERTIFICATE_LEVEL;
   return declared < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : declared;
 }
 
@@ -510,6 +513,9 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const needs = `This package needs package format level ${level}.`;
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
   const supported = `${needs} This instance reads up to level ${ceiling}.`;
+  if (ceiling < CLIENT_CERTIFICATE_LEVEL && certificateReferences(pkg).length) {
+    return `${supported} Upgrade the target to read level ${level}. A lower-level export cannot preserve client certificate authentication.`;
+  }
   if (ceiling < LINK_REVIEW_LEVEL && hasLinkReviewTargets(pkg.web_sources)) {
     return `${supported} Upgrade the target to read level ${level}. These link targets require local review on import.`;
   }

@@ -365,6 +365,7 @@ export interface FakeState {
     profiles?: string[];
     operationSteps?: OpStatus[];
   }>;
+  clientCertificates: Map<string, Array<{ name: string; allowed_hosts: string[]; expires_at: string; subject: string; issuer: string; serial_number: string; sha256_fingerprint: string }>>;
   chatUsers: FakeChatUser[];
   readerOverrides: boolean;
   chatUserEmailVerified: boolean;
@@ -884,6 +885,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     batches: [],
     rootPathsReachApi: true,
     serveOpenapi: true,
+    clientCertificates: new Map(),
     chatUsers: [],
     readerOverrides: true,
     chatUserEmailVerified: true,
@@ -1631,6 +1633,14 @@ export async function startFakeServer(): Promise<FakeServer> {
       return send(res, 200, [resultView(run.id, "Greets", "pass", "11111111-1111-4111-8111-111111111111"), resultView(run.id, "Answers", "pass", null)]);
     }
 
+    if (p === "/api/v1/client-certificates" && method === "GET") {
+      const items = (state.clientCertificates.get(tid) ?? []).map(({ name, allowed_hosts, expires_at }) => ({ name, allowed_hosts, expires_at }));
+      return send(res, 200, { items });
+    }
+    if (p.startsWith("/api/v1/client-certificates/") && method === "GET") {
+      const cert = state.clientCertificates.get(tid)?.find(row => row.name === decodeURIComponent(p.split("/").at(-1)!));
+      return cert ? send(res, 200, cert) : send(res, 404, { code: "client_certificate_not_found" });
+    }
     if (p === "/api/v1/tools" && method === "GET") return send(res, 200, []);
     // The skills the tenant holds: the ones of its configuration.
     if (p === "/api/v1/skills" && method === "GET") {

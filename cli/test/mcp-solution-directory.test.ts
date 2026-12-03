@@ -223,10 +223,10 @@ it("directs a format-level mismatch to the source MCP solution", async () => {
   const original = readFileSync(file, "utf8");
   const s = await session();
   try {
-    writeFileSync(file, stringify({ ...parse(original), format_level: 6 }));
+    writeFileSync(file, stringify({ ...parse(original), format_level: 8 }));
     const result = await s.call("validate", { solution_dir: directories[0] });
     const message = result.body.findings[0].message;
-    expect(message).toContain("format level 6");
+    expect(message).toContain("format level 8");
     expect(message).not.toContain(directories[0]);
     expect(message).toMatch(/source (solution|MCP)/);
   } finally {

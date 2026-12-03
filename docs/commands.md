@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get)
 
 ## Session
 
@@ -251,7 +251,7 @@ Check the package files against the instance's published package schema.
 cavelon validate [options]
 ```
 
-Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema changes, so its copy is read again after a minute (CAVELON_CONTRACT_TTL_SECONDS), or checked with the ETag the instance sent with it; --verbose says which copy was used. Warns (never fails) when a fan-out or Map loop's max_concurrency is above the instance's branch width, and when the tenant runs fan-outs and Map loops in sequence, from the limits the instance last published for the tenant. References to skills, tools, knowledge bases, solutions and models outside the package are checked against the tenant's lists in .cavelon/inventory.json (pull, models list); a list no command has read yet is read now, unless --offline, and a check that cannot be made is named (`skipped` in --json). A reference that is in neither is a warning, as it may be created on the instance before the import; the import preview blocks it otherwise, so validate does not say "Valid" then, and --strict fails on every warning (exit 3). For write queries, reads connections now unless --offline and warns only on explicit allows_writes: false; an omitted flag or unreadable list stays unknown. Warns when a direct query node requires confirmation it cannot collect. Each finding carries a code: `cavelon explain <code>` says more. The import preview checks everything again on the server.
+Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema changes, so its copy is read again after a minute (CAVELON_CONTRACT_TTL_SECONDS), or checked with the ETag the instance sent with it; --verbose says which copy was used. Warns (never fails) when a fan-out or Map loop's max_concurrency is above the instance's branch width, and when the tenant runs fan-outs and Map loops in sequence, from the limits the instance last published for the tenant. References to skills, tools, knowledge bases, solutions and models outside the package are checked against the tenant's lists in .cavelon/inventory.json (pull, models list); a list no command has read yet is read now, unless --offline, and a check that cannot be made is named (`skipped` in --json). A reference that is in neither is a warning, as it may be created on the instance before the import; the import preview blocks it otherwise, so validate does not say "Valid" then, and --strict fails on every warning (exit 3). Checks outbound client certificate names against tenant metadata unless --offline. A missing name identifies the Admin setup step. For write queries, reads connections now unless --offline and warns only on explicit allows_writes: false; an omitted flag or unreadable list stays unknown. Warns when a direct query node requires confirmation it cannot collect. Each finding carries a code: `cavelon explain <code>` says more. The import preview checks everything again on the server.
 
 With --json, `warnings` is always a list of `{code, message}` objects: the warning findings (at most --limit), then the warnings about the run, such as a stale copy of the schema, with code null. `warning_count` counts them all and `error_count` the errors (`errors` is the same number); `findings` has each finding's file, line and hint; `blocking_count` counts the warnings the import preview blocks on.
 
@@ -325,7 +325,7 @@ Preview the package files against the instance and print a preview id; --confirm
 cavelon apply [options]
 ```
 
-Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call. An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step. The preview shows what changes, which active solutions it reaches, what the target still needs (secrets and variables with the command that sets each, grants, runtime bindings, trigger identities), loop budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent. Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5). A role-withheld import stays previewable. Manual and automatic import refuse it before sending (exit 7). Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work. Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person. Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and imports nothing: one whose target changed on the instance since, one whose package files changed since (what they hold, not their formatting; --allow-stale imports what the preview showed anyway), and one older than a day. So does an import its own check refuses when it applies, naming each blocker. --discard &lt;id\|all&gt; forgets stored previews; `cavelon status` lists them with when each expires. A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with every solution's package, and apply says so.
+Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call. An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step. The preview shows what changes, which active solutions it reaches, what the target still needs (secrets and variables with the command that sets each, client certificates with their Admin setup step, grants, runtime bindings, trigger identities), loop budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent. Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5). A role-withheld import stays previewable. Manual and automatic import refuse it before sending (exit 7). Follow the preview's show_to_person and needs_person requirements. Routine isolated-draft previews may be confirmed within the requested work. Tenant-wide changes, active effects without explicit draft isolation, deletions, env/prod and database query writes need a person. Over MCP the client asks the person; from an agent's shell the person runs the confirm in their own terminal. A stale preview exits 4 and imports nothing: one whose target changed on the instance since, one whose package files changed since (what they hold, not their formatting; --allow-stale imports what the preview showed anyway), and one older than a day. So does an import its own check refuses when it applies, naming each blocker. --discard &lt;id\|all&gt; forgets stored previews; `cavelon status` lists them with when each expires. A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with every solution's package, and apply says so.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -2342,3 +2342,39 @@ Examples:
 cavelon engagement preview --page https://www.example.at/tarife/winter --at 2026-12-14T09:00:00+01:00
 cavelon engagement preview --page /kontakt --stored --json
 ```
+
+### cavelon client-certificates list
+
+List outbound mTLS certificate names, allowed hosts and expiry in this tenant.
+
+**read-only** · MCP tool: `client_certificates_list`
+
+```text
+cavelon client-certificates list [options]
+```
+
+Requires settings.view or tools.view. Warns when a listed certificate expires within 30 days or has expired. A person manages certificates in Admin → Settings → Client certificates.
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Return at most n items. | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+| `--env <name>` | Act in the tenant that env/&lt;name&gt;.yaml names. | yes |
+
+### cavelon client-certificates get
+
+Read a client certificate's public metadata, including subject, issuer, serial number and SHA-256 fingerprint.
+
+**read-only** · MCP tool: `client_certificates_get`
+
+```text
+cavelon client-certificates get <name> [options]
+```
+
+| Argument | Description |
+|---|---|
+| `name` | Tenant certificate name. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--env <name>` | Act in the tenant that env/&lt;name&gt;.yaml names. | yes |

@@ -36,6 +36,8 @@ const SETTINGS_VALUES: AnyOf = ["settings.secrets.manage", "settings.manage"];
  * restrictions, never grant access; a refusal that names others wins.
  */
 export const OPERATION_PERMISSIONS: Readonly<Record<string, ReadonlyArray<string | AnyOf>>> = {
+  "GET /api/v1/client-certificates": [["settings.view", "tools.view"]],
+  "GET /api/v1/client-certificates/{name}": [["settings.view", "tools.view"]],
   "GET /api/v1/harnesses/{harness_id}/publication": ["harnesses.view"],
   "POST /api/v1/harnesses/{harness_id}/publish": ["harnesses.manage", "harnesses.activate"],
   "POST /api/v1/harnesses/{harness_id}/rollback": ["harnesses.manage", "harnesses.activate"],

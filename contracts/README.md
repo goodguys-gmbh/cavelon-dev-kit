@@ -6,6 +6,12 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-03 the published OpenAPI, v3 package schema, capabilities and error
+catalog supplied the outbound client certificate contracts. The selection covers
+metadata reads, person-only writes and secret input markers, MCP and webhook
+discovery requests, callback configuration and import preview target needs.
+The advertised ceiling is 7. Certificate references require level 6.
+
 On 2026-12-01 the export query ceiling, the capabilities format level and
 the v3 package schema were refreshed from ChatFlow main ahead of its Hub
 release. The v3 schema takes the level 5 marker and manifest description,

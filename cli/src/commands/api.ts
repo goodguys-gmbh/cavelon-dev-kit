@@ -1,3 +1,4 @@
+import { CERTIFICATE, CERTIFICATE_ADMIN } from "../client-certificates.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -129,6 +130,11 @@ function parseParams(input: Input): Record<string, string[]> {
  * instance's newer route of the same kind is kept too.
  */
 const FOR_A_PERSON: Array<{ does: string; hint: string; match(word: string): boolean }> = [
+  {
+    does: "manages a client certificate",
+    hint: `A person uploads, rotates or removes client certificates in ${CERTIFICATE_ADMIN}.`,
+    match: (word) => word === "client-certificates",
+  },
   {
     does: "changes a secret",
     hint:
@@ -326,6 +332,14 @@ export const api: CommandSpec = {
     // An MCP client, or a coding agent in its shell: the same guards hold for both.
     const driven = drivenByAgent(ctx);
     const confine = driven !== undefined;
+    // Admin-session operations must stop before opening a body file or reading stdin.
+    if (privacyRelease(op) || (op.path === CERTIFICATE && (op.method === "PUT" || op.method === "DELETE"))) {
+      throw new CavelonError(ExitCode.needsAction, {
+        code: "operation_for_a_person",
+        message: `${op.alias} requires a dashboard person; cavelon holds a token and does not send this request.`,
+        hint: op.path === CERTIFICATE ? `A person manages the certificate in ${CERTIFICATE_ADMIN}.` : keptForPerson(op, operations(doc))!.hint,
+      });
+    }
     const args: CallArguments = { params: parseParams(input) };
     await solutionForPersona(ctx, op, args.params!);
     const rawBody = stringOption(input, "body");
@@ -338,13 +352,6 @@ export const api: CommandSpec = {
     }
     const rawOutput = stringOption(input, "output");
     const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
-    if (privacyRelease(op)) {
-      throw new CavelonError(ExitCode.needsAction, {
-        code: "operation_for_a_person",
-        message: `${op.alias} requires a dashboard person; cavelon holds a token and does not send this request.`,
-        hint: keptForPerson(op, operations(doc))!.hint,
-      });
-    }
     if (driven) {
       const kept = keptForPerson(op, operations(doc));
       if (kept) {

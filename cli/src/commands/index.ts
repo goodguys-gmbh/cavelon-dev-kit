@@ -1,5 +1,6 @@
 import type { CommandSpec } from "../command.js";
 import { table } from "../format.js";
+import { clientCertificatesGet, clientCertificatesList } from "./client-certificates.js";
 import { api, apiDescribe, apiList } from "./api.js";
 import { wait, watch } from "./async.js";
 import { chat, deactivate } from "./chat.js";
@@ -120,6 +121,8 @@ export const COMMANDS: CommandSpec[] = [
   variablesGet,
   variablesSet,
   variablesDelete,
+  clientCertificatesList,
+  clientCertificatesGet,
   secretsList,
   secretsSet,
   secretsDelete,

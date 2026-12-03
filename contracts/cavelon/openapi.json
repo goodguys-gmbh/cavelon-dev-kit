@@ -142,7 +142,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 5,
+                  "maximum": 7,
                   "minimum": 0
                 },
                 {
@@ -248,7 +248,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GraphPackageImportResponse"
+                  "$ref": "#/components/schemas/GraphPackageImportPreviewResponse"
                 }
               }
             }
@@ -7111,6 +7111,250 @@
             }
           },
           "422": {}
+        }
+      }
+    },
+    "/api/v1/client-certificates": {
+      "get": {
+        "tags": [
+          "client_certificates"
+        ],
+        "summary": "List Certificates",
+        "operationId": "client_certificates.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client-certificates/{name}": {
+      "get": {
+        "tags": [
+          "client_certificates"
+        ],
+        "summary": "Get Certificate",
+        "operationId": "client_certificates.get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateMetadata"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "client_certificates"
+        ],
+        "summary": "Set Certificate",
+        "operationId": "client_certificates.set",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateMetadata"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-cavelon-person-only": true,
+        "x-cavelon-person-only-reason": "Issues, resets or revokes a credential"
+      },
+      "delete": {
+        "tags": [
+          "client_certificates"
+        ],
+        "summary": "Delete Certificate",
+        "operationId": "client_certificates.delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-cavelon-person-only": true,
+        "x-cavelon-person-only-reason": "Issues, resets or revokes a credential"
+      }
+    },
+    "/api/v1/tools/discover-configured-mcp": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Discover Configured Mcp Tools",
+        "operationId": "discover_configured_mcp_tools_api_v1_tools_discover_configured_mcp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfiguredMcpDiscoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoverResponse"
+                }
+              }
+            }
+          },
+          "413": {},
+          "422": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/v1/tools/discover-mcp": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Discover Mcp Tools",
+        "operationId": "discover_mcp_tools_api_v1_tools_discover_mcp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "413": {},
+          "422": {},
+          "502": {},
+          "504": {}
+        }
+      }
+    },
+    "/api/v1/tools/fetch-webhook-schema": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Fetch Webhook Schema",
+        "operationId": "fetch_webhook_schema_api_v1_tools_fetch_webhook_schema_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookSchemaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSchemaResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "422": {},
+          "502": {}
         }
       }
     }
@@ -29863,6 +30107,778 @@
         "additionalProperties": true,
         "type": "object",
         "title": "TestRunTagResult"
+      },
+      "CertificateList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CertificateSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CertificateList"
+      },
+      "CertificateMetadata": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "allowed_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Hosts"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer"
+          },
+          "serial_number": {
+            "type": "string",
+            "title": "Serial Number"
+          },
+          "sha256_fingerprint": {
+            "type": "string",
+            "title": "Sha256 Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "allowed_hosts",
+          "expires_at",
+          "subject",
+          "issuer",
+          "serial_number",
+          "sha256_fingerprint"
+        ],
+        "title": "CertificateMetadata"
+      },
+      "CertificateNeed": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "admin_path": {
+            "type": "string",
+            "title": "Admin Path"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "references",
+          "admin_path",
+          "message"
+        ],
+        "title": "CertificateNeed"
+      },
+      "CertificateSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "allowed_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Hosts"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "allowed_hosts",
+          "expires_at"
+        ],
+        "title": "CertificateSummary"
+      },
+      "CertificateUpload": {
+        "oneOf": [
+          {
+            "properties": {
+              "certificate_chain_pem": {
+                "type": "string",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              },
+              "private_key_pem": {
+                "type": "string",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              },
+              "pkcs12_base64": {
+                "type": "null",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              }
+            },
+            "required": [
+              "certificate_chain_pem",
+              "private_key_pem"
+            ]
+          },
+          {
+            "properties": {
+              "pkcs12_base64": {
+                "type": "string",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              },
+              "passphrase": {
+                "type": "string",
+                "minLength": 1,
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              },
+              "certificate_chain_pem": {
+                "type": "null",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              },
+              "private_key_pem": {
+                "type": "null",
+                "writeOnly": true,
+                "x-cavelon-secret": true
+              }
+            },
+            "required": [
+              "pkcs12_base64",
+              "passphrase"
+            ]
+          }
+        ],
+        "properties": {
+          "allowed_hosts": {
+            "items": {
+              "type": "string",
+              "maxLength": 254,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Allowed Hosts"
+          },
+          "certificate_chain_pem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 262144,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Chain Pem",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "private_key_pem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 65536,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private Key Pem",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "pkcs12_base64": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 393216,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pkcs12 Base64",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "passphrase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passphrase",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "allowed_hosts"
+        ],
+        "title": "CertificateUpload"
+      },
+      "ConfiguredMcpDiscoverRequest": {
+        "properties": {
+          "mcp_server_slug": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Mcp Server Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mcp_server_slug"
+        ],
+        "title": "ConfiguredMcpDiscoverRequest"
+      },
+      "GraphPackageImportPreviewResponse": {
+        "properties": {
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphPublicationMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportTargetNeeds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "GraphPackageImportPreviewResponse"
+      },
+      "ImportTargetNeeds": {
+        "properties": {
+          "secrets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Secrets"
+          },
+          "variables": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Variables"
+          },
+          "oauth_grants": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Oauth Grants"
+          },
+          "runtime_bindings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Runtime Bindings"
+          },
+          "trigger_identities": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Trigger Identities"
+          },
+          "client_certificates": {
+            "items": {
+              "$ref": "#/components/schemas/CertificateNeed"
+            },
+            "type": "array",
+            "title": "Client Certificates"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "ImportTargetNeeds"
+      },
+      "McpClientCredentialsSchema": {
+        "properties": {
+          "token_url": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Token Url"
+          },
+          "client_id": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Client Secret",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
+          "auth_method": {
+            "type": "string",
+            "enum": [
+              "client_secret_basic",
+              "client_secret_post"
+            ],
+            "title": "Auth Method",
+            "default": "client_secret_basic"
+          },
+          "header_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Header Name",
+            "default": "Authorization"
+          },
+          "scheme": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Scheme",
+            "default": "Bearer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token_url",
+          "client_id",
+          "client_secret"
+        ],
+        "title": "McpClientCredentialsSchema"
+      },
+      "McpConnectionSchema": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "capability": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Capability"
+          },
+          "header_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Header Name",
+            "default": "Authorization"
+          },
+          "scheme": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Scheme",
+            "default": "Bearer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "capability"
+        ],
+        "title": "McpConnectionSchema"
+      },
+      "McpDiscoverRequest": {
+        "properties": {
+          "client_certificate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Certificate"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "sse",
+              "streamable_http",
+              "stdio"
+            ],
+            "title": "Transport",
+            "default": "sse"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 128,
+            "title": "Headers"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpConnectionSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_credentials": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpClientCredentialsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "args": {
+            "items": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Args"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 128,
+            "title": "Env"
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "maximum": 300,
+            "minimum": 5,
+            "title": "Timeout Seconds",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "McpDiscoverRequest"
+      },
+      "McpDiscoverResponse": {
+        "properties": {
+          "server_name": {
+            "type": "string",
+            "title": "Server Name"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/McpDiscoveredTool"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_name",
+          "tools"
+        ],
+        "title": "McpDiscoverResponse"
+      },
+      "McpDiscoveredTool": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Schema"
+          },
+          "annotations": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "McpDiscoveredTool"
+      },
+      "WebhookSchemaRequest": {
+        "properties": {
+          "client_certificate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Certificate"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Headers",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "WebhookSchemaRequest"
+      },
+      "WebhookSchemaResponse": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "params_json_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params Json Schema"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "request_mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Mapping"
+          },
+          "response_mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Mapping"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secrets"
+          }
+        },
+        "type": "object",
+        "title": "WebhookSchemaResponse"
       }
     }
   }

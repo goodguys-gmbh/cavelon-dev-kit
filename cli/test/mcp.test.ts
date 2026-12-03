@@ -81,6 +81,29 @@ function payload(result: Awaited<ReturnType<Client["callTool"]>>): Record<string
 }
 
 describe("cavelon mcp", () => {
+  it("exposes public client certificate metadata and refuses Admin writes before reading a body", async () => {
+    const { tools } = await client.listTools();
+    const certificates = tools.filter(tool => tool.name.startsWith("client_certificates_"));
+    expect(certificates.map(tool => tool.name).sort()).toEqual(["client_certificates_get", "client_certificates_list"]);
+    expect(certificates.every(tool => tool.annotations?.readOnlyHint)).toBe(true);
+    const cert = { name: "test-identity", allowed_hosts: ["partner.example"], expires_at: "2099-01-01T00:00:00Z",
+      subject: "CN=Synthetic", issuer: "CN=Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) };
+    server.state.clientCertificates.set(tenant, [cert]);
+    try {
+      expect(payload(await client.callTool({ name: "client_certificates_list", arguments: {} })).items).toEqual([
+        { name: cert.name, allowed_hosts: cert.allowed_hosts, expires_at: cert.expires_at },
+      ]);
+      expect(payload(await client.callTool({ name: "client_certificates_get", arguments: { name: cert.name } }))).toMatchObject(cert);
+      for (const action of ["set", "delete"]) {
+        const refused = await client.callTool({ name: "api", arguments: {
+          operation: `client_certificates.${action}`, params: [`name=${cert.name}`], body: "@missing-file",
+        } });
+        expect(payload(refused).error).toMatchObject({ code: "operation_for_a_person", hint: expect.stringContaining("Client certificates") });
+      }
+      expect(server.state.requests.some(r => r.path.includes("client-certificates") && r.method !== "GET")).toBe(false);
+    } finally { server.state.clientCertificates.delete(tenant); }
+  });
+
   it("exposes connection inputs without passwords/write flags and confines public CA uploads", async () => {
     const { tools } = await client.listTools();
     const create = tools.find(t => t.name === "db_connection_create")!;
@@ -147,6 +170,8 @@ describe("cavelon mcp", () => {
         "api",
         "artifacts_export",
         "chat",
+        "client_certificates_list",
+        "client_certificates_get",
         "db_connections",
         "db_connection_create",
         "db_connection_update",

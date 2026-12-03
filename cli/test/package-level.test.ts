@@ -44,6 +44,17 @@ function target(level?: number) {
   server.state.capsPatch = { contracts };
   server.state.packageSchemaEdit = (schema) => {
     const legacy = schema as typeof schema & { "x-format-level"?: number; $defs: Record<string, { properties: Record<string, unknown> }> };
+    if ((level ?? 0) < 6) {
+      const defs = legacy.$defs;
+      const tool = defs.PackageTool as { properties: Record<string, unknown>; allOf: Array<{ then?: { properties?: { webhook_config?: unknown } } }> };
+      tool.allOf = tool.allOf.filter(branch => !branch.then?.properties?.webhook_config);
+      delete defs.NodeConfig_output!.properties.client_certificate;
+      for (const [name, def] of Object.entries(defs)) {
+        const container = name === "NodeConfig_output" ? def.properties.delivery : name.startsWith("TriggerConfig_") ? def.properties.output : undefined;
+        const fields = (container as { properties?: Record<string, unknown> } | undefined)?.properties;
+        if (fields) delete fields.client_certificate;
+      }
+    }
     if ((level ?? 0) < 5) {
       delete legacy.$defs.DiscoveryHistory;
       delete legacy.$defs.PackageSourceURL!.properties.discovery_context;
@@ -450,14 +461,95 @@ it("allows legacy transfers with an ordinary URL row or an empty index-page sour
   expect((await cli(sb, ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id])).code).toBe(0);
 });
 
-it("preserves the exporter's text refusal when a lower level cannot carry review history", async () => {
-  const detail = "These link targets require local review on import. Export at package format level 5 or later.";
+const certName = "partner_register";
+const callback = { callback_url: "https://partner.example/callback", client_certificate: certName };
+const certificateTools = ["webhook", "mcp_server"].map(tool_type => ({
+  slug: `test-${tool_type}`, name: tool_type, tool_type, scope: "tenant_local",
+  webhook_config: { client_certificate: certName, url: "https://partner.example", ...(tool_type === "mcp_server" && { transport: "sse" }) },
+}));
+const certificateRegistry = {
+  triggers: [{ slug: "callback", trigger_type: "webhook", config: { output: callback } }],
+  orchestration_nodes: [
+    { slug: "nested", node_type: "output", config: { mode: "webhook_callback", client_certificate: "shadowed", delivery: callback } },
+    { slug: "flat", node_type: "output", config: { mode: "webhook_callback", ...callback } },
+  ],
+};
+
+it("checks outbound identities in each published slot and preserves the preview's grouped Admin step", async () => {
+  useFullConfig();
+  server.editConfig(tenant, pkg => Object.assign(pkg, { tools: certificateTools, registry_entities: certificateRegistry }));
+  expect((await cli(sb, ["pull", "--format-level", "6"])).code).toBe(0);
+  const missing = await cli(sb, ["validate", "--strict", "--json"]);
+  const findings = missing.json<{ findings: { code: string; path: string; message: string }[] }>().findings.filter(f => f.code === "client_certificate_not_found");
+  expect(missing.code).toBe(ExitCode.validation);
+  const references = [
+    "tools[0].webhook_config.client_certificate", "tools[1].webhook_config.client_certificate",
+    "registry_entities.triggers[0].config.output.client_certificate", "registry_entities.orchestration_nodes[0].config.delivery.client_certificate",
+    "registry_entities.orchestration_nodes[1].config.client_certificate",
+  ];
+  expect(findings.map(f => f.path).sort()).toEqual([...references].sort());
+  expect(findings.every(f => f.message.includes(certName) && f.message.includes("Client certificates"))).toBe(true);
+  const offline = await cli(sb, ["validate", "--offline", "--json"]);
+  expect(offline.json().skipped).toContainEqual(expect.objectContaining({ kind: "client_certificates" }));
+  const need = { name: certName, references, admin_path: "/settings/client-certificates", message: "Add the identity and allowed hosts in Admin." };
+  server.state.previewExtras = { ready: false, target_needs: { client_certificates: [need] } };
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code).toBe(ExitCode.validation);
+  expect(draft.json().target_needs).toEqual({ client_certificates: [need] });
+  expect((await cli(sb, ["apply"])).stdout).toContain(need.admin_path);
+
+  server.state.clientCertificates.set(tenant, [{ name: certName, allowed_hosts: ["partner.example"], expires_at: "2030-01-31T00:00:00Z",
+    subject: "Example", issuer: "Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) }]);
+  const listed = await cli(sb, ["client-certificates", "list", "--json"], { now: () => new Date("2030-01-01T00:00:00Z") });
+  expect(listed.json().warnings).toContainEqual(expect.stringContaining("expires on 2030-01-31"));
+  const valid = await cli(sb, ["validate", "--json"]);
+  expect(valid.stdout).not.toContain("client_certificate_not_found");
+
+  server.state.previewExtras = {};
+  const accepted = await cli(sb, ["apply", "--json"]);
+  expect(accepted.code, accepted.stdout).toBe(0);
+  const id = accepted.json<{ preview_id: string }>().preview_id;
+  target(5);
+  server.state.requests.length = 0;
+  for (const args of [["validate"], ["apply"], ["apply", "--confirm", id]]) {
+    const refused = await cli(sb, [...args, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("Upgrade the target to read level 6");
+    expect(refused.stdout).not.toContain("--format-level 5");
+  }
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("reports unknown metadata when the certificate operations are absent", async () => {
+  server.state.openapiEdit = doc => {
+    delete doc.paths["/api/v1/client-certificates"];
+    delete doc.paths["/api/v1/client-certificates/{name}"];
+  };
+  useFullConfig();
+  server.editConfig(tenant, pkg => Object.assign(pkg, { tools: certificateTools }));
+  target(6);
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  for (const args of [["list"], ["get", certName]]) {
+    const result = await cli(sb, ["client-certificates", ...args, "--json"]);
+    expect(result.json().error).toMatchObject({ code: "operation_unavailable" });
+  }
+  const result = await cli(sb, ["validate", "--json"]);
+  expect(result.json().skipped).toContainEqual(expect.objectContaining({ kind: "client_certificates" }));
+  expect(result.json().findings).not.toContainEqual(expect.objectContaining({ code: "client_certificate_not_found" }));
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/client-certificates"))).toBe(false);
+});
+
+it.each([
+  ["These link targets require local review on import.", 5],
+  ["A lower level would lose client certificate authentication.", 6],
+] as const)("preserves an unsafe downlevel export refusal: %s", async (message, level) => {
+  const detail = `${message} Export at package format level ${level} or later.`;
   server.state.failures.push({ method: "GET", path: /^\/api\/v1\/agent-graph\/export$/, status: 422, detail });
   const result = await cli(sb, ["pull", "--format-level", "4", "--json"]);
   expect(result.code).toBe(ExitCode.validation);
   expect(result.json().error).toMatchObject({
     code: "validation_failed", status: 422, message: expect.stringContaining(detail),
-    hint: expect.stringContaining("Upgrade the target to an instance that reads package format level 5"),
+    hint: expect.stringContaining(`Upgrade the target to an instance that reads package format level ${level}`),
   });
   expect(result.stdout).not.toContain("--format-level");
   expect(server.state.requests.filter(r => r.path === route)).toHaveLength(1);

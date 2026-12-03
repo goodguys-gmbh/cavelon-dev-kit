@@ -1557,7 +1557,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 5.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 7.",
           "title": "Format Level"
         },
         "left_out": {
@@ -3453,6 +3453,56 @@
               },
               "scope": {
                 "const": "tenant_local"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tool_type": {
+                "const": "webhook"
+              }
+            },
+            "required": [
+              "tool_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "webhook_config": {
+                "properties": {
+                  "client_certificate": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+                    "description": "Name of a tenant client certificate."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tool_type": {
+                "const": "mcp_server"
+              }
+            },
+            "required": [
+              "tool_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "webhook_config": {
+                "properties": {
+                  "client_certificate": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+                    "description": "Name of a tenant client certificate."
+                  }
+                }
               }
             }
           }
@@ -6326,6 +6376,84 @@
         },
         "delivery": {
           "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "description": "Delivery target sub-object (callback_url for webhook_callback, email_to for email)."
         },
         "baustein_error_policy": {
@@ -6368,6 +6496,74 @@
           "type": "number",
           "deprecated": true,
           "description": "Legacy name of retry.delay_seconds; read when retry.delay_seconds is unset."
+        },
+        "client_certificate": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "description": "Name of a tenant client certificate."
+        },
+        "callback_url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callback_method": {
+          "enum": [
+            "DELETE",
+            "PATCH",
+            "POST",
+            "PUT"
+          ]
+        },
+        "callback_auth_mode": {
+          "enum": [
+            "basic",
+            "bearer",
+            "header",
+            "none"
+          ]
+        },
+        "callback_auth_header": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callback_auth_value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callback_basic_username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callback_basic_password": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callback_payload_mode": {
+          "enum": [
+            "default",
+            "template"
+          ]
+        },
+        "callback_payload_template": {
+          "type": "object"
+        },
+        "callback_headers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
         }
       },
       "additionalProperties": false,
@@ -7442,6 +7638,87 @@
         },
         "payload_version": {
           "const": 1
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -7475,6 +7752,87 @@
         "conversation_id": {
           "type": "string",
           "description": "A fixed conversation the runs write into."
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -7553,6 +7911,87 @@
               "description": "The same as internal ids, which is what an export also carries. In a package write target_kb_names; an entry here that is not a knowledge base's id is refused."
             }
           }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -7617,7 +8056,85 @@
           }
         },
         "output": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -7741,6 +8258,11 @@
         "output": {
           "type": "object",
           "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
             "callback_url": {
               "type": "string",
               "minLength": 1
@@ -10688,5 +11210,5 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 5
+  "x-format-level": 7
 }
