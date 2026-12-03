@@ -56,6 +56,31 @@ function check(method: string, template: string, status: number, data: unknown) 
 }
 
 describe("contract snapshots", () => {
+  it("publishes metadata reads, Admin-only writes and name-based discovery for outbound mTLS", async () => {
+    const route = "/api/v1/client-certificates";
+    const detail = `${route}/{name}`;
+    const cert = { name: "test_identity", allowed_hosts: ["partner.example"], expires_at: "2030-01-01T00:00:00Z",
+      subject: "Example", issuer: "Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) };
+    server.state.clientCertificates.set(tenant, [cert]);
+    check("GET", route, 200, (await call("GET", route)).data);
+    check("GET", detail, 200, (await call("GET", `${route}/${cert.name}`)).data);
+    const upload = operationAt(doc, "PUT", detail)!;
+    expect(upload.personOnly?.marked).toBe(true);
+    expect(operationAt(doc, "DELETE", detail)?.personOnly?.marked).toBe(true);
+    const schema = deref(doc, upload.requestBody!.content["application/json"]!.schema!) as { properties: Record<string, unknown> };
+    for (const field of ["certificate_chain_pem", "private_key_pem", "pkcs12_base64", "passphrase"]) {
+      expect(schema?.properties?.[field]).toMatchObject({ writeOnly: true, "x-cavelon-secret": true });
+    }
+    for (const endpoint of ["discover-mcp", "fetch-webhook-schema"]) {
+      const body = operationAt(doc, "POST", `/api/v1/tools/${endpoint}`)!.requestBody!.content["application/json"]!.schema!;
+      const request = { url: "https://partner.example", client_certificate: cert.name };
+      expect(schemaErrors(doc, body, request)).toEqual([]);
+      expect(schemaErrors(doc, body, { ...request, client_certificate: "invalid name" })).not.toEqual([]);
+    }
+    const configured = operationAt(doc, "POST", "/api/v1/tools/discover-configured-mcp")!;
+    expect(schemaErrors(doc, configured.requestBody!.content["application/json"]!.schema!, { mcp_server_slug: "remote" })).toEqual([]);
+  });
+
   it("publishes each withheld list independently with an empty default", async () => {
     const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
     const properties = schemas.MetaPrincipal!.properties;
@@ -420,6 +445,8 @@ describe("the OpenAPI snapshot", () => {
       "DELETE /api/v1/secrets/{name}: Sets or deletes a secret value",
       "POST /api/v1/admin/uploads/{file_id}/release: Releases a document held because its redaction is not clean",
       "POST /api/v1/knowledge-bases/{kb_id}/documents/{doc_id}/release: Releases a document held because its redaction is not clean",
+      "PUT /api/v1/client-certificates/{name}: Issues, resets or revokes a credential",
+      "DELETE /api/v1/client-certificates/{name}: Issues, resets or revokes a credential",
     ]);
   });
 

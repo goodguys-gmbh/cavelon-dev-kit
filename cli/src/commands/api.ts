@@ -1,3 +1,4 @@
+import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -19,7 +20,8 @@ import { clip, moreHint, table } from "../format.js";
 import { readAll } from "../io.js";
 import { callOperation, previewRequest, type CallArguments } from "../invoke.js";
 import { confinedPath } from "../paths.js";
-import { describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
+import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
+import type { OpenApiDoc } from "../contracts.js";
 import { harnessNotFoundError, lookupHarness } from "../harness-ref.js";
 import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, confirmTokenRequired, personApproves, personRoute } from "../confirm-token.js";
 import { actingTarget, targetLine } from "../acting.js";
@@ -130,6 +132,11 @@ function parseParams(input: Input): Record<string, string[]> {
  */
 const FOR_A_PERSON: Array<{ does: string; hint: string; match(word: string): boolean }> = [
   {
+    does: "manages a client certificate",
+    hint: `A person uploads, rotates or removes client certificates in ${CERTIFICATE_ADMIN}.`,
+    match: (word) => word === "client-certificates",
+  },
+  {
     does: "changes a secret",
     hint:
       "A person sets a secret in the Admin under Settings › Secrets, or, on an instance that still takes a token there, in their own " +
@@ -238,6 +245,19 @@ function truncate(data: unknown, limit: number): { data: unknown; total?: number
   return { data };
 }
 
+/** An older open request schema may silently ignore the identity and discover without mTLS. */
+function checkDiscoveryCertificate(doc: OpenApiDoc, op: Operation, args: CallArguments): void {
+  if (op.method !== "POST" || !["/api/v1/tools/discover-mcp", "/api/v1/tools/fetch-webhook-schema"].includes(op.path)) return;
+  const name = (args.body as { client_certificate?: unknown } | null)?.client_certificate;
+  if (name == null && !args.files?.some(file => file.field === "client_certificate")) return;
+  const schema = deref(doc, jsonBodySchema(op)) as { properties?: Record<string, unknown> } | undefined;
+  if (!Object.hasOwn(schema?.properties ?? {}, "client_certificate")) throw new CavelonError(ExitCode.failure, {
+    code: "operation_unavailable", message: `This instance does not publish client_certificate in the request schema for ${op.alias}.`,
+    hint: "Use an instance that supports client certificates for this discovery operation.", details: { sent: false },
+  });
+  if (args.files?.length) throw validationError("Discovery with a client certificate requires a JSON body with the certificate name.");
+}
+
 /**
  * The persona routes: without `harness_id` they read and write the persona of
  * the tenant's default route, which in a solution folder is rarely the
@@ -326,6 +346,14 @@ export const api: CommandSpec = {
     // An MCP client, or a coding agent in its shell: the same guards hold for both.
     const driven = drivenByAgent(ctx);
     const confine = driven !== undefined;
+    // Admin-session operations must stop before opening a body file or reading stdin.
+    if (privacyRelease(op) || (op.path === CERTIFICATE && (op.method === "PUT" || op.method === "DELETE"))) {
+      throw new CavelonError(ExitCode.needsAction, {
+        code: "operation_for_a_person",
+        message: `${op.alias} requires a dashboard person; cavelon holds a token and does not send this request.`,
+        hint: op.path === CERTIFICATE ? `A person manages the certificate in ${CERTIFICATE_ADMIN}.` : keptForPerson(op, operations(doc))!.hint,
+      });
+    }
     const args: CallArguments = { params: parseParams(input) };
     await solutionForPersona(ctx, op, args.params!);
     const rawBody = stringOption(input, "body");
@@ -338,13 +366,6 @@ export const api: CommandSpec = {
     }
     const rawOutput = stringOption(input, "output");
     const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
-    if (privacyRelease(op)) {
-      throw new CavelonError(ExitCode.needsAction, {
-        code: "operation_for_a_person",
-        message: `${op.alias} requires a dashboard person; cavelon holds a token and does not send this request.`,
-        hint: keptForPerson(op, operations(doc))!.hint,
-      });
-    }
     if (driven) {
       const kept = keptForPerson(op, operations(doc));
       if (kept) {
@@ -359,6 +380,7 @@ export const api: CommandSpec = {
     }
     const secrets = secretsIn(doc, op, args);
     if (secrets.length) throw secretRefusal(op, secrets);
+    checkDiscoveryCertificate(doc, op, args);
     if (driven && (!op.readOnly || op.method === "POST")) {
       // The same call as the person types it in their own terminal, where it sends at once.
       const words = [
@@ -376,6 +398,10 @@ export const api: CommandSpec = {
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
     const client = await ctx.client();
     const result = await callOperation(ctx, client, doc, op, args);
+    if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {
+      result.data = op.path === CERTIFICATES ? certificateList(result.data) : certificateMetadata(result.data);
+      delete result.bytes;
+    }
     if (output) {
       const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
       await fs.writeFile(output, content);

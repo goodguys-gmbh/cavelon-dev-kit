@@ -425,6 +425,18 @@ personal access token holding `playground.use` reaches the draft; without
   workflow if it should learn from that review. Leave releasing, rewording
   or widening an insight to a person in the Admin.
 
+## Outbound client certificates
+
+Use `client_certificates_list` or `client_certificates_get` for public metadata.
+In level 6 packages a webhook or remote MCP tool uses
+`webhook_config.client_certificate`, a trigger uses
+`config.output.client_certificate`, and an output node uses
+`config.delivery.client_certificate` or the flat `config.client_certificate`.
+Use only the tenant identity's name. If a preview lists it under
+`target_needs.client_certificates`, give the person its name, references and
+Admin setup step. A person manages the identity and allowed hosts in
+Admin → Settings → Client certificates. Keep all certificate material there.
+
 ## Variables and secrets the solution needs
 
 A package carries names, never values. Declare every variable and secret the

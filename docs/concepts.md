@@ -355,6 +355,53 @@ variable takes the same permission ("may set variables"): with a Builder's
 token `variables set` is refused and names who sets it, and `apply` says so
 under "needs variables".
 
+### Outbound client certificates
+
+For an HTTPS destination that requires mutual TLS (mTLS), a person creates a
+named identity in **Admin → Settings → Client certificates** in each destination
+tenant. They supply its allowed hosts and either a PEM chain and matching key
+or a PKCS#12 bundle and passphrase. Upload, rotation and removal require an
+Admin session with `settings.secrets.manage` or `settings.manage`. Rotate under
+the same name to keep package references valid.
+
+Run `cavelon client-certificates list` to see names, allowed hosts and expiry.
+Use `cavelon client-certificates get partner_register` for the subject, issuer,
+serial number and SHA-256 fingerprint. Both reads take `settings.view` or
+`tools.view` and warn about certificates that expire within 30 days.
+
+Put only the name in the package, for example `client_certificate: partner_register`.
+The configuration path depends on where the request originates.
+
+| Outbound request | Field in the package |
+|---|---|
+| Webhook tool or remote MCP tool | `tools[].webhook_config.client_certificate` |
+| Trigger callback | `registry_entities.triggers[].config.output.client_certificate` |
+| Output node callback | `registry_entities.orchestration_nodes[].config.delivery.client_certificate` or `config.client_certificate` for flat configuration |
+
+An output node with a `delivery` object reads its certificate there, even when
+its flat configuration also names one.
+
+The destination must be HTTPS and its host must be allowed for that certificate.
+Remote MCP uses SSE or Streamable HTTP. MCP discovery and webhook schema
+discovery take the name as `client_certificate` in the request. Configured MCP
+discovery takes the saved tool's slug. Use `cavelon api list --search discover`
+and `cavelon api list --search webhook_schema` to find the operations on your
+instance. Discovery with a certificate requires the operation's published JSON
+request schema to declare `client_certificate`. If an older instance omits
+the field, the kit refuses the request before preview or send. Discovery
+without a certificate remains available on that instance.
+
+Certificate upload has no custom server CA field. The published
+egress IP list is part of the database connector interface.
+
+Online `validate` checks referenced names against this tenant's metadata.
+A missing name produces a warning with the package location. The import preview
+blocks on it and groups the reference paths under
+`target_needs.client_certificates` with the Admin setup step. Provision the
+name and allowed hosts, then preview again. Certificate authentication requires
+package format level 6. An export that would drop that authentication returns
+HTTP 422. Upgrade the destination before transferring that package.
+
 ### Moving web sources between instances
 
 A format level 5 export can carry discovery history on `web_sources[].source_urls[]`.

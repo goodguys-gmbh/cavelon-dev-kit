@@ -1,5 +1,6 @@
 import { accessFor, forbiddenHint, type RefusedCredential } from "./access.js";
 import { capacityCodeIn, capacityHint } from "./capacity.js";
+import { certificateRefusalBody, isCertificateMetadataPath } from "./client-certificate-routes.js";
 import { CONFIRMATION_REQUIRED, confirmationRefused } from "./change-confirmation.js";
 import type { ErrorCatalog } from "./contracts.js";
 import { ceilingRefusal, LIMIT_ABOVE_CEILING } from "./limits.js";
@@ -209,7 +210,9 @@ export class ApiClient {
       throw new CavelonError(ExitCode.server, {
         code: "unexpected_redirect",
         status: response.status,
-        message: `${method} ${path} redirected to ${response.headers.get("location") ?? "?"}; check the instance URL.`,
+        message: method === "GET" && isCertificateMetadataPath(this.resolve(path).pathname)
+          ? "The certificate metadata request was redirected. Check the instance URL."
+          : `${method} ${path} redirected to ${response.headers.get("location") ?? "?"}; check the instance URL.`,
       });
     }
     if (!response.ok && !options.allow?.includes(response.status)) {
@@ -282,6 +285,9 @@ export class ApiClient {
   async refusal(status: number, body: unknown, what: string, headers?: Headers, sent: RefusalContext = {}): Promise<CavelonError> {
     if (status === 401 && this.target.token?.startsWith("cvpat_") && (await this.personalAccessTokensOff())) {
       return tokensDisabledError(this.url);
+    }
+    if (sent.method === "GET" && sent.path && isCertificateMetadataPath(sent.path)) {
+      return errorFromResponse(status, certificateRefusalBody(status, body), "Reading client certificate metadata");
     }
     if (status === 403 && sent.method && sent.path && this.target.token && !sent.platform && !sent.tenantless) {
       const kind = this.target.token.startsWith("cbp_") ? "api_key" : this.target.token.startsWith("cvpat_") ? "personal_access_token" : undefined;
@@ -371,7 +377,7 @@ function networkError(error: unknown, url: URL, signal?: AbortSignal): CavelonEr
   const detail = cause?.code ?? cause?.message ?? (error instanceof Error ? error.message : String(error));
   return new CavelonError(ExitCode.server, {
     code: "network_error",
-    message: `Cannot reach ${url.origin}: ${detail}`,
+    message: isCertificateMetadataPath(url.pathname) ? "Could not read client certificate metadata from the instance." : `Cannot reach ${url.origin}: ${detail}`,
     hint: "Check the instance URL and the network (VPN, proxy, allowlist).",
   });
 }

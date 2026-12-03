@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CavelonError } from "../src/errors.js";
 import { ApiClient } from "../src/http.js";
 
@@ -53,4 +53,18 @@ describe("ApiClient.resolve", () => {
     expect(mounted.resolve("/api/v1/harnesses").href).toBe("https://cavelon.example.com/cavelon/api/v1/harnesses");
     expect(mounted.resolve("https://cavelon.example.com/cavelon/docs/a.md").href).toBe("https://cavelon.example.com/cavelon/docs/a.md");
   });
+});
+
+it("keeps redirect, retry and transport diagnostics bounded for mounted certificate metadata routes", async () => {
+  const client = new ApiClient({ url: "https://instance.example/cavelon" });
+  const marker = "synthetic_http_response_marker";
+  const responses = vi.spyOn(client, "fetchRaw");
+  responses.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: marker } }));
+  responses.mockResolvedValueOnce(new Response(marker, { status: 429, headers: { "retry-after": marker } }));
+  responses.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new Error(marker)); } })));
+  for (const code of ["unexpected_redirect", "rate_limited", "network_error"]) {
+    const read = client.get("/api/v1/client-certificates/sample");
+    await expect(read).rejects.toMatchObject({ code });
+    await read.catch((error: CavelonError) => expect(JSON.stringify(error.toJSON())).not.toContain(marker));
+  }
 });

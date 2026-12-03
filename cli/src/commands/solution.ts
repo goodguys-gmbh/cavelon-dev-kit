@@ -1,3 +1,4 @@
+import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -47,7 +48,7 @@ import { cliFix, similarCodes } from "../code-hints.js";
 import { KIT_ERROR_CODES } from "../kit-codes.js";
 import { confirmationPointer } from "../change-confirmation.js";
 import { pairOrderHint, pairOrderPointer } from "../pair-order.js";
-import { readPackage, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
+import { locate, readPackage, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
 import { blockerDetails, blockerLines, changeLines, locateBlockers, notApplied, notAppliedLines, readChanges, tenantWideReport } from "../preview-report.js";
 import { readPrincipal } from "../principal.js";
 import { hasManagedFields, packageToSend, packageToWrite, type ManagedFields, type SentPackage } from "../managed-fields.js";
@@ -204,7 +205,7 @@ export async function catalogFor(ctx: Context, offline: boolean): Promise<ErrorC
 }
 
 /** Warnings about what the import preview blocks on: a name it cannot resolve on the instance. */
-const BLOCKING_WARNINGS = new Set([REFERENCE_UNKNOWN_CODE, MODEL_UNKNOWN_CODE, "tool_call_database_query_missing"]);
+const BLOCKING_WARNINGS = new Set([REFERENCE_UNKNOWN_CODE, MODEL_UNKNOWN_CODE, "client_certificate_not_found", "tool_call_database_query_missing"]);
 
 function findingLine(f: Finding): string {
   const where = f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "";
@@ -518,7 +519,7 @@ function managedPullLine(managed: ManagedFields): string {
 /** A check validate could not make, and why. */
 interface SkippedCheck {
   check: string;
-  kind: InventoryKind;
+  kind: InventoryKind | "client_certificates";
   reason: string;
 }
 
@@ -596,6 +597,29 @@ export async function validatePackage(
     queryConnections,
     managed: project.managed,
   });
+  // apply gets the authoritative needs from the same preview that checks the import.
+  const refs = forImport ? [] : certificateReferences(disk.package);
+  if (refs.length && !findings.some(f => f.severity === "error")) {
+    let names: Set<string> | undefined;
+    if (!offline) {
+      try {
+        names = new Set((await listCertificates(ctx)).map(cert => cert.name));
+      } catch {
+        // Missing permissions or an older instance leave existence unknown.
+      }
+    }
+    if (names) {
+      for (const { name, pointer } of refs) {
+        if (!names.has(name)) findings.push({
+          code: "client_certificate_not_found", severity: "warning", ...locate(disk, pointer),
+          message: `The target lacks client certificate "${name}". A person adds it and its allowed hosts in ${CERTIFICATE_ADMIN}.`,
+        });
+      }
+    } else {
+      skipped.push({ kind: "client_certificates", check: "client_certificate_not_found",
+        reason: offline ? "--offline skips the tenant's client certificate list" : "the tenant's client certificate list could not be read" });
+    }
+  }
   return { disk, findings, schema, caps, schemaVersion: schema["x-package-version"] ?? version ?? null, used, skipped };
 }
 
@@ -629,6 +653,7 @@ export const validate: CommandSpec = {
     "check that cannot be made is named (`skipped` in --json). A reference that is in neither is a warning, as it may be created\n" +
     "on the instance before the import; the import preview blocks it otherwise, so validate does not say \"Valid\" then, and\n" +
     "--strict fails on every warning (exit 3).\n" +
+    "Checks outbound client certificate names against tenant metadata unless --offline. A missing name identifies the Admin setup step.\n" +
     "For write queries, reads connections now unless --offline and warns only on explicit allows_writes: false; an\n" +
     "omitted flag or unreadable list stays unknown. Warns when a direct query node requires confirmation it cannot collect.\n" +
     "Each finding carries a code: `cavelon explain <code>` says more. The import preview checks everything again on the server.\n\n" +
@@ -740,6 +765,7 @@ interface Preview {
   target_needs?: {
     secrets?: Array<ValueNeed | string>;
     variables?: Array<ValueNeed | string>;
+    client_certificates?: Array<{ name: string; references?: string[]; admin_path?: string; message?: string }>;
     oauth_grants?: Array<{ kind?: string; tool_slug?: string | null; capability?: string }>;
     runtime_bindings?: Array<{ key?: string; kind?: string; label?: string }>;
     trigger_identities?: Array<{ trigger_slug?: string; harness_slug?: string; problems?: string[]; admin_path?: string }>;
@@ -811,6 +837,17 @@ function needsLines(needs: NonNullable<Preview["target_needs"]>, access?: Creden
     // A role that may not manage the tenant's settings (a Builder's) hears who sets them, as for secrets.
     const who = operationAccess(access, "PUT /api/v1/variables/{name}").allowed === false ? `\n  (this credential may not set variables. ${VARIABLE_SETTER})` : "";
     lines.push(["needs variables", each + who]);
+  }
+  const certs = needs.client_certificates ?? [];
+  if (certs.length) {
+    const rows = certs.slice(0, 10).map(cert => {
+      const step = cert.message || `A person adds it in ${CERTIFICATE_ADMIN}.`;
+      const path = cert.admin_path ? ` (${cert.admin_path})` : "";
+      const row = `- ${cert.name}: ${step}${path}`;
+      return cert.references?.length ? row + "\n    referenced by: " + list(cert.references) : row;
+    });
+    if (certs.length > rows.length) rows.push(`… ${certs.length - rows.length} more`);
+    lines.push(["needs client certificates", indented(rows)]);
   }
   const grants = (needs.oauth_grants ?? []).map((g) => [g.kind, g.tool_slug, g.capability].filter(Boolean).join(" "));
   if (grants.length) lines.push(["needs grants", `${list(grants)} (a person connects them in the Admin)`]);
@@ -1481,7 +1518,7 @@ export const apply: CommandSpec = {
     "Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call.\n" +
     "An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step.\n" +
     "The preview shows what changes, which active solutions it reaches, what the target\n" +
-    "still needs (secrets and variables with the command that sets each, grants, runtime bindings, trigger identities), loop\n" +
+    "still needs (secrets and variables with the command that sets each, client certificates with their Admin setup step, grants, runtime bindings, trigger identities), loop\n" +
     "budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names\n" +
     "that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the\n" +
     "secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent.\n" +

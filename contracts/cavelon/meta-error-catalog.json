@@ -4129,6 +4129,55 @@
       "message": "This operation needs an active solution.",
       "hint": "Activate the solution before publishing or rolling back a version.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_expired",
+      "area": "client_certificates",
+      "message": "Client certificate has expired.",
+      "hint": "Rotate it in Admin → Settings → Client certificates.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_host_not_allowed",
+      "area": "client_certificates",
+      "message": "Client certificate destination is not allowed.",
+      "hint": "Check the HTTPS URL and the identity’s allowed hosts.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_invalid",
+      "area": "client_certificates",
+      "message": "Invalid client identity.",
+      "hint": "Upload a matching certificate chain and key or PKCS#12 bundle in Admin.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_not_found",
+      "area": "client_certificates",
+      "message": "Client certificate is missing.",
+      "hint": "Upload the named identity in Admin → Settings → Client certificates.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_not_yet_valid",
+      "area": "client_certificates",
+      "message": "Client certificate is not yet valid.",
+      "hint": "Check the certificate chain’s validity dates in Admin.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_tls_failed",
+      "area": "client_certificates",
+      "message": "Client TLS authentication failed.",
+      "hint": "Verify the partner trusts the current certificate and chain.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_transport_unsupported",
+      "area": "client_certificates",
+      "message": "This transport cannot use a client certificate.",
+      "hint": "Choose remote SSE or Streamable HTTP.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
     }
   ]
 }

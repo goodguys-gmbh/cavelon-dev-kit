@@ -27,6 +27,106 @@ afterAll(async () => {
 });
 
 describe("api", () => {
+  it("writes only public client certificate metadata to the terminal and output files", async () => {
+    const summary = { name: "partner", allowed_hosts: ["partner.example"], expires_at: "2099-01-01T00:00:00Z" };
+    const detail = { ...summary, subject: "Example", issuer: "Example CA", serial_number: "01", sha256_fingerprint: "01".repeat(32) };
+    const extra = "synthetic field outside the public contract";
+    const extended = { ...detail, extra };
+    server.state.clientCertificates.set(tenant, [extended]);
+    const file = path.join(sb.home, "certificate-metadata.json");
+    try {
+      for (const envelope of [false, true]) {
+        server.state.certificateListResponse = envelope ? { items: [extended, extended], extra } : [extended, extended];
+        const args = ["api", "client_certificates.list", "--limit", "1"];
+        const terminal = await cli(sb, args);
+        expect(JSON.parse(terminal.stdout)).toEqual(envelope ? { items: [summary] } : [summary]);
+        const saved = await cli(sb, [...args, "--output", file]);
+        expect(saved.code).toBe(0);
+        expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(envelope ? { items: [summary, summary] } : [summary, summary]);
+      }
+      const args = ["api", "client_certificates.get", "name=partner"];
+      expect((await cli(sb, [...args, "--json"])).json()).toEqual(detail);
+      expect((await cli(sb, [...args, "--output", file])).code).toBe(0);
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(detail);
+
+      server.state.certificateListResponse = { items: [{ ...summary, allowed_hosts: [{ extra }] }] };
+      const malformed = await cli(sb, ["api", "client_certificates.list", "--output", file, "--json"]);
+      expect(malformed.json().error).toMatchObject({ code: "certificate_metadata_invalid" });
+      expect(malformed.stdout + malformed.stderr).not.toContain(extra);
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(detail);
+    } finally {
+      server.state.clientCertificates.delete(tenant);
+      delete server.state.certificateListResponse;
+    }
+  });
+
+  it("bounds certificate GET errors in JSON, text and file output", async () => {
+    const marker = "synthetic_response_marker";
+    const file = path.join(sb.home, "certificate-error-output.json");
+    writeFileSync(file, "existing output");
+    const cases = [
+      { args: ["client-certificates", "get", "missing", "--json"], status: 404, code: "client_certificate_not_found",
+        detail: { error: "client_certificate_not_found", message: marker, docs: marker, hint: marker, blockers: [marker] } },
+      { args: ["api", "client_certificates.list", "--json", "--output", file], status: 422, code: "validation_failed",
+        detail: [{ loc: [marker], msg: marker, input: marker }] },
+      { args: ["client-certificates", "list"], status: 403, text: "settings.view or tools.view", detail: marker },
+      { args: ["api", "client_certificates.get", "name=missing"], status: 404, text: "was not found",
+        detail: { code: "client_certificate_not_found", detail: marker } },
+    ];
+    for (const { args, status, code, text, detail } of cases) {
+      server.state.failures.push({ method: "GET", path: /\/client-certificates\b/, status, code: marker, detail, remaining: 1 });
+      const result = await cli(sb, args);
+      expect(result.code).toBeGreaterThan(0);
+      expect(result.stdout + result.stderr).not.toContain(marker);
+      if (code) {
+        expect(result.json().error).toMatchObject({ status, code });
+        expect(result.json().error).not.toHaveProperty("details");
+      }
+      if (text) expect(result.stderr).toContain(text);
+    }
+    expect(readFileSync(file, "utf8")).toBe("existing output");
+  });
+
+  it.each([".", ".."])("refuses a certificate name that normalizes away (%s) before either GET", async name => {
+    const before = server.state.requests.length;
+    for (const args of [["api", "client_certificates.get", `name=${name}`], ["client-certificates", "get", name]]) {
+      expect((await cli(sb, [...args, "--json"])).json().error).toMatchObject({ code: "usage" });
+    }
+    expect(server.state.requests.slice(before).some(r => r.path === "/api/v1/" || r.path.includes("client-certificates"))).toBe(false);
+  });
+
+  it.each([
+    ["discover_mcp_tools", "McpDiscoverRequest", "/api/v1/tools/discover-mcp"],
+    ["fetch_webhook_schema", "WebhookSchemaRequest", "/api/v1/tools/fetch-webhook-schema"],
+  ])("requires a declared certificate reference before previewing or sending %s", async (operation, schemaName, route) => {
+    const plain = { url: "https://discovery.example.invalid" };
+    const authenticated = { ...plain, client_certificate: "test_identity" };
+    const args = (body: object) => ["api", operation, "--body", JSON.stringify(body), "--json"];
+    const requests = () => server.state.requests.filter(r => r.path === route);
+    const legacy = { CAVELON_CACHE_DIR: path.join(sb.home, "legacy-" + schemaName) };
+    server.state.openapiEdit = doc => {
+      const schema = doc.components.schemas[schemaName];
+      delete schema.properties.client_certificate;
+      schema.additionalProperties = true;
+    };
+    try {
+      for (const agent of ["0", "1"]) {
+        const refused = await cli(sb, args(authenticated), { env: { ...legacy, CAVELON_AGENT: agent } });
+        expect(refused.json().error).toMatchObject({ code: "operation_unavailable", details: { sent: false } });
+        expect(refused.json()).not.toHaveProperty("confirm");
+      }
+      expect(requests()).toHaveLength(0);
+      expect((await cli(sb, args(plain), { env: legacy })).code).toBe(0);
+      expect(requests().map(r => r.body)).toEqual([plain]);
+    } finally { server.state.openapiEdit = null; }
+
+    const preview = await cli(sb, args(authenticated), { env: { CAVELON_AGENT: "1" } });
+    expect(preview.json()).toMatchObject({ sent: false, body: authenticated });
+    expect(requests()).toHaveLength(1);
+    expect((await cli(sb, args(authenticated))).code).toBe(0);
+    expect(requests().map(r => r.body)).toEqual([plain, authenticated]);
+  });
+
   it("reads FastAPI's short names off the operationId", () => {
     expect(aliasOf("list_harnesses_api_v1_harnesses_get", "/api/v1/harnesses", "get")).toBe("list_harnesses");
     expect(aliasOf("get_harness_by_slug_api_v1_harnesses_by_slug__slug__get", "/api/v1/harnesses/by-slug/{slug}", "get")).toBe("get_harness_by_slug");

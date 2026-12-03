@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- Read outbound client certificate metadata with `client-certificates list|get`
+  or the corresponding MCP tools. Validation and apply previews locate missing
+  identities and direct a person to the Admin. Certificate references require
+  package format level 6.
 - Package format level 5 preserves web-source discovery history through pull,
   validation and import. When link targets need local review, the kit explains
   which target upgrade allows the transfer, including for exports that understate

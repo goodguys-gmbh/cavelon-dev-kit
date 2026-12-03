@@ -81,6 +81,56 @@ function payload(result: Awaited<ReturnType<Client["callTool"]>>): Record<string
 }
 
 describe("cavelon mcp", () => {
+  it("exposes public client certificate metadata and refuses Admin writes before reading a body", async () => {
+    const { tools } = await client.listTools();
+    const certificates = tools.filter(tool => tool.name.startsWith("client_certificates_"));
+    expect(certificates.map(tool => tool.name).sort()).toEqual(["client_certificates_get", "client_certificates_list"]);
+    expect(certificates.every(tool => tool.annotations?.readOnlyHint)).toBe(true);
+    const cert = { name: "test-identity", allowed_hosts: ["partner.example"], expires_at: "2099-01-01T00:00:00Z",
+      subject: "CN=Synthetic", issuer: "CN=Example", serial_number: "01", sha256_fingerprint: "01".repeat(32) };
+    const extended = { ...cert, extra_field: "synthetic field outside the public contract" };
+    server.state.clientCertificates.set(tenant, [extended]);
+    server.state.certificateListResponse = { items: [extended], extra_field: extended.extra_field };
+    try {
+      const summaries = [{ name: cert.name, allowed_hosts: cert.allowed_hosts, expires_at: cert.expires_at }];
+      expect(payload(await client.callTool({ name: "client_certificates_list", arguments: {} })).items).toEqual(summaries);
+      expect(payload(await client.callTool({ name: "client_certificates_get", arguments: { name: cert.name } }))).toEqual(cert);
+      expect(payload(await client.callTool({ name: "api", arguments: { operation: "client_certificates.list" } }))).toEqual({ items: summaries });
+      expect(payload(await client.callTool({ name: "api", arguments: { operation: "client_certificates.get", params: [`name=${cert.name}`] } }))).toEqual(cert);
+      for (const action of ["set", "delete"]) {
+        const refused = await client.callTool({ name: "api", arguments: {
+          operation: `client_certificates.${action}`, params: [`name=${cert.name}`], body: "@missing-file",
+        } });
+        expect(payload(refused).error).toMatchObject({ code: "operation_for_a_person", hint: expect.stringContaining("Client certificates") });
+      }
+      expect(server.state.requests.some(r => r.path.includes("client-certificates") && r.method !== "GET")).toBe(false);
+    } finally {
+      server.state.clientCertificates.delete(tenant);
+      delete server.state.certificateListResponse;
+    }
+  });
+
+  it("returns bounded errors from both certificate metadata tools and their generic API operations", async () => {
+    const marker = "synthetic_mcp_response_marker";
+    for (const tool of [
+      { name: "client_certificates_list", arguments: {} },
+      { name: "api", arguments: { operation: "client_certificates.list" } },
+      { name: "client_certificates_get", arguments: { name: "absent" } },
+      { name: "api", arguments: { operation: "client_certificates.get", params: ["name=absent"] } },
+    ]) {
+      const list = tool.name.endsWith("list") || tool.arguments.operation?.endsWith(".list");
+      const code = list ? marker : "client_certificate_not_found";
+      const status = list ? 503 : 404;
+      server.state.failures.push({ method: "GET", path: /\/client-certificates\b/, status, code, remaining: 1,
+        detail: { other: marker, hint: marker, docs: marker, changed: [marker] } });
+      const result = await client.callTool(tool);
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).not.toContain(marker);
+      expect(payload(result).error).toMatchObject({ status, code: list ? "server_error" : code });
+      expect(payload(result).error).not.toHaveProperty("details");
+    }
+  });
+
   it("exposes connection inputs without passwords/write flags and confines public CA uploads", async () => {
     const { tools } = await client.listTools();
     const create = tools.find(t => t.name === "db_connection_create")!;
@@ -147,6 +197,8 @@ describe("cavelon mcp", () => {
         "api",
         "artifacts_export",
         "chat",
+        "client_certificates_list",
+        "client_certificates_get",
         "db_connections",
         "db_connection_create",
         "db_connection_update",
