@@ -512,6 +512,21 @@ describe("role-withheld operations across discovery and preflight", () => {
     for (const name of ["harness_new", "variables_list"]) expect(tools[name]).not.toMatch(/^Not for this credential/);
   });
 
+  it("keeps the document link and omits the citation hint when conversation detail is withheld", async () => {
+    const sb = await credential([entry("GET", "/api/v1/conversations/{conversation_id}")]);
+    const detail = await cli(sb, ["api", "describe", "get_conversation", "--json"]);
+    expect(detail.json()).toMatchObject({ may_send: false });
+    const ref = "download:00112233-0000-4000-8000-000000000001/00112233-0000-4000-8000-000000000002";
+    const args = ["chat", `[Guide](${ref})`, "--harness", "support"];
+    const linked = await cli(sb, [...args, "--json"]);
+    expect(linked.code, linked.stdout).toBe(0);
+    expect(linked.json().response).toContain(ref);
+    expect(linked.json().next).not.toHaveProperty("citations");
+    const printed = await cli(sb, args);
+    expect(printed.stdout).toContain(ref);
+    expect(printed.stdout).not.toContain("api get_conversation");
+  });
+
   it("marks the denied trace mode and leaves other trace routes available", async () => {
     const path = "/api/v1/conversations/{conversation_id}/traces/{trace_id}/export";
     const tools = await descriptions(await credential([entry("GET", path)]));

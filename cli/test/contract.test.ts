@@ -108,11 +108,17 @@ describe("contract snapshots", () => {
       schema: expect.objectContaining({ type: "string", pattern: "^[0-9a-f]{16}$" }) }));
     expect(op.responses["404"]).toBeDefined();
     const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
+    const detail = operationAt(doc, "GET", "/api/v1/conversations/{conversation_id}")!;
+    for (const [name, value] of [["message_limit", 100], ["message_offset", 0]]) {
+      expect(detail.parameters).toContainEqual(expect.objectContaining({ name, in: "query", schema: expect.objectContaining({ default: value }) }));
+    }
+    expect(schemas.ConversationDetailResponse!.properties).toHaveProperty("message_total");
     expect(schemas.MessageCitationResponse!.properties.passage).toHaveProperty("anyOf");
     expect(schemas.HistoryMessage!.properties.passages).toHaveProperty("anyOf");
     const content_hash = "0123456789abcdef";
     check("GET", route, 200, { content_hash, pages: [2], printed: [null], parts: [{ page: 2, lines: ["Synthetic line"] }] });
     check("GET", route, 200, { content_hash, pages: [2], parts: [] });
+    check("GET", route, 200, { content_hash, section: "Overview", parts: [] });
   });
 
   it("publishes metadata reads, Admin-only writes and name-based discovery for outbound mTLS", async () => {

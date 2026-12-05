@@ -11,7 +11,7 @@ import { callStable, workflowOperation } from "../invoke.js";
 import type { Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { MCP_MAX_WAIT_MS } from "./async.js";
-import { accessFor, activationStep, mayActivate, withheldRefusal } from "../access.js";
+import { accessFor, activationStep, mayActivate, operationAccess, withheldRefusal } from "../access.js";
 import { AS_CHAT_USER_OPTION, chatUserReader, chatUserReaderError } from "../chat-reader.js";
 import type { OpenApiDoc } from "../contracts.js";
 import { deref, jsonBodySchema, operationAt, schemaErrors } from "../openapi.js";
@@ -332,7 +332,8 @@ export const chat: CommandSpec = {
     const timeout = Math.min(parseDuration(raw ?? DEFAULT_CHAT_TIMEOUT), ctx.mode === "mcp" ? MCP_MAX_WAIT_MS - LOOKUP_MS : Number.MAX_SAFE_INTEGER);
     const deadline = started + timeout;
     const session = await ctx.session();
-    const withheld = withheldRefusal(await accessFor(await ctx.client()), `POST ${CHAT_ROUTE}`);
+    const access = await accessFor(await ctx.client());
+    const withheld = withheldRefusal(access, `POST ${CHAT_ROUTE}`);
     if (withheld) throw withheld;
     const reader = await chatUserReader(ctx, input, CHAT_ROUTE);
     const { ref, source } = harnessRef(session, input);
@@ -372,9 +373,10 @@ export const chat: CommandSpec = {
     const target = harness ? { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status } : null;
     if (answer.retrieval_warning) ctx.warn(answer.retrieval_warning);
     // The non-streaming answer has document links. Only stored citations can identify a passage.
+    const detailRoute = `${CONVERSATIONS_ROUTE}/{conversation_id}`;
     const showCitations = !reader && answer.response?.includes("](download:") && chatBody &&
       operationAt(chatBody.doc, "GET", "/api/v1/chat/files/documents/{doc_id}/{kb_id}/passage") &&
-      operationAt(chatBody.doc, "GET", `${CONVERSATIONS_ROUTE}/{conversation_id}`);
+      operationAt(chatBody.doc, "GET", detailRoute) && operationAccess(access, `GET ${detailRoute}`).allowed !== false;
     const next = {
       continue: cavelonCommand("chat", fill("message"), "--session", answer.session_id, ...(reader ? ["--as-chat-user", reader.reader_chat_user_id, ...(harness ? ["--harness", harness.slug] : [])] : [])),
       trace: cavelonCommand("trace", answer.conversation_id, "--kind", "conversation"),

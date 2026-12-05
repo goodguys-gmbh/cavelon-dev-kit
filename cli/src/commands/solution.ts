@@ -40,7 +40,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningDefault, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -307,11 +307,9 @@ async function canPreviewStoredReasoning(ctx: Context, disk: PackageOnDisk, erro
 /** A retained registry stays in the request so the instance can report it under left_out. */
 async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, solutionOnly: boolean, route: string) {
   const scope = (pkg.manifest as { scope?: unknown } | null)?.scope ?? "agent_graph";
-  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningDefault(pkg)) return pkg;
+  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningMarker(pkg)) return pkg;
   const supported = ceiling ?? 0;
   if (requiredPackageLevel(pkg) <= supported) return pkg;
-  const scoped = { ...pkg, model_registry: undefined };
-  if (requiredPackageLevel(scoped) > supported) return pkg;
 
   // Either contract can change under the same release name. Only an explicit current
   // scope marker and a current default-false opt-in establish that the receiver skips the registry.
@@ -323,7 +321,7 @@ async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, ve
   if (schema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return pkg;
   const op = doc && operationAt(doc, "POST", route);
   if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return pkg;
-  return scoped;
+  return { ...pkg, model_registry: undefined };
 }
 
 /**
