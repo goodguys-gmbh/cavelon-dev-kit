@@ -9,6 +9,11 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- `api describe place_order` shows the published request forms for explicit
+  paths and named versioned sources. The CLI and MCP keep retrieval credentials
+  and the Chat end-user header out of requests. Chat refusals now distinguish
+  a missing corpus binding, a missing grant and a session bound elsewhere.
+
 - Validate and apply check model reasoning defaults against the target's
   package format level. A level-6 export reports the loss of an enabled
   default and retains outbound certificate references. `models list` and

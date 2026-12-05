@@ -79,6 +79,24 @@ beforeEach(() => {
 });
 
 describe("chat", () => {
+  it.each([
+    [403, "chat_corpus_binding_required", "verified end-user claim"],
+    [409, "conversation_knowledge_base_mismatch", "new session"],
+  ] as const)("keeps %i %s and gives corpus-specific guidance", async (status, code, hint) => {
+    server.state.failures.push({ method: "POST", path: /^\/api\/v1\/chat$/, status, code, detail: "Corpus selection refused.", remaining: 1 });
+    const result = await cli(sb, ["chat", "Hello", "--json"]);
+    expect(result.json()).toMatchObject({ error: { code, status, hint: expect.stringContaining(hint) } });
+  });
+
+  it("reads a denied corpus grant from the nested Chat refusal", async () => {
+    const detail = { code: "akt_forbidden", message: "This identity may not read court file 'library'.", external_ref: "library" };
+    server.state.failures.push({ method: "POST", path: /^\/api\/v1\/chat$/, status: 403, detail, remaining: 1 });
+    const result = await cli(sb, ["chat", "Hello", "--json"]);
+    expect(result.json()).toMatchObject({ error: {
+      code: detail.code, status: 403, message: expect.stringContaining(detail.message), hint: expect.stringContaining("current grant"),
+    } });
+  });
+
   it("answers with the solution it names, a draft too for a person, and continues by session", async () => {
     const result = await cli(sb, ["chat", "When are you open?", "--harness", "Support"]);
     expect(result.code, result.stderr + result.stdout).toBe(0);

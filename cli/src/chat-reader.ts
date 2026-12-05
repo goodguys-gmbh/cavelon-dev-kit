@@ -68,6 +68,7 @@ export async function chatUserReader(ctx: Context, input: Input, path: string): 
 /** Keep the instance's status and code when a reader is rejected, with the next useful step. */
 export function chatUserReaderError(error: unknown, reader: ChatUserReader | undefined): unknown {
   if (!reader || !(error instanceof CavelonError)) return error;
+  if (error.code === "chat_corpus_binding_required" || error.code === "akt_forbidden") return error;
   if (error.status !== 403 && !(error.status === 422 && /reader|chat.?user/i.test(error.message))) return error;
   return new CavelonError(error.exitCode, {
     code: error.code, status: error.status, message: error.message,

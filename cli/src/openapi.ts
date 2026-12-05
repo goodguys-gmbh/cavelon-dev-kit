@@ -405,9 +405,14 @@ export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> 
   const resolved = deref(doc, schema) as Record<string, unknown>;
   const props = resolved.properties as Record<string, Record<string, unknown>> | undefined;
   const ref = typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
+  // Some operations publish named request alternatives alongside shared fields.
+  const alternatives = depth === 0 && Array.isArray(resolved.anyOf) && resolved.anyOf.length > 1 &&
+    resolved.anyOf.every((variant: Record<string, unknown> | null) => typeof variant?.$ref === "string")
+    ? { anyOf: resolved.anyOf.map((variant: Record<string, unknown>) => describeSchema(doc, variant, depth + 1)) }
+    : {};
   if (!props) {
     if (resolved.type === "array" && resolved.items) return { type: "array", items: describeSchema(doc, resolved.items as Record<string, unknown>, depth + 1) };
-    return { ...(ref ? { name: ref } : {}), type: resolved.type ?? (schemaTypes(resolved).join("|") || "any") };
+    return { ...(ref ? { name: ref } : {}), type: resolved.type ?? (schemaTypes(resolved).join("|") || "any"), ...alternatives };
   }
   const required = new Set((resolved.required as string[] | undefined) ?? []);
   const fields: Record<string, unknown> = {};
@@ -416,7 +421,8 @@ export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> 
     const subRef = typeof p.$ref === "string" ? p.$ref.split("/").pop() : undefined;
     const items = arrayItemObject(doc, sub);
     const itemName = items && typeof items.$ref === "string" ? items.$ref.split("/").pop() : undefined;
-    const type = subRef ?? (items ? `array of ${itemName ?? "object"}` : schemaTypes(sub).filter((t) => t !== "null").join("|") || "object");
+    const fieldType = sub.type === "null" ? "null" : schemaTypes(sub).filter((t) => t !== "null").join("|") || "object";
+    const type = subRef ?? (items ? `array of ${itemName ?? "object"}` : fieldType);
     const parts = [type];
     if (required.has(name)) parts.push("required");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);
@@ -426,5 +432,5 @@ export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> 
     // Three levels are enough for a body, and stop a schema that refers to itself.
     if (items && depth < 3) fields[`${name}[]`] = describeSchema(doc, items, depth + 1);
   }
-  return { ...(ref ? { name: ref } : {}), type: "object", fields };
+  return { ...(ref ? { name: ref } : {}), type: "object", fields, ...alternatives };
 }

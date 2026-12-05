@@ -418,7 +418,13 @@ repeat them:
   without the field. A field set to `null` passes, and an instance whose
   OpenAPI marks no field is checked as before. A secret typed into a free-form
   map, such as a headers or settings object, cannot be detected. Personal
-  terminal API calls receive the same secret-field refusal.
+  terminal API calls receive the same secret-field refusal. For KB orders,
+  `retrieval.token` belongs in the source integration. Sending the retrieval
+  descriptor without a token clears a previously bound credential.
+- **Signed corpus selection.** The host application's end-user sign-in
+  supplies `X-End-User-Token`. CLI arguments and MCP tools refuse this
+  parameter. To test a tenant that requires the signed selection, use
+  the host Chat flow. [Ordered corpus Chat](document-processing.md#chat-with-an-ordered-corpus)
 - **The same guards in the agent's shell.** When a coding agent runs
   `cavelon api` in its shell, the rules of the `api` tool hold there too: it
   refuses what the tool refuses, keeps its files in the solution folder, and

@@ -1031,7 +1031,8 @@ export const testRun = {
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
     "Where the instance publishes the matching needs_a_person_when restriction, an API key cannot choose this reader\n" +
     "(exit 5, nothing sent): a person chooses it in the Admin or with their personal access token. A key with access to the run operation can use\n" +
-    "a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.",
+    "a suite whose reader a person saved. Older instances that omit the restriction leave the decision to the server.\n" +
+    "Chat and dialogue suites use the internal runner. Test signed corpus selection through the host application's end-user sign-in.",
   readOnly: false,
   mcpTool: "test_run",
   operations: ["POST /api/v1/test-suites/{suite_id}/runs"],

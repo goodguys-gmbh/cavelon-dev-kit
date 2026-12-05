@@ -105,8 +105,9 @@ export async function readBody(ctx: Context, raw: string, confine = ctx.mode ===
   else if (raw.startsWith("@")) text = await fs.readFile(await confinedPath(ctx, raw.slice(1), "The body file", confine), "utf8");
   try {
     return JSON.parse(text);
-  } catch (error) {
-    throw usageError(`The body is not JSON: ${error instanceof Error ? error.message : String(error)}`, "Pass --body '{\"key\": \"value\"}', @file.json or - for stdin.");
+  } catch {
+    // JSON.parse diagnostics can quote the submitted body, including a credential.
+    throw usageError("The body is not JSON.", "Pass --body '{\"key\": \"value\"}', @file.json or - for stdin.");
   }
 }
 
@@ -115,8 +116,11 @@ function parseParams(input: Input): Record<string, string[]> {
   const pairs = [...listOption(input, "param"), ...((input.positionals.params as string[] | undefined) ?? [])];
   for (const pair of pairs) {
     const at = pair.indexOf("=");
-    if (at <= 0) throw usageError(`"${pair}" is not name=value.`, "Pass parameters as -p name=value.");
+    if (at <= 0) throw usageError("Expected a name=value parameter.", "Pass parameters as -p name=value.");
     const name = pair.slice(0, at);
+    if (name.toLowerCase() === "x-end-user-token") {
+      throw usageError("X-End-User-Token belongs to the host application's end-user sign-in. CLI and MCP parameters cannot carry it.");
+    }
     (params[name] ??= []).push(pair.slice(at + 1));
   }
   return params;
@@ -234,6 +238,9 @@ function secretRefusal(op: Operation, fields: string[]): CavelonError {
     details: { fields },
   });
 }
+
+const ORDER_ROUTE = "/api/v1/knowledge-bases/by-ref/{external_ref}/order";
+const ORDER_CREDENTIAL_HINT = "Use the source integration for credentialed orders. Sending a retrieval descriptor without a token clears a previously bound retrieval credential.";
 
 function truncate(data: unknown, limit: number): { data: unknown; total?: number } {
   if (limit <= 0) return { data };
@@ -358,6 +365,15 @@ export const api: CommandSpec = {
     await solutionForPersona(ctx, op, args.params!);
     const rawBody = stringOption(input, "body");
     if (rawBody !== undefined) args.body = await readBody(ctx, rawBody, confine);
+    // This credential is independent of the manifest size and of older schema annotations.
+    if (op.method === "POST" && op.path === ORDER_ROUTE && (args.body as { retrieval?: { token?: unknown } } | null)?.retrieval?.token != null) {
+      throw new CavelonError(ExitCode.needsAction, {
+        code: "secret_field_for_a_person",
+        message: "The order sets retrieval.token. CLI and MCP requests cannot carry retrieval credentials.",
+        hint: ORDER_CREDENTIAL_HINT,
+        details: { fields: ["retrieval.token"] },
+      });
+    }
     for (const spec of listOption(input, "file")) {
       const at = spec.indexOf("=");
       if (at <= 0) throw usageError(`--file "${spec}" is not field=path.`);
@@ -629,7 +645,9 @@ export const apiDescribe: CommandSpec = {
         in: p.in,
         required: Boolean(p.required),
         type: schemaTypes(p.schema).filter((t) => t !== "null").join("|") || "string",
-        description: p.description ?? (p.schema?.description as string | undefined) ?? null,
+        description: p.in === "header" && p.name.toLowerCase() === "x-end-user-token"
+          ? "Supplied by the host application's end-user sign-in. CLI and MCP parameters cannot carry it."
+          : p.description ?? (p.schema?.description as string | undefined) ?? null,
       })),
       body: op.requestBody
         ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema) }
@@ -646,7 +664,7 @@ export const apiDescribe: CommandSpec = {
           : `For a person: it ${kept.reason}, and this instance marks no operation, so an agent does not send it. ${kept.hint}`,
       );
     }
-    if (secrets.length) lines.push(`Secret values (x-cavelon-secret): ${secrets.join(", ")}. Enter them in the Admin; cavelon api never sends them.`);
+    if (secrets.length) lines.push(`Secret values (x-cavelon-secret): ${secrets.join(", ")}. ${op.path === ORDER_ROUTE ? ORDER_CREDENTIAL_HINT : "Enter them in the Admin; cavelon api never sends them."}`);
     if (op.confirmation) {
       lines.push(
         `Bound confirmation required (x-cavelon-confirmation)${op.confirmationWhen ? `: ${op.confirmationWhen}` : "."} cavelon asks the instance for the ` +

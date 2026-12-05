@@ -1,0 +1,994 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Cavelon API",
+    "version": "v0.0.0-dev"
+  },
+  "paths": {
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/order": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Place Order",
+        "operationId": "place_order_api_v1_knowledge_bases_by_ref__external_ref__order_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CallbackDescriptorIn": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Target"
+          },
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "incomplete",
+                    "failed",
+                    "superseded",
+                    "privacy_rechecked"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "title": "CallbackDescriptorIn"
+      },
+      "DifferenceReport": {
+        "properties": {
+          "new": {
+            "type": "integer",
+            "title": "New",
+            "default": 0
+          },
+          "changed": {
+            "type": "integer",
+            "title": "Changed",
+            "default": 0
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "default": 0
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DifferenceReport"
+      },
+      "FailedItemReport": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "ordnungsnummer": {
+            "type": "string",
+            "title": "Ordnungsnummer"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unreachable",
+              "checksum_mismatch",
+              "unsupported_media_type",
+              "too_large",
+              "scan_unreadable",
+              "conversion_failed",
+              "platform_error",
+              "retrieval_credential_expired"
+            ],
+            "title": "Reason"
+          },
+          "permanent": {
+            "type": "boolean",
+            "title": "Permanent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ordnungsnummer",
+          "reason",
+          "permanent"
+        ],
+        "title": "FailedItemReport"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ManifestItemIn": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Document Id"
+          },
+          "ordnungsnummer": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Ordnungsnummer"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Path"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "checksum": {
+            "type": "string",
+            "title": "Checksum"
+          },
+          "media_type": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Media Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "redaction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "source_redacted",
+                  "derived"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redaction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ordnungsnummer",
+          "path",
+          "version",
+          "checksum",
+          "media_type"
+        ],
+        "title": "ManifestItemIn"
+      },
+      "OrderReport": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "title": "Order Id"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "case_reference": {
+            "type": "string",
+            "title": "Case Reference"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "in_progress",
+              "completed",
+              "incomplete",
+              "failed",
+              "superseded"
+            ],
+            "title": "State"
+          },
+          "chat_ready": {
+            "type": "boolean",
+            "title": "Chat Ready"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/DifferenceReport"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressReport"
+          },
+          "estimated_completion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Completion"
+          },
+          "estimate_quality": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "estimated",
+              "unknown"
+            ],
+            "title": "Estimate Quality",
+            "default": "unknown"
+          },
+          "failed_items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedItemReport"
+            },
+            "type": "array",
+            "title": "Failed Items"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileReport"
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceReport"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          },
+          "source_redacted": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Redacted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "external_ref",
+          "knowledge_base_id",
+          "case_reference",
+          "fingerprint",
+          "state",
+          "chat_ready",
+          "difference",
+          "progress"
+        ],
+        "title": "OrderReport"
+      },
+      "OrderRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "increment",
+              "status"
+            ],
+            "title": "Kind"
+          },
+          "external_ref": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "External Ref"
+          },
+          "case_reference": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Case Reference"
+          },
+          "manifest_version": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Manifest Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "fingerprint": {
+            "type": "string",
+            "maxLength": 71,
+            "minLength": 71,
+            "title": "Fingerprint"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "expected_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Fingerprint"
+          },
+          "base_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fingerprint"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetrievalDescriptorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "callback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackDescriptorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ManifestItemIn"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
+          },
+          "privacy_register_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Register From"
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceIn"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "external_ref",
+          "case_reference",
+          "manifest_version",
+          "created_at",
+          "fingerprint"
+        ],
+        "title": "OrderRequest"
+      },
+      "PrivacyItemReport": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "knowledge_base_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Document Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "privacy_queued",
+              "privacy_recheck",
+              "privacy_redacted"
+            ],
+            "title": "State"
+          },
+          "privacy_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Revision"
+          },
+          "last_recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyRecheckReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rechecks": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyRecheckReport"
+            },
+            "type": "array",
+            "title": "Rechecks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "state"
+        ],
+        "title": "PrivacyItemReport"
+      },
+      "PrivacyRecheckReport": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "found",
+              "hint",
+              "surname"
+            ],
+            "title": "Reason"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "recheck_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Id"
+          },
+          "path": {
+            "type": "string",
+            "enum": [
+              "in_place",
+              "converted"
+            ],
+            "title": "Path",
+            "default": "converted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "reason"
+        ],
+        "title": "PrivacyRecheckReport"
+      },
+      "PrivacyReport": {
+        "properties": {
+          "register_revision": {
+            "type": "integer",
+            "title": "Register Revision"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyItemReport"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "register_revision"
+        ],
+        "title": "PrivacyReport"
+      },
+      "PrivacyWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "derived_unregistered",
+            "title": "Code"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "knowledge_base_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Document Id"
+          },
+          "found": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Found"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "document_id"
+        ],
+        "title": "PrivacyWarning"
+      },
+      "ProfileReport": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "scheduled",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction"
+          },
+          "extraction_skipped_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_extractor_harness",
+                  "no_facet_columns"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Skipped Reason"
+          },
+          "answer_harness_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "profile",
+                  "tenant_default",
+                  "tenant_harness"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Harness Source"
+          }
+        },
+        "type": "object",
+        "title": "ProfileReport"
+      },
+      "ProgressReport": {
+        "properties": {
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ProgressReport"
+      },
+      "ReferenceIn": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Document Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id"
+        ],
+        "title": "ReferenceIn"
+      },
+      "ReferenceReport": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Document Ids"
+          },
+          "unresolved_document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unresolved Document Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id"
+        ],
+        "title": "ReferenceReport"
+      },
+      "RetrievalDescriptorIn": {
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Base Url"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_url"
+        ],
+        "title": "RetrievalDescriptorIn"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

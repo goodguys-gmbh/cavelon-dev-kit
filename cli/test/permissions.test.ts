@@ -543,11 +543,11 @@ describe("role-withheld operations across discovery and preflight", () => {
   });
 
   it("counts only usable operations in each tag", async () => {
-    const sb = await credential([entry("POST", "/api/v1/chat"), entry("GET", "/api/v1/conversations")]);
+    const sb = await credential([entry("POST", "/api/v1/chat"), entry("GET", "/api/v1/chat/greeting"), entry("GET", "/api/v1/conversations")]);
     const tags = async (...flags: string[]) => (await cli(sb, ["api", "list", "--tags", ...flags, "--json"])).json<{items: {tag: string; operations: number}[]}>().items;
     const all = await tags();
     const usable = await tags("--usable");
-    expect(all).toContainEqual({ tag: "chat", operations: 1 });
+    expect(all).toContainEqual({ tag: "chat", operations: 2 });
     expect.soft(usable.some(t => t.tag === "chat")).toBe(false);
     expect.soft(usable).toContainEqual({ tag: "conversations", operations: all.find(t => t.tag === "conversations")!.operations - 1 });
     expect(usable).toContainEqual({ tag: "chat-files", operations: 1 });
