@@ -421,7 +421,8 @@ export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> 
     const subRef = typeof p.$ref === "string" ? p.$ref.split("/").pop() : undefined;
     const items = arrayItemObject(doc, sub);
     const itemName = items && typeof items.$ref === "string" ? items.$ref.split("/").pop() : undefined;
-    const type = subRef ?? (items ? `array of ${itemName ?? "object"}` : schemaTypes(sub).filter((t) => t !== "null").join("|") || "object");
+    const fieldType = sub.type === "null" ? "null" : schemaTypes(sub).filter((t) => t !== "null").join("|") || "object";
+    const type = subRef ?? (items ? `array of ${itemName ?? "object"}` : fieldType);
     const parts = [type];
     if (required.has(name)) parts.push("required");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);

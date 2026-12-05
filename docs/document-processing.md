@@ -112,6 +112,14 @@ release request. KB orders continue waiting while a document is held.
 selected instance. The CLI and MCP `api` call the same
 `POST /api/v1/knowledge-bases/by-ref/{external_ref}/order` operation.
 
+The tenant's `KNOWLEDGE_BASE_ORDERS` feature is off by default. While it
+is off, the order endpoint returns 404. Before enabling it, configure a
+document knowledge base as a template in `settings.kb_orders.profiles` and
+an allowed HTTPS base in `settings.kb_orders.retrieval_sources` for source
+fetching. When creating a corpus, name the configured profile in the order
+or set `kb_orders.default_profile`. The source backend submits orders with
+a server-side API key scoped to `knowledge_bases.order`.
+
 | Published request | Retrieval descriptor | Manifest item |
 |---|---|---|
 | `OrderRequest` | `retrieval.base_url` selects an allowed HTTPS base | Supply the relative `path`. |
@@ -134,7 +142,9 @@ request that permits reuse, such as a status refresh.
 
 By default a tenant supports ordinary unscoped Chat and Chat with multiple
 ordered references. A tenant administrator can opt in to single-corpus Chat
-through `PATCH /api/v1/tenants/{tenant_id}` with `settings.manage`.
+through `PATCH /api/v1/tenants/{tenant_id}`. A tenant-scoped writer needs
+`settings.manage` to change this setting and `settings.view` because the
+response includes the tenant's settings.
 Set `settings.kb_orders.chat_external_ref_claim` to the verified JWT claim
 path, for example `record.ref`. Preserve the other order settings when
 saving the `kb_orders` object. Omitting the claim field preserves its current
@@ -142,8 +152,11 @@ value. An explicit `null` disables the policy. Start a fresh session when
 enabling or disabling it. The setting is local to the tenant and package
 transfer preserves the destination's policy.
 
-For an opted-in tenant, the host application's sign-in supplies
-`X-End-User-Token`. Send exactly one matching, case-sensitive string in
+The host uses a Chat-scoped API key to select the tenant and call Chat.
+For an opted-in tenant, the host also supplies the signed-in person's JWT in
+`X-End-User-Token`. The instance verifies it against the tenant's trusted
+issuer and checks the person's current grant for the selected corpus.
+Send exactly one matching, case-sensitive string in
 `external_refs` on each Chat turn, including streamed and follow-up turns.
 Greeting takes the selection in its `external_refs` query parameter.
 End-user history, message reads, continuation and cancellation use the

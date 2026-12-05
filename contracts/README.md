@@ -17,6 +17,12 @@ The package format is unchanged. The read-only Test check still showed the
 explicit-only order contract and no end-user header on Chat. The new
 snapshots come from the merged source.
 
+The compatibility fixture `cli/test/fixtures/explicit-order-openapi.json`
+contains the order operation and its referenced schemas, trimmed from the
+published OpenAPI immediately before named sources were added. It includes
+the predecessor's write-only retrieval token annotation. A separate local
+test removes the annotation to exercise the kit's fallback.
+
 On 2026-12-03 the served 2026.12.0 OpenAPI and v3 package schema supplied
 the reasoning contracts for tenant registry reads and writes, platform
 preset models and package model entries. The optional Boolean defaults to

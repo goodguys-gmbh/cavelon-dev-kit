@@ -168,7 +168,7 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
   }
 
   describe("ordered corpora", () => {
-    const route = "/api/v1/knowledge-bases/by-ref/{external_ref}/order";
+    const predecessor = readFileSync(new URL("./fixtures/explicit-order-openapi.json", import.meta.url), "utf8");
     const param = "external_ref=library";
     // Both descriptors select the same revision of the text "Field guide\n".
     const item = {
@@ -198,20 +198,33 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
       expect(changes(before)).toEqual([]);
     });
 
-    it("keeps the explicit form usable on an instance that publishes only OrderRequest", async () => {
-      server.state.openapiEdit = doc => {
-        doc.paths[route].post.requestBody.content["application/json"].schema = { $ref: "#/components/schemas/OrderRequest" };
-        delete doc.components.schemas.RetrievalDescriptorIn.properties.versioned_source;
-        delete doc.components.schemas.RetrievalDescriptorIn.properties.token["x-cavelon-secret"];
-        delete doc.components.schemas.RetrievalDescriptorIn.properties.token.writeOnly;
-      };
+    it("uses the published explicit-only contract", async () => {
+      server.state.openapiEdit = doc => Object.assign(doc, JSON.parse(predecessor));
       try {
+        expect((await api(["describe", "place_order"])).json()).toMatchObject({
+          body: { schema: { name: "OrderRequest" } }, secret_fields: ["retrieval.token"],
+        });
         expect((await api(["place_order", param, "--body", JSON.stringify(explicit)], AGENT)).json()).toMatchObject({ sent: false, body: explicit });
         expect((await api(["place_order", param, "--body", JSON.stringify(versioned)], AGENT)).code).toBe(3);
+      } finally {
+        server.state.openapiEdit = null;
+      }
+    });
+
+    it("keeps retrieval credentials out of an unmarked legacy order", async () => {
+      server.state.openapiEdit = doc => {
+        Object.assign(doc, JSON.parse(predecessor));
+        const token = doc.components.schemas.RetrievalDescriptorIn.properties.token;
+        delete token["x-cavelon-secret"];
+        delete token.writeOnly;
+      };
+      try {
+        const before = server.state.requests.length;
         const credentialed = { ...explicit, retrieval: { ...explicit.retrieval, token: "dummy-legacy-value" } };
         const refused = await api(["place_order", param, "--body", JSON.stringify(credentialed)], AGENT);
         expect(refused.code).toBe(5);
         expect(refused.stdout + refused.stderr).not.toContain("dummy-legacy-value");
+        expect(changes(before)).toEqual([]);
       } finally {
         server.state.openapiEdit = null;
       }
@@ -224,8 +237,8 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
       expect((await api(["describe", "place_order"])).json()).toMatchObject({
         secret_fields: ["retrieval.token"],
         body: { schema: { anyOf: [
-          { name: "OrderRequest", fields: { "items[]": { fields: { path: "string, required" } } } },
-          { name: "VersionedOrderRequest", fields: { retrieval: "VersionedRetrievalDescriptorIn, required" } },
+          { name: "OrderRequest", fields: { retrieval: "object", "items[]": { fields: { path: "string, required", title: "string" } } } },
+          { name: "VersionedOrderRequest", fields: { retrieval: "VersionedRetrievalDescriptorIn, required", "items[]": { fields: { path: "null" } } } },
         ] } },
       });
       for (const order of [explicit, versioned]) {

@@ -465,6 +465,11 @@ function routesInSource(): Array<[string, string, string]> {
 }
 
 describe("the OpenAPI snapshot", () => {
+  it("keeps exactly the components referenced by the selected operations", async () => {
+    const { trim, kitOperations } = await import(new URL("../scripts/trim-openapi.mjs", import.meta.url).href);
+    expect(trim(doc, kitOperations()).components).toEqual(doc.components);
+  });
+
   it("holds only the operations the kit uses, as scripts/trim-openapi.mjs writes it", () => {
     const listed = (JSON.parse(readFileSync(path.join(CONTRACTS, "..", "kit-operations.json"), "utf8")) as { operations: string[] }).operations;
     const inSnapshot = Object.entries(doc.paths).flatMap(([route, item]) =>
