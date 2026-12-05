@@ -106,6 +106,62 @@ operations are person-only. Neither an API key nor a personal access token
 can release one, even in a person's terminal or with YOLO; the kit sends no
 release request. KB orders continue waiting while a document is held.
 
+## Ordering document revisions
+
+`cavelon api describe place_order` shows the order contract published by the
+selected instance. The CLI and MCP `api` call the same
+`POST /api/v1/knowledge-bases/by-ref/{external_ref}/order` operation.
+
+| Published request | Retrieval descriptor | Manifest item |
+|---|---|---|
+| `OrderRequest` | `retrieval.base_url` selects an allowed HTTPS base | Supply the relative `path`. |
+| `VersionedOrderRequest` | `retrieval.versioned_source` names an exact key in the tenant's `kb_orders.retrieval_sources` | Supply literal `document_id` and `version`. Omit `path` and `base_url`. The instance encodes each identifier as a separate path segment. |
+
+Both forms require each item's `checksum` to be `sha256:` followed by 64
+lowercase hexadecimal digits for the source bytes. Both use the same target
+fingerprint. Keep only `document_id`, `version` and `checksum` from each item,
+sort by document ID in UTF-16 code-unit order, canonicalize the array with
+RFC 8785, and hash its UTF-8 bytes with SHA-256. An instance that publishes
+only `OrderRequest` takes the explicit-path form.
+
+`retrieval.token` is a write-only credential. Credentialed orders belong in
+the source integration. The kit refuses a supplied value before preview or
+send. Sending a retrieval descriptor without a token clears a previously
+bound credential. Omit the entire descriptor to retain the binding on a
+request that permits reuse, such as a status refresh.
+
+## Chat with an ordered corpus
+
+By default a tenant supports ordinary unscoped Chat and Chat with multiple
+ordered references. A tenant administrator can opt in to single-corpus Chat
+through `PATCH /api/v1/tenants/{tenant_id}` with `settings.manage`.
+Set `settings.kb_orders.chat_external_ref_claim` to the verified JWT claim
+path, for example `record.ref`. Preserve the other order settings when
+saving the `kb_orders` object. Omitting the claim field preserves its current
+value. An explicit `null` disables the policy. Start a fresh session when
+enabling or disabling it. The setting is local to the tenant and package
+transfer preserves the destination's policy.
+
+For an opted-in tenant, the host application's sign-in supplies
+`X-End-User-Token`. Send exactly one matching, case-sensitive string in
+`external_refs` on each Chat turn, including streamed and follow-up turns.
+Greeting takes the selection in its `external_refs` query parameter.
+End-user history, message reads, continuation and cancellation use the
+verified identity and current corpus grant. A history filter is optional
+and cannot grant access.
+
+The kit keeps end-user tokens out of CLI arguments and MCP tools.
+`cavelon chat`, `--as-chat-user` and the internal Chat/dialogue test runner
+cannot supply the verified claim. Exercise bound dialogue in the signed-in
+host application. Tenants with the setting omitted can continue using their
+usual kit Chat and dialogue suites.
+
+| Response | Action |
+|---|---|
+| 403 `chat_corpus_binding_required` | Check the verified claim and the single selection on each turn. For history and continuations, check current access to the bound corpus. |
+| 403 `akt_forbidden` | The selection matched. Check the end user's grant for the corpus. |
+| 409 `conversation_knowledge_base_mismatch` | Start a new session for the selected corpus. |
+
 ## The solution's `read_document` tool
 
 This is a built-in tool inside a Cavelon solution, separate from the kit's

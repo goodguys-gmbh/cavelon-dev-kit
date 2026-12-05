@@ -504,7 +504,13 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   if (status === 400 && !hint && message && /select a tenant|tenant context|X-Tenant-Id/i.test(message)) {
     hint = `Choose a tenant with \`${cavelonCommand("use")}\` (it lists your tenants), --tenant or CAVELON_TENANT.`;
   }
-  if (status === 403 && sent.credential) {
+  if (status === 403 && code === "chat_corpus_binding_required") {
+    hint = "Use the signed-in host application. Each Chat turn needs one external_refs entry matching the verified end-user claim. History and continuations require current corpus access.";
+  } else if (status === 403 && code === "akt_forbidden") {
+    hint ??= "Check that the signed-in end user has the current grant for the selected corpus.";
+  } else if (status === 409 && code === "conversation_knowledge_base_mismatch") {
+    hint ??= "Start a new session for the selected corpus.";
+  } else if (status === 403 && sent.credential) {
     const forbidden = forbiddenHint(message ?? "", sent.credential);
     if (forbidden.details.needs_a_person === true) {
       // The principal names who may act; retain additional advice that is specific to this refusal.

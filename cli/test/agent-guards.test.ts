@@ -167,6 +167,104 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
     return { isError: Boolean(result.isError), body: JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, any> };
   }
 
+  describe("ordered corpora", () => {
+    const route = "/api/v1/knowledge-bases/by-ref/{external_ref}/order";
+    const param = "external_ref=library";
+    // Both descriptors select the same revision of the text "Field guide\n".
+    const item = {
+      document_id: "Field guide", ordnungsnummer: "1", version: "2", media_type: "text/plain",
+      checksum: "sha256:29d758441974d3757877a5c02b4f8635a56e834f12f29bf70e35f44ba9eb4231",
+    };
+    const base = {
+      kind: "full", external_ref: "library", case_reference: "Library", manifest_version: 1, created_at: "2026-01-01T00:00:00Z",
+      fingerprint: "sha256:ac50fdba4ab645bed935c8ec9602228ced1746b1a85b2d3f1f6e14e6f6315f99",
+    };
+    const explicit = { ...base, retrieval: { base_url: "https://library.invalid/" }, items: [{ ...item, path: "guide.txt" }] };
+    const versioned = { ...base, retrieval: { versioned_source: "library" }, items: [item] };
+
+    it("previews either published form, checks their paths and requires a SHA-256 checksum in both", async () => {
+      const before = server.state.requests.length;
+      for (const order of [explicit, versioned]) {
+        const preview = await api(["place_order", param, "--body", JSON.stringify(order)], AGENT);
+        expect(preview.json()).toMatchObject({ sent: false, body: order });
+        for (const checksum of [undefined, "sha256:short"]) {
+          const invalid = { ...order, items: [{ ...order.items[0], checksum }] };
+          expect((await api(["place_order", param, "--body", JSON.stringify(invalid)], AGENT)).code).toBe(3);
+        }
+      }
+      for (const order of [{ ...explicit, items: versioned.items }, { ...versioned, items: explicit.items }]) {
+        expect((await api(["place_order", param, "--body", JSON.stringify(order)], AGENT)).code).toBe(3);
+      }
+      expect(changes(before)).toEqual([]);
+    });
+
+    it("keeps the explicit form usable on an instance that publishes only OrderRequest", async () => {
+      server.state.openapiEdit = doc => {
+        doc.paths[route].post.requestBody.content["application/json"].schema = { $ref: "#/components/schemas/OrderRequest" };
+        delete doc.components.schemas.RetrievalDescriptorIn.properties.versioned_source;
+        delete doc.components.schemas.RetrievalDescriptorIn.properties.token["x-cavelon-secret"];
+        delete doc.components.schemas.RetrievalDescriptorIn.properties.token.writeOnly;
+      };
+      try {
+        expect((await api(["place_order", param, "--body", JSON.stringify(explicit)], AGENT)).json()).toMatchObject({ sent: false, body: explicit });
+        expect((await api(["place_order", param, "--body", JSON.stringify(versioned)], AGENT)).code).toBe(3);
+        const credentialed = { ...explicit, retrieval: { ...explicit.retrieval, token: "dummy-legacy-value" } };
+        const refused = await api(["place_order", param, "--body", JSON.stringify(credentialed)], AGENT);
+        expect(refused.code).toBe(5);
+        expect(refused.stdout + refused.stderr).not.toContain("dummy-legacy-value");
+      } finally {
+        server.state.openapiEdit = null;
+      }
+    });
+
+    it("names the marked path and refuses a retrieval credential before preview, send or confirmation", async () => {
+      const sentinel = "dummy-order-value";
+      const client = await mcp();
+      const before = server.state.requests.length;
+      expect((await api(["describe", "place_order"])).json()).toMatchObject({
+        secret_fields: ["retrieval.token"],
+        body: { schema: { anyOf: [
+          { name: "OrderRequest", fields: { "items[]": { fields: { path: "string, required" } } } },
+          { name: "VersionedOrderRequest", fields: { retrieval: "VersionedRetrievalDescriptorIn, required" } },
+        ] } },
+      });
+      for (const order of [explicit, versioned]) {
+        const body = JSON.stringify({ ...order, retrieval: { ...order.retrieval, token: sentinel } });
+        for (const env of [{}, AGENT]) {
+          const result = await api(["place_order", param, "--body", body], env);
+          expect(result.code).toBe(5);
+          expect(result.json()).toMatchObject({ error: { code: "secret_field_for_a_person", details: { fields: ["retrieval.token"] } } });
+          expect(result.stdout + result.stderr).not.toContain(sentinel);
+        }
+        const result = await tool(client, { operation: "place_order", params: [param], body });
+        expect(result.body).toMatchObject({ error: { code: "secret_field_for_a_person" } });
+        expect(JSON.stringify(result.body)).not.toContain(sentinel);
+      }
+      expect(changes(before)).toEqual([]);
+    });
+
+    it("keeps end-user credentials out of CLI and MCP parameters on reads and changes", async () => {
+      const sentinel = "dummy-host-value";
+      const client = await mcp();
+      const before = server.state.requests.length;
+      for (const operation of ["chat", "get_greeting", "list_my_conversations", "get_my_conversation_messages", "read_conversation_continuation", "cancel_conversation_run"]) {
+        const described = (await api(["describe", operation])).json<{ parameters: Array<{ name: string; in: string; required: boolean }> }>();
+        expect(described.parameters).toContainEqual(expect.objectContaining({ name: "X-End-User-Token", in: "header", required: false }));
+        const parameter = `X-End-User-Token=${sentinel}`;
+        for (const env of [{}, AGENT]) {
+          const result = await api([operation, "-p", parameter], env);
+          expect(result.code).toBe(2);
+          expect(result.stdout + result.stderr).not.toContain(sentinel);
+        }
+        const reply = await tool(client, { operation, params: [parameter.toLowerCase()] });
+        expect(reply.isError).toBe(true);
+        expect(JSON.stringify(reply.body)).toContain("host application");
+        expect(JSON.stringify(reply.body)).not.toContain(sentinel);
+      }
+      expect(server.state.requests.slice(before).filter(r => /\/api\/v1\/(chat|end-user|conversations)/.test(r.path))).toEqual([]);
+    });
+  });
+
   describe("an operation the instance keeps for a person", () => {
     // The snapshot marks set_secret x-cavelon-person-only.
     const setSecret = ["set_secret", "name=smtp_password", "--body", '{"value":"chosen"}'];

@@ -2185,10 +2185,24 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "chat_corpus_binding_required",
+      "area": "chat",
+      "message": "This request requires a signed identity for one selected ordered corpus.",
+      "hint": "Send the end-user JWT for the selected corpus and its single reference in external_refs on every turn.",
+      "docs": "/docs/tutorials/ordered-corpus-integration-examples#bind-each-chat-turn-to-one-signed-corpus"
+    },
+    {
       "code": "chat_route_not_live",
       "area": "solution",
       "message": "This workspace has no live solution answering chat yet.",
       "hint": "Activate a solution (`cavelon activate`, or Solutions in the dashboard): while the default route serves nothing a person wrote, the activated solution becomes it. Or send the `harness_id` of an active solution.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "conversation_knowledge_base_mismatch",
+      "area": "chat",
+      "message": "This conversation belongs to a different knowledge base.",
+      "hint": "Start a new session (omit `session_id`) to ask about this knowledge base.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {

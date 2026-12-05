@@ -56,6 +56,17 @@ function check(method: string, template: string, status: number, data: unknown) 
 }
 
 describe("contract snapshots", () => {
+  it("marks the retrieval token write-only in both order descriptors and keeps ordinary Chat scope optional", () => {
+    const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
+    for (const name of ["RetrievalDescriptorIn", "VersionedRetrievalDescriptorIn"]) {
+      expect(schemas[name]!.properties.token).toMatchObject({ writeOnly: true, "x-cavelon-secret": true });
+    }
+    const chat = operationAt(doc, "POST", "/api/v1/chat")!.requestBody!.content["application/json"]!.schema!;
+    for (const selection of [{}, { external_refs: ["library"] }, { external_refs: ["library", "annex"] }]) {
+      expect(schemaErrors(doc, chat, { message: "Hello", ...selection })).toEqual([]);
+    }
+  });
+
   it("uses reasoning on tenant models and reasoning_config on platform preset models", () => {
     const registry = "/api/v1/model-registry";
     const preset = "/api/v1/admin/model-presets/{preset_id}";

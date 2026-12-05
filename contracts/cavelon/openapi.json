@@ -402,7 +402,17 @@
           "404": {},
           "409": {},
           "422": {}
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/confirmations": {
@@ -434,6 +444,172 @@
           },
           "400": {},
           "422": {}
+        }
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/cancel": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Cancel Conversation Run",
+        "operationId": "cancel_conversation_run_api_v1_conversations__conversation_id__cancel_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/continuation": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Read Conversation Continuation",
+        "operationId": "read_conversation_continuation_api_v1_conversations__conversation_id__continuation_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "after_message_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Message Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1198,6 +1374,169 @@
               }
             }
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/end-user/me/conversations": {
+      "get": {
+        "tags": [
+          "end-user-history"
+        ],
+        "summary": "List My Conversations",
+        "operationId": "list_my_conversations_api_v1_end_user_me_conversations_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref"
+            }
+          },
+          {
+            "name": "external_refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 640
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Refs"
+            }
+          },
+          {
+            "name": "knowledge_base_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Knowledge Base Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__api__v1__end_user_history__ConversationListResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/end-user/me/conversations/{conversation_id}/messages": {
+      "get": {
+        "tags": [
+          "end-user-history"
+        ],
+        "summary": "Get My Conversation Messages",
+        "operationId": "get_my_conversation_messages_api_v1_end_user_me_conversations__conversation_id__messages_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationMessagesResponse"
+                }
+              }
+            }
+          },
+          "403": {},
           "422": {
             "content": {
               "application/json": {
@@ -6157,6 +6496,253 @@
         "x-cavelon-person-only-reason": "Releases a document held because its redaction is not clean"
       }
     },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/order": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Place Order",
+        "operationId": "place_order_api_v1_knowledge_bases_by_ref__external_ref__order_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "full",
+                      "increment",
+                      "status"
+                    ],
+                    "type": "string",
+                    "title": "Kind"
+                  },
+                  "external_ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "title": "External Ref"
+                  },
+                  "case_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "title": "Case Reference"
+                  },
+                  "manifest_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "title": "Manifest Version"
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "title": "Created At"
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 71,
+                    "maxLength": 71,
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "title": "Fingerprint"
+                  },
+                  "profile": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Profile"
+                  },
+                  "expected_fingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 71,
+                        "maxLength": 71,
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Expected Fingerprint"
+                  },
+                  "base_fingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 71,
+                        "maxLength": 71,
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Base Fingerprint"
+                  },
+                  "callback": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/CallbackDescriptorIn"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "removed": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 5000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Removed"
+                  },
+                  "privacy_register_from": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Privacy Register From"
+                  },
+                  "references": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ReferenceIn"
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "References"
+                  },
+                  "retrieval": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RetrievalDescriptorIn"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/VersionedRetrievalDescriptorIn"
+                      }
+                    ]
+                  },
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ManifestItemIn"
+                        },
+                        "maxItems": 5000
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/VersionedManifestItemIn"
+                        },
+                        "maxItems": 5000
+                      }
+                    ],
+                    "title": "Items"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "external_ref",
+                  "case_reference",
+                  "manifest_version",
+                  "created_at",
+                  "fingerprint"
+                ],
+                "title": "Anfrage",
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VersionedOrderRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/knowledge-bases/{kb_id}": {
       "get": {
         "tags": [
@@ -7141,6 +7727,147 @@
             }
           },
           "422": {}
+        }
+      }
+    },
+    "/api/v1/chat/greeting": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Greeting",
+        "operationId": "get_greeting_api_v1_chat_greeting_get",
+        "parameters": [
+          {
+            "name": "language_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32,
+                  "pattern": "^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language Code"
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contact Id"
+            }
+          },
+          {
+            "name": "harness_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Harness Id"
+            }
+          },
+          {
+            "name": "external_refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 640
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Refs"
+            }
+          },
+          {
+            "name": "page_host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 253
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Host"
+            }
+          },
+          {
+            "name": "page_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Path"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {},
+          "404": {},
+          "409": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -10863,6 +11590,158 @@
         ],
         "title": "ChatResponse"
       },
+      "ChatTestEvidence": {
+        "properties": {
+          "model_response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Response"
+          },
+          "post_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTestPostCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool_outputs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChatTestToolOutput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Outputs"
+          },
+          "tool_outputs_budget_exhausted": {
+            "type": "boolean",
+            "title": "Tool Outputs Budget Exhausted",
+            "default": false
+          },
+          "model_input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTestModelInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "platform_additions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Additions"
+          }
+        },
+        "type": "object",
+        "title": "ChatTestEvidence"
+      },
+      "ChatTestModelInput": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ChatTestModelInput"
+      },
+      "ChatTestPostCheck": {
+        "properties": {
+          "ran": {
+            "type": "boolean",
+            "title": "Ran"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ran"
+        ],
+        "title": "ChatTestPostCheck"
+      },
+      "ChatTestToolOutput": {
+        "properties": {
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ChatTestToolOutput"
+      },
       "ChunkResponse": {
         "properties": {
           "id": {
@@ -11201,6 +12080,64 @@
           "context_carried"
         ],
         "title": "ConversationRolloverResponse"
+      },
+      "ConversationSummary": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "first_user_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First User Message"
+          },
+          "message_count": {
+            "type": "integer",
+            "title": "Message Count"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Activity At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "session_id",
+          "title",
+          "first_user_message",
+          "message_count",
+          "created_at",
+          "updated_at",
+          "last_activity_at"
+        ],
+        "title": "ConversationSummary"
       },
       "ConversationTraceDetailResponse": {
         "properties": {
@@ -13345,6 +14282,32 @@
         "type": "object",
         "title": "DatabaseQueryUpdate"
       },
+      "DifferenceReport": {
+        "properties": {
+          "new": {
+            "type": "integer",
+            "title": "New",
+            "default": 0
+          },
+          "changed": {
+            "type": "integer",
+            "title": "Changed",
+            "default": 0
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "default": 0
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DifferenceReport"
+      },
       "DocumentActiveUpdate": {
         "properties": {
           "id": {
@@ -14090,6 +15053,44 @@
           "setting"
         ],
         "title": "ExperimentalTool"
+      },
+      "FailedItemReport": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "ordnungsnummer": {
+            "type": "string",
+            "title": "Ordnungsnummer"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unreachable",
+              "checksum_mismatch",
+              "unsupported_media_type",
+              "too_large",
+              "scan_unreadable",
+              "conversion_failed",
+              "platform_error",
+              "retrieval_credential_expired"
+            ],
+            "title": "Reason"
+          },
+          "permanent": {
+            "type": "boolean",
+            "title": "Permanent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ordnungsnummer",
+          "reason",
+          "permanent"
+        ],
+        "title": "FailedItemReport"
       },
       "FeatureFlagDefinitionPayload": {
         "properties": {
@@ -14940,6 +15941,113 @@
           "settings"
         ],
         "title": "HarnessResponse"
+      },
+      "HistoryMessage": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "retrieval_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval Warning"
+          },
+          "agent_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Slug"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "ratings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Ratings"
+          },
+          "ui_directives": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui Directives"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          },
+          "link_ids": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Ids"
+          },
+          "interrupted": {
+            "type": "boolean",
+            "title": "Interrupted",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "content",
+          "created_at"
+        ],
+        "title": "HistoryMessage"
       },
       "ImageEnrichmentSummary": {
         "properties": {
@@ -16744,6 +17852,119 @@
         ],
         "title": "LoopUsage"
       },
+      "ManifestItemIn": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Document Id"
+          },
+          "ordnungsnummer": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Ordnungsnummer"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "checksum": {
+            "type": "string",
+            "maxLength": 71,
+            "minLength": 71,
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Checksum"
+          },
+          "media_type": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Media Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "redaction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "source_redacted",
+                  "derived"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redaction"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ordnungsnummer",
+          "version",
+          "checksum",
+          "media_type",
+          "path"
+        ],
+        "title": "ManifestItemIn"
+      },
       "MasterloopLimits": {
         "properties": {
           "max_active_per_tenant": {
@@ -17941,6 +19162,316 @@
         ],
         "title": "OrderHarnessClaimResponse"
       },
+      "OrderReport": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "title": "Order Id"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "case_reference": {
+            "type": "string",
+            "title": "Case Reference"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "in_progress",
+              "completed",
+              "incomplete",
+              "failed",
+              "superseded"
+            ],
+            "title": "State"
+          },
+          "chat_ready": {
+            "type": "boolean",
+            "title": "Chat Ready"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/DifferenceReport"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressReport"
+          },
+          "estimated_completion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Completion"
+          },
+          "estimate_quality": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "estimated",
+              "unknown"
+            ],
+            "title": "Estimate Quality",
+            "default": "unknown"
+          },
+          "failed_items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedItemReport"
+            },
+            "type": "array",
+            "title": "Failed Items"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileReport"
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceReport"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          },
+          "source_redacted": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Redacted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "external_ref",
+          "knowledge_base_id",
+          "case_reference",
+          "fingerprint",
+          "state",
+          "chat_ready",
+          "difference",
+          "progress"
+        ],
+        "title": "OrderReport"
+      },
+      "OrderRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "increment",
+              "status"
+            ],
+            "title": "Kind"
+          },
+          "external_ref": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "External Ref"
+          },
+          "case_reference": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Case Reference"
+          },
+          "manifest_version": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Manifest Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "fingerprint": {
+            "type": "string",
+            "maxLength": 71,
+            "minLength": 71,
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Fingerprint"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "expected_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71,
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Fingerprint"
+          },
+          "base_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71,
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fingerprint"
+          },
+          "callback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackDescriptorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
+          },
+          "privacy_register_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Register From"
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceIn"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetrievalDescriptorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ManifestItemIn"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "external_ref",
+          "case_reference",
+          "manifest_version",
+          "created_at",
+          "fingerprint"
+        ],
+        "title": "OrderRequest"
+      },
       "PackageVersions": {
         "properties": {
           "current": {
@@ -19126,6 +20657,99 @@
           "default_level"
         ],
         "title": "ReasoningConfigResponse"
+      },
+      "ReferenceIn": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Document Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id"
+        ],
+        "title": "ReferenceIn"
+      },
+      "ReferenceReport": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Document Ids"
+          },
+          "unresolved_document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unresolved Document Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id"
+        ],
+        "title": "ReferenceReport"
+      },
+      "RetrievalDescriptorIn": {
+        "properties": {
+          "token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Base Url"
+          },
+          "versioned_source": {
+            "type": "null",
+            "title": "Versioned Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_url"
+        ],
+        "title": "RetrievalDescriptorIn"
       },
       "RunCapacityResponse": {
         "properties": {
@@ -25364,6 +26988,187 @@
         ],
         "title": "KerberosKdc"
       },
+      "PrivacyItemReport": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "knowledge_base_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Document Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "privacy_queued",
+              "privacy_recheck",
+              "privacy_redacted"
+            ],
+            "title": "State"
+          },
+          "privacy_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Revision"
+          },
+          "last_recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyRecheckReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rechecks": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyRecheckReport"
+            },
+            "type": "array",
+            "title": "Rechecks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "state"
+        ],
+        "title": "PrivacyItemReport"
+      },
+      "PrivacyRecheckReport": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "found",
+              "hint",
+              "surname"
+            ],
+            "title": "Reason"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "recheck_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Id"
+          },
+          "path": {
+            "type": "string",
+            "enum": [
+              "in_place",
+              "converted"
+            ],
+            "title": "Path",
+            "default": "converted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "reason"
+        ],
+        "title": "PrivacyRecheckReport"
+      },
+      "PrivacyReport": {
+        "properties": {
+          "register_revision": {
+            "type": "integer",
+            "title": "Register Revision"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyItemReport"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "register_revision"
+        ],
+        "title": "PrivacyReport"
+      },
+      "PrivacyWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "derived_unregistered",
+            "title": "Code"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "knowledge_base_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Document Id"
+          },
+          "found": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Found"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "document_id"
+        ],
+        "title": "PrivacyWarning"
+      },
       "PrivateTargetsOffer": {
         "properties": {
           "managed_by": {
@@ -25937,6 +27742,85 @@
           "expected_draft_revision"
         ],
         "title": "PublicationExpected"
+      },
+      "ProfileReport": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "scheduled",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction"
+          },
+          "extraction_skipped_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_extractor_harness",
+                  "no_facet_columns"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Skipped Reason"
+          },
+          "answer_harness_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "profile",
+                  "tenant_default",
+                  "tenant_harness"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Harness Source"
+          }
+        },
+        "type": "object",
+        "title": "ProfileReport"
+      },
+      "ProgressReport": {
+        "properties": {
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ProgressReport"
       },
       "PublicationChange": {
         "properties": {
@@ -27068,6 +28952,44 @@
           "messages"
         ],
         "title": "ConversationDetailResponse"
+      },
+      "ConversationMessagesResponse": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "record_tokens": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Record Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "session_id",
+          "title",
+          "messages"
+        ],
+        "title": "ConversationMessagesResponse"
       },
       "ConversationProcessingSteps": {
         "properties": {
@@ -30321,6 +32243,42 @@
         "type": "object",
         "title": "TestRunTagResult"
       },
+      "CallbackDescriptorIn": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Target"
+          },
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "incomplete",
+                    "failed",
+                    "superseded",
+                    "privacy_rechecked"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "title": "CallbackDescriptorIn"
+      },
       "CertificateList": {
         "properties": {
           "items": {
@@ -30971,6 +32929,339 @@
         ],
         "title": "McpDiscoveredTool"
       },
+      "VersionedManifestItemIn": {
+        "properties": {
+          "document_id": {
+            "not": {
+              "enum": [
+                ".",
+                ".."
+              ]
+            },
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^(?!.*[/\\\\%;])[ -~\\u00A1-\\u00AC\\u00AE-\\u036F\\u0386\\u0388-\\u038A\\u038C\\u038E-\\u03A1\\u03A3-\\u052F№\\u3041-\\u3096\\u30A1-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7A3]+(?![\\s\\S])",
+            "title": "Document Id"
+          },
+          "ordnungsnummer": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Ordnungsnummer"
+          },
+          "version": {
+            "not": {
+              "enum": [
+                ".",
+                ".."
+              ]
+            },
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^(?!.*[/\\\\%;])[ -~\\u00A1-\\u00AC\\u00AE-\\u036F\\u0386\\u0388-\\u038A\\u038C\\u038E-\\u03A1\\u03A3-\\u052F№\\u3041-\\u3096\\u30A1-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7A3]+(?![\\s\\S])",
+            "title": "Version"
+          },
+          "checksum": {
+            "type": "string",
+            "maxLength": 71,
+            "minLength": 71,
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Checksum"
+          },
+          "media_type": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Media Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "redaction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "source_redacted",
+                  "derived"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redaction"
+          },
+          "path": {
+            "type": "null",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "ordnungsnummer",
+          "version",
+          "checksum",
+          "media_type"
+        ],
+        "title": "VersionedManifestItemIn"
+      },
+      "VersionedOrderRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "increment",
+              "status"
+            ],
+            "title": "Kind"
+          },
+          "external_ref": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "External Ref"
+          },
+          "case_reference": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Case Reference"
+          },
+          "manifest_version": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Manifest Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "fingerprint": {
+            "type": "string",
+            "maxLength": 71,
+            "minLength": 71,
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Fingerprint"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "expected_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71,
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Fingerprint"
+          },
+          "base_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 71,
+                "minLength": 71,
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fingerprint"
+          },
+          "callback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackDescriptorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
+          },
+          "privacy_register_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Register From"
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceIn"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          },
+          "retrieval": {
+            "$ref": "#/components/schemas/VersionedRetrievalDescriptorIn"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/VersionedManifestItemIn"
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "external_ref",
+          "case_reference",
+          "manifest_version",
+          "created_at",
+          "fingerprint",
+          "retrieval"
+        ],
+        "title": "VersionedOrderRequest"
+      },
+      "VersionedRetrievalDescriptorIn": {
+        "properties": {
+          "token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "versioned_source": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Versioned Source"
+          },
+          "base_url": {
+            "type": "null",
+            "title": "Base Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "versioned_source"
+        ],
+        "title": "VersionedRetrievalDescriptorIn"
+      },
       "WebhookSchemaRequest": {
         "properties": {
           "client_certificate": {
@@ -31611,6 +33902,32 @@
           "role_defaults"
         ],
         "title": "PresetResponse"
+      },
+      "app__api__v1__end_user_history__ConversationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "has_more"
+        ],
+        "title": "ConversationListResponse"
       }
     }
   }

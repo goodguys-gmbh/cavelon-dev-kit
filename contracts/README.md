@@ -6,6 +6,17 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-05 the merged instance source supplied the KB order and signed
+Chat selection contracts. Its generated OpenAPI matched its checked-in
+reference. The selection covers the explicit and named-source order schemas
+and the end-user header on Chat, Greeting, history, message reads,
+continuation and cancellation. The error-catalog publisher supplied
+`chat_corpus_binding_required` and `conversation_knowledge_base_mismatch`.
+`akt_forbidden` is a runtime refusal documented by the ordered Chat API.
+The package format is unchanged. The read-only Test check still showed the
+explicit-only order contract and no end-user header on Chat. The new
+snapshots come from the merged source.
+
 On 2026-12-03 the served 2026.12.0 OpenAPI and v3 package schema supplied
 the reasoning contracts for tenant registry reads and writes, platform
 preset models and package model entries. The optional Boolean defaults to

@@ -268,7 +268,7 @@ function statusLine(answer: ChatResponse, who: string): string | undefined {
 
 /** A refusal of the chat route, with what to do about it. */
 function chatError(error: unknown, harness: HarnessSummary | undefined, may: boolean | null = null): unknown {
-  if (!(error instanceof CavelonError) || error.status !== 409) return error;
+  if (!(error instanceof CavelonError) || error.status !== 409 || error.code === "conversation_knowledge_base_mismatch") return error;
   const hint = !harness
     ? `Nothing answers on the tenant's default route yet: name a solution with --harness, or make an active one the default (\`${cavelonCommand("harness", "default", fill("solution"))}\`).`
     : harness.status !== "active"
@@ -290,6 +290,7 @@ export const chat: CommandSpec = {
     "--as-chat-user reads knowledge and binds database query identity as that Chat User, with a personal access token.\n" +
     "Choose an id with `cavelon api list_chat_users -p tenant_id=<tenant_id>`; email_verified says whether an email-bound\n" +
     "query can bind that address. Without the option, keeps the usual reader.\n" +
+    "Tenants that require signed corpus selection need the host application's end-user sign-in for every turn.\n" +
     "--file uploads a file to the turn's conversation first (POST /api/v1/chat/files) and names it in file_ids, so the\n" +
     "solution's wait for a file still being read (settings.attached_documents) can be tried. An active solution answers\n" +
     "with its published version, as visitors get it: the kit sends source api, so the turn counts as API traffic (the\n" +

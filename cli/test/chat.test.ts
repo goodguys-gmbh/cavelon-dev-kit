@@ -79,6 +79,16 @@ beforeEach(() => {
 });
 
 describe("chat", () => {
+  it.each([
+    [403, "chat_corpus_binding_required", "verified end-user claim"],
+    [403, "akt_forbidden", "current grant"],
+    [409, "conversation_knowledge_base_mismatch", "new session"],
+  ] as const)("keeps %i %s and gives corpus-specific guidance", async (status, code, hint) => {
+    server.state.failures.push({ method: "POST", path: /^\/api\/v1\/chat$/, status, code, detail: "Corpus selection refused.", remaining: 1 });
+    const result = await cli(sb, ["chat", "Hello", "--json"]);
+    expect(result.json()).toMatchObject({ error: { code, status, hint: expect.stringContaining(hint) } });
+  });
+
   it("answers with the solution it names, a draft too for a person, and continues by session", async () => {
     const result = await cli(sb, ["chat", "When are you open?", "--harness", "Support"]);
     expect(result.code, result.stderr + result.stdout).toBe(0);
