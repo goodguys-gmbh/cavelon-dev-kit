@@ -752,6 +752,7 @@ function tenantDetailOf(tenant: FakeState["tenants"][number]) {
 const WORKFLOW_PERMISSIONS = [
   "agents.edit",
   "agents.manage_llm_config",
+  "conversations.view",
   "harnesses.manage",
   "harnesses.view",
   "knowledge_bases.manage_documents",

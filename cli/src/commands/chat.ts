@@ -374,7 +374,9 @@ export const chat: CommandSpec = {
     if (answer.retrieval_warning) ctx.warn(answer.retrieval_warning);
     // The non-streaming answer has document links. Only stored citations can identify a passage.
     const detailRoute = `${CONVERSATIONS_ROUTE}/{conversation_id}`;
-    const showCitations = !reader && answer.response?.includes("](download:") && chatBody &&
+    // Conversation detail checks an API key's admin scope or a person's conversations.view permission.
+    const mayReadDetail = access?.kind === "api_key" ? access.scopes?.includes("admin") : access?.permissions?.includes("conversations.view");
+    const showCitations = mayReadDetail && !reader && answer.response?.includes("](download:") && chatBody &&
       operationAt(chatBody.doc, "GET", "/api/v1/chat/files/documents/{doc_id}/{kb_id}/passage") &&
       operationAt(chatBody.doc, "GET", detailRoute) && operationAccess(access, `GET ${detailRoute}`).allowed !== false;
     const next = {

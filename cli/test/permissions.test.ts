@@ -113,6 +113,11 @@ describe("what the instance publishes about a credential", () => {
     expect(operationAccess(olderKey, "POST /api/v1/knowledge-bases/{kb_id}/documents/upload").allowed).toBeNull();
     expect(mayActivate(olderKey)).toBeNull();
 
+    // A partial principal can identify the key without publishing its scopes.
+    const partialKey = structuredClone(olderKey!.principal);
+    Reflect.deleteProperty(partialKey.api_key!, "scopes");
+    expect(accessOf(partialKey)?.scopes).toBeNull();
+
     // An older instance's token: may_activate stands for harnesses.activate.
     const olderToken = (may: boolean) => accessOf(principal({ permissions: ["harnesses.manage"], token: { ...principal({}).token!, may_activate: may } }));
     expect(mayActivate(olderToken(true))).toBe(true);

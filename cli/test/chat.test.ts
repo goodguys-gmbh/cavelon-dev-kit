@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
-import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { startFakeServer, type FakeServer, type TokenInfo } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type PersonAtClient, type Sandbox } from "./helpers.js";
 
 /**
@@ -108,6 +108,53 @@ describe("chat", () => {
     const old = await cli(sb, ["chat", `[Guide](${ref})`, "--json"], { env: { CAVELON_CACHE_DIR: path.join(sb.home, "before-passages") } });
     expect(old.json().response).toContain(ref);
     expect(old.json().next).not.toHaveProperty("citations");
+  });
+
+  it.each([
+    { kind: "key", scopes: ["chat"], permissions: ["conversations.view"], visible: false },
+    { kind: "key", scopes: ["chat", "admin"], permissions: [], visible: true },
+    { kind: "pat", permissions: ["playground.use"], visible: false },
+    { kind: "pat", permissions: ["conversations.view"], visible: true },
+    { kind: "key", scopes: ["admin"], withheld: true, visible: false },
+    { kind: "key", scopes: ["admin"], legacy: true, visible: true },
+    { kind: "pat", legacy: true, visible: false },
+    { kind: "key", principalMissing: true, visible: false },
+  ] satisfies Array<Pick<TokenInfo, "kind" | "scopes" | "permissions"> & {
+    visible: boolean; withheld?: boolean; legacy?: boolean; principalMissing?: boolean;
+  }>)("uses published conversation access for the CLI and MCP citation hint: %o", async fixture => {
+    const ref = "download:00112233-0000-4000-8000-000000000001/00112233-0000-4000-8000-000000000002";
+    const message = `[Guide](${ref})`;
+    const token = server.addToken({
+      kind: fixture.kind, tenantIds: [tenant], defaultTenant: tenant,
+      scopes: fixture.scopes, permissions: fixture.permissions,
+      withheldOperations: fixture.withheld ? [{ method: "GET", path: "/api/v1/conversations/{conversation_id}" }] : [],
+    });
+    const env = { ...sb.env, CAVELON_URL: server.url, CAVELON_TOKEN: token };
+    const client = mcpClient(sb.home, env);
+    const start = server.state.requests.length;
+    server.state.servePermissions = !fixture.legacy;
+    server.state.servePrincipal = !fixture.principalMissing;
+    try {
+      const printed = await cli(sb, ["chat", message], { env });
+      expect(printed.code, printed.stdout).toBe(0);
+      expect(printed.stdout).toContain(ref);
+      expect(printed.stdout.includes("api get_conversation")).toBe(fixture.visible);
+      const json = await cli(sb, ["chat", message, "--json"], { env });
+      expect(json.code, json.stdout).toBe(0);
+      const mcp = await client.call("chat", { message });
+      expect(mcp.isError, JSON.stringify(mcp.body)).toBe(false);
+      for (const result of [json.json(), mcp.body]) {
+        expect(result.response).toContain(ref);
+        if (fixture.visible) expect(result.next.citations).toContain("get_conversation");
+        else expect(result.next).not.toHaveProperty("citations");
+      }
+      const reads = server.state.requests.slice(start).filter(r => r.method === "GET");
+      expect(reads.some(r => r.path.startsWith("/api/v1/conversations") || r.path.endsWith("/passage"))).toBe(false);
+    } finally {
+      server.state.servePermissions = true;
+      server.state.servePrincipal = true;
+      await client.close();
+    }
   });
 
   it.each([

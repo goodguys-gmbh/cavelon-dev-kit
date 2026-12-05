@@ -296,11 +296,13 @@ there.
 ### Reading a document citation
 
 The answer keeps the link `download:<document_id>/<knowledge_base_id>`.
-On instances with passage support, `cavelon chat` points to the stored
-conversation when an answer includes a document link. The hint is omitted
-when published access explicitly denies conversation detail. In the conversation
-detail, a message's `citations[].passage` can carry the cited chunk's
-`content_hash`, PDF pages, printed page labels, margin numbers and section.
+On instances with passage support, `cavelon chat` can also suggest reading
+the stored conversation. The instance must publish the `admin` scope for an
+API key or the `conversations.view` permission for a personal credential.
+Withheld operations and unknown access leave the document link as the fallback.
+
+In conversation detail, a message's `citations[].passage` can carry the cited
+chunk's `content_hash`, PDF pages, printed page labels, margin numbers and section.
 Streamed source chips can also carry `passage`. The completion event and
 reader history can carry a `passages` list for links. Match both URL and label.
 
