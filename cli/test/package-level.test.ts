@@ -688,6 +688,8 @@ it("keeps the exporter's level-6 loss and certificate while omission and false r
 });
 
 it("validates the served reasoning schema and locates a server-side marker refusal in the registry file", async () => {
+  // An older target has no path for an unchanged legacy value through the preview.
+  server.state.openapiEdit = doc => { delete doc.components.schemas.ModelResponse.properties.reasoning_invalid; };
   useFullConfig();
   expect((await cli(sb, ["pull"])).code).toBe(0);
   const registry = path.join(sb.home, "package", "model_registry.yaml");
@@ -711,6 +713,90 @@ it("validates the served reasoning schema and locates a server-side marker refus
   const blocked = await cli(sb, ["apply", "--json"]);
   expect(blocked.code).toBe(ExitCode.validation);
   expect(blocked.json().blocker_details).toMatchObject([{ ...detail, file: "package/model_registry.yaml" }]);
+});
+
+it("lets the current preview decide whether an invalid mapping is already held", async () => {
+  useFullConfig();
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const file = path.join(sb.home, "package", "model_registry.yaml");
+  const entry = { ...modelEntry({}), reasoning_config: { levels: ["low"] } };
+  writeFileSync(file, stringify([entry]));
+  const invalid = await cli(sb, ["validate", "--offline", "--json"]);
+  expect(invalid.code).toBe(ExitCode.validation);
+  expect(invalid.stdout).toContain('missing required field');
+  const detail = { code: "config_invalid", path: "model_registry[0].reasoning_config", message: "Model 'example': default_level is required." };
+  server.state.previewBlockers = [detail.message];
+  server.state.previewExtras = { blocker_details: [detail] };
+  const blocked = await cli(sb, ["apply", "--json"]);
+  expect(blocked.code).toBe(ExitCode.validation);
+  expect(blocked.json().blocker_details).toMatchObject([{ ...detail, file: "package/model_registry.yaml" }]);
+  server.state.previewBlockers = [];
+  server.state.previewExtras = { warnings: [detail.message] };
+  const held = await cli(sb, ["apply", "--json"]);
+  expect(held.code, held.stdout).toBe(0);
+  expect(held.json().warnings).toContain(detail.message);
+  const confirmed = await cli(sb, ["apply", "--confirm", held.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(confirmed.code, confirmed.stdout).toBe(0);
+  expect(server.state.requests.find(r => r.path === "/api/v1/agent-graph/import")?.body).toMatchObject({ package: { model_registry: [entry] } });
+});
+
+const numericDay = { name: "ends", type: "integer", role: "numeric" };
+const isoDay = { name: "starts", type: "date", role: "numeric" };
+const register = (columns: object[], retrieval_config: object) => ({ name: "Register",
+  metadata_schema: { document_types: { entry: { columns } } }, retrieval_config });
+const nativeRegister = register([{ ...numericDay, date_format: "yyyymmdd" }, isoDay], {
+  validity: { from_field: "starts", until_field: "ends", undated: "exclude" }, recency: { date_column: "ends", weight: 0.2, half_life_days: 30 },
+});
+
+it.each([{}, { format_level: 7 }])("checks level 8 on validate, preview and confirm even with manifest %o", async declaration => {
+  useFullConfig();
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, declaration);
+    Object.assign(pkg, { knowledge_bases: [nativeRegister], tools: certificateTools, model_registry: [modelEntry({ default_when_unset: true })] });
+  });
+  expect((await cli(sb, ["pull", "--format-level", "8"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  target(7);
+  server.state.requests.length = 0;
+  for (const args of [["validate"], ["apply"], ["apply", "--confirm", draft.json<{ preview_id: string }>().preview_id]]) {
+    const refused = await cli(sb, [...args, "--json"]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("needs package format level 8");
+    expect(refused.stdout).toContain("pull --format-level 7");
+    expect(refused.stdout).toContain("validity boundary");
+    expect(refused.stdout).not.toContain("default_when_unset is left out");
+  }
+  target(4);
+  const refused = await cli(sb, ["apply", "--json"]);
+  for (const text of ["Upgrade the target to read level 6", "default_when_unset is left out", "date_format", "manifest.left_out"]) expect(refused.stdout).toContain(text);
+  expect(server.state.requests.some(r => r.path.startsWith("/api/v1/agent-graph/import"))).toBe(false);
+});
+
+it("writes the exporter's level-7 projection with its ISO boundary, numeric column and loss", async () => {
+  useFullConfig();
+  const projected = register([numericDay, isoDay], { validity: { from_field: "starts", undated: "exclude" } });
+  const structured = { name: "Table", structured_config: { schema_snapshot: { columns: [{ ...numericDay, date_format: "yyyymmdd" }] } } };
+  const loss = "A metadata column that holds a day as the number YYYYMMDD is a plain number. A validity boundary or recency weighting that reads it as a date is left out. Set the policy again after updating the instance.";
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 8 });
+    Object.assign(pkg, { knowledge_bases: [nativeRegister, structured], model_registry: [modelEntry({ default_when_unset: true })] });
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect(manifest().format_level).toBe(8);
+  // The fake serves the source export at the requested level. The kit writes the projection verbatim.
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 7, left_out: [loss] });
+    pkg.knowledge_bases = [projected, structured];
+  });
+  const pulled = await cli(sb, ["pull", "--format-level", "7", "--json"]);
+  expect(pulled.json().left_out).toEqual([loss]);
+  expect(manifest()).toMatchObject({ format_level: 7, left_out: [loss] });
+  target(7);
+  expect((await cli(sb, ["validate"])).code).toBe(0);
+  const draft = await cli(sb, ["apply", "--json"]);
+  expect(draft.code, draft.stdout).toBe(0);
+  expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { knowledge_bases: [projected, structured] } });
 });
 
 it("checks outbound identities in each published slot and preserves the preview's grouped Admin step", async () => {

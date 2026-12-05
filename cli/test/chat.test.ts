@@ -79,6 +79,37 @@ beforeEach(() => {
 });
 
 describe("chat", () => {
+  it("keeps the document ref and reads the cited passage only on request", async () => {
+    const doc = "00112233-0000-4000-8000-000000000001";
+    const kb = "00112233-0000-4000-8000-000000000002";
+    const chunk = "0123456789abcdef";
+    const ref = `download:${doc}/${kb}`;
+    const passage = { content_hash: chunk, pages: [2, 3], printed: [null, "1"],
+      parts: [{ page: 2, lines: ["Synthetic title"] }, { page: 3, lines: ["Synthetic continuation"] }] };
+    const fixture = { id: doc, tenant_id: tenant, kb_id: kb, filename: "guide.pdf", size: 12, is_active: true,
+      deleted: false, created_at: new Date().toISOString(), passages: [passage] };
+    server.state.documents.push(fixture);
+    const linked = await cli(sb, ["chat", `[Guide](${ref})`, "--json"]);
+    expect(linked.json()).toMatchObject({ response: expect.stringContaining(ref), next: { citations: expect.stringContaining("api get_conversation") } });
+    expect(server.state.requests.some(r => r.path.endsWith("/passage"))).toBe(false);
+    const params = [`doc_id=${doc}`, `kb_id=${kb}`, `chunk=${chunk}`];
+    const read = () => cli(sb, ["api", "document_passage_for_chat", ...params.flatMap(p => ["--param", p]), "--json"]);
+    expect((await read()).json()).toEqual(passage);
+    fixture.passages = [{ ...passage, parts: [] }];
+    const client = mcpClient(sb.home);
+    try {
+      expect((await client.call("api", { operation: "document_passage_for_chat", param: params })).body).toEqual({ ...passage, parts: [] });
+    } finally { await client.close(); }
+    for (const matches of [[], [passage, passage]]) {
+      fixture.passages = matches;
+      expect((await read()).json()).toMatchObject({ error: { status: 404 } });
+    }
+    server.state.openapiWithout = ["GET /api/v1/chat/files/documents/{doc_id}/{kb_id}/passage"];
+    const old = await cli(sb, ["chat", `[Guide](${ref})`, "--json"], { env: { CAVELON_CACHE_DIR: path.join(sb.home, "before-passages") } });
+    expect(old.json().response).toContain(ref);
+    expect(old.json().next).not.toHaveProperty("citations");
+  });
+
   it.each([
     [403, "chat_corpus_binding_required", "verified end-user claim"],
     [409, "conversation_knowledge_base_mismatch", "new session"],

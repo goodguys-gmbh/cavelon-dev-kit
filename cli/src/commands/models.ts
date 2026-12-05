@@ -39,6 +39,7 @@ interface ModelRow {
   api_key_type?: string | null;
   capabilities?: string[] | null;
   reasoning?: { default_level: string; default_when_unset?: boolean } | null;
+  reasoning_invalid?: string | null;
   max_concurrent_requests?: number | null;
   is_active?: boolean | null;
 }
@@ -73,6 +74,11 @@ function rowView(row: ModelRow, all: ModelRow[]) {
     is_active: row.is_active ?? true,
     capabilities: row.capabilities ?? [],
     api_key_type: row.api_key_type ?? null,
+    ...(typeof row.reasoning_invalid === "string" && row.reasoning_invalid && {
+      reasoning: null,
+      reasoning_invalid: row.reasoning_invalid,
+      repair_hint: "Open the row in Settings > Models, choose replacement reasoning levels and save. Editing other fields keeps the stored setting.",
+    }),
     ...(sharing.length ? { shares_endpoint_with: sharing } : {}),
   };
 }
@@ -134,7 +140,8 @@ export const modelsList: CommandSpec = {
     "Each row's endpoint (scheme, host, port, path of its base_url) and how many requests it may send there at once\n" +
     "(max_concurrent_requests; none means no limit). Rows with the same base_url share that count. A row without a base_url\n" +
     "reaches its provider through the platform's routes and takes no limit. Keys are never shown, only their kind.\n" +
-    "When the registry reports default_when_unset, effort_when_unset shows the row's default level or (provider).",
+    "When the registry reports default_when_unset, effort_when_unset shows the row's default level or (provider).\n" +
+    "An unreadable reasoning setting shows the instance's reason and how to replace it.",
   readOnly: true,
   idempotent: true,
   mcpTool: "models_list",
@@ -154,7 +161,7 @@ export const modelsList: CommandSpec = {
     const page = pageOf(rows, limit, stringOption(input, "cursor"));
     const items = page.items.map(row => ({
       ...rowView(row, rows),
-      ...(typeof row.reasoning?.default_when_unset === "boolean" && {
+      ...(!row.reasoning_invalid && typeof row.reasoning?.default_when_unset === "boolean" && {
         reasoning: { default_level: row.reasoning.default_level, default_when_unset: row.reasoning.default_when_unset },
       }),
     }));
@@ -174,6 +181,7 @@ export const modelsList: CommandSpec = {
     const pages = await listedPages(ctx, [CAPACITY_TUTORIAL_PAGE]);
     const lines = [
       table(shown, ["model_id", "provider", "endpoint", "max_concurrent_requests", "active", ...(items.some(row => row.reasoning) ? ["effort_when_unset"] : [])], 60) + moreHint(page.next_cursor, cavelonCommand("models", "list")),
+      ...items.filter(row => row.reasoning_invalid).map(row => `${row.model_id}: ${row.reasoning_invalid} ${row.repair_hint}`),
       "",
       `Rows with the same endpoint share one max_concurrent_requests count. Change it with: ${cavelonCommand("models", "set-limit", fill("model_id"), fill("n|none"))}`,
       ...pages.map((p) => `Plan it for a self-hosted endpoint: ${cavelonCommand("docs", "get", p)}`),

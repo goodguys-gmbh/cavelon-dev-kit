@@ -85,6 +85,10 @@ describe("contract snapshots", () => {
     for (const name of ["ReasoningConfigInput", "ReasoningConfigResponse"]) {
       expect(schemas[name]!.properties.default_when_unset).toMatchObject({ type: "boolean", default: false });
     }
+    for (const name of ["ModelReasoningResponse", "ModelResponse"]) {
+      expect(schemas[name]!.properties.reasoning_invalid).toMatchObject({ anyOf: [{ type: "string" }, { type: "null" }] });
+    }
+    check("GET", registry + "/reasoning", 200, [{ ...model, reasoning: null, reasoning_invalid: "The stored reasoning setting is not an object." }]);
     check("GET", registry + "/reasoning", 200, [{ ...model, reasoning: { ...reasoning, default_when_unset: false } }]);
     for (const [method, route] of [["POST", preset + "/models"], ["PATCH", preset + "/models/{model_id}"]] as const) {
       const op = operationAt(doc, method, route)!;
@@ -95,6 +99,20 @@ describe("contract snapshots", () => {
     for (const name of ["PresetModelPayload", "PresetModelResponse"]) {
       expect(schemas[name]!.properties.reasoning_config).toMatchObject({ anyOf: [{ type: "object", additionalProperties: true }, { type: "null" }] });
     }
+  });
+
+  it("publishes the chunk query, page lines and optional stored citation and history fields", () => {
+    const route = "/api/v1/chat/files/documents/{doc_id}/{kb_id}/passage";
+    const op = operationAt(doc, "GET", route)!;
+    expect(op.parameters).toContainEqual(expect.objectContaining({ name: "chunk", in: "query", required: true,
+      schema: expect.objectContaining({ type: "string", pattern: "^[0-9a-f]{16}$" }) }));
+    expect(op.responses["404"]).toBeDefined();
+    const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
+    expect(schemas.MessageCitationResponse!.properties.passage).toHaveProperty("anyOf");
+    expect(schemas.HistoryMessage!.properties.passages).toHaveProperty("anyOf");
+    const content_hash = "0123456789abcdef";
+    check("GET", route, 200, { content_hash, pages: [2], printed: [null], parts: [{ page: 2, lines: ["Synthetic line"] }] });
+    check("GET", route, 200, { content_hash, pages: [2], parts: [] });
   });
 
   it("publishes metadata reads, Admin-only writes and name-based discovery for outbound mTLS", async () => {

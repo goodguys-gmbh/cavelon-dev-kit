@@ -10,7 +10,7 @@ import type { InStream, Io } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { cavelonCommand, folderCommand, personCommand, printingFor } from "../src/printed.js";
 import { currentShell, shellWord, useShell, type Shell } from "../src/shell.js";
-import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { CONTRACTS, startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type PersonAtClient, type Sandbox } from "./helpers.js";
 
 let server: FakeServer;
@@ -223,10 +223,12 @@ it("directs a format-level mismatch to the source MCP solution", async () => {
   const original = readFileSync(file, "utf8");
   const s = await session();
   try {
-    writeFileSync(file, stringify({ ...parse(original), format_level: 8 }));
+    const caps = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-capabilities.json"), "utf8"));
+    const newer = caps.contracts.package_versions.format_level + 1;
+    writeFileSync(file, stringify({ ...parse(original), format_level: newer }));
     const result = await s.call("validate", { solution_dir: directories[0] });
     const message = result.body.findings[0].message;
-    expect(message).toContain("format level 8");
+    expect(message).toContain(`format level ${newer}`);
     expect(message).not.toContain(directories[0]);
     expect(message).toMatch(/source (solution|MCP)/);
   } finally {

@@ -487,6 +487,20 @@ export interface CheckOptions {
 const LINK_REVIEW_LEVEL = 5;
 const CLIENT_CERTIFICATE_LEVEL = 6;
 const REASONING_DEFAULT_LEVEL = 7;
+const METADATA_DATE_LEVEL = 8;
+
+/** The exporter counts date_format only on columns in a document type's metadata schema. */
+function hasMetadataDateFormat(pkg: Record<string, unknown>): boolean {
+  if (!Array.isArray(pkg.knowledge_bases)) return false;
+  for (const kb of pkg.knowledge_bases) {
+    const types = asObject(kb?.metadata_schema?.document_types);
+    for (const entry of Object.values(types ?? {})) {
+      const columns = asObject(entry)?.columns;
+      if (Array.isArray(columns) && columns.some(column => Boolean(column?.date_format))) return true;
+    }
+  }
+  return false;
+}
 
 export function hasReasoningDefault(pkg: Record<string, unknown>): boolean {
   const rows = pkg[REGISTRY_SECTION];
@@ -500,7 +514,8 @@ export function hasReasoningDefault(pkg: Record<string, unknown>): boolean {
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
-  if (declared >= REASONING_DEFAULT_LEVEL) return declared;
+  if (declared >= METADATA_DATE_LEVEL) return declared;
+  if (hasMetadataDateFormat(pkg)) return METADATA_DATE_LEVEL;
   if (hasReasoningDefault(pkg)) return REASONING_DEFAULT_LEVEL;
   return Math.max(declared, minimumExportLevel(pkg));
 }
@@ -532,9 +547,14 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
   const supported = `${needs} This instance reads up to level ${ceiling}.`;
   const minimum = minimumExportLevel(pkg);
-  const loss = ceiling < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg)
-    ? " With that export, default_when_unset is left out and the provider chooses the effort for agents that omit it. Review manifest.left_out."
-    : "";
+  const exportLevel = Math.max(ceiling, minimum);
+  const dropsReasoning = exportLevel < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg);
+  const losses = [];
+  if (dropsReasoning) losses.push("default_when_unset is left out and the provider chooses the effort for agents that omit it.");
+  if (exportLevel < METADATA_DATE_LEVEL && hasMetadataDateFormat(pkg)) {
+    losses.push("YYYYMMDD metadata columns stay numeric. The exporter omits date_format and any validity boundary or recency weighting that uses those columns as dates. Compatible date boundaries remain.");
+  }
+  const loss = losses.length ? ` With that export, ${losses.join(" ")} Review manifest.left_out.` : "";
   if (ceiling < minimum) {
     const reason = minimum === CLIENT_CERTIFICATE_LEVEL ? "A lower-level export cannot preserve client certificate authentication." : "These link targets require local review on import.";
     return `${supported} Upgrade the target to read level ${minimum}. ${reason}` +
@@ -544,7 +564,7 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
     ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
     : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
   return `${supported} Update the target or ${retry}.` +
-    (loss ? " Export registry rows from a source folder configured for the whole tenant (no harness)." + loss : "");
+    (dropsReasoning ? " Export registry rows from a source folder configured for the whole tenant (no harness)." : "") + loss;
 }
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {

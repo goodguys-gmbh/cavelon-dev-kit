@@ -550,7 +550,7 @@ describe("role-withheld operations across discovery and preflight", () => {
     expect(all).toContainEqual({ tag: "chat", operations: 2 });
     expect.soft(usable.some(t => t.tag === "chat")).toBe(false);
     expect.soft(usable).toContainEqual({ tag: "conversations", operations: all.find(t => t.tag === "conversations")!.operations - 1 });
-    expect(usable).toContainEqual({ tag: "chat-files", operations: 1 });
+    expect(usable).toContainEqual(all.find(t => t.tag === "chat-files")!);
   });
 
   it("retains identifiable routes in a mixed withheld list", async () => {
