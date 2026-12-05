@@ -487,42 +487,56 @@ export interface CheckOptions {
 const LINK_REVIEW_LEVEL = 5;
 const CLIENT_CERTIFICATE_LEVEL = 6;
 const REASONING_DEFAULT_LEVEL = 7;
+const METADATA_DATE_LEVEL = 8;
 
-export function hasReasoningDefault(pkg: Record<string, unknown>): boolean {
+/** A format addition is held when its value is truthy in the exporter, including a nonempty collection. */
+function hasExportValue(value: unknown): boolean {
+  return value !== null && typeof value === "object" ? Object.keys(value).length > 0 : Boolean(value);
+}
+
+/** The exporter counts date_format only on columns in a document type's metadata schema. */
+function hasMetadataDateFormat(pkg: Record<string, unknown>): boolean {
+  if (!Array.isArray(pkg.knowledge_bases)) return false;
+  for (const kb of pkg.knowledge_bases) {
+    const types = asObject(kb?.metadata_schema?.document_types);
+    for (const entry of Object.values(types ?? {})) {
+      const columns = asObject(entry)?.columns;
+      if (Array.isArray(columns) && columns.some(column => hasExportValue(column?.date_format))) return true;
+    }
+  }
+  return false;
+}
+
+export function hasReasoningMarker(pkg: Record<string, unknown>): boolean {
   const rows = pkg[REGISTRY_SECTION];
-  return Array.isArray(rows) && rows.some(row => {
-    const config = row?.reasoning_config;
-    return config?.default_when_unset === true && (config.param_format === undefined || config.param_format === "openai_effort");
-  });
+  return Array.isArray(rows) && rows.some(row => hasExportValue(asObject(row?.reasoning_config)?.default_when_unset));
 }
 
 /** Hand-authored packages and older exports can omit the marker required by their content. */
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
-  if (declared >= REASONING_DEFAULT_LEVEL) return declared;
-  if (hasReasoningDefault(pkg)) return REASONING_DEFAULT_LEVEL;
-  return Math.max(declared, minimumExportLevel(pkg));
+  if (declared >= METADATA_DATE_LEVEL) return declared;
+  if (hasMetadataDateFormat(pkg)) return METADATA_DATE_LEVEL;
+  if (hasReasoningMarker(pkg)) return REASONING_DEFAULT_LEVEL;
+  if (certificateReferences(pkg).length) return Math.max(declared, CLIENT_CERTIFICATE_LEVEL);
+  return Math.max(declared, discoveryHistory(pkg.web_sources) === "none" ? 0 : LINK_REVIEW_LEVEL);
 }
 
-/** Below this level the source refuses export even when loss of optional fields is acceptable. */
-function minimumExportLevel(pkg: Record<string, unknown>): number {
-  if (certificateReferences(pkg).length) return CLIENT_CERTIFICATE_LEVEL;
-  return hasLinkReviewTargets(pkg.web_sources) ? LINK_REVIEW_LEVEL : 0;
-}
-
-/** An exporter cannot omit these rows' local review requirement for targets below level 5. */
-function hasLinkReviewTargets(sources: unknown): boolean {
-  if (!Array.isArray(sources)) return false;
+/** A source can omit descriptive history. A target that needs local review blocks a lower-level export. */
+function discoveryHistory(sources: unknown): "none" | "descriptive" | "review" {
+  if (!Array.isArray(sources)) return "none";
+  let descriptive = false;
   for (const source of sources) {
     if (!Array.isArray(source?.source_urls)) continue;
     for (const page of source.source_urls) {
       if (!asObject(page)) continue;
       const mode = page.discovery_context?.mode;
-      if (source.source_type === "index_page" || mode === "linked_pdf" || mode === "index_page") return true;
+      if (source.source_type === "index_page" || mode === "linked_pdf" || mode === "index_page") return "review";
+      if (hasExportValue(page.discovery_context)) descriptive = true;
     }
   }
-  return false;
+  return descriptive ? "descriptive" : "none";
 }
 
 export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number | undefined): string | undefined {
@@ -531,20 +545,27 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const needs = `This package needs package format level ${level}.`;
   if (ceiling === undefined) return `${needs} The target's supported level is unknown. Read its capabilities or package schema while it is reachable and validate again.`;
   const supported = `${needs} This instance reads up to level ${ceiling}.`;
-  const minimum = minimumExportLevel(pkg);
-  const loss = ceiling < REASONING_DEFAULT_LEVEL && hasReasoningDefault(pkg)
-    ? " With that export, default_when_unset is left out and the provider chooses the effort for agents that omit it. Review manifest.left_out."
-    : "";
+  const history = discoveryHistory(pkg.web_sources);
+  const minimum = certificateReferences(pkg).length ? CLIENT_CERTIFICATE_LEVEL : history === "review" ? LINK_REVIEW_LEVEL : 0;
+  const exportLevel = Math.max(ceiling, minimum);
+  const dropsReasoning = exportLevel < REASONING_DEFAULT_LEVEL && hasReasoningMarker(pkg);
+  const losses = [];
+  if (exportLevel < LINK_REVIEW_LEVEL && history === "descriptive") losses.push("The source instance's discovery history is left out.");
+  if (dropsReasoning) losses.push("default_when_unset is left out. Rows with an enabled default then leave the effort to the provider for agents that omit it.");
+  if (exportLevel < METADATA_DATE_LEVEL && hasMetadataDateFormat(pkg)) {
+    losses.push("YYYYMMDD metadata columns stay numeric. The exporter omits date_format and any validity boundary or recency weighting that uses those columns as dates. Compatible date boundaries remain.");
+  }
+  const loss = losses.length ? ` ${losses.join(" ")} Review manifest.left_out.` : "";
   if (ceiling < minimum) {
     const reason = minimum === CLIENT_CERTIFICATE_LEVEL ? "A lower-level export cannot preserve client certificate authentication." : "These link targets require local review on import.";
     return `${supported} Upgrade the target to read level ${minimum}. ${reason}` +
       (level > minimum ? ` Then request a level-${minimum} export from the source.${loss}` : "");
   }
+  const folder = dropsReasoning ? "a source folder configured for the whole tenant (no harness)" : "the source solution folder";
   const retry = printMode() === "mcp"
-    ? `switch to the source MCP session and call its pull tool with format_level ${ceiling}`
-    : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in the source solution folder`;
-  return `${supported} Update the target or ${retry}.` +
-    (loss ? " Export registry rows from a source folder configured for the whole tenant (no harness)." + loss : "");
+    ? `switch to the source MCP session and call its pull tool in ${folder} with format_level ${ceiling}`
+    : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in ${folder}`;
+  return `${supported} Update the target or ${retry}.${loss}`;
 }
 
 export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Finding[] {

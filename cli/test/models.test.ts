@@ -44,6 +44,25 @@ afterAll(async () => {
 });
 
 describe("models list", () => {
+  it("reports a repair only for a row the registry identifies as unreadable", async () => {
+    const reason = "The stored reasoning setting cannot be read (default_level: Field required).";
+    addModel({ model_id: "repair", reasoning: null, reasoning_invalid: reason });
+    addModel({ model_id: "none", reasoning: null, reasoning_invalid: null });
+    addModel({ model_id: "old", reasoning: undefined });
+    const result = await cli(sb, ["models", "list", "--json"]);
+    const { items } = result.json<{ items: Record<string, unknown>[] }>();
+    expect(items[0]).toMatchObject({ reasoning: null, reasoning_invalid: reason, repair_hint: expect.stringContaining("Settings > Models") });
+    for (const other of items.slice(1)) expect(other).not.toHaveProperty("repair_hint");
+    const table = (await cli(sb, ["models", "list"])).stdout;
+    expect(table).toContain(`repair: ${reason}`);
+    expect(table).not.toContain("(provider)");
+    for (const op of ["list_model_reasoning", "list_available_models"]) {
+      const read = await cli(sb, ["api", op, "--json"]);
+      expect(read.json()).toContainEqual(expect.objectContaining({ model_id: "repair", reasoning: null, reasoning_invalid: reason }));
+    }
+    expect(patches()).toEqual([]);
+  });
+
   it("shows the effective reasoning default only for rows that report the marker", async () => {
     const reasoning = { levels: ["low", "high"], default_level: "low" };
     addModel({ model_id: "marked", reasoning: { ...reasoning, default_when_unset: true } });

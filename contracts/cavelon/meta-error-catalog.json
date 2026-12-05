@@ -1954,6 +1954,13 @@
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
+      "code": "reasoning_level_not_declared",
+      "area": "package",
+      "message": "An agent asks its model for a reasoning level that the model's registry entry does not declare.",
+      "hint": "Set the agent's reasoning level to one the message lists, or add the level to the model's reasoning levels under Settings > Models.",
+      "docs": "/docs/administration/model-registry#registered-models"
+    },
+    {
       "code": "config_invalid",
       "area": "package",
       "message": "A config value at the path is one its own editor would refuse.",

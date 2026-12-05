@@ -40,7 +40,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningDefault, KIT_CODES, requiredPackageLevel, packageVersionOf } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -288,14 +288,28 @@ function tenantWideParameter(doc: OpenApiDoc, op: Operation) {
   return deref(doc, body?.properties?.[INCLUDE_TENANT_WIDE]) as { default?: unknown } | undefined;
 }
 
+async function canPreviewStoredReasoning(ctx: Context, disk: PackageOnDisk, errors: Finding[]): Promise<boolean> {
+  const rows = disk.package.model_registry;
+  if (!Array.isArray(rows)) return false;
+  for (const error of errors) {
+    const match = /^model_registry\[(\d+)\]\.reasoning_config(?:\.|\[|$)/.exec(error.path ?? "");
+    if (error.code !== SCHEMA_CODE || !match) return false;
+    const config = rows[Number(match[1])]?.reasoning_config;
+    if (!config || typeof config !== "object" || Array.isArray(config)) return false;
+  }
+  // Only the target can distinguish an unchanged legacy mapping from a new invalid write.
+  // Check its current read-repair contract before deferring these findings to its preview.
+  const doc = await (await ctx.contracts()).openapi({ refresh: true }).catch(() => undefined);
+  const schemas = doc?.components?.schemas as Record<string, { properties?: Record<string, unknown> }> | undefined;
+  return Boolean(schemas?.ModelResponse?.properties?.reasoning_invalid);
+}
+
 /** A retained registry stays in the request so the instance can report it under left_out. */
 async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, solutionOnly: boolean, route: string) {
   const scope = (pkg.manifest as { scope?: unknown } | null)?.scope ?? "agent_graph";
-  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningDefault(pkg)) return pkg;
+  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningMarker(pkg)) return pkg;
   const supported = ceiling ?? 0;
   if (requiredPackageLevel(pkg) <= supported) return pkg;
-  const scoped = { ...pkg, model_registry: undefined };
-  if (requiredPackageLevel(scoped) > supported) return pkg;
 
   // Either contract can change under the same release name. Only an explicit current
   // scope marker and a current default-false opt-in establish that the receiver skips the registry.
@@ -307,7 +321,7 @@ async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, ve
   if (schema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return pkg;
   const op = doc && operationAt(doc, "POST", route);
   if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return pkg;
-  return scoped;
+  return { ...pkg, model_registry: undefined };
 }
 
 /**
@@ -1622,7 +1636,7 @@ export const apply: CommandSpec = {
     const { disk, findings, schema, caps } = await validatePackage(ctx, project, false, importScope);
     if (disk.empty) throw usageError(`No package files in ${project.layout.package}/.`, "Run `cavelon pull --harness <name or slug>` first (`cavelon harness list` shows them), or write the package files.");
     const errors = findings.filter((f) => f.severity === "error");
-    if (errors.length) {
+    if (errors.length && !(await canPreviewStoredReasoning(ctx, disk, errors))) {
       return {
         data: { previewed: false, errors: errors.length, findings: errors.slice(0, 50) },
         text: [...errors.slice(0, 20).map(findingLine), `${errors.length} error(s); fix them first (\`cavelon validate\`).`].join("\n"),

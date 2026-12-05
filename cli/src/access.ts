@@ -94,7 +94,7 @@ export interface CredentialAccess {
   permissions: string[] | null;
   /** Whether the instance publishes what it accepts from every kind of credential, `needs_a_person` included. */
   complete: boolean;
-  /** An API key's scopes; null for a person's token. */
+  /** An API key's published scopes, or null when unavailable. */
   scopes: string[] | null;
   needsAPerson: OperationNeedingAPerson[];
   /** Null where conditional guidance is not published; never an unconditional refusal. */
@@ -119,7 +119,7 @@ export function accessOf(principal: MetaPrincipal | undefined): CredentialAccess
     kind: principal.kind,
     permissions,
     complete,
-    scopes: principal.api_key ? [...principal.api_key.scopes] : null,
+    scopes: Array.isArray(principal.api_key?.scopes) ? [...principal.api_key.scopes] : null,
     needsAPerson: principal.needs_a_person ?? [],
     needsAPersonWhen: principal.needs_a_person_when ?? null,
     withheldOperations: new Set((principal.withheld_operations ?? []).map(o => `${o.method.toUpperCase()} ${o.path}`)),

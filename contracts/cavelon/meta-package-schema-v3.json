@@ -1557,7 +1557,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 7.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 8.",
           "title": "Format Level"
         },
         "left_out": {
@@ -1665,21 +1665,29 @@
                   "items": {
                     "type": "string"
                   },
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "uniqueItems": true,
                   "description": "The reasoning levels the model takes, lowest first."
                 },
                 "default_level": {
                   "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50,
                   "description": "The level the agent editor preselects; one of `levels`."
                 },
                 "tool_restricted_levels": {
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
+                  },
+                  "maxItems": 20,
+                  "description": "Levels among `levels` an agent with tools may not use."
                 },
                 "param_format": {
                   "type": "string",
                   "default": "openai_effort",
+                  "pattern": "^[a-z][a-z0-9_]{0,49}$",
                   "description": "How a level is sent to the endpoint."
                 },
                 "default_when_unset": {
@@ -1688,6 +1696,10 @@
                   "description": "An agent that states no reasoning level runs at `default_level` (only with `param_format` `openai_effort`). Without it such an agent is sent no level and the provider decides. Needs package format level 7."
                 }
               },
+              "required": [
+                "levels",
+                "default_level"
+              ],
               "additionalProperties": true,
               "if": {
                 "properties": {
@@ -11256,5 +11268,5 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 7
+  "x-format-level": 8
 }

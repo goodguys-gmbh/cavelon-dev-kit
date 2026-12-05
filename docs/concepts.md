@@ -293,6 +293,41 @@ reached. An instance that does not publish `source` on chat takes a person's
 chat as a Playground run, which answers with the draft; `cavelon chat` warns
 there.
 
+### Reading a document citation
+
+The answer keeps the link `download:<document_id>/<knowledge_base_id>`.
+On instances with passage support, `cavelon chat` can also suggest reading
+the stored conversation. The instance must publish the `admin` scope for an
+API key or the `conversations.view` permission for a personal credential.
+Withheld operations and unknown access leave the document link as the fallback.
+
+In conversation detail, a message's `citations[].passage` can carry the cited
+chunk's `content_hash`, PDF pages, printed page labels, margin numbers and section.
+Streamed source chips can also carry `passage`. The completion event and
+reader history can carry a `passages` list for links. Match both URL and label.
+
+Conversation detail returns the oldest 100 messages by default. If
+`message_total` exceeds the number returned, read the next page with
+`-p message_offset=100` on the same `get_conversation` call. Continue by the
+number of messages returned on each page until you reach the cited turn.
+
+Use the published operation with the reader's existing download permission:
+
+```sh
+cavelon api document_passage_for_chat -p "doc_id=$DOCUMENT_ID" -p "kb_id=$KB_ID" -p "chunk=$CONTENT_HASH"
+```
+
+Use the 16-character lowercase hexadecimal hash supplied by the citation.
+The response carries `content_hash` and a list of `parts`, each with a one-based
+PDF `page` and its `lines`. A successful lookup in an unpaged document can
+return the hash, its section and empty `parts`. For a redacted PDF whose
+conversion was not redacted, the response can include pages with empty
+`parts` and no section heading.
+An older citation without a hash opens the document directly. If a hash
+matches multiple passages or the cited text has changed, lookup returns
+404 and the document link remains usable. Resolve the passage again when opening
+the current document. The Chat widget handles page jumps and highlighting.
+
 ## Package
 
 A **package** is a solution, or a whole tenant's configuration, as one
@@ -434,29 +469,73 @@ Invalid registry and preset writes return HTTP 422. A package preview
 identifies an invalid marker with `config_invalid` at
 `model_registry[i].reasoning_config.default_when_unset`.
 
-A native export with an effective `true` declares `manifest.format_level: 7`.
+A row can report `reasoning: null` with a string in `reasoning_invalid`.
+The registry list, available-model list and reasoning read return the
+validation reason. `models list` shows it with a repair step. A null or
+omitted indicator needs no repair. In Settings > Models, choose replacement
+levels and save. An update that omits `reasoning` keeps the stored setting.
+
+For new package and preset writes, provide 1–20 unique levels, a default
+level among them, and tool-restricted levels drawn from the same list. The
+package schema checks the required keys and bounds. The instance checks
+membership when it imports. An invalid mapping blocks at
+`model_registry[i].reasoning_config`. A target that already holds that mapping
+for that model can warn and keep it. Replaying a stored version can also
+warn and keep it. Local validation checks the authored shape. The apply
+preview can distinguish an unchanged mapping on the target.
+
+A held `default_when_unset` marker requires at least format level 7.
+This includes a stored `true` paired with an incompatible `param_format`.
+The exporter carries that legacy marker even though it supplies no effective
+default. A Boolean `false` or an omitted marker adds no level requirement.
 Validate and apply check the content even if the manifest understates the level.
 On a scoped solution apply, a retained registry file adds no implicit level
 requirement when the target skips tenant-wide sections. When compatibility
 depends on skipping the registry, preview and confirmation each check that
 the current package schema marks `model_registry` as tenant-wide and that
 the receiving operation skips tenant-wide sections by default. If either
-check is inconclusive, the enabled registry row still requires level 7. Passing
+check is inconclusive, the held registry marker still requires level 7. Passing
 `--include-tenant-wide` includes the registry in the check. An explicit
-manifest requirement applies to the whole package.
-For a level-6 destination, request `pull --format-level 6` from the source
-tenant's full-configuration folder (no harness). Registry rows come from a
-full-configuration export, which requires an authorized Admin session.
-The exporter drops the enabled marker, reports the loss in `manifest.left_out`
+manifest requirement applies to the whole package. If the registry is
+skipped and a solution field still needs a newer level, request the
+downlevel export from the same solution's source folder.
+
+To transfer the registry itself to a level-6 destination, request
+`pull --format-level 6` from the source tenant's full-configuration folder (no harness).
+Registry rows come from a full-configuration export, which requires an
+authorized Admin session.
+The exporter drops the held marker, reports the loss in `manifest.left_out`
 and keeps named client certificate references. Give agents an explicit effort
 when the destination should keep using the same level.
 The minimum export level for a package with a named client certificate is 6.
 Review-required link history needs at least level 5. Both projections from
 level 7 report the loss of an enabled reasoning default.
 
+### Numeric document metadata dates
+
+A column in `knowledge_bases[].metadata_schema.document_types.<type>.columns`
+can declare `date_format: yyyymmdd` on an `integer`, `number`, `float` or
+`decimal`. For example, validity and recency read `20240229` as February 29,
+2024. The stored value, numeric facet and range filters stay numeric.
+Missing values, nulls, zero, fractions and impossible days are undated.
+Ordinary numbers and structured table columns keep their existing meaning.
+
+This declaration needs package format level 8, even without a date policy.
+For a level-7 target, run `cavelon pull --format-level 7` on the source.
+The exporter drops the declaration and any recency weighting or validity
+boundary that reads it as a day. It retains an ISO date boundary on the
+other side of the same validity period. If all boundaries depend on numeric
+days, it omits the validity policy. Check the actual losses in
+`manifest.left_out`. The resulting manifest states the level its remaining
+content needs.
+
 ### Moving web sources between instances
 
 A format level 5 export can carry discovery history on `web_sources[].source_urls[]`.
+Any nonempty `discovery_context` needs at least level 5, including a title
+recorded on an ordinary URL. When the history is descriptive only, request
+`cavelon pull --format-level 4` from the source for a level-4 destination.
+The exporter can omit that history and records its loss in `manifest.left_out`.
 Review decisions describe the source instance. The destination keeps its own
 decisions and reviews newly imported link targets locally. If an export for
 an older target says the links require local review, upgrade the target to a

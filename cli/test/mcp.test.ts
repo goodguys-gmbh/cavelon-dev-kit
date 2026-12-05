@@ -740,6 +740,10 @@ describe("cavelon mcp", () => {
     const listed = payload(await client.callTool({ name: "models_list", arguments: {} }));
     expect(listed.items).toEqual([expect.objectContaining({ model_id: "llama-70b", endpoint: "http://vllm.internal:8000/v1", max_concurrent_requests: 4,
       reasoning: { default_level: "low", default_when_unset: true } })]);
+    server.state.models.push(modelRow(tenant, { model_id: "legacy", reasoning: null, reasoning_invalid: "The stored reasoning setting is not an object." }));
+    expect(payload(await client.callTool({ name: "models_list", arguments: {} })).items).toContainEqual(expect.objectContaining({
+      model_id: "legacy", reasoning: null, reasoning_invalid: "The stored reasoning setting is not an object.", repair_hint: expect.stringContaining("Settings > Models"),
+    }));
     const shown = payload(await client.callTool({ name: "models_set_limit", arguments: { model: "llama-70b", limit: "8" } }));
     expect(shown).toMatchObject({ previous: 4, limit: 8, changed: false, sent: false });
     expect(row.max_concurrent_requests).toBe(4);

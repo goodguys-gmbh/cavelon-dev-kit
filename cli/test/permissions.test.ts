@@ -113,6 +113,11 @@ describe("what the instance publishes about a credential", () => {
     expect(operationAccess(olderKey, "POST /api/v1/knowledge-bases/{kb_id}/documents/upload").allowed).toBeNull();
     expect(mayActivate(olderKey)).toBeNull();
 
+    // A partial principal can identify the key without publishing its scopes.
+    const partialKey = structuredClone(olderKey!.principal);
+    Reflect.deleteProperty(partialKey.api_key!, "scopes");
+    expect(accessOf(partialKey)?.scopes).toBeNull();
+
     // An older instance's token: may_activate stands for harnesses.activate.
     const olderToken = (may: boolean) => accessOf(principal({ permissions: ["harnesses.manage"], token: { ...principal({}).token!, may_activate: may } }));
     expect(mayActivate(olderToken(true))).toBe(true);
@@ -512,6 +517,21 @@ describe("role-withheld operations across discovery and preflight", () => {
     for (const name of ["harness_new", "variables_list"]) expect(tools[name]).not.toMatch(/^Not for this credential/);
   });
 
+  it("keeps the document link and omits the citation hint when conversation detail is withheld", async () => {
+    const sb = await credential([entry("GET", "/api/v1/conversations/{conversation_id}")]);
+    const detail = await cli(sb, ["api", "describe", "get_conversation", "--json"]);
+    expect(detail.json()).toMatchObject({ may_send: false });
+    const ref = "download:00112233-0000-4000-8000-000000000001/00112233-0000-4000-8000-000000000002";
+    const args = ["chat", `[Guide](${ref})`, "--harness", "support"];
+    const linked = await cli(sb, [...args, "--json"]);
+    expect(linked.code, linked.stdout).toBe(0);
+    expect(linked.json().response).toContain(ref);
+    expect(linked.json().next).not.toHaveProperty("citations");
+    const printed = await cli(sb, args);
+    expect(printed.stdout).toContain(ref);
+    expect(printed.stdout).not.toContain("api get_conversation");
+  });
+
   it("marks the denied trace mode and leaves other trace routes available", async () => {
     const path = "/api/v1/conversations/{conversation_id}/traces/{trace_id}/export";
     const tools = await descriptions(await credential([entry("GET", path)]));
@@ -550,7 +570,7 @@ describe("role-withheld operations across discovery and preflight", () => {
     expect(all).toContainEqual({ tag: "chat", operations: 2 });
     expect.soft(usable.some(t => t.tag === "chat")).toBe(false);
     expect.soft(usable).toContainEqual({ tag: "conversations", operations: all.find(t => t.tag === "conversations")!.operations - 1 });
-    expect(usable).toContainEqual({ tag: "chat-files", operations: 1 });
+    expect(usable).toContainEqual(all.find(t => t.tag === "chat-files")!);
   });
 
   it("retains identifiable routes in a mixed withheld list", async () => {

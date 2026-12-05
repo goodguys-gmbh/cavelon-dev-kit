@@ -142,7 +142,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 7,
+                  "maximum": 8,
                   "minimum": 0
                 },
                 {
@@ -8287,6 +8287,118 @@
           }
         }
       }
+    },
+    "/api/v1/chat/files/documents/{doc_id}/{kb_id}/passage": {
+      "get": {
+        "tags": [
+          "chat-files"
+        ],
+        "summary": "Where a cited passage stands in a document",
+        "operationId": "document_passage_for_chat_api_v1_chat_files_documents__doc_id___kb_id__passage_get",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kb Id"
+            }
+          },
+          {
+            "name": "chunk",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "title": "Chunk"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPassageResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/model-registry/available": {
+      "get": {
+        "tags": [
+          "model-registry"
+        ],
+        "summary": "List Available Models",
+        "operationId": "list_available_models_api_v1_model_registry_available_get",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Capability"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelResponse"
+                  },
+                  "title": "Response List Available Models Api V1 Model Registry Available Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15886,6 +15998,21 @@
             "type": "boolean",
             "title": "Interrupted",
             "default": false
+          },
+          "passages": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passages"
           }
         },
         "type": "object",
@@ -18483,6 +18610,17 @@
             "type": "boolean",
             "title": "Temperature With Reasoning",
             "default": false
+          },
+          "reasoning_invalid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Invalid"
           }
         },
         "type": "object",
@@ -29779,6 +29917,18 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage"
           }
         },
         "type": "object",
@@ -33422,6 +33572,17 @@
             "type": "boolean",
             "title": "Is Active",
             "default": true
+          },
+          "reasoning_invalid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Invalid"
           }
         },
         "type": "object",
@@ -33776,6 +33937,108 @@
           "has_more"
         ],
         "title": "ConversationListResponse"
+      },
+      "DocumentPassageResponse": {
+        "properties": {
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "printed": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Printed"
+          },
+          "numbers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numbers"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PassagePart"
+            },
+            "type": "array",
+            "title": "Parts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content_hash",
+          "parts"
+        ],
+        "title": "DocumentPassageResponse"
+      },
+      "PassagePart": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "lines"
+        ],
+        "title": "PassagePart"
       }
     }
   }

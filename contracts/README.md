@@ -6,6 +6,22 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-05 the merged instance source emitted its OpenAPI, v3 package
+schema, package capabilities and error catalog. The OpenAPI generator
+matched the checked-in full reference byte-for-byte. The selection covers
+the optional reasoning read diagnostic, available-model list, export query
+ceiling, stored citation and reader history passage fields, and the document
+passage operation with its response schemas. The v3 schema supplies the
+registry mapping's required fields and bounds and the level-8 marker.
+Document metadata schemas and retrieval policies remain open objects in v3.
+The catalog supplies `reasoning_level_not_declared`. New invalid reasoning
+writes and metadata schema failures use the existing `config_invalid`.
+
+The read-only Test metadata check showed release 2026.12.1, a level-7
+ceiling in capabilities, package schema and export query, and no published
+reasoning diagnostic or passage operation. The newer snapshots and local
+synthetic fixtures describe the merged source ahead of that deployment.
+
 On 2026-12-05 the merged instance source supplied the KB order and signed
 Chat selection contracts. Its generated OpenAPI matched its checked-in
 reference. The selection covers the explicit and named-source order schemas

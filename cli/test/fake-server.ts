@@ -298,7 +298,8 @@ export interface FakeState {
   harnesses: Array<Record<string, unknown> & { id: string; tenant_id: string; slug: string; name: string }>;
   kbs: Array<{ id: string; tenant_id: string; name: string; document_processing_config?: Record<string, unknown> | null }>;
   /** Uploaded documents; a replaced one is soft-deleted and no longer listed. */
-  documents: Array<{ id: string; tenant_id: string; kb_id: string; filename: string; size: number; is_active: boolean; deleted: boolean; created_at: string; sha256?: string; status?: string }>;
+  documents: Array<{ id: string; tenant_id: string; kb_id: string; filename: string; size: number; is_active: boolean; deleted: boolean; created_at: string; sha256?: string; status?: string;
+    passages?: Array<{ content_hash: string; pages?: number[]; printed?: Array<string | null>; parts: Array<{ page: number; lines: string[] }> }> }>;
   /**
    * Whether an upload reuses an active document of the same content instead of
    * creating one, as the instance's content-hash dedup does; off by default.
@@ -751,6 +752,7 @@ function tenantDetailOf(tenant: FakeState["tenants"][number]) {
 const WORKFLOW_PERMISSIONS = [
   "agents.edit",
   "agents.manage_llm_config",
+  "conversations.view",
   "harnesses.manage",
   "harnesses.view",
   "knowledge_bases.manage_documents",
@@ -1373,6 +1375,12 @@ export async function startFakeServer(): Promise<FakeServer> {
       const uploaded = { file_id: randomUUID(), filename: (file as File).name || "unnamed", scope, session_id: sessionField, size_bytes: file.size };
       state.chatFiles.push(uploaded);
       return send(res, 201, { file_id: uploaded.file_id, filename: uploaded.filename, size_bytes: uploaded.size_bytes, processing_status: "processing", scope });
+    }
+    m = /^\/api\/v1\/chat\/files\/documents\/([^/]+)\/([^/]+)\/passage$/.exec(p);
+    if (m && method === "GET") {
+      const doc = state.documents.find(d => d.tenant_id === tid && d.id === m![1] && d.kb_id === m![2] && d.is_active && !d.deleted);
+      const matches = doc?.passages?.filter(part => part.content_hash === url.searchParams.get("chunk"));
+      return matches?.length === 1 ? send(res, 200, matches[0]) : send(res, 404, { detail: "Passage not found" });
     }
     if (p === "/api/v1/conversations" && method === "GET") {
       const harnessId = url.searchParams.get("harness_id");
@@ -2405,9 +2413,13 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The Model Registry list and a row's update, as model_registry.py answers them (agents.manage_llm_config). */
   function handleModel(res: http.ServerResponse, method: string, tid: string, rest: string, json: unknown) {
     const view = ({ tenant_id: _tenant, ...row }: FakeModel) => row;
-    if (!rest) {
+    if (rest === "reasoning" && method === "GET") {
+      return send(res, 200, state.models.filter(m => m.tenant_id === tid).map(({ model_id, display_name, reasoning, reasoning_invalid, is_active }) =>
+        ({ model_id, display_name, reasoning, reasoning_invalid, is_active })));
+    }
+    if (!rest || rest === "available") {
       if (method !== "GET") return send(res, 405, { detail: "Method Not Allowed" });
-      return send(res, 200, state.models.filter((m) => m.tenant_id === tid).map(view));
+      return send(res, 200, state.models.filter(m => m.tenant_id === tid && (!rest || m.is_active)).map(view));
     }
     if (rest.includes("/") || method !== "PATCH") return send(res, 404, { detail: "Not Found" });
     const row = state.models.find((m) => m.tenant_id === tid && m.id === rest);

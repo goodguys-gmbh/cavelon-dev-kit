@@ -9,6 +9,15 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- `models list` shows the registry's reason and repair step for an unreadable
+  reasoning setting. The import preview can preserve an unchanged legacy mapping.
+- Validate, apply and confirmation recognize format level 8 on document
+  metadata columns that declare numeric YYYYMMDD dates. Downgrade guidance
+  describes the date rules a lower-level export omits.
+- Chat points readers of document links to the stored citations on instances
+  that publish passage lookup. CLI and MCP API reads expose the page and line
+  information the reader may access.
+
 - `api describe place_order` shows the published request forms for explicit
   paths and named versioned sources. The CLI and MCP keep retrieval credentials
   and the Chat end-user header out of requests. Chat refusals now distinguish
