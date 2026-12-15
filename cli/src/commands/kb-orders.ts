@@ -33,8 +33,10 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
 
-/** Said wherever a profile is shown: saving one changes no collection that exists. */
-export const NEW_ORDERS_ONLY = "A saved profile applies to new orders only; collections that exist keep how they were prepared.";
+export const PROFILE_SAVE_GUIDANCE =
+  "A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. " +
+  "Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. " +
+  "If a collection ends up with mixed results, prepare it again.";
 
 const MANAGED_OBJECTS =
   "A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.";
@@ -252,7 +254,7 @@ async function snapshotTarget(ctx: Context, raw: string): Promise<{ file: string
 /** The document as a snapshot to read and compare, not an input of `apply`. */
 export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, instance: string): Promise<void> {
   const readAt = ctx.io.now().toISOString();
-  const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${NEW_ORDERS_ONLY}`;
+  const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${PROFILE_SAVE_GUIDANCE}`;
   const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };
   const content = target.json ? `${JSON.stringify({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
   await writeFileAtomic(target.file, content);
@@ -266,7 +268,7 @@ export const kbOrderProfile: CommandSpec = {
     "returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the\n" +
     "solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote.\n" +
     "Needs settings.manage (an API key: the admin scope). " +
-    NEW_ORDERS_ONLY,
+    PROFILE_SAVE_GUIDANCE,
   readOnly: true,
   mcpTool: "kb_order_profile",
   operations: operationsOf("profile.read"),
@@ -283,17 +285,17 @@ export const kbOrderProfile: CommandSpec = {
       await writeSnapshot(ctx, target, slug, doc, (await ctx.client()).url);
       data.written = output;
     }
-    data.note = NEW_ORDERS_ONLY;
+    data.note = PROFILE_SAVE_GUIDANCE;
     return {
       data,
-      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), NEW_ORDERS_ONLY].join("\n\n"),
+      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), PROFILE_SAVE_GUIDANCE].join("\n\n"),
     };
   },
 };
 
 // --- orders ---------------------------------------------------------------
 
-interface OrderSummary {
+export interface OrderSummary {
   order_id: string;
   external_ref: string;
   case_reference: string;

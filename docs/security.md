@@ -365,7 +365,7 @@ your requested work; critical previews are presented in the approval step.
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
 | `kb-order profile create` | `kb_order_profile_create` | a new KB order profile source systems can order with | preview (the instance's `dry_run` where offered), always, and your yes, in YOLO mode too; a retry reuses the Idempotency-Key |
-| `kb-order profile save` | `kb_order_profile_save` | a KB order profile, for new orders | schema check, preview, always, and your yes, in YOLO mode too; refused when the profile changed since it was read |
+| `kb-order profile save` | `kb_order_profile_save` | a KB order profile used by new orders and documents whose reading has yet to start | schema check, preview, always, and your yes, in YOLO mode too; refused when the profile changed since it was read |
 | `kb-order profile remove` | `kb_order_profile_remove` | removes a KB order profile no collection or open order uses | preview, always, and your yes, in YOLO mode too; sends both versions it read |
 | `kb-order profile propagate-schema` | `kb_order_profile_propagate_schema` | copies a profile's metadata schema onto its collections; the extractor reads again | preview, always, and your yes, in YOLO mode too |
 | `kb-order settings set` | `kb_order_settings_set` | the tenant's KB order sources, callback targets and defaults | preview, always, and your yes, in YOLO mode too; secrets never taken (a person sets them in the Admin); refused on an instance without the order settings' own route |
