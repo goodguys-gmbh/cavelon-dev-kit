@@ -448,6 +448,16 @@ describe("kb-order preparation", () => {
     server.state.kbOrders.release = "m2";
     expect((await run(["kb-order", "preparation", "AZ-1"])).json<J>().error).toMatchObject({ code: "operation_unavailable" });
   });
+
+  it("explains how to recover from preparation results under an older profile", async () => {
+    await profile("court");
+    const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+    collection.profileComparison = "older";
+
+    const result = await cli(sb, ["kb-order", "preparation", "AZ-1"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Prepare the collection again to use the current profile throughout.");
+  });
 });
 
 describe("over MCP", () => {

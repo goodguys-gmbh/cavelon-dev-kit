@@ -1025,7 +1025,7 @@ type Stage = { state?: string; reason?: string | null };
 
 const COMPARISON: Record<string, string> = {
   current: "prepared with the profile as it is now",
-  older: "some documents were prepared under an older profile. Prepare the collection again to use the current profile throughout.",
+  older: "the collection has preparation results from an older profile. Prepare the collection again to use the current profile throughout.",
   unknown: "the instance has no record to compare with the profile",
 };
 
