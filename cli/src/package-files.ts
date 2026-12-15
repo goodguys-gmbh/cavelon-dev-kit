@@ -84,6 +84,21 @@ export function tenantWideSections(schema: PackageSchema | null): Set<string> {
   return new Set(TENANT_WIDE_UNMARKED.filter((section) => section in properties));
 }
 
+/**
+ * Tenant-wide sections the instance applies only in an import without a
+ * solution, the tenant's full configuration: it skips them in a solution's
+ * import even with include_tenant_wide. The package schema marks them like
+ * the others, so the kit names them here; the platform confirmed this for
+ * kb_orders, the tenant's knowledge-base order settings.
+ */
+const FULL_CONFIG_ONLY = ["kb_orders"];
+
+/** The tenant-wide sections a solution's import never applies, as this instance's schema has them. */
+export function fullConfigOnlySections(schema: PackageSchema | null): Set<string> {
+  const shared = tenantWideSections(schema);
+  return new Set(FULL_CONFIG_ONLY.filter((section) => shared.has(section)));
+}
+
 // ---------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------

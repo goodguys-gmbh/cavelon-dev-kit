@@ -5,7 +5,7 @@ import type { CatalogEntry, ErrorCatalog, PackageSchema } from "./contracts.js";
 import type { PublishedLimits } from "./limits.js";
 import type { TenantInventory } from "./commands/inventory.js";
 import { checkQueryTools, QUERY_CHANGED_CODE, QUERY_FIELDS_IGNORED_CODE, type QueryBaseline, type QueryConnection } from "./database-queries.js";
-import { locate, schemaSections, tenantWideSections, type Finding, type PackageOnDisk } from "./package-files.js";
+import { fullConfigOnlySections, locate, schemaSections, tenantWideSections, type Finding, type PackageOnDisk } from "./package-files.js";
 import { MANIFEST_SECTION, PERSONA_SECTION, nodeConfigFields, sectionFields } from "./package-format.js";
 import { kitErrorEntry } from "./kit-codes.js";
 import { checkWorkflowQueries } from "./workflow-queries.js";
@@ -257,7 +257,9 @@ export const KIT_CODES: CatalogEntry[] = [
     message: "A solution's folder holds a section the whole tenant shares, such as tenant_settings or model_registry.",
     hint:
       "`cavelon apply` leaves it out of the solution's import; `cavelon apply --include-tenant-wide` sends it, and then every solution of the tenant sees the change. " +
-      "Remove the file unless that is meant. An instance that does not publish include_tenant_wide imports it with every apply.",
+      "Remove the file unless that is meant. An instance that does not publish include_tenant_wide imports it with every apply. " +
+      "kb_orders is different: the instance applies it only with the tenant's full configuration (a folder without a solution), never in a solution's import, " +
+      "so apply leaves it out even with --include-tenant-wide.",
     docs: PACKAGE_DOCS,
   },
   {
@@ -1176,6 +1178,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function checkTenantWide(disk: PackageOnDisk, schema: PackageSchema, solution: string | undefined): Finding[] {
   if (!solution) return [];
   const shared = tenantWideSections(schema);
+  const fullConfigOnly = fullConfigOnlySections(schema);
   return Object.keys(disk.package)
     .filter((section) => shared.has(section))
     .map((section) => {
@@ -1185,9 +1188,11 @@ function checkTenantWide(disk: PackageOnDisk, schema: PackageSchema, solution: s
         severity: "warning" as const,
         file: Array.isArray(source) ? source[0]?.file : source?.file,
         path: section,
-        message:
-          `${section} is shared by the whole tenant, not this solution's: apply leaves it out unless --include-tenant-wide, which changes it for every solution ` +
-          "(an instance that does not publish include_tenant_wide imports it with every apply). Remove the file unless that is meant.",
+        message: fullConfigOnly.has(section)
+          ? `${section} is shared by the whole tenant, not this solution's, and the instance does not apply it in a solution's import, also not with --include-tenant-wide: ` +
+            "it takes effect only with the tenant's full configuration (a package without a solution). Remove the file, or keep it in the tenant's full configuration."
+          : `${section} is shared by the whole tenant, not this solution's: apply leaves it out unless --include-tenant-wide, which changes it for every solution ` +
+            "(an instance that does not publish include_tenant_wide imports it with every apply). Remove the file unless that is meant.",
       };
     });
 }
@@ -1201,12 +1206,14 @@ function checkTenantWide(disk: PackageOnDisk, schema: PackageSchema, solution: s
 function noteTenantWide(findings: Finding[], schema: PackageSchema, solution: string | undefined): void {
   if (!solution) return;
   const shared = tenantWideSections(schema);
+  const fullConfigOnly = fullConfigOnlySections(schema);
   for (const finding of findings) {
     if (finding.code === TENANT_WIDE_CODE || !finding.path) continue;
     const section = /^\/?([A-Za-z0-9_]+)/.exec(finding.path)?.[1];
     if (!section || !shared.has(section)) continue;
-    finding.message +=
-      ` ${section} is tenant-wide: a solution's apply leaves it out unless --include-tenant-wide, which changes it for every solution of the tenant.`;
+    finding.message += fullConfigOnly.has(section)
+      ? ` ${section} is tenant-wide: the instance applies it only with the tenant's full configuration, never in a solution's import.`
+      : ` ${section} is tenant-wide: a solution's apply leaves it out unless --include-tenant-wide, which changes it for every solution of the tenant.`;
   }
 }
 

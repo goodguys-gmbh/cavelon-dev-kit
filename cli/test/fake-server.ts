@@ -1835,8 +1835,11 @@ export async function startFakeServer(): Promise<FakeServer> {
         });
       }
       const leftOut = state.tenantWideLists && sharedApplied ? state.tenantWideKept : [];
-      const kept = structuredClone(Object.fromEntries(Object.entries(b.package).filter(([k]) => k in schema.properties && !sharedKept.includes(k) && !leftOut.includes(k))));
-      for (const section of sharedKept) if (section in config.pkg) kept[section] = config.pkg[section];
+      // The instance applies kb_orders only in an import without a solution, include_tenant_wide or not.
+      const solutionSkips = request.harness_id && !sharedKept.includes("kb_orders") ? ["kb_orders"] : [];
+      const keptAsIs = [...sharedKept, ...solutionSkips];
+      const kept = structuredClone(Object.fromEntries(Object.entries(b.package).filter(([k]) => k in schema.properties && !keptAsIs.includes(k) && !leftOut.includes(k))));
+      for (const section of keptAsIs) if (section in config.pkg) kept[section] = config.pkg[section];
       if (state.responseRules) {
         const persona = kept.persona as Record<string, unknown> | undefined;
         const previousPersona = config.pkg.persona as Record<string, unknown> | undefined;

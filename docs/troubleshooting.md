@@ -249,6 +249,9 @@ that a solution's apply leaves the section out. To change one row's endpoint
 limit, `cavelon models set-limit` needs no package at all. An instance that
 does not publish `include_tenant_wide` imports such a file with every
 solution's package, and `apply` says so: remove the file unless that is meant.
+`kb_orders` is the exception: the instance applies it only with the tenant's
+full configuration (a folder without a solution), so a solution's `apply`
+leaves it out and warns, also with `--include-tenant-wide`.
 The flag was `--tenant-wide` in 0.1.7; that spelling is still taken, with a
 warning.
 

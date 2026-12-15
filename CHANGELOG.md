@@ -9,6 +9,12 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- A solution's folder no longer claims that `apply --include-tenant-wide`
+  imports `kb_orders`: the instance applies it only with the tenant's full
+  configuration. `validate`, `pull` and `explain tenant_wide_section` say so,
+  and a solution's `apply` leaves the section out with a warning
+  (`full_config_only` in `--json`). The testing skill notes that suites of a
+  solution answering from an ordered collection need `settings.external_refs`.
 - `models list` shows the registry's reason and repair step for an unreadable
   reasoning setting. The import preview can preserve an unchanged legacy mapping.
 - Validate, apply and confirmation recognize format level 8 on document
