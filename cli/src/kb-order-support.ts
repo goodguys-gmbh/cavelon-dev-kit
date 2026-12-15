@@ -264,8 +264,7 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
       details: { ...details, reason_code: KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
     });
   }
-  // Only a refusal of the order routes themselves: a reason the kit explains, else the shared primary code's.
-  if (reason === undefined && !Object.values(KB_ORDER_PROFILE_CODES).includes(error.code as never) && error.code !== "order_settings_invalid") return error;
+  // An older instance has only the primary code. Use its hint when the code is unambiguous here.
   const explained = (reason && kitErrorEntry(reason)) || (REASONED_CODES.has(error.code) ? kitErrorEntry(error.code) : undefined);
   if (!explained?.hint) return error;
   return new CavelonError(error.exitCode, {
@@ -280,7 +279,11 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
 }
 
 /** Primary codes whose own explanation fits every reason they carry. */
-const REASONED_CODES = new Set(["profile_conflict", "profile_in_use", "profile_step_busy", "profile_exists", "knowledge_base_exists"]);
+const REASONED_CODES = new Set([
+  "profile_conflict", "profile_in_use", "profile_step_busy", "profile_exists", "knowledge_base_exists",
+  "profile_invalid", "profile_required", "profile_answer_harness_unavailable", "profile_extractor_unavailable",
+  "profile_vision_model_unavailable", "order_settings_invalid", "tenant_capacity_exhausted",
+]);
 
 /**
  * The codes the profile routes answer in their `{"error": {"code", "message"}}`
@@ -299,8 +302,8 @@ export const KB_ORDER_PROFILE_CODES = {
 } as const;
 
 /**
- * A profile as GET …/document returns it. `profile` stays an open object:
- * the instance publishes no schema for it yet.
+ * A profile as GET …/document returns it. The schema follows the instance's
+ * version, so the document remains open here.
  */
 export interface KbOrderProfileDocument {
   profile: Record<string, unknown>;

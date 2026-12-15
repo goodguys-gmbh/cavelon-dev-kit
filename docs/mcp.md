@@ -264,11 +264,13 @@ catalog names that the kit does not have stays as the catalog wrote it.
 
 ### KB orders and profiles
 
-The reading `kb_order_*` tools change nothing. The changing ones
-(`kb_order_profile_create`, `_save`, `_remove`, `_propagate_schema`,
-`kb_order_settings_set`, `kb_order_gate_set`, `kb_order_gate_off`) change the
-whole tenant at once and live, so each previews and then needs your own yes,
-in YOLO mode as well. Orders already placed keep how they were prepared.
+<!-- B10: Align profile steps, managed storage and sign-in gate labels with the platform guide. -->
+
+Use the `kb_order_*` tools to manage tenant profiles, then inspect an order
+placed by the source integration. Every write tool starts with a preview.
+For a confirmed change, call the same tool with the same arguments and the
+preview's `confirm_token` as `confirm`. The client asks the person to approve,
+including in YOLO mode.
 
 - `kb_order_profiles` lists the profiles. Without `brief` it reads each
   profile's document as well, for its access mode, whether a person chose it,
@@ -280,8 +282,8 @@ in YOLO mode as well. Orders already placed keep how they were prepared.
   and `use`. With `output` it writes the document, its version and the
   instance's limits to a `.yaml` or `.json` file inside the solution folder.
   The file is a snapshot to read and compare: `apply` does not read it, and
-  the tool replaces only a snapshot it wrote. A saved profile applies to new
-  orders only; collections that exist keep how they were prepared.
+  the tool replaces only a snapshot it wrote. Read a fresh snapshot after
+  `profile_conflict` and reapply your edit.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
   sent, its retrieval token replaced), `kb_order_status` (the latest report of
   an external reference, with each item's reading state where the instance
@@ -307,21 +309,35 @@ in YOLO mode as well. Orders already placed keep how they were prepared.
   answering solution by slug; a profile's managed step harness cannot answer.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
+- `kb_order_profile_propagate_schema` previews copying the profile's metadata
+  schema to existing collections. A confirmed copy can lead to another
+  extraction pass. An ordinary profile save applies to new orders.
 - `kb_order_settings` shows retrieval sources, callback targets (whether each
   has a signing secret, never the secret), the defaults and the sign-in gate.
-  `kb_order_settings_set` changes the sources, targets and defaults. Secrets
-  are never taken: a person sets a callback's signing secret or a retrieval
-  token in the Admin.
+  `kb_order_settings_set` changes the sources, targets and defaults.
+  A person sets a callback's signing secret in the Admin and supplies a
+  retrieval token in the source integration.
 - `kb_order_gate_set` and `kb_order_gate_off` switch the sign-in gate together
-  with the access of every profile that needs another mode, in one write; the
-  preview says how many ordered collections switch.
-- `kb_order_preparation` reads how far a collection is prepared, per document
-  and in all, one page at a time.
+  with compatible access modes for every chosen profile in one write. For
+  gate off, supply `access` and, for groups, `groups`, or use `profile` for
+  per-profile choices such as `manuals=groups:readers`. The instance preview
+  reports how many ordered collections switch.
+- `kb_order_preparation` reads reading and condensing evidence per document
+  and index state at collection scope. It compares available preparation
+  fingerprints with the current profile. Pass `next_cursor` as `cursor`
+  to continue. Start a new read if the order changes between pages.
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not
   promise it. The order settings change only on an instance that offers their
   own route (`order_settings` in `/api/v1/meta/capabilities`); an older one
   keeps them in the tenant's settings, which the kit only reads.
+
+<!-- B10: Confirm the platform guide's round-trip page ID and docs_get link. -->
+
+Use `api_describe` for the published `place_order` and `submit_order_item`
+contracts, and `docs_get` for `reference/kb-order-roundtrip`.
+See [Ordering document revisions](document-processing.md#ordering-document-revisions)
+for a trial and how to inspect its result.
 
 ### What is not a tool
 

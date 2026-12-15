@@ -176,6 +176,11 @@ import: the preview lists them under "not applied", each with the command
 that sets it (a solution's `status` with `cavelon activate`, its `is_default`
 with `cavelon harness default`).
 
+## KB order profiles
+
+For collections prepared from source-system orders, follow the
+[KB order profile workflow](references/kb-orders.md).
+
 ## Finding out what a section takes
 
 1. Start from what exists: `cavelon pull`, then read the section files. Copy

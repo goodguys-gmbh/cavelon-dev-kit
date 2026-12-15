@@ -472,6 +472,8 @@ export const kbOrderProfileSave: CommandSpec = {
       saved = await callKbOrder<KbOrderSavedProfile>(ctx, "profile.save", { params, body });
     } catch (error) {
       if (!(error instanceof CavelonError && error.status === 409 && error.code === "profile_conflict")) throw error;
+      const reason = text(obj(error.details).reason_code);
+      if (reason && reason !== "profile_conflict") throw error;
       // Read it again, so the refusal names the version the next edit starts from.
       const now = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params }).catch(() => undefined);
       throw staleFile(slug, raw, version, now?.version ?? "unknown");
@@ -825,8 +827,8 @@ export const kbOrderSettingsSet: CommandSpec = {
   summary: "Change the KB order settings: retrieval sources, callback targets and defaults (preview first; a person confirms).",
   description:
     "Changes only what is named and keeps the rest; sends the version the settings were read at, so a change made\n" +
-    "meanwhile is refused. A callback target's signing secret and a retrieval token are never taken: a person sets them in\n" +
-    "the Admin (Settings → KB Order). --default-answer names a chat solution by slug; a profile's managed step harness\n" +
+    "meanwhile is refused. A person sets a callback target's signing secret in the Admin and supplies retrieval.token\n" +
+    "in the source integration. --default-answer names a chat solution by slug; a profile's managed step harness\n" +
     "cannot answer. The sign-in gate changes with kb-order gate. Needs a recent instance (order_settings in its\n" +
     "capabilities); an older one keeps these settings in the tenant's, which the kit does not change.\n" +
     `${TENANT_WIDE}`,
@@ -1036,12 +1038,12 @@ const counts = (stage: J) =>
 
 export const kbOrderPreparation: CommandSpec = {
   name: "kb-order preparation",
-  summary: "Read how far an ordered collection is prepared: reading, condensing and indexes, per document and in all.",
+  summary: "Read preparation evidence: reading and condensing per document, and indexes for the collection.",
   description:
-    "One page of the accepted order's documents (in document_id order) with the state of each step: not_started, running,\n" +
-    "done, failed or incomplete, the reason where one is recorded, and whether the collection was prepared with the\n" +
-    "profile as it is now. Continue with --cursor; if the order changes between pages, start again. Needs knowledge_bases.view\n" +
-    `(an API key: the knowledge_base scope). Fetching, converting and metadata show in kb-order order and kb documents. ${DOCS_POINTER}`,
+    "One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons\n" +
+    "where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile.\n" +
+    "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (an API key: the\n" +
+    `knowledge_base scope). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_preparation",
