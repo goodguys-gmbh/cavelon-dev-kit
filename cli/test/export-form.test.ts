@@ -281,7 +281,7 @@ describe("tenant-wide sections", () => {
     expect(imported[0]!.headers["x-cavelon-confirmation"]).toMatch(/^cfm_/);
   });
 
-  it("kb_orders in a solution's folder: the instance applies it only with the tenant's full configuration, so the kit says so and apply leaves it out", async () => {
+  it("kb_orders in a solution's folder: the instance does not apply it in an import into one solution, so the kit says so and apply leaves it out", async () => {
     const dir = await pulled();
     const config = server.state.configs.get(tenant)!;
     const tenants = { retrieval_sources: { files: "https://files.example.com/" } };
@@ -290,7 +290,7 @@ describe("tenant-wide sections", () => {
     const asked = await cli(sb, ["pull", "--include-tenant-wide"], { cwd: dir });
     expect(asked.code, asked.stderr).toBe(0);
     expect(existsSync(path.join(dir, "package", "kb_orders.yaml"))).toBe(true);
-    expect(asked.stdout).toMatch(/The instance applies kb_orders only with the tenant's full configuration, never in this solution's import, so apply leaves it out\./);
+    expect(asked.stdout).toMatch(/The instance does not apply kb_orders in an import into one solution, so this solution's apply leaves it out\./);
     writeFileSync(path.join(dir, "package", "kb_orders.yaml"), "retrieval_sources:\n  files: https://other.example.com/\n");
 
     // validate no longer claims that --include-tenant-wide would apply it.
@@ -298,10 +298,10 @@ describe("tenant-wide sections", () => {
     expect(validated.code, validated.stdout).toBe(0);
     const findings = validated.json<{ findings: Array<{ code: string; file?: string; message: string }> }>().findings;
     const warning = findings.find((f) => f.code === "tenant_wide_section" && f.file === "package/kb_orders.yaml");
-    expect(warning?.message).toMatch(/does not apply it in a solution's import, also not with --include-tenant-wide: it takes effect only with the tenant's full configuration/);
+    expect(warning?.message).toMatch(/does not apply it in an import into one solution, also not with --include-tenant-wide: only an import without a target solution applies it/);
     expect(warning?.message).not.toMatch(/unless --include-tenant-wide/);
     expect(findings.find((f) => f.file === "package/tenant_settings.yaml")?.message).toMatch(/apply leaves it out unless --include-tenant-wide/);
-    expect((await cli(sb, ["explain", "tenant_wide_section"], { cwd: dir })).stdout).toMatch(/kb_orders is different: the instance applies it only with the tenant's full configuration/);
+    expect((await cli(sb, ["explain", "tenant_wide_section"], { cwd: dir })).stdout).toMatch(/kb_orders is different: the instance does not apply it in an import into one solution/);
 
     // apply warns and leaves it out instead of sending it, with --include-tenant-wide too.
     for (const args of [[], ["--include-tenant-wide"]]) {
@@ -310,10 +310,10 @@ describe("tenant-wide sections", () => {
       expect(preview.code, preview.stderr).toBe(0);
       expect(importBodies()[0]!.package).not.toHaveProperty("kb_orders");
       expect(preview.stderr).toMatch(
-        /package\/kb_orders\.yaml holds kb_orders, which the instance applies only with the tenant's full configuration, never in a solution's import: this import leaves it out, also with --include-tenant-wide\./,
+        /package\/kb_orders\.yaml holds kb_orders, which the instance does not apply in an import into one solution: this import leaves it out, also with --include-tenant-wide\./,
       );
-      const shown = preview.json<{ full_config_only: unknown; tenant_wide: { sections: string[] } }>();
-      expect(shown.full_config_only).toEqual({ sections: ["kb_orders"], files: ["package/kb_orders.yaml"], sent: false });
+      const shown = preview.json<{ target_solution_skips: unknown; tenant_wide: { sections: string[] } }>();
+      expect(shown.target_solution_skips).toEqual({ sections: ["kb_orders"], files: ["package/kb_orders.yaml"], sent: false });
       expect(shown.tenant_wide.sections).not.toContain("kb_orders");
     }
     const preview = await cli(sb, ["apply", "--include-tenant-wide", "--json"], { cwd: dir });
@@ -325,10 +325,10 @@ describe("tenant-wide sections", () => {
     // A pull without the flag keeps the file and says it has no effect here.
     const again = await cli(sb, ["pull", "--force"], { cwd: dir });
     expect(again.code, again.stderr).toBe(0);
-    expect(again.stderr).toMatch(/Kept package\/kb_orders\.yaml as it is: it holds kb_orders, a tenant-wide section the instance applies only with the tenant's full configuration/);
+    expect(again.stderr).toMatch(/Kept package\/kb_orders\.yaml as it is: it holds kb_orders, a tenant-wide section the instance does not apply in an import into one solution/);
   });
 
-  it("an import without a solution applies kb_orders", async () => {
+  it("an import without a target solution sends kb_orders", async () => {
     const dir = path.join(sb.home, `solution-${++dirCount}`);
     mkdirSync(dir, { recursive: true });
     expect((await cli(sb, ["init", "--instance", server.url, "--tenant", tenant], { cwd: dir })).code).toBe(0);
@@ -340,9 +340,18 @@ describe("tenant-wide sections", () => {
     server.state.requests.length = 0;
     const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.stderr).not.toMatch(/full configuration, never in a solution's import/);
+    expect(preview.stderr).not.toMatch(/does not apply in an import into one solution/);
     expect(importBodies()[0]!.package).toHaveProperty("kb_orders");
-    expect(preview.json<Record<string, unknown>>()).not.toHaveProperty("full_config_only");
+    expect(preview.json<Record<string, unknown>>()).not.toHaveProperty("target_solution_skips");
+
+    // A full-configuration package with a solution named: the instance drops the harness_id, so the kit sends kb_orders too.
+    writeFileSync(path.join(dir, "cavelon.yaml"), `${read(path.join(dir, "cavelon.yaml"))}harness: support\n`);
+    server.state.requests.length = 0;
+    const named = await cli(sb, ["apply", "--json"], { cwd: dir });
+    expect(named.code, named.stderr).toBe(0);
+    expect(named.stderr).toContain("The package is a full configuration; the instance imports it tenant-wide, whatever the solution.");
+    expect(importBodies()[0]!.package).toHaveProperty("kb_orders");
+    expect(named.json<Record<string, unknown>>()).not.toHaveProperty("target_solution_skips");
   });
 
   it("shows the preview's own tenant_wide report: left out, or applied with the active solutions it reaches; confirm replays the flag", async () => {
