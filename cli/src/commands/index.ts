@@ -19,6 +19,7 @@ import { publication, publish, discardDraft, rollback } from "./publication.js";
 import { harnessClone, harnessDefault, harnessList, harnessNew, tenantCreate, tenantList } from "./tenants.js";
 import { kbUpload, testRun, trace } from "./work.js";
 import { kbDocuments, kbFiles, kbDownload } from "./documents.js";
+import { kbOrderBinding, kbOrderOrder, kbOrderOrders, kbOrderProfile, kbOrderProfiles, kbOrderStatus } from "./kb-orders.js";
 import { dbConnections, dbInstance, dbQueries, dbRuns, dbTest, dbTestRun } from "./db.js";
 import { dbConnectionCa, dbConnectionCreate, dbConnectionDelete, dbConnectionUpdate, dbLoginScript, dbSchema } from "./db-connections.js";
 import { dbQueryDelete, dbQueryEnable, dbQueryDisable, dbQueryRename } from "./db-query-management.js";
@@ -137,6 +138,12 @@ export const COMMANDS: CommandSpec[] = [
   kbDocuments,
   kbFiles,
   kbDownload,
+  kbOrderProfiles,
+  kbOrderProfile,
+  kbOrderOrders,
+  kbOrderOrder,
+  kbOrderStatus,
+  kbOrderBinding,
   testRun,
   trace,
   dbInstance,

@@ -327,7 +327,9 @@ export const harnessList: CommandSpec = {
   summary: "List the tenant's solutions (harnesses), marking the default route.",
   description:
     "DEFAULT marks the tenant's default route: the solution that answers where a conversation names none (the tenant's chat\n" +
-    "and widget). An instance that does not say which one it is leaves the column out; `is_default` in --json is null then.",
+    "and widget). An instance that does not say which one it is leaves the column out; `is_default` in --json is null then.\n" +
+    "The step harnesses a KB order profile manages are not listed on a recent instance: they change only through their\n" +
+    "profile (`cavelon kb-order profile <slug>` shows each step's harness id).",
   readOnly: true,
   idempotent: true,
   mcpTool: "harness_list",

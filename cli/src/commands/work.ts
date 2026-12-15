@@ -33,6 +33,7 @@ import { AS_CHAT_USER_OPTION, chatUserReader, chatUserReaderError } from "../cha
 import { TIMEOUT_OPTION, timeoutMs, waitAndReport } from "./async.js";
 import { getRun, stageErrors, stageErrorText, stepErrorLine, type AgentRunDetail, type StageError } from "./loops.js";
 import { resolveHarnessId } from "../harness-ref.js";
+import { profileTemplateNamed } from "../kb-order-support.js";
 
 /** Seeding, testing and tracing: the commands that start work and read its result. */
 
@@ -296,6 +297,16 @@ export async function resolveKbId(ctx: Context, ref: string): Promise<{ id: stri
   const wanted = ref.toLowerCase();
   const hits = (page.items ?? []).filter((kb) => kb.name.toLowerCase() === wanted);
   if (hits.length === 1) return { id: hits[0]!.id, name: hits[0]!.name };
+  // A recent instance hides a KB order profile's own template from the list; it changes only through the profile.
+  const template = hits.length ? undefined : await profileTemplateNamed(ctx, ref);
+  if (template) {
+    throw new CavelonError(ExitCode.failure, {
+      code: "kb_not_found",
+      message: `The knowledge base "${ref}" is the template of KB order profile ${template.slug}, which the instance hides and keeps for the profile.`,
+      hint: `Change it through the profile: \`${cavelonCommand("kb-order", "profile", template.slug)}\` reads it, and a person edits it in Settings → KB Order.`,
+      details: { order_profile: template.slug, knowledge_base_id: template.knowledge_base_id },
+    });
+  }
   throw new CavelonError(ExitCode.failure, {
     code: hits.length ? "kb_ambiguous" : "kb_not_found",
     message: hits.length ? `${hits.length} knowledge bases are named "${ref}".` : `No knowledge base named "${ref}".`,

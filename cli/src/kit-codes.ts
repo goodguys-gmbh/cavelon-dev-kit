@@ -13,6 +13,8 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "publication_state_unknown", area: "cli", message: "The instance did not describe complete version, draft, readiness or affected-run state; nothing was changed.", hint: "Review publication in the Admin or update the instance before publishing from the kit." },
   { code: "publication_review_changed", area: "cli", message: "The publication review changed while awaiting approval; nothing was published.", hint: "Read the updated publication findings and request a fresh preview and personal approval." },
   { code: "held_for_privacy_review", area: "cli", message: "This document is held for privacy review; it is not indexed or readable.", hint: "A person with knowledge_bases.manage_documents reviews and releases it in the Admin. Tokens and API keys cannot release it; YOLO does not change this." },
+  { code: "kb_not_found", area: "cli", message: "No knowledge base of that name is listed; a KB order profile's own template is hidden from the list and named with its profile.", hint: "Pass the knowledge base's id; `cavelon api list_knowledge_bases` lists them. A profile's template changes only through the profile (`cavelon kb-order profiles`)." },
+  { code: "output_exists", area: "cli", message: "The output file exists and is not a snapshot the kit wrote, so it was left alone.", hint: "Name a new file, or remove that one yourself." },
   { code: "document_file_for_a_person", area: "cli", message: "This document file is restricted or not agent-readable.", hint: "A person with knowledge_bases.manage_documents opens it in the Admin. The privacy vault and conversion report are never returned to agents." },
   // Login, instance and tenant.
   { code: "not_logged_in", area: "cli", message: "There is no token for the instance.", hint: "A person runs `cavelon login` (or sets CAVELON_URL and CAVELON_TOKEN); an agent never handles the token." },
@@ -106,6 +108,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   // Tests, traces, loops and Sandboxes.
   { code: "no_suites", area: "cli", message: "The solution (or tenant) has no test suites.", hint: "Write one in tests/ and apply it; the cavelon-testing skill shows how." },
   { code: "profile_unknown", area: "cli", message: "A suite named with --suite has no run profile of that key; nothing was sent.", hint: "`cavelon api list_suites` lists each suite's profiles; a suite defines them under settings.profiles." },
+  { code: "kb_order_profile_unknown", area: "cli", message: "A KB order route answered profile_unknown: the tenant has no order profile of that slug. This is an order profile, not a test suite's run profile.", hint: "`cavelon kb-order profiles` lists the tenant's order profiles." },
   { code: "invalid_batch_reference", area: "cli", message: "The operation did not link to its test run batch.", hint: "Check the operation on the instance and report its id if the batch link is missing or points to a different batch." },
   { code: "no_result", area: "cli", message: "The operation has no result yet.", hint: "`cavelon wait <op_id>` waits for it." },
   { code: "no_trace", area: "cli", message: "The operation's result has no trace.", hint: "Trace a run, test run or conversation id instead." },

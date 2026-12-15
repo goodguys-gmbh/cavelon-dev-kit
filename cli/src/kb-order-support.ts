@@ -115,7 +115,41 @@ export async function callKbOrder<T>(
   const { fields, ...call } = args;
   await requireKbOrder(ctx, operation, fields);
   const { method, path, what } = KB_ORDER_OPERATIONS[operation];
-  return callStable<T>(ctx, method, path, what, call);
+  try {
+    return await callStable<T>(ctx, method, path, what, call);
+  } catch (error) {
+    throw kbOrderRefusal(operation, error, call.params);
+  }
+}
+
+/** The reason an instance gives (`error.reason_code`) for an unknown order profile, as opposed to a suite's run profile. */
+export const KB_ORDER_PROFILE_UNKNOWN_REASON = "kb_order_profile_unknown";
+
+/** The operations whose `profile_unknown` can only mean an order profile, where the instance gives no reason_code. */
+const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema"]);
+
+/**
+ * An instance's refusal of a KB order operation, said in its own terms. The
+ * catalog and the kit use `profile_unknown` for a test suite's run profile;
+ * the order routes answer the same code for an order profile. The instance's
+ * `reason_code` decides where it sends one; otherwise the route does.
+ */
+export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, params?: Record<string, string[]>): unknown {
+  if (!(error instanceof CavelonError) || error.code !== KB_ORDER_PROFILE_CODES.unknown) return error;
+  const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
+  const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
+  if (reason !== undefined ? reason !== KB_ORDER_PROFILE_UNKNOWN_REASON : !PROFILE_OPERATIONS.has(operation)) return error;
+  const slug = params?.slug?.[0];
+  return new CavelonError(error.exitCode, {
+    code: error.code,
+    message: error.message,
+    hint:
+      `${slug ? `No KB order profile "${slug}" in this tenant` : "No KB order profile of that slug in this tenant"}: ` +
+      `\`${cavelonCommand("kb-order", "profiles")}\` lists them. This is an order profile, not a test suite's run profile.`,
+    docs: error.docs,
+    status: error.status,
+    details: { ...details, reason_code: KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
+  });
 }
 
 /**
@@ -179,4 +213,36 @@ export interface KbOrderProfileRemoval {
   deleted_managed_harnesses: string[];
   kept_managed_harnesses?: KbOrderKeptHarness[];
   kb_orders_version: string;
+}
+
+/** A row of GET order-profiles. */
+export interface KbOrderProfileListEntry {
+  slug: string;
+  name: string;
+  usable: boolean;
+  knowledge_base_id?: string | null;
+  extractor_harness_name?: string | null;
+  extraction_will_run?: boolean;
+  extraction_skipped_reason?: string | null;
+  answer_harness_name?: string | null;
+  answer_harness_source?: string | null;
+  blocked_code?: string | null;
+  blocked_reason?: string | null;
+}
+
+/**
+ * The profile whose template knowledge base has this name. A recent instance
+ * hides a profile's own template from the knowledge-base list; the profile
+ * list still names it (its `name` is the template's). Undefined where the
+ * instance or the credential does not say.
+ */
+export async function profileTemplateNamed(ctx: Context, name: string): Promise<{ slug: string; knowledge_base_id: string } | undefined> {
+  try {
+    if (!(await kbOrderSupport(ctx)).operations["profiles.list"]) return undefined;
+    const wanted = name.toLowerCase();
+    const hit = (await callKbOrder<KbOrderProfileListEntry[]>(ctx, "profiles.list")).find((p) => p.name.toLowerCase() === wanted && p.knowledge_base_id);
+    return hit ? { slug: hit.slug, knowledge_base_id: hit.knowledge_base_id! } : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -289,6 +289,9 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    saves a readable PDF/workbook inside the solution; omit `--file` for the
    instance's normal (redacted where configured) download. The vault and
    conversion report stay with a dashboard person.
+   KB orders and their profiles have read-only commands: `cavelon kb-order
+   profiles`, `profile <slug>`, `orders`, `order <id>` and `status <ref>`
+   (`kb_order_*` over MCP).
    **Updating a document**: upload the new version under the same file name.
    `kb upload` names each file that matches an active document of the
    knowledge base, and what happens to it depends on the instance (try it with
