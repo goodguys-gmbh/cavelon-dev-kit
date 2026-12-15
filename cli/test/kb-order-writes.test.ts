@@ -451,6 +451,7 @@ describe("kb-order preparation", () => {
 
   it("explains how to recover from preparation results under an older profile", async () => {
     await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
     const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
     collection.profileComparison = "older";
 
