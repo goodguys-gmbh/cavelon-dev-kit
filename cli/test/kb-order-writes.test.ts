@@ -28,6 +28,7 @@ let tenants = 0;
 
 const PROFILES = "/api/v1/knowledge-bases/order-profiles";
 const SETTINGS = "/api/v1/knowledge-bases/order-settings";
+const ORDERS = "/api/v1/knowledge-bases/orders";
 const PERMISSIONS = ["harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
 
 beforeAll(async () => {
@@ -162,6 +163,45 @@ describe("kb-order profile save", () => {
     expect(rewritten.profile.metadata.columns[0].name).toBe("court_name");
   });
 
+  it("warns about matching open orders in a bounded preview and ignores other profiles and finished orders", async () => {
+    await profile("court");
+    const file = await snapshot("court", () => {});
+    for (const [externalRef, profileSlug, state] of [
+      ["AZ-accepted", "court", "accepted"],
+      ["AZ-running", "court", "in_progress"],
+      ["AZ-finished", "court", "completed"],
+      ["other-running", "other", "in_progress"],
+    ] as const) {
+      seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef, profileSlug, state });
+    }
+
+    const preview = await run(["kb-order", "profile", "save", "court", file]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({
+      sent: false,
+      warnings: [
+        "Open orders use this profile. Check preparation with cavelon kb-order preparation AZ-accepted and cavelon kb-order preparation AZ-running.",
+        expect.stringContaining("Documents whose reading starts after the save use the new settings"),
+      ],
+    });
+    expect(sent("GET", ORDERS).map((r) => r.query.get("state")).sort()).toEqual(["accepted", "in_progress"]);
+    expect(sent("PUT", PROFILES).every((r) => r.query.get("dry_run") === "true")).toBe(true);
+  });
+
+  it("keeps the preparation guidance when the credential cannot read orders", async () => {
+    await profile("court");
+    const file = await snapshot("court", () => {});
+    const settingsOnly = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: ["settings.manage"] });
+    await login(sb, server.url, settingsOnly);
+
+    const preview = await run(["kb-order", "profile", "save", "court", file]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({
+      sent: false,
+      warnings: [expect.stringContaining("If a collection ends up with mixed results, prepare it again.")],
+    });
+  });
+
   it("refuses a file read before the profile changed, and sends nothing", async () => {
     await profile("court");
     const file = await snapshot("court", (doc) => {
@@ -267,6 +307,20 @@ describe("kb-order profile remove", () => {
     expect(sent("DELETE", PROFILES)).toEqual([]);
     expect((await run(["kb-order", "profile", "remove", "old", "--confirm"])).code).toBe(0);
     expect(dryRuns()).toEqual([]);
+  });
+
+  it("warns about a matching open order when removal can only preview locally", async () => {
+    await profile("court");
+    server.state.kbOrders.release = "m2";
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", state: "in_progress" });
+
+    const preview = await run(["kb-order", "profile", "remove", "court"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({
+      preview: "local", sent: false,
+      warnings: [expect.stringContaining("cavelon kb-order preparation AZ-1"), expect.stringContaining("before removing it")],
+    });
+    expect(sent("DELETE", PROFILES)).toEqual([]);
   });
 });
 
@@ -427,6 +481,8 @@ describe("over MCP", () => {
         "kb_order_profile_save",
         "kb_order_settings_set",
       ]);
+      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");
+      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("Documents whose reading starts after the save use the new settings");
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
       const preview = await body("kb_order_profile_create", { slug: "manuals", access: "tenant" });

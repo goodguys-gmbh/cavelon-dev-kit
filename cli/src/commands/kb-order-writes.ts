@@ -30,7 +30,7 @@ import { canonical } from "../package-format.js";
 import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
-import { NEW_ORDERS_ONLY, writeSnapshot } from "./kb-orders.js";
+import { PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -108,7 +108,7 @@ function planLines(plan: J): string[] {
   return [
     ...(text(plan.template) ? [`Template knowledge base: ${String(plan.template)}.`] : []),
     ...(steps.length ? [`Step harnesses: ${steps.join(", ")}.`] : []),
-    ...(affected ? [`${affected} active collection(s) of this profile were prepared with inputs this changes; they keep how they were prepared.`] : []),
+    ...(affected ? [`${affected} active collection(s) of this profile have results prepared with inputs this changes.`] : []),
     ...(older ? [`${older} collection(s) hold evidence prepared under an older profile.`] : []),
   ];
 }
@@ -163,7 +163,7 @@ export const kbOrderProfileCreate: CommandSpec = {
     "instance that has it); --copy-of copies another profile, cloning only the step harnesses that profile manages.\n" +
     `${ACCESS_HELP}\n` +
     "With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile\n" +
-    `is not created twice. Then edit it with kb-order profile <slug> --output <file> and kb-order profile save. ${NEW_ORDERS_ONLY}\n` +
+    `is not created twice. Then edit it with kb-order profile <slug> --output <file> and kb-order profile save. ${PROFILE_SAVE_GUIDANCE}\n` +
     `${TENANT_WIDE}`,
   readOnly: false,
   mcpTool: "kb_order_profile_create",
@@ -237,7 +237,7 @@ export const kbOrderProfileCreate: CommandSpec = {
         replayed ? `Profile ${slug} was created by an earlier request with this Idempotency-Key; nothing was created again.` : `Created KB order profile ${slug} (${name}), access ${accessText(access)}.`,
         `Version: ${doc.version}`,
         `Edit it: ${cavelonCommand("kb-order", "profile", slug, "--output", fill("file"))}, then ${cavelonCommand("kb-order", "profile", "save", slug, fill("file"))}.`,
-        NEW_ORDERS_ONLY,
+        PROFILE_SAVE_GUIDANCE,
       ].join("\n"),
     };
   },
@@ -351,6 +351,26 @@ function staleFile(slug: string, raw: string, version: string, current: string):
   });
 }
 
+/** Take an example from the first page of each open state so the check stays bounded. */
+async function openOrdersWarning(ctx: Context, support: KbOrderSupport, slug: string): Promise<string | undefined> {
+  if (!support.operations["orders.list"]) return undefined;
+  const refs = await Promise.all(["accepted", "in_progress"].map(async (state) => {
+    try {
+      const page = await callKbOrder<{ items: Array<Pick<OrderSummary, "profile_slug" | "external_ref">> }>(ctx, "orders.list", {
+        query: { state, limit: 200 },
+      });
+      return page.items.find((order) => order.profile_slug === slug)?.external_ref;
+    } catch (error) {
+      // The order list needs a separate permission. The general preparation guidance still applies.
+      if (!(error instanceof CavelonError)) throw error;
+      return undefined;
+    }
+  }));
+  const checks = [...new Set(refs)].flatMap((ref) => ref ? [cavelonCommand("kb-order", "preparation", ref)] : []);
+  if (checks.length) return `Open orders use this profile. Check preparation with ${checks.join(" and ")}.`;
+  return undefined;
+}
+
 export const kbOrderProfileSave: CommandSpec = {
   name: "kb-order profile save",
   summary: "Save a KB order profile from a file, with the version it was read at (preview first; a person confirms).",
@@ -362,7 +382,8 @@ export const kbOrderProfileSave: CommandSpec = {
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
     "solution by its slug. After the save a snapshot file the kit wrote takes the new version.\n" +
-    `${NEW_ORDERS_ONLY} ${MANAGED_HELP}\n` +
+    "When the order list is readable, the preview looks for open orders using the profile.\n" +
+    `${PROFILE_SAVE_GUIDANCE} ${MANAGED_HELP}\n` +
     `${TENANT_WIDE}`,
   readOnly: false,
   mcpTool: "kb_order_profile_save",
@@ -430,15 +451,16 @@ export const kbOrderProfileSave: CommandSpec = {
         plan = obj(preview.plan);
         impact = obj(obj(preview.result).impact);
       }
+      const warnings = [await openOrdersWarning(ctx, support, slug), PROFILE_SAVE_GUIDANCE].filter((line) => line !== undefined);
       const lines = [
         what,
         ...(impact ? impactLines(impact) : [LOCAL_PREVIEW]),
         ...(plan ? planLines(plan) : []),
         checked === "schema" ? "The file matches the instance's profile schema." : "The instance publishes no profile schema; it checks the file when it saves.",
-        NEW_ORDERS_ONLY,
+        ...warnings,
       ];
       return previewResult(
-        { slug, version, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null },
+        { slug, version, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings },
         lines,
         gate,
         cavelonCommand(...words),
@@ -466,7 +488,7 @@ export const kbOrderProfileSave: CommandSpec = {
         ...impactLines(saved.impact as unknown as J),
         ...keptLines(saved.impact.kept_managed_harnesses),
         ...(written ? [`Updated ${raw} to version ${saved.version}.`] : [`The next save from ${raw} needs version ${saved.version}.`]),
-        NEW_ORDERS_ONLY,
+        PROFILE_SAVE_GUIDANCE,
       ].join("\n"),
     };
   },
@@ -488,7 +510,7 @@ function impactLines(impact: J): string[] {
   const access = Number(impact.collections_with_different_access ?? 0);
   return [
     steps.length ? `Preparation steps changed: ${steps.join(", ")}.` : "No preparation step changes.",
-    ...(collections ? [`${collections} collection(s) with ${documents} document(s) were prepared with what this changes; they stay as they are.`] : []),
+    ...(collections ? [`${collections} collection(s) with ${documents} document(s) have results prepared with inputs this changes.`] : []),
     ...(access ? [`${access} collection(s) have other reader groups than the profile now names; they keep theirs.`] : []),
   ];
 }
@@ -515,7 +537,8 @@ export const kbOrderProfileRemove: CommandSpec = {
   description:
     "Sends the profile's version and the order settings' version from the moment it read them, so a change made meanwhile\n" +
     "is refused instead of removed. A profile in use (an ordered collection, an unfinished order) is refused, as is one\n" +
-    "whose step still runs. Its own template knowledge base is deleted with it; step harnesses used elsewhere are kept and\n" +
+    "whose step still runs. Check collections that use the profile with `cavelon kb-order preparation`.\n" +
+    "Its own template knowledge base is deleted with it; step harnesses used elsewhere are kept and\n" +
     "released to Solutions, and the result names them.\n" +
     `${TENANT_WIDE}`,
   readOnly: false,
@@ -545,14 +568,19 @@ export const kbOrderProfileRemove: CommandSpec = {
         plan = obj(preview.plan);
         result = obj(preview.result) as Partial<KbOrderProfileRemoval>;
       }
+      const warnings = plan ? [] : [
+        await openOrdersWarning(ctx, support, slug),
+        "Check collections that use this profile with kb-order preparation <external_ref> before removing it.",
+      ].filter((line) => line !== undefined);
       const owned = Object.entries(obj(doc.limits.step_ownership)).filter(([, mine]) => mine === true).map(([step]) => step);
       const lines = [
         what,
         ...(plan ? planLines(plan) : [LOCAL_PREVIEW, ...(owned.length ? [`It manages the step harnesses of: ${owned.join(", ")}; those no other object uses are deleted.`] : [])]),
         result?.default_profile_cleared ? "It is the tenant's default profile; the default is cleared." : undefined,
         ...keptLines(result?.kept_managed_harnesses),
+        ...warnings,
       ];
-      return previewResult({ slug, profile_version: doc.version, kb_orders_version: sectionVersion ?? null, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null }, lines, gate, cavelonCommand(...words), "Remove it");
+      return previewResult({ slug, profile_version: doc.version, kb_orders_version: sectionVersion ?? null, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null, warnings }, lines, gate, cavelonCommand(...words), "Remove it");
     }
     const removed = await callKbOrder<KbOrderProfileRemoval>(ctx, "profile.remove", { params, query });
     return {
@@ -997,7 +1025,7 @@ type Stage = { state?: string; reason?: string | null };
 
 const COMPARISON: Record<string, string> = {
   current: "prepared with the profile as it is now",
-  older: "some of it was prepared under an older profile; a saved profile applies to new orders only",
+  older: "some documents were prepared under an older profile. Prepare the collection again to use the current profile throughout.",
   unknown: "the instance has no record to compare with the profile",
 };
 

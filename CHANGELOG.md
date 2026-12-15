@@ -47,6 +47,11 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- KB order profile commands explain that a save can change how unread
+  documents in an open order are read. Save previews look for open orders
+  using the profile and point to `kb-order preparation` to check collections
+  before saving. Prepare a collection again if the save left it with mixed
+  reading results.
 - A solution's folder no longer claims that `apply --include-tenant-wide`
   imports `kb_orders`: the instance does not apply it in an import into one
   solution. `validate`, `pull` and `explain tenant_wide_section` say so, and a

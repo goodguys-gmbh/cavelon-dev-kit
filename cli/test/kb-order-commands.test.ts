@@ -141,13 +141,13 @@ describe("kb-order profile", () => {
     expect(result.stdout).toMatch(/ 9\. Indexes: no indexes, merging off/);
     expect(result.stdout).toMatch(/ 3\. Redact personal data: mode=off/);
     expect(result.stdout).toMatch(/^Use\n {4}Chat: .*\n {4}Access: tenant\n/m);
-    expect(result.stdout).toContain("A saved profile applies to new orders only");
+    expect(result.stdout).toContain("Documents whose reading starts after the save use the new settings");
   });
 
   it("returns the document, its version and limits with --json", async () => {
     const saved = await profile("court", { reading: true });
     const result = await cli(sb, ["kb-order", "profile", "court", "--json"]);
-    expect(result.json()).toEqual({ slug: "court", version: saved.version, profile: saved.profile, limits: saved.limits, note: expect.stringMatching(/new orders only/) });
+    expect(result.json()).toEqual({ slug: "court", version: saved.version, profile: saved.profile, limits: saved.limits, note: expect.stringContaining("If a collection ends up with mixed results, prepare it again.") });
   });
 
   it("writes a YAML or JSON snapshot in the solution folder and replaces only its own", async () => {
