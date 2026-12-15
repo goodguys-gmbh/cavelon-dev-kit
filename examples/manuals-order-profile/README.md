@@ -64,7 +64,14 @@ stated operating temperature that fits no specific list.
 cavelon kb-order profile save manuals kb-orders/manuals.yaml
 ```
 
-Review the preview and confirm the save. Submit a
+Review the preview. If you've used the profile before, check each
+collection with `cavelon kb-order preparation <external_ref>` and wait for
+preparation to finish before confirming. The saved profile is meant for new
+orders. Documents whose reading starts after the save use its new settings
+even in an order that was already open. If a collection ends up with mixed
+reading results, prepare it again.
+
+Submit a
 [test order](../../docs/document-processing.md#ordering-document-revisions)
 with one representative manual. Check the component index and its quotes
 using `lookup_index` in the answering solution. For a test suite, use the

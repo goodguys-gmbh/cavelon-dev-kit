@@ -307,11 +307,16 @@ including in YOLO mode.
   lists and fields with `rename`, and refuses a profile that changed since
   (`profile_conflict`: read it again). `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
+  A saved profile is meant for new orders. Check collections using it with
+  `kb_order_preparation` and wait for preparation to finish before confirming.
+  Reading can continue after an order is marked completed. Documents whose
+  reading starts after the save use the new settings. If a collection mixes
+  earlier and later reading results, prepare it again.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
 - `kb_order_profile_propagate_schema` previews copying the profile's metadata
   schema to existing collections. A confirmed copy can lead to another
-  extraction pass. An ordinary profile save applies to new orders.
+  extraction pass.
 - `kb_order_settings` shows retrieval sources, callback targets (whether each
   has a signing secret, never the secret), the defaults and the sign-in gate.
   `kb_order_settings_set` changes the sources, targets and defaults.

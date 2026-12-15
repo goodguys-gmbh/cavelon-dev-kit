@@ -138,12 +138,19 @@ cavelon kb-order profile manuals --output kb-orders/manuals.yaml
 Confirm the create in the client or in your terminal before exporting.
 Edit the snapshot's `profile` fields and preserve its version.
 `cavelon kb-order profile save manuals kb-orders/manuals.yaml` previews
-your edit. Confirm it to save. Specify `--rename old=new` for renamed
+your edit. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
-A saved profile applies to new orders. Use
-`cavelon kb-order profile propagate-schema manuals` to preview a metadata
+A saved profile is meant for new orders. Before confirming the save, check
+the collections that use the profile with
+`cavelon kb-order preparation <external_ref>` and wait for preparation to
+finish. Reading can continue after an order is marked completed. Documents
+whose reading starts after the save use the new settings.
+Documents already read keep their earlier results. If a collection ends up
+with mixed results, prepare it again.
+
+Use `cavelon kb-order profile propagate-schema manuals` to preview a metadata
 schema update to existing collections. The extractor may run again and
 use the tenant's model budget. Use `profile remove` once no collection
 or unfinished order uses the profile.

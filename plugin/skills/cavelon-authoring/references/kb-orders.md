@@ -47,6 +47,10 @@ guides published by the connected instance. Read the selected page with
    Review step changes and effects on collections in the instance's
    dry-run result. On older instances the preview describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
+   Check collections that use the profile with
+   `cavelon kb-order preparation <external_ref>` and wait for preparation to
+   finish before confirming. Reading can continue after an order is marked
+   completed.
 4. Have a person confirm the save. Every profile, settings and gate change
    needs a person, including in YOLO mode. Use the MCP client's approval
    or give the person the CLI confirmation command from the preview.
@@ -80,11 +84,15 @@ guides published by the connected instance. Read the selected page with
 
 ## Access and existing collections
 
-- A saved profile applies to new orders. Existing collections keep their
-  preparation. `kb-order profile propagate-schema <slug>` previews copying
-  the metadata schema to existing collections. The extractor can run again
-  and use the tenant's model budget. A full re-preparation is a separate
-  operation outside this workflow.
+- A saved profile is meant for new orders. When a profile is saved during
+  preparation, documents whose reading starts after the save use the new
+  settings while documents already read keep their earlier results. Use
+  `kb-order preparation <external_ref>` to compare recorded reading
+  fingerprints with the current profile. If the collection has mixed
+  results, prepare it again.
+- `kb-order profile propagate-schema <slug>` previews copying the metadata
+  schema to existing collections. The extractor can run again and use the
+  tenant's model budget.
 - Pick the mode explicitly. An inherited profile may show
   `use.access.mode_chosen: false` and follows the tenant gate. Set
   `mode_chosen: true` when choosing its access. With a claim, all profiles
