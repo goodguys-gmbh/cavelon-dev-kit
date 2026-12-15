@@ -1250,8 +1250,9 @@ describe("validate", () => {
     write([{ name: "Inbox", accepts_email_attachments: true, default_acl_groups: [] }]);
     expect((await findings()).filing[0]).toMatchObject({ severity: "warning", message: expect.stringMatching(/leaves filing_access out: an existing knowledge base keeps its value,/) });
 
+    // The instance's catalog publishes the code now, and explain prefers its entry to the kit's own.
     const explained = await cli(sb, ["explain", "kb_filing_access_invalid", "--json"], { cwd: dir });
-    expect(explained.json()).toMatchObject({ code: "kb_filing_access_invalid", kind: "kit" });
+    expect(explained.json()).toMatchObject({ code: "kb_filing_access_invalid", kind: "api" });
   });
 
   it("stays silent on kb_filing_access_invalid where the instance's package schema has no filing fields", async () => {

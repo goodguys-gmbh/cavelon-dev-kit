@@ -57,6 +57,22 @@
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
+      "code": "companion_skill_recommended_missing",
+      "rule": "connected_agents_carry_companion_skills",
+      "message": "Report every agent that works with a block and lacks the skill the block ships for it.",
+      "explanation": "Report every agent that works with a block and lacks the skill the block ships for it.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
+      "code": "companion_skill_required_missing",
+      "rule": "connected_agents_carry_companion_skills",
+      "message": "Report every agent that works with a block and lacks the skill the block ships for it.",
+      "explanation": "Report every agent that works with a block and lacks the skill the block ships for it.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
       "code": "condition_branch_priority_tie",
       "rule": "condition_branches_must_not_tie_on_priority",
       "message": "Two branches out of one node must not share a priority.",
@@ -209,6 +225,14 @@
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
+      "code": "entry_agent_without_chat_start",
+      "rule": "an_entry_agent_should_have_a_chat_start",
+      "message": "Warn when chats start at a legacy entry agent instead of a Chat Start.",
+      "explanation": "Warn when chats start at a legacy entry agent instead of a Chat Start.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
       "code": "entry_is_pipeline_target",
       "rule": "entry_cannot_be_pipeline_target",
       "message": "Entry nodes start the run — they shouldn't sit downstream of a pipeline.",
@@ -285,7 +309,7 @@
       "rule": "fail_capable_nodes_should_have_error_edge",
       "message": "Warn when a node that can FAIL on error has no outgoing error edge.",
       "explanation": "Warn when a node that can FAIL on error has no outgoing error edge.",
-      "hint": "Add an Error edge to a recovery node, or set the node to continue on error.",
+      "hint": null,
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
@@ -825,6 +849,14 @@
       "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
     },
     {
+      "code": "state_update_literal_rejected_by_run_state_schema",
+      "rule": "state_update_literal_matches_run_state_schema",
+      "message": "A State Update literal the Run State schema rejects at its path.",
+      "explanation": "A State Update literal the Run State schema rejects at its path.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#graph-validation-rules"
+    },
+    {
       "code": "state_update_path_invalid",
       "rule": "state_update_required_sources_match_upstream_schema",
       "message": "Deterministic node reads must be compatible with known runtime schemas.",
@@ -1069,6 +1101,13 @@
       "area": "masterloop",
       "message": "The overall deadline exceeds this deployment's maximum.",
       "hint": "Lower the overall deadline.",
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
+      "code": "masterloop_evaluator_harness",
+      "area": "masterloop",
+      "message": "An evaluator runs only for the platform, on the answers a test suite checks.",
+      "hint": "Choose a solution that is not an evaluator.",
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
@@ -1404,7 +1443,7 @@
       "code": "native_harness_persona_unsupported",
       "area": "masterloop",
       "message": "The agent uses the workspace persona, which an iteration does not apply.",
-      "hint": "Turn on Skip persona.",
+      "hint": "Turn on All off under Response rules.",
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
@@ -1954,13 +1993,6 @@
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
-      "code": "reasoning_level_not_declared",
-      "area": "package",
-      "message": "An agent asks its model for a reasoning level that the model's registry entry does not declare.",
-      "hint": "Set the agent's reasoning level to one the message lists, or add the level to the model's reasoning levels under Settings > Models.",
-      "docs": "/docs/administration/model-registry#registered-models"
-    },
-    {
       "code": "config_invalid",
       "area": "package",
       "message": "A config value at the path is one its own editor would refuse.",
@@ -1996,10 +2028,24 @@
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
+      "code": "kb_filing_access_invalid",
+      "area": "package",
+      "message": "A knowledge base's filing settings say no one may read what is filed into it, or name default groups that 'kb_readers' filing never stamps.",
+      "hint": "A knowledge base that accepts email attachments needs at least one default_acl_groups entry, or filing_access 'kb_readers' so every reader of it may read them; with 'kb_readers' it names no default_acl_groups.",
+      "docs": "/docs/concepts/harnesses#import-export-and-backup"
+    },
+    {
       "code": "model_not_in_registry",
       "area": "package",
       "message": "An agent names a model that is not an active model in the target tenant's model registry.",
       "hint": "Use a model `cavelon models list` shows, add the model under Settings > Models, or declare it in the package's model_registry.",
+      "docs": "/docs/administration/model-registry#registered-models"
+    },
+    {
+      "code": "model_role_not_configured",
+      "area": "package",
+      "message": "The package leaves a voice model empty, and the target tenant has no model for the role that fills it.",
+      "hint": "Name the model in the package's realtime_config, or assign the role under Settings > Models.",
       "docs": "/docs/administration/model-registry#registered-models"
     },
     {
@@ -2010,10 +2056,24 @@
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
+      "code": "reasoning_level_not_declared",
+      "area": "package",
+      "message": "An agent asks its model for a reasoning level that the model's registry entry does not declare.",
+      "hint": "Set the agent's reasoning level to one the message lists, or add the level to the model's reasoning levels under Settings > Models.",
+      "docs": "/docs/administration/model-registry#registered-models"
+    },
+    {
       "code": "reference_missing",
       "area": "package",
       "message": "The package references something that is neither in the package nor in the target.",
       "hint": "Add it to the package or create it in the target first, or remove the reference at the path.",
+      "docs": "/docs/concepts/harnesses#import-export-and-backup"
+    },
+    {
+      "code": "snapshot_ambiguous",
+      "area": "package",
+      "message": "The stored version cannot preserve one or more reference identities.",
+      "hint": "Repair the named references and capture a new version.",
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
@@ -2192,6 +2252,27 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "architect_model_follows_owner_choice",
+      "area": "model",
+      "message": "The Harness Architect's model and registry are read-only in Tenant mode, even before a model is chosen.",
+      "hint": "A Platform Owner chooses it in Platform mode under Configure > Defaults, Harness Architect model, unless the deployment names it in HARNESS_ARCHITECT_MODEL. The Architect's prompts, tools and other agent settings stay editable in Tenant mode.",
+      "docs": "/docs/administration/platform-defaults#harness-architect-model"
+    },
+    {
+      "code": "audience_review_forbidden",
+      "area": "testing",
+      "message": "Only a signed-in Chat User who owns every court file bound to an opted-in test suite may decide its drafts.",
+      "hint": "Ensure the suite sets audience_review.groups and external_refs, and every referenced corpus restricts access to a group shared with audience_review.groups and the caller.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "batch_not_completed",
+      "area": "testing",
+      "message": "Only a completed batch, every pass of it run, can be a suite's baseline.",
+      "hint": "Wait until its last pass completed, or approve another batch.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "chat_corpus_binding_required",
       "area": "chat",
       "message": "This request requires a signed identity for one selected ordered corpus.",
@@ -2206,6 +2287,97 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "client_certificate_expired",
+      "area": "client_certificates",
+      "message": "Client certificate has expired.",
+      "hint": "Rotate it in Admin → Settings → Client certificates.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_host_not_allowed",
+      "area": "client_certificates",
+      "message": "Client certificate destination is not allowed.",
+      "hint": "Check the HTTPS URL and the identity’s allowed hosts.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_invalid",
+      "area": "client_certificates",
+      "message": "Invalid client identity.",
+      "hint": "Upload a matching certificate chain and key or PKCS#12 bundle in Admin.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_not_found",
+      "area": "client_certificates",
+      "message": "Client certificate is missing.",
+      "hint": "Upload the named identity in Admin → Settings → Client certificates.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_not_yet_valid",
+      "area": "client_certificates",
+      "message": "Client certificate is not yet valid.",
+      "hint": "Check the certificate chain’s validity dates in Admin.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_tls_failed",
+      "area": "client_certificates",
+      "message": "Client TLS authentication failed.",
+      "hint": "Verify the partner trusts the current certificate and chain.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "client_certificate_transport_unsupported",
+      "area": "client_certificates",
+      "message": "This transport cannot use a client certificate.",
+      "hint": "Choose remote SSE or Streamable HTTP.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "confirmation_invalid",
+      "area": "confirmation",
+      "message": "The confirmation id is unknown, expired, already used, or confirms another change, token or tenant. Nothing was changed.",
+      "hint": "Preview the change again and confirm the new preview: the dev-kit asks for a new confirmation. An older dev-kit needs updating; or make the change yourself, signed in to the Admin.",
+      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
+    },
+    {
+      "code": "confirmation_needs_a_token",
+      "area": "confirmation",
+      "message": "Only a personal access token's change needs a confirmation.",
+      "hint": "A dashboard session and an API key send the change without X-Cavelon-Confirmation.",
+      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
+    },
+    {
+      "code": "confirmation_not_needed",
+      "area": "confirmation",
+      "message": "This operation needs no confirmation: it is not one the OpenAPI document marks `x-cavelon-confirmation: required`.",
+      "hint": "Send the change without X-Cavelon-Confirmation.",
+      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
+    },
+    {
+      "code": "confirmation_required",
+      "area": "confirmation",
+      "message": "This change needs a confirmation: a personal access token's client asks its person, then sends X-Cavelon-Confirmation. Nothing was changed.",
+      "hint": "Update the cavelon dev-kit: it asks you before it confirms such a change. Or make the change yourself, signed in to the Admin.",
+      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
+    },
+    {
+      "code": "conflict",
+      "area": "request",
+      "message": "The request conflicts with the current state of the resource.",
+      "hint": "Read the resource again and retry against its current state.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "conversation_harness_mismatch",
+      "area": "chat",
+      "message": "This conversation belongs to a different solution.",
+      "hint": "Start a new session (omit `session_id`) to switch solutions.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "conversation_knowledge_base_mismatch",
       "area": "chat",
       "message": "This conversation belongs to a different knowledge base.",
@@ -2213,10 +2385,45 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
-      "code": "conflict",
-      "area": "request",
-      "message": "The request conflicts with the current state of the resource.",
-      "hint": "Read the resource again and retry against its current state.",
+      "code": "conversation_output_channel_mismatch",
+      "area": "chat",
+      "message": "This conversation is read in a different channel.",
+      "hint": "Send the `output_channel` of its first turn, or omit it; start a new session (omit `session_id`) to answer for another channel.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "correction_needs_agents_edit",
+      "area": "testing",
+      "message": "A reviewer with testing.cases.review corrects what a draft's steps ask, expect, check and cite; any other edit, and an edit of a case that is no draft, needs agents.edit.",
+      "hint": "Send only the steps' user_message, reference_answer, evaluation_criteria and sources of a draft, and an unjudged step's fixed_response, or ask someone with agents.edit.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "decision_needs_agents_edit",
+      "area": "testing",
+      "message": "A reviewer with testing.cases.review decides a test suite's drafts; changing a decision already made, such as rejecting an approved case, needs agents.edit.",
+      "hint": "Ask someone with agents.edit (the Tenant Owner or a Builder) to change the decision.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "default_route_changed",
+      "area": "solution",
+      "message": "The tenant's default solution changed since the preview; nothing was activated.",
+      "hint": "Read the readiness preview with `keep_default_route=true` again and pass its `default_harness_id`.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "default_route_is_target",
+      "area": "solution",
+      "message": "This solution is the tenant's default route; there is no route to keep; nothing was activated.",
+      "hint": "Activate it without `keep_default_route`.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "default_route_missing",
+      "area": "solution",
+      "message": "The tenant has no default solution, so there is no default route to keep; nothing was activated.",
+      "hint": "Choose a default solution, or activate without `keep_default_route`.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2227,10 +2434,73 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "document_not_found",
+      "area": "knowledge_base",
+      "message": "No active document of an active knowledge base of this tenant has this id.",
+      "hint": "List the knowledge base's documents and use one of their ids.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "evaluation_not_reviewable",
+      "area": "testing",
+      "message": "The evaluation has no verdict with statements to review.",
+      "hint": "Review an evidence check that completed.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "evaluator_harness_not_callable",
+      "area": "solution",
+      "message": "An evaluator harness runs only for the platform, on the answers it checks.",
+      "hint": "Bind the trigger, channel or default route to another solution. An evaluator is named in a test suite's Evaluators setting instead.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "evaluator_not_calibrated",
+      "area": "testing",
+      "message": "The evaluator is not calibrated yet: people's reviews or its probes do not show it can be trusted to gate.",
+      "hint": "Review more of its verdicts and run its probes, or confirm the gate knowingly with confirm_uncalibrated_gate.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "evaluator_not_isolated",
+      "area": "solution",
+      "message": "An evaluator holds a tool, memory, run state or a node that does more than read documents.",
+      "hint": "Remove what the message names: an evaluator keeps the document tools (search, read, list, describe the metadata schema, structured knowledge reads) and nothing else.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "evaluator_unknown",
+      "area": "testing",
+      "message": "A suite's evaluators name a harness that is no evaluator of this tenant.",
+      "hint": "Set the harness's type to evaluator, or name an existing evaluator's slug.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "external_ref_not_found",
+      "area": "knowledge_base",
+      "message": "No ordered corpus of this tenant has this source-system identifier.",
+      "hint": "Use the external_ref the corpus was ordered under.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "forbidden",
       "area": "auth",
       "message": "This credential may not perform the operation.",
       "hint": "Ask a tenant administrator for the permission, or use a credential whose role grants it.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "gate_profile_unknown",
+      "area": "testing",
+      "message": "The suite's gate names a run profile the suite does not have.",
+      "hint": "Save the profile with the gate, or the gate without a profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "generation_profile_unknown",
+      "area": "testing",
+      "message": "The suite has no generation profile with this key.",
+      "hint": "Read the suite's settings.generation_profiles and use one of their keys, or give categories.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2260,6 +2530,41 @@
       "message": "Applying the import failed; the transaction was rolled back.",
       "hint": "Nothing was written; fix what the message names and import again.",
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
+    },
+    {
+      "code": "insight_pool_full",
+      "area": "solution",
+      "message": "The agent already holds the most released insights one level may have.",
+      "hint": "Retire insights the agent no longer needs, then release this one.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "insight_state_conflict",
+      "area": "solution",
+      "message": "The insight is not in a state that allows the action.",
+      "hint": "Read the insight again: a waiting or suspended one is released, a released one is applied to all or retired.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "insight_text_invalid",
+      "area": "solution",
+      "message": "An insight's situation or recommendation is empty or longer than 300 characters.",
+      "hint": "Send one sentence of at most 300 characters for each field.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "invalid_scope",
+      "area": "testing",
+      "message": "There is no such report scope or trigger.",
+      "hint": "Ask for a run, batch, comparison or period report.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "key_needs_a_person",
+      "area": "auth",
+      "message": "A tenant API key cannot run this operation; a person runs it.",
+      "hint": "A person runs it signed in to the Admin; most such operations also take a personal access token (`cavelon login`), those marked `x-cavelon-person-only` do not. GET /api/v1/meta/principal lists them under `needs_a_person` for the key, with the reason.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
       "code": "knowledge_base_cleanup_in_progress",
@@ -2297,11 +2602,46 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "message_not_found",
+      "area": "testing",
+      "message": "The conversation has no message with this id.",
+      "hint": "Read the conversation's messages again and name one of them.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "model_endpoint_busy",
       "area": "capacity",
       "message": "The model endpoint was at its limit of concurrent requests and no slot freed in time.",
       "hint": "Retry later, or raise the model's Max concurrent requests if the endpoint can serve more. The wait is MODEL_ENDPOINT_SLOT_WAIT_SECONDS.",
       "docs": "/docs/administration/model-registry#limiting-concurrent-requests-to-an-endpoint"
+    },
+    {
+      "code": "no_evaluator",
+      "area": "testing",
+      "message": "The solution names no root-cause evaluator for test cases from wrong answers.",
+      "hint": "Set settings.e5.evaluator to an evaluator harness on the solution, then ask again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "no_reporter",
+      "area": "testing",
+      "message": "The suite names no report evaluator.",
+      "hint": "Set settings.reports.reporter to an evaluator harness of the tenant, then ask again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "not_a_regression",
+      "area": "testing",
+      "message": "The case is no regression of the run against its baseline.",
+      "hint": "Only a case that passed in the baseline and fails in the run can be accepted.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "not_an_answer",
+      "area": "testing",
+      "message": "Only an answer of the assistant can become a test case.",
+      "hint": "Pick a message of the assistant, not one of the visitor.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
       "code": "not_found",
@@ -2346,6 +2686,69 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "person_only_operation",
+      "area": "auth",
+      "message": "Only a person runs this operation; a personal access token or an API key cannot.",
+      "hint": "A person does it signed in to the Admin. `x-cavelon-person-only-reason` in the OpenAPI document names why.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "personal_data_unconfirmed",
+      "area": "testing",
+      "message": "A test case made from a conversation is approved only once its reviewer confirms that no personal data beyond the case file is left.",
+      "hint": "Read the case, replace what is left, and send personal_data_checked with its id.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "production_checks_off",
+      "area": "testing",
+      "message": "The solution does not check its real answers in spare capacity.",
+      "hint": "Set settings.e2.enabled and at least one evaluator in settings.e2.evaluators, then ask again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "profile_unknown",
+      "area": "testing",
+      "message": "The suite has no run profile with this key.",
+      "hint": "Read the suite's settings.profiles and run one of their keys.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "publication_changed",
+      "area": "solution",
+      "message": "The published version or draft changed after review.",
+      "hint": "Read the publication review again and confirm its current version and draft revision.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "publication_waiting_runs_changed",
+      "area": "solution",
+      "message": "The affected waiting runs changed after review.",
+      "hint": "Read the publication review again and confirm its current affected runs.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "publication_waiting_runs_confirmation_required",
+      "area": "solution",
+      "message": "Publishing affects waiting runs whose paused node or continuation changed.",
+      "hint": "Review those runs and explicitly confirm them before publishing.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "published_graph_changed",
+      "area": "solution",
+      "message": "A publish changed the node or continuation of a waiting run.",
+      "hint": "Start a new run against the published solution; the previous pause cannot be reinterpreted safely.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "published_snapshot_not_found",
+      "area": "solution",
+      "message": "The selected published version is unavailable for this solution.",
+      "hint": "Choose one of the published snapshots in this solution's publication review.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "rate_limited",
       "area": "request",
       "message": "Too many requests or an exhausted allowance.",
@@ -2357,6 +2760,34 @@
       "area": "request",
       "message": "The request is malformed or fails validation.",
       "hint": "Fix the fields `detail` names and send the request again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "retrieval_provider_unavailable",
+      "area": "retrieval",
+      "message": "The knowledge-base search could not run: its embedding or reranker provider did not answer.",
+      "hint": "Retry after a short wait. If it persists, a platform administrator checks the provider named by `component` under Retrieval Models; a reranker policy can name a fallback profile.",
+      "docs": "/docs/administration/retrieval-models#when-a-provider-does-not-answer"
+    },
+    {
+      "code": "review_statements_mismatch",
+      "area": "testing",
+      "message": "A review gives one known class per statement of the evaluation, in its order.",
+      "hint": "Send as many statements as the evaluation has, each with a class.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "review_status_changed",
+      "area": "testing",
+      "message": "This test case was decided after its reviewer opened it: its review status is not the expected_status the decision or edit named.",
+      "hint": "Read the case again and decide it once more if the new status is not what you want.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "rollback_restore_blocked",
+      "area": "solution",
+      "message": "A stored version cannot be restored with the current permissions or resources.",
+      "hint": "Resolve the named restore blockers. Readiness checks alone do not block an emergency rollback.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2374,6 +2805,76 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "run_does_not_cover_profile",
+      "area": "testing",
+      "message": "The run did not execute every case its profile selects now.",
+      "hint": "Run the profile again and approve that run.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_is_a_pass",
+      "area": "testing",
+      "message": "The run is one pass of a batch; a batch is approved as a whole.",
+      "hint": "Approve the batch: POST /api/v1/test-suites/{suite_id}/batches/{batch_id}/approve.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_is_baseline",
+      "area": "testing",
+      "message": "The run or batch is its profile's current baseline.",
+      "hint": "Approve another run or batch of the profile first.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_not_comparable",
+      "area": "testing",
+      "message": "The run measured nothing later runs can be compared with: steps not run, errors or no pass rate.",
+      "hint": "Fix what kept its steps from running and approve a later run.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_not_completed",
+      "area": "testing",
+      "message": "Only a completed run or batch can be a suite's baseline.",
+      "hint": "Wait until it completed, or approve another run.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_stop_unsupported_run_type",
+      "area": "runs",
+      "message": "Stop covers trigger runs and Workbench debug runs; this run was started from chat.",
+      "hint": "A chat-started run ends with its chat turn. One waiting at an Approval node is decided (POST /api/v1/triggers/runs/{run_id}/approval), or abandoned without a decision by a person with `governance.manage` (POST /api/v1/triggers/runs/{run_id}/approval/abandon).",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_tried_drafts",
+      "area": "testing",
+      "message": "The run tried a draft or a rejected case, so it measured no suite.",
+      "hint": "Approve a run of the suite or of one of its profiles.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_with_waiting_insights",
+      "area": "testing",
+      "message": "The run tried insights that wait for a person; it is a measurement and no baseline.",
+      "hint": "Approve a run that received only the released insights, as every real run does.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "run_without_experience",
+      "area": "testing",
+      "message": "The run was started without what the agents learned; it is a measurement and no baseline.",
+      "hint": "Approve a run that received the released insights, as every real run does.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "runs_of_other_suites",
+      "area": "testing",
+      "message": "The two runs of a comparison belong to different suites.",
+      "hint": "Compare two runs of the same suite.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "secret_needs_a_person",
       "area": "secrets",
       "message": "A personal access token or an API key cannot set or delete a secret value.",
@@ -2381,39 +2882,11 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
-      "code": "person_only_operation",
-      "area": "auth",
-      "message": "Only a person runs this operation; a personal access token or an API key cannot.",
-      "hint": "A person does it signed in to the Admin. `x-cavelon-person-only-reason` in the OpenAPI document names why.",
+      "code": "selection_empty",
+      "area": "testing",
+      "message": "The run's profile or tags select no reviewed case of the suite.",
+      "hint": "Tag the cases, change the profile, or approve its drafts first.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "confirmation_required",
-      "area": "confirmation",
-      "message": "This change needs a confirmation: a personal access token's client asks its person, then sends X-Cavelon-Confirmation. Nothing was changed.",
-      "hint": "Update the cavelon dev-kit: it asks you before it confirms such a change. Or make the change yourself, signed in to the Admin.",
-      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
-    },
-    {
-      "code": "confirmation_invalid",
-      "area": "confirmation",
-      "message": "The confirmation id is unknown, expired, already used, or confirms another change, token or tenant. Nothing was changed.",
-      "hint": "Preview the change again and confirm the new preview: the dev-kit asks for a new confirmation. An older dev-kit needs updating; or make the change yourself, signed in to the Admin.",
-      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
-    },
-    {
-      "code": "confirmation_not_needed",
-      "area": "confirmation",
-      "message": "This operation needs no confirmation: it is not one the OpenAPI document marks `x-cavelon-confirmation: required`.",
-      "hint": "Send the change without X-Cavelon-Confirmation.",
-      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
-    },
-    {
-      "code": "confirmation_needs_a_token",
-      "area": "confirmation",
-      "message": "Only a personal access token's change needs a confirmation.",
-      "hint": "A dashboard session and an API key send the change without X-Cavelon-Confirmation.",
-      "docs": "/docs/reference/api-endpoints#changes-a-person-confirms"
     },
     {
       "code": "server_error",
@@ -2455,6 +2928,20 @@
       "area": "solution",
       "message": "The tenant's plan does not allow this many elements.",
       "hint": "Remove unused elements or ask for a larger plan.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "solution_has_no_draft",
+      "area": "solution",
+      "message": "The solution has no unpublished draft.",
+      "hint": "Save an edit before publishing; live traffic keeps the published version.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "solution_not_active",
+      "area": "solution",
+      "message": "This operation needs an active or paused solution.",
+      "hint": "Choose an activated solution; publishing or rolling back while paused keeps it paused.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2514,6 +3001,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "test_case_not_found",
+      "area": "testing",
+      "message": "No reviewed test case of this tenant has this id.",
+      "hint": "Use the ids of approved cases; drafts and rejected cases are not used.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "test_execution_allowance_exhausted",
       "area": "testing",
       "message": "The monthly test-execution allowance is exhausted.",
@@ -2528,10 +3022,24 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "test_run_failed",
+      "area": "testing",
+      "message": "The background test run failed.",
+      "hint": "Read the operation's error.message and the run's results. If the message names model resolution, check the tenant's active test_evaluator role and the suite's registered settings.evaluator_model override. For unexpected worker errors or correct model configuration, report the run id and failure time to the instance operator for diagnosis.",
+      "docs": "/docs/concepts/regression-testing#when-a-test-run-fails"
+    },
+    {
       "code": "token_activation_refused",
       "area": "auth",
       "message": "This personal access token may not activate solutions, or not with force.",
       "hint": "Create a token with activation allowed, or resolve the readiness checks instead of forcing.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "trigger_identity_lends_rights",
+      "area": "trigger",
+      "message": "The trigger runs with an execution identity that holds permissions you do not.",
+      "hint": "`missing_permissions` names them and `held_by` the roles that hold them all. Ask such a person, or remove the execution identity first.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2556,6 +3064,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "upload_file_type_unredactable",
+      "area": "knowledge_base",
+      "message": "This knowledge base redacts its documents, and the file type cannot be redacted yet.",
+      "hint": "Upload the content in a format the message names, such as PDF, or turn privacy off for the knowledge base.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "upload_file_type_unsupported",
       "area": "knowledge_base",
       "message": "A file type is not allowed in this knowledge base.",
@@ -2575,6 +3090,13 @@
       "message": "Every URL belongs to a removed web source and was skipped.",
       "hint": "Import the URLs into a web source again to take the pages over.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "whole_tenant_package_into_one_solution",
+      "area": "package",
+      "message": "A package for the whole tenant (manifest.scope full_config) cannot replace one solution: its replace would delete every other solution's agents and skills. Nothing was imported.",
+      "hint": "Import it as an overwrite; or send it without harness_id to replace the whole tenant; or export the solution with scope agent_graph and replace with that.",
+      "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
       "code": "usable_evidence",
@@ -2633,6 +3155,27 @@
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
+      "code": "confirmation_card_incomplete",
+      "area": "database_connector",
+      "message": "A write query that asks the person to confirm got a value its confirmation card cannot show in full (more than 500 characters, or a list item over 160), so the person could not see what they would approve. Nothing was asked and nothing was written.",
+      "hint": "Give the parameter a max_length of at most 500 (160 for a list's items), so the model's values fit the card, or switch the confirmation off for an unattended write.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "confirmation_unavailable",
+      "area": "database_connector",
+      "message": "A write query with 'Ask the person to confirm before writing' ran where nobody can confirm it: a run a trigger or a schedule started, a workflow's Tool Call node (which cannot wait for the person's click), a parallel branch, or a run without a signed-in person in a conversation. Nothing was written.",
+      "hint": "Call the write query from an agent in a chat with a signed-in person, who confirms it there. For an unattended write, whoever manages the tenant's queries switches the confirmation off for that query (and, for a query without an identity parameter, turns on 'Runs without a signed-in person').",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "engine_not_supported",
+      "area": "database_connector",
+      "message": "The server speaks the connection's dialect but is an engine the connector refuses, because it cannot guarantee a read-only transaction, the statement timeout or a rollback there. TiDB is one: its READ ONLY is a no-op that commits writes once tidb_enable_noop_functions is on. The connector tells the engine from the server's own version string at login, before any statement of a query; nothing ran.",
+      "hint": "Connect a supported engine instead, for example a MySQL or PostgreSQL replica the data is copied to. The connection test's login step names the engine and the reason; the compatibility table in the database connections guide lists what works.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
       "code": "identity_required",
       "area": "database_connector",
       "message": "A database query needs a signed-in visitor: a context parameter (end_user.*) has no value, end_user.email is not verified, or the query does not run without a signed-in person, which anonymous visitors and trigger runs are. It did not run.",
@@ -2654,10 +3197,66 @@
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
+      "code": "kerberos_auth_failed",
+      "area": "database_connector",
+      "message": "A Kerberos login failed: the KDC refused the principal's password or keytab (wrong, expired or locked account, no AES key, clocks more than five minutes apart), or the database accepted the ticket but has no login for the account (SQL Server: CREATE LOGIN … FROM WINDOWS; PostgreSQL: a gss line in pg_hba.conf and a role of that name).",
+      "hint": "Run the connection test: its kerberos and login steps say which side refused. Set the account's current password or a fresh keytab in the Admin, enable AES for the account, and create the database login for the account.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "kerberos_kdc_unreachable",
+      "area": "database_connector",
+      "message": "A Kerberos connection could not get a ticket because none of its KDCs answered within the connect timeout, or no KDC address resolved. A KDC the egress policy refuses (loopback, metadata, a private address without a private target) answers target_refused instead.",
+      "hint": "Run the connection test: its kerberos step names the KDCs tried. Check the KDC addresses (a domain controller's name or IP and port 88), that they accept TCP from the platform's outbound address, and for a KDC on a private network that the operator's private target lists port 88.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "kerberos_spn_unknown",
+      "area": "database_connector",
+      "message": "A Kerberos login failed because the KDC knows no service principal for the database: MSSQLSvc/host:port for SQL Server, postgres/host for PostgreSQL, where host is the connection's host exactly as entered (no DNS lookup changes it).",
+      "hint": "Register the SPN on the database's service account (setspn -S MSSQLSvc/db.corp.example.com:1433 CORP\\svc_sql), or enter the host name the SPN was registered for, not an IP address or alias.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
       "code": "query_failed",
       "area": "database_connector",
       "message": "The database refused the query for another reason (a missing column, a syntax error the save check cannot see), or a stored procedure committed or rolled back the connector's transaction; that query is then switched off automatically and the audit log records it (database_query.disabled_automatically).",
       "hint": "Run the SQL with the same values directly against the database as the read-only user to see its message, then correct the query under Settings → Databases. For a switched-off procedure query, remove the COMMIT or ROLLBACK from the procedure; saving it again checks its definition.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "session_limits_not_applied",
+      "area": "database_connector",
+      "message": "After it set them, the connector read back the session's read-only default and statement timeout, and the server had not kept them, could not report them, or refused the startup options that set them. PgBouncer refuses those options in every pool mode (\"unsupported startup parameter\"), and with ignore_startup_parameters=options drops them; an engine may ignore them. Every new connection checks this once; nothing of the query ran.",
+      "hint": "Connect to the database server itself. Behind PgBouncer, use session mode with ignore_startup_parameters=options and give the connection's login the same limits as server-side defaults: ALTER ROLE <login> SET default_transaction_read_only = on and SET statement_timeout = the connection's statement timeout in milliseconds. The connection test's login step names this code.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "ssh_auth_failed",
+      "area": "database_connector",
+      "message": "The bastion refused the SSH login: the user does not exist, the connection's public key is not in its authorized_keys, or the bastion wants another method too. Or the tunnel has no private key yet (a personal access token created it), or the stored key does not decrypt.",
+      "hint": "Add the public key the connection shows under Settings → Databases to the bastion user's authorized_keys (the shown line restricts it to the database), or set the private key again there (a person does; a token never sends one).",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "ssh_forwarding_refused",
+      "area": "database_connector",
+      "message": "The bastion accepted the login but refused to forward to the database's host and port (administratively prohibited): its permitopen, PermitOpen or AllowTcpForwarding does not allow it.",
+      "hint": "Allow exactly the database's host and port for this key on the bastion (permitopen=\"host:port\" in authorized_keys, or PermitOpen in a Match block); the host and port must be written as the connection names them.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "ssh_host_key_mismatch",
+      "area": "database_connector",
+      "message": "The bastion presented a host key whose SHA256 fingerprint is not the one configured on the connection. The platform stopped before it authenticated, so no user name, key or database traffic was sent: this is what a machine in the middle looks like, and also what a bastion whose host key was replaced looks like.",
+      "hint": "Ask the bastion's administrator for the fingerprint over a channel you trust (on the bastion: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) and enter it on the connection. Never copy it from an unverified first connection.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "ssh_unreachable",
+      "area": "database_connector",
+      "message": "The connection's SSH bastion could not be reached: the TCP connection to it failed, it did not speak SSH, the SSH connection dropped, or it offers no key exchange, cipher or host key the platform accepts (curve25519 or ECDH or DH group 14/16 with SHA-2; AES-GCM or AES-CTR; Ed25519, ECDSA or RSA with SHA-2). No credential was sent.",
+      "hint": "Run the connection test: its ssh step says which. Check the bastion's host and port, that its firewall allowlists the platform's outbound address (DATABASE_CONNECTOR_EGRESS_IPS), and that it runs a current OpenSSH.",
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
@@ -2682,6 +3281,20 @@
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
+      "code": "too_many_rows_affected",
+      "area": "database_connector",
+      "message": "A write query changed more rows than its cap (max_affected_rows), so its transaction was rolled back and nothing was changed.",
+      "hint": "Narrow the WHERE clause so one call changes at most the rows it should, for example by a key the model or the signed-in person fills. Raise max_affected_rows (at most 100) only when one call really changes that many rows.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "tool_call_limit_reached",
+      "area": "database_connector",
+      "message": "A database write query was called more often in one workflow run than its max_calls allows, counted across every Tool Call node and for_each iteration of the run. The call was refused before it ran and changed nothing; the node fails with this code.",
+      "hint": "Check that the workflow loops over the items it should. When one run really writes that many rows, raise 'Calls per run at most' (max_calls, up to 1000) on the query under Settings → Databases.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
       "code": "unavailable",
       "area": "database_connector",
       "message": "The database connector, the connection or the query is switched off, the instance does not run this connection's dialect, or a SQL Server connection's last test found write privileges that nobody acknowledged.",
@@ -2693,6 +3306,48 @@
       "area": "database_connector",
       "message": "The database server could not be reached: its name did not resolve or the TCP connection failed.",
       "hint": "Run the connection test. Check host and port, and that the database's firewall allowlists the platform's outbound address (DATABASE_CONNECTOR_EGRESS_IPS).",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "write_count_unknown",
+      "area": "database_connector",
+      "message": "A write query ran, but the database did not report how many rows it changed (Db2 sent no row count). The cap cannot be checked without it, so the transaction was rolled back and nothing was changed.",
+      "hint": "Check the statement on the database: an INSERT, UPDATE or DELETE reports its count. Report it to the platform team if it keeps happening; the server's reply was not what Db2 sends.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "write_needs_confirmation",
+      "area": "database_connector",
+      "message": "A write query without 'Ask the person to confirm before writing' was called in a run that a chat started: the widget, an API chat, voice, the Playground, a test suite, a workflow whose start node is Chat Start, or a messaging-channel, email or calendar trigger, and the run's latest Approval decision before it was not an approval (a person of the tenant, or a key with approvals.decide), an agent stage ran after the approval, or an agent made the call: after an approval only a Tool Call node writes. Whoever starts such a run, an anonymous visitor included, could otherwise make the model or the workflow write. Nothing was written.",
+      "hint": "For a change in a chat, turn the confirmation on for that query: the signed-in person then confirms it on a card. In a workflow, put an Approval node right before the Tool Call node that writes, with no agent stage in between, so a person of the tenant approves each run. Or start the workflow or agent from a schedule, a webhook with its secret header or Run now.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "write_not_rolled_back",
+      "area": "database_connector",
+      "message": "A MySQL or MariaDB write was rolled back (a dry run, a test run, a write over its cap, or one that failed), and the server answered that some changes could not be rolled back (warning 1196): a table it touched, often through a trigger, uses an engine without transactions. Part of the change may have been kept; the run evidence records committed as unknown, and the model is told not to retry.",
+      "hint": "Check the database for the change. Convert the tables the write and its triggers touch to InnoDB.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "write_outcome_unknown",
+      "area": "database_connector",
+      "message": "The connection was lost after a write query's COMMIT was sent, so the database may or may not have saved the change. The model is told not to retry, and the run evidence records the outcome as unknown.",
+      "hint": "Check the database for the change before anyone repeats it. Frequent cases point at the network or the database server: run the connection test.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "write_table_not_transactional",
+      "area": "database_connector",
+      "message": "A write query on MySQL or MariaDB names a table whose storage engine cannot roll back (MyISAM, Aria, MEMORY, CSV, ARCHIVE, MERGE), a view, or a table the server does not list; on Db2 the write names a view, nickname, temporary or materialized query table, or a table whose triggers (or the tables they and cascading foreign keys reach) call a routine, which may be an autonomous procedure that commits on its own. The connector rolls back every dry run, every test run and every write over its cap, which such a table would keep, so the write is refused before it runs, at save and enable too when the database can be reached. Nothing was changed.",
+      "hint": "MySQL and MariaDB: convert the table to InnoDB (ALTER TABLE … ENGINE=InnoDB) or write to an InnoDB table. Db2: write to the base table, and keep routine calls out of its triggers. Then save the query again. The connection test lists the tables that cannot roll back.",
+      "docs": "/docs/troubleshooting/database-connections#error-codes"
+    },
+    {
+      "code": "writes_not_allowed",
+      "area": "database_connector",
+      "message": "A write query (INSERT, UPDATE, DELETE, or a SQL Server procedure that writes) did not run, a test run's dry run included, because its connection does not allow write queries. Nothing was changed.",
+      "hint": "A tenant admin (the Owner or Admin role) switches on 'Allow write queries' on the connection under Settings → Databases. Use a separate connection with a login that may write only what the queries need; the setup guide has a script per dialect.",
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
@@ -2780,6 +3435,13 @@
       "docs": "/docs/concepts/database-connections#queries-and-parameters"
     },
     {
+      "code": "write_statement_refused",
+      "area": "database_connector",
+      "message": "A write query is not the one statement it may be: exactly one INSERT, UPDATE or DELETE (on SQL Server also one EXEC of a stored procedure), an UPDATE or DELETE with a WHERE that uses at least one :parameter, and never DDL (CREATE, ALTER, DROP), TRUNCATE, GRANT or REVOKE, transaction control, MERGE, COPY, LOAD DATA, SELECT … INTO (OUTFILE), a second write inside it, or a function that reads or writes the server's files or reaches another server (pg_read_file, lo_export, dblink, LOAD_FILE, OPENROWSET); on Oracle also RETURNING, a DBMS_* or UTL_* package, PL/SQL or a database link; on Db2 also an external table, a utility, an ADMIN_* routine, a DBMS_* or UTL_* module or an HTTP* function.",
+      "hint": "Write one INSERT, UPDATE or DELETE whose WHERE names the row by a :parameter, for example UPDATE orders SET status = 'cancelled' WHERE number = :order_no AND email = :email. Keep schema changes and bulk loads out of the assistant. A SELECT is a read query (kind read).",
+      "docs": "/docs/concepts/database-connections#queries-and-parameters"
+    },
+    {
       "code": "anonymous_with_context_parameter",
       "area": "database_connector",
       "message": "A query with an end_user.* parameter cannot allow anonymous visitors: it needs a signed-in visitor anyway.",
@@ -2787,10 +3449,31 @@
       "docs": "/docs/concepts/database-connections#queries-and-parameters"
     },
     {
+      "code": "dialect_not_enabled",
+      "area": "database_connector",
+      "message": "The connection's database type is offered on request only, and this instance has not enabled it: IBM Db2 runs through Cavelon's own client, which the platform operator turns on per instance. Creating such a connection, changing one to it, or importing a package whose query needs one is refused; an existing one answers unavailable and is never dialled.",
+      "hint": "Ask the platform operator to set DATABASE_CONNECTOR_DB2_ENABLED=true for the instance; /meta/capabilities lists the database types it offers under database_connector.dialects.",
+      "docs": "/docs/concepts/database-connections#queries-and-parameters"
+    },
+    {
+      "code": "kerberos_keytab_invalid",
+      "area": "database_connector",
+      "message": "A Kerberos connection's keytab was refused when it was set: it is not a keytab file (format 0x0502, base64 in the API), it is larger than 64 KiB, it holds no key for the connection's kerberos_principal@kerberos_realm, or only RC4 or DES keys, which the connector refuses. Only a connection with auth_method kerberos takes one.",
+      "hint": "Export the keytab for the service account itself (ktpass /princ svc_cavelon@CORP.EXAMPLE.COM /crypto AES256-SHA1 /ptype KRB5_NT_PRINCIPAL /pass * /out svc_cavelon.keytab), with AES enabled on the account, and upload it under Settings → Databases. Or set the account's password instead.",
+      "docs": "/docs/concepts/database-connections#queries-and-parameters"
+    },
+    {
       "code": "list_too_long_to_confirm",
       "area": "database_connector",
       "message": "A confirmation card shows at most 20 entries of a list, and a person must see every value an approved action runs with. Saving a database query: a write query that asks the person first declares a list parameter with max_items over 20. At run time: an action that asks first (an email, a share, a write query) was called with a list of more than 20 entries, so nothing was asked and nothing was done.",
       "hint": "For a query, set max_items to 20 or less, or set requires_confirmation to false for a write that runs unattended. At run time, split the action into several of at most 20 entries each.",
+      "docs": "/docs/concepts/database-connections#queries-and-parameters"
+    },
+    {
+      "code": "parameter_name_reserved_by_card",
+      "area": "database_connector",
+      "message": "A write query that asks the person first names a parameter content, content_base64, body_html, body_text or confirm_token. The confirmation card renders arguments of these names as mail or file content (a body as text or not at all, content as its size), not as the value written, so the person would approve something other than what runs.",
+      "hint": "Rename the parameter, for example to note_text, in the SQL and the parameter list.",
       "docs": "/docs/concepts/database-connections#queries-and-parameters"
     },
     {
@@ -2819,6 +3502,13 @@
       "area": "database_connector",
       "message": "The connection's last test found that its login can write, and its dialect (SQL Server) has no read-only transaction, so its queries cannot be enabled and do not run.",
       "hint": "Give the connection a login that may only read (Settings → Databases shows the script) and test it again. Or the tenant Owner acknowledges on the connection that this login can write; the rollback after every call stays. A stored-procedure query needs the read-only login: the acknowledgement does not count for it (write_privileges_block_procedure).",
+      "docs": "/docs/concepts/database-connections#queries-and-parameters"
+    },
+    {
+      "code": "write_procedure_definition_refused",
+      "area": "database_connector",
+      "message": "The definition of the stored procedure a write query calls does more than write rows: it controls the transaction (COMMIT, ROLLBACK, SAVE TRAN), calls another procedure or dynamic SQL (EXEC, sp_executesql, EXECUTE AS), reaches another server or a file (OPENROWSET, OPENQUERY, BULK), runs TRUNCATE, DDL other than on a temporary table, rights or server statements, or sets NOCOUNT ON, which hides the row counts the cap of affected rows is checked against. Such a query cannot be saved, enabled or test-run.",
+      "hint": "Keep the procedure to INSERT, UPDATE, DELETE and MERGE on its tables, without its own transaction control and without SET NOCOUNT ON; the connector's transaction commits or rolls back the call. The message names what the definition does.",
       "docs": "/docs/concepts/database-connections#queries-and-parameters"
     },
     {
@@ -2965,21 +3655,21 @@
       "code": "database_connection_dialect_mismatch",
       "area": "package",
       "message": "The target tenant's connection of that name has another dialect than the package's query.",
-      "hint": "Name a connection of the query's dialect in the package, or have a superadmin create one under Settings → Databases.",
+      "hint": "Name a connection of the query's dialect in the package, or have the tenant Owner create one under Settings → Databases.",
       "docs": "/docs/concepts/database-connections#solution-packages"
     },
     {
       "code": "database_connection_missing",
       "area": "package",
       "message": "A database query in the package needs a connection of that name, which the target tenant does not have.",
-      "hint": "A superadmin creates the connection with that name and dialect under Settings → Databases and runs its test, then preview again.",
+      "hint": "The tenant Owner creates the connection with that name and dialect under Settings → Databases (or with a token that holds database_connectors.manage), a person sets its password there and runs its test, then preview again.",
       "docs": "/docs/concepts/database-connections#solution-packages"
     },
     {
       "code": "database_connection_untested",
       "area": "package",
       "message": "The target tenant's connection exists, but its last test did not pass.",
-      "hint": "Run the connection test under Settings → Databases (a superadmin or the tenant Owner) and fix what its failed step names, then preview again.",
+      "hint": "Run the connection test under Settings → Databases (the tenant Owner) and fix what its failed step names, then preview again. A connection a token created has no password until a person sets it there.",
       "docs": "/docs/concepts/database-connections#solution-packages"
     },
     {
@@ -3016,6 +3706,27 @@
       "message": "The package declares a database query under a slug the target tenant uses for another kind of tool.",
       "hint": "Rename the package's tool or the target's tool.",
       "docs": "/docs/concepts/database-connections#solution-packages"
+    },
+    {
+      "code": "tool_call_database_query_missing",
+      "area": "package",
+      "message": "A workflow's Tool Call node runs a database query that neither the package nor the target tenant has.",
+      "hint": "Add the query's tool to the package (an export of the solution that uses it carries its definition), or create the query in the target tenant under Settings → Databases first, then preview again.",
+      "docs": "/docs/concepts/database-connections#solution-packages"
+    },
+    {
+      "code": "database_connection_limit_reached",
+      "area": "database_connector",
+      "message": "The tenant holds as many database connections as its limit allows (DATABASE_CONNECTOR_MAX_CONNECTIONS_PER_TENANT, 10 by default, or the tenant's own limit a platform operator set), so a new one is refused. Existing connections keep working.",
+      "hint": "Delete a connection no query uses under Settings → Databases, or ask the platform operator to raise this tenant's limit (Settings › Limits, or max_database_connections on PATCH /api/v1/tenants/{id}/limits with limits.manage).",
+      "docs": "/docs/concepts/database-connections#limits-per-tenant"
+    },
+    {
+      "code": "database_query_limit_reached",
+      "area": "database_connector",
+      "message": "The tenant holds as many database queries as its limit allows (DATABASE_CONNECTOR_MAX_QUERIES_PER_TENANT, 200 by default, or the tenant's own limit a platform operator set), so a new one is refused, whether saved in the Admin, through a token or by a package import, whose preview names it as a blocker. Existing queries keep working.",
+      "hint": "Delete a query that is no longer needed under Settings → Databases, or ask the platform operator to raise this tenant's limit (Settings › Limits, or max_database_queries on PATCH /api/v1/tenants/{id}/limits with limits.manage), then save or preview again.",
+      "docs": "/docs/concepts/database-connections#limits-per-tenant"
     },
     {
       "code": "path_access_denied",
@@ -3368,6 +4079,13 @@
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
+      "code": "sandbox_harness_unavailable",
+      "area": "sandbox",
+      "message": "Sandbox harness unavailable.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
       "code": "sandbox_idempotency_conflict",
       "area": "sandbox",
       "message": "Sandbox idempotency conflict.",
@@ -3483,6 +4201,34 @@
       "code": "sandbox_loop_writer_unassociated",
       "area": "sandbox",
       "message": "Sandbox loop writer unassociated.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
+      "code": "sandbox_machine_identity_unavailable",
+      "area": "sandbox",
+      "message": "Sandbox machine identity unavailable.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
+      "code": "sandbox_management_intent_conflict",
+      "area": "sandbox",
+      "message": "Sandbox management intent conflict.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
+      "code": "sandbox_management_intent_expired",
+      "area": "sandbox",
+      "message": "Sandbox management intent expired.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
+      "code": "sandbox_management_unresolved",
+      "area": "sandbox",
+      "message": "Sandbox management unresolved.",
       "hint": null,
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
@@ -3865,6 +4611,13 @@
       "docs": "/docs/reference/nodes-and-edges#masterloop"
     },
     {
+      "code": "sandbox_validation_superseded",
+      "area": "sandbox",
+      "message": "Sandbox validation superseded.",
+      "hint": null,
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
       "code": "sandbox_workspace_refresh_unavailable",
       "area": "sandbox",
       "message": "Sandbox workspace refresh unavailable.",
@@ -3898,307 +4651,6 @@
       "message": "Scope invalid.",
       "hint": null,
       "docs": "/docs/reference/nodes-and-edges#masterloop"
-    },
-    {
-      "code": "tool_call_database_query_missing",
-      "area": "package",
-      "message": "A workflow's Tool Call node runs a database query that neither the package nor the target tenant has.",
-      "hint": "Add the query's tool to the package (an export of the solution that uses it carries its definition), or create the query in the target tenant under Settings → Databases first, then preview again.",
-      "docs": "/docs/concepts/database-connections#solution-packages"
-    },
-    {
-      "code": "confirmation_unavailable",
-      "area": "database_connector",
-      "message": "A write query with 'Ask the person to confirm before writing' ran where nobody can confirm it: a run a trigger or a schedule started, a workflow's Tool Call node (which cannot wait for the person's click), a parallel branch, or a run without a signed-in person in a conversation. Nothing was written.",
-      "hint": "Call the write query from an agent in a chat with a signed-in person, who confirms it there. For an unattended write, whoever manages the tenant's queries switches the confirmation off for that query (and, for a query without an identity parameter, turns on 'Runs without a signed-in person').",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "key_needs_a_person",
-      "area": "auth",
-      "message": "A tenant API key cannot run this operation; a person runs it.",
-      "hint": "A person runs it signed in to the Admin; most such operations also take a personal access token (`cavelon login`), those marked `x-cavelon-person-only` do not. GET /api/v1/meta/principal lists them under `needs_a_person` for the key, with the reason.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "too_many_rows_affected",
-      "area": "database_connector",
-      "message": "A write query changed more rows than its cap (max_affected_rows), so its transaction was rolled back and nothing was changed.",
-      "hint": "Narrow the WHERE clause so one call changes at most the rows it should, for example by a key the model or the signed-in person fills. Raise max_affected_rows (at most 100) only when one call really changes that many rows.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "tool_call_limit_reached",
-      "area": "database_connector",
-      "message": "A database write query was called more often in one workflow run than its max_calls allows, counted across every Tool Call node and for_each iteration of the run. The call was refused before it ran and changed nothing; the node fails with this code.",
-      "hint": "Check that the workflow loops over the items it should. When one run really writes that many rows, raise 'Calls per run at most' (max_calls, up to 1000) on the query under Settings → Databases.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_outcome_unknown",
-      "area": "database_connector",
-      "message": "The connection was lost after a write query's COMMIT was sent, so the database may or may not have saved the change. The model is told not to retry, and the run evidence records the outcome as unknown.",
-      "hint": "Check the database for the change before anyone repeats it. Frequent cases point at the network or the database server: run the connection test.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_procedure_definition_refused",
-      "area": "database_connector",
-      "message": "The definition of the stored procedure a write query calls does more than write rows: it controls the transaction (COMMIT, ROLLBACK, SAVE TRAN), calls another procedure or dynamic SQL (EXEC, sp_executesql, EXECUTE AS), reaches another server or a file (OPENROWSET, OPENQUERY, BULK), runs TRUNCATE, DDL other than on a temporary table, rights or server statements, or sets NOCOUNT ON, which hides the row counts the cap of affected rows is checked against. Such a query cannot be saved, enabled or test-run.",
-      "hint": "Keep the procedure to INSERT, UPDATE, DELETE and MERGE on its tables, without its own transaction control and without SET NOCOUNT ON; the connector's transaction commits or rolls back the call. The message names what the definition does.",
-      "docs": "/docs/concepts/database-connections#queries-and-parameters"
-    },
-    {
-      "code": "write_statement_refused",
-      "area": "database_connector",
-      "message": "A write query is not the one statement it may be: exactly one INSERT, UPDATE or DELETE (on SQL Server also one EXEC of a stored procedure), an UPDATE or DELETE with a WHERE that uses at least one :parameter, and never DDL (CREATE, ALTER, DROP), TRUNCATE, GRANT or REVOKE, transaction control, MERGE, COPY, LOAD DATA, SELECT … INTO (OUTFILE), a second write inside it, or a function that reads or writes the server's files or reaches another server (pg_read_file, lo_export, dblink, LOAD_FILE, OPENROWSET); on Oracle also RETURNING, a DBMS_* or UTL_* package, PL/SQL or a database link; on Db2 also an external table, a utility, an ADMIN_* routine, a DBMS_* or UTL_* module or an HTTP* function.",
-      "hint": "Write one INSERT, UPDATE or DELETE whose WHERE names the row by a :parameter, for example UPDATE orders SET status = 'cancelled' WHERE number = :order_no AND email = :email. Keep schema changes and bulk loads out of the assistant. A SELECT is a read query (kind read).",
-      "docs": "/docs/concepts/database-connections#queries-and-parameters"
-    },
-    {
-      "code": "writes_not_allowed",
-      "area": "database_connector",
-      "message": "A write query (INSERT, UPDATE, DELETE, or a SQL Server procedure that writes) did not run, a test run's dry run included, because its connection does not allow write queries. Nothing was changed.",
-      "hint": "A tenant admin (the Owner or Admin role) switches on 'Allow write queries' on the connection under Settings → Databases. Use a separate connection with a login that may write only what the queries need; the setup guide has a script per dialect.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "database_connection_limit_reached",
-      "area": "database_connector",
-      "message": "The tenant holds as many database connections as its limit allows (DATABASE_CONNECTOR_MAX_CONNECTIONS_PER_TENANT, 10 by default, or the tenant's own limit a platform operator set), so a new one is refused. Existing connections keep working.",
-      "hint": "Delete a connection no query uses under Settings → Databases, or ask the platform operator to raise this tenant's limit (Settings › Limits, or max_database_connections on PATCH /api/v1/tenants/{id}/limits with limits.manage).",
-      "docs": "/docs/concepts/database-connections#limits-per-tenant"
-    },
-    {
-      "code": "database_query_limit_reached",
-      "area": "database_connector",
-      "message": "The tenant holds as many database queries as its limit allows (DATABASE_CONNECTOR_MAX_QUERIES_PER_TENANT, 200 by default, or the tenant's own limit a platform operator set), so a new one is refused, whether saved in the Admin, through a token or by a package import, whose preview names it as a blocker. Existing queries keep working.",
-      "hint": "Delete a query that is no longer needed under Settings → Databases, or ask the platform operator to raise this tenant's limit (Settings › Limits, or max_database_queries on PATCH /api/v1/tenants/{id}/limits with limits.manage), then save or preview again.",
-      "docs": "/docs/concepts/database-connections#limits-per-tenant"
-    },
-    {
-      "code": "confirmation_card_incomplete",
-      "area": "database_connector",
-      "message": "A write query that asks the person to confirm got a value its confirmation card cannot show in full (more than 500 characters, or a list item over 160), so the person could not see what they would approve. Nothing was asked and nothing was written.",
-      "hint": "Give the parameter a max_length of at most 500 (160 for a list's items), so the model's values fit the card, or switch the confirmation off for an unattended write.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "engine_not_supported",
-      "area": "database_connector",
-      "message": "The server speaks the connection's dialect but is an engine the connector refuses, because it cannot guarantee a read-only transaction, the statement timeout or a rollback there. TiDB is one: its READ ONLY is a no-op that commits writes once tidb_enable_noop_functions is on. The connector tells the engine from the server's own version string at login, before any statement of a query; nothing ran.",
-      "hint": "Connect a supported engine instead, for example a MySQL or PostgreSQL replica the data is copied to. The connection test's login step names the engine and the reason; the compatibility table in the database connections guide lists what works.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "kerberos_auth_failed",
-      "area": "database_connector",
-      "message": "A Kerberos login failed: the KDC refused the principal's password or keytab (wrong, expired or locked account, no AES key, clocks more than five minutes apart), or the database accepted the ticket but has no login for the account (SQL Server: CREATE LOGIN … FROM WINDOWS; PostgreSQL: a gss line in pg_hba.conf and a role of that name).",
-      "hint": "Run the connection test: its kerberos and login steps say which side refused. Set the account's current password or a fresh keytab in the Admin, enable AES for the account, and create the database login for the account.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "kerberos_kdc_unreachable",
-      "area": "database_connector",
-      "message": "A Kerberos connection could not get a ticket because none of its KDCs answered within the connect timeout, or no KDC address resolved. A KDC the egress policy refuses (loopback, metadata, a private address without a private target) answers target_refused instead.",
-      "hint": "Run the connection test: its kerberos step names the KDCs tried. Check the KDC addresses (a domain controller's name or IP and port 88), that they accept TCP from the platform's outbound address, and for a KDC on a private network that the operator's private target lists port 88.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "kerberos_spn_unknown",
-      "area": "database_connector",
-      "message": "A Kerberos login failed because the KDC knows no service principal for the database: MSSQLSvc/host:port for SQL Server, postgres/host for PostgreSQL, where host is the connection's host exactly as entered (no DNS lookup changes it).",
-      "hint": "Register the SPN on the database's service account (setspn -S MSSQLSvc/db.corp.example.com:1433 CORP\\svc_sql), or enter the host name the SPN was registered for, not an IP address or alias.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "session_limits_not_applied",
-      "area": "database_connector",
-      "message": "After it set them, the connector read back the session's read-only default and statement timeout, and the server had not kept them, could not report them, or refused the startup options that set them. PgBouncer refuses those options in every pool mode (\"unsupported startup parameter\"), and with ignore_startup_parameters=options drops them; an engine may ignore them. Every new connection checks this once; nothing of the query ran.",
-      "hint": "Connect to the database server itself. Behind PgBouncer, use session mode with ignore_startup_parameters=options and give the connection's login the same limits as server-side defaults: ALTER ROLE <login> SET default_transaction_read_only = on and SET statement_timeout = the connection's statement timeout in milliseconds. The connection test's login step names this code.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "ssh_auth_failed",
-      "area": "database_connector",
-      "message": "The bastion refused the SSH login: the user does not exist, the connection's public key is not in its authorized_keys, or the bastion wants another method too. Or the tunnel has no private key yet (a personal access token created it), or the stored key does not decrypt.",
-      "hint": "Add the public key the connection shows under Settings → Databases to the bastion user's authorized_keys (the shown line restricts it to the database), or set the private key again there (a person does; a token never sends one).",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "ssh_forwarding_refused",
-      "area": "database_connector",
-      "message": "The bastion accepted the login but refused to forward to the database's host and port (administratively prohibited): its permitopen, PermitOpen or AllowTcpForwarding does not allow it.",
-      "hint": "Allow exactly the database's host and port for this key on the bastion (permitopen=\"host:port\" in authorized_keys, or PermitOpen in a Match block); the host and port must be written as the connection names them.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "ssh_host_key_mismatch",
-      "area": "database_connector",
-      "message": "The bastion presented a host key whose SHA256 fingerprint is not the one configured on the connection. The platform stopped before it authenticated, so no user name, key or database traffic was sent: this is what a machine in the middle looks like, and also what a bastion whose host key was replaced looks like.",
-      "hint": "Ask the bastion's administrator for the fingerprint over a channel you trust (on the bastion: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) and enter it on the connection. Never copy it from an unverified first connection.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "ssh_unreachable",
-      "area": "database_connector",
-      "message": "The connection's SSH bastion could not be reached: the TCP connection to it failed, it did not speak SSH, the SSH connection dropped, or it offers no key exchange, cipher or host key the platform accepts (curve25519 or ECDH or DH group 14/16 with SHA-2; AES-GCM or AES-CTR; Ed25519, ECDSA or RSA with SHA-2). No credential was sent.",
-      "hint": "Run the connection test: its ssh step says which. Check the bastion's host and port, that its firewall allowlists the platform's outbound address (DATABASE_CONNECTOR_EGRESS_IPS), and that it runs a current OpenSSH.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_count_unknown",
-      "area": "database_connector",
-      "message": "A write query ran, but the database did not report how many rows it changed (Db2 sent no row count). The cap cannot be checked without it, so the transaction was rolled back and nothing was changed.",
-      "hint": "Check the statement on the database: an INSERT, UPDATE or DELETE reports its count. Report it to the platform team if it keeps happening; the server's reply was not what Db2 sends.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_needs_confirmation",
-      "area": "database_connector",
-      "message": "A write query without 'Ask the person to confirm before writing' was called in a run that a chat started: the widget, an API chat, voice, the Playground, a test suite, a workflow whose start node is Chat Start, or a messaging-channel, email or calendar trigger, and the run's latest Approval decision before it was not an approval (a person of the tenant, or a key with approvals.decide), an agent stage ran after the approval, or an agent made the call: after an approval only a Tool Call node writes. Whoever starts such a run, an anonymous visitor included, could otherwise make the model or the workflow write. Nothing was written.",
-      "hint": "For a change in a chat, turn the confirmation on for that query: the signed-in person then confirms it on a card. In a workflow, put an Approval node right before the Tool Call node that writes, with no agent stage in between, so a person of the tenant approves each run. Or start the workflow or agent from a schedule, a webhook with its secret header or Run now.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_not_rolled_back",
-      "area": "database_connector",
-      "message": "A MySQL or MariaDB write was rolled back (a dry run, a test run, a write over its cap, or one that failed), and the server answered that some changes could not be rolled back (warning 1196): a table it touched, often through a trigger, uses an engine without transactions. Part of the change may have been kept; the run evidence records committed as unknown, and the model is told not to retry.",
-      "hint": "Check the database for the change. Convert the tables the write and its triggers touch to InnoDB.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "write_table_not_transactional",
-      "area": "database_connector",
-      "message": "A write query on MySQL or MariaDB names a table whose storage engine cannot roll back (MyISAM, Aria, MEMORY, CSV, ARCHIVE, MERGE), a view, or a table the server does not list; on Db2 the write names a view, nickname, temporary or materialized query table, or a table whose triggers (or the tables they and cascading foreign keys reach) call a routine, which may be an autonomous procedure that commits on its own. The connector rolls back every dry run, every test run and every write over its cap, which such a table would keep, so the write is refused before it runs, at save and enable too when the database can be reached. Nothing was changed.",
-      "hint": "MySQL and MariaDB: convert the table to InnoDB (ALTER TABLE … ENGINE=InnoDB) or write to an InnoDB table. Db2: write to the base table, and keep routine calls out of its triggers. Then save the query again. The connection test lists the tables that cannot roll back.",
-      "docs": "/docs/troubleshooting/database-connections#error-codes"
-    },
-    {
-      "code": "dialect_not_enabled",
-      "area": "database_connector",
-      "message": "The connection's database type is offered on request only, and this instance has not enabled it: IBM Db2 runs through Cavelon's own client, which the platform operator turns on per instance. Creating such a connection, changing one to it, or importing a package whose query needs one is refused; an existing one answers unavailable and is never dialled.",
-      "hint": "Ask the platform operator to set DATABASE_CONNECTOR_DB2_ENABLED=true for the instance; /meta/capabilities lists the database types it offers under database_connector.dialects.",
-      "docs": "/docs/concepts/database-connections#queries-and-parameters"
-    },
-    {
-      "code": "kerberos_keytab_invalid",
-      "area": "database_connector",
-      "message": "A Kerberos connection's keytab was refused when it was set: it is not a keytab file (format 0x0502, base64 in the API), it is larger than 64 KiB, it holds no key for the connection's kerberos_principal@kerberos_realm, or only RC4 or DES keys, which the connector refuses. Only a connection with auth_method kerberos takes one.",
-      "hint": "Export the keytab for the service account itself (ktpass /princ svc_cavelon@CORP.EXAMPLE.COM /crypto AES256-SHA1 /ptype KRB5_NT_PRINCIPAL /pass * /out svc_cavelon.keytab), with AES enabled on the account, and upload it under Settings → Databases. Or set the account's password instead.",
-      "docs": "/docs/concepts/database-connections#queries-and-parameters"
-    },
-    {
-      "code": "parameter_name_reserved_by_card",
-      "area": "database_connector",
-      "message": "A write query that asks the person first names a parameter content, content_base64, body_html, body_text or confirm_token. The confirmation card renders arguments of these names as mail or file content (a body as text or not at all, content as its size), not as the value written, so the person would approve something other than what runs.",
-      "hint": "Rename the parameter, for example to note_text, in the SQL and the parameter list.",
-      "docs": "/docs/concepts/database-connections#queries-and-parameters"
-    },
-    {
-      "code": "publication_changed",
-      "area": "solution",
-      "message": "The published version or draft changed after review.",
-      "hint": "Read the publication review again and confirm its current version and draft revision.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "publication_waiting_runs_changed",
-      "area": "solution",
-      "message": "The affected waiting runs changed after review.",
-      "hint": "Read the publication review again and confirm its current affected runs.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "publication_waiting_runs_confirmation_required",
-      "area": "solution",
-      "message": "Publishing affects waiting runs whose paused node or continuation changed.",
-      "hint": "Review those runs and explicitly confirm them before publishing.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "published_graph_changed",
-      "area": "solution",
-      "message": "A publish changed the node or continuation of a waiting run.",
-      "hint": "Start a new run against the published solution; the previous pause cannot be reinterpreted safely.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "published_snapshot_not_found",
-      "area": "solution",
-      "message": "The selected published version is unavailable for this solution.",
-      "hint": "Choose one of the published snapshots in this solution's publication review.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "rollback_restore_blocked",
-      "area": "solution",
-      "message": "A stored version cannot be restored with the current permissions or resources.",
-      "hint": "Resolve the named restore blockers. Readiness checks alone do not block an emergency rollback.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "solution_has_no_draft",
-      "area": "solution",
-      "message": "The solution has no unpublished draft.",
-      "hint": "Save an edit before publishing; live traffic keeps the published version.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "solution_not_active",
-      "area": "solution",
-      "message": "This operation needs an active solution.",
-      "hint": "Activate the solution before publishing or rolling back a version.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_expired",
-      "area": "client_certificates",
-      "message": "Client certificate has expired.",
-      "hint": "Rotate it in Admin → Settings → Client certificates.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_host_not_allowed",
-      "area": "client_certificates",
-      "message": "Client certificate destination is not allowed.",
-      "hint": "Check the HTTPS URL and the identity’s allowed hosts.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_invalid",
-      "area": "client_certificates",
-      "message": "Invalid client identity.",
-      "hint": "Upload a matching certificate chain and key or PKCS#12 bundle in Admin.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_not_found",
-      "area": "client_certificates",
-      "message": "Client certificate is missing.",
-      "hint": "Upload the named identity in Admin → Settings → Client certificates.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_not_yet_valid",
-      "area": "client_certificates",
-      "message": "Client certificate is not yet valid.",
-      "hint": "Check the certificate chain’s validity dates in Admin.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_tls_failed",
-      "area": "client_certificates",
-      "message": "Client TLS authentication failed.",
-      "hint": "Verify the partner trusts the current certificate and chain.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
-    },
-    {
-      "code": "client_certificate_transport_unsupported",
-      "area": "client_certificates",
-      "message": "This transport cannot use a client certificate.",
-      "hint": "Choose remote SSE or Streamable HTTP.",
-      "docs": "/docs/reference/api-endpoints#errors-and-retries"
     }
   ]
 }

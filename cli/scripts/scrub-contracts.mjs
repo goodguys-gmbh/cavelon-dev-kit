@@ -42,7 +42,8 @@ function firstParagraph(text) {
   return lead ? first.slice(lead[0].length) : first;
 }
 
-const BARE_ISSUE_REF = /#\d{2,}\b/;
+// Not after a letter: "PKCS#12" names a format, not an issue.
+const BARE_ISSUE_REF = /(?<![A-Za-z])#\d{2,}\b/;
 
 /** Drops each sentence that still names an issue outside parentheses ("exported before #12 carried"): it tells history, not use. */
 function withoutIssueSentences(text) {
@@ -73,7 +74,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   });
   for (const name of readdirSync(dir).filter((f) => f.startsWith("meta-") && f.endsWith(".json"))) {
     const file = path.join(dir, name);
-    writeFileSync(file, JSON.stringify(scrubValue(JSON.parse(readFileSync(file, "utf8"))), null, 2) + "\n");
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    const scrubbed = JSON.stringify(scrubValue(parsed), null, 2) + "\n";
+    // Written only when a text changed: a rewrite would also round numbers past 2^53 (int64 limits).
+    if (scrubbed !== JSON.stringify(parsed, null, 2) + "\n") writeFileSync(file, scrubbed);
   }
   for (const name of readdirSync(path.join(dir, "docs"))) {
     const file = path.join(dir, "docs", name);

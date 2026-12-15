@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
+import { handleKbOrders, hiddenHarness, hiddenKnowledgeBase, kbOrderState, kbOrderTenantFields, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
 import { tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
@@ -550,6 +551,8 @@ export interface FakeState {
   lr: LongRunningState;
   /** Database connections, saved queries and their runs. */
   db: DatabaseState;
+  /** KB order profiles, orders and each tenant's kb_orders settings. */
+  kbOrders: KbOrderState;
   /** Each tenant's variables and secrets. */
   values: Map<string, TenantValues>;
   /** Every tenant's Model Registry rows. */
@@ -928,6 +931,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     packageSchemaEtag: false,
     lr: longRunningState(),
     db: databaseState(),
+    kbOrders: kbOrderState(),
     values: new Map(),
     models: [],
     tenantLimits: new Map(),
@@ -1008,7 +1012,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       res.writeHead(200, { "content-type": "application/json" });
       const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit) return res.end(served);
+      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m2") return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
       if (!state.runBatchContract) {
         delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
@@ -1018,6 +1022,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         run.required = run.required.filter((key: string) => key !== "batch_operation_id");
       }
       if (!state.lr.publishStepErrors) delete edited.components.schemas.AgentRunResponse.properties.steps_with_error;
+      withKbOrderRelease(edited, state.kbOrders.release);
       state.openapiEdit?.(edited);
       return res.end(JSON.stringify(edited));
     }
@@ -1215,7 +1220,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         return send(res, 403, { detail: "Insufficient permissions" });
       }
       if (!tenant) return send(res, 404, { detail: "Tenant not found" });
-      return send(res, 200, tenantDetailOf(tenant));
+      return send(res, 200, { ...tenantDetailOf(tenant), ...kbOrderTenantFields(state.kbOrders, tenant.id) });
     }
 
     // An operator's changes: a Platform-mode token of a role, without X-Tenant-Id.
@@ -1256,6 +1261,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       if (refused) return send(res, 428, refused);
     }
 
+    if (handleKbOrders(state.kbOrders, kbOrderRoute(res, p, method, url, body.json, tid, info))) return;
     if (p === "/api/v1/tenants/current/quota-usage" && method === "GET") return send(res, 200, quotaUsageFor(tid));
     if (p === "/api/v1/tenants/current/processing-step-cap" && method === "PATCH") return handleProcessingStepCap(res, tid, body.json, info);
     if (method === "PATCH" && p.startsWith("/api/v1/tenants/current/")) return handleTenantLimits(res, p, tid, body.json, info);
@@ -1265,7 +1271,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (p === "/api/v1/harnesses" && method === "GET") {
       const response = state.harnessListResponse?.();
       if (response) return send(res, response.status, response.body);
-      const listed = state.harnesses.filter((h) => h.tenant_id === tid && !state.harnessListOmitIds?.includes(h.id))
+      const listed = state.harnesses.filter((h) => h.tenant_id === tid && !state.harnessListOmitIds?.includes(h.id) && !hiddenHarness(state.kbOrders, h.id))
         .map((h) => state.harnessListWithoutChannelCount ? { ...h, channel_count: null } : h);
       if (state.harnessesWithoutDefault) return send(res, 200, listed.map(({ is_default: _d, ...h }) => h));
       return send(res, 200, listed);
@@ -1438,7 +1444,9 @@ export async function startFakeServer(): Promise<FakeServer> {
 
     if (p === "/api/v1/knowledge-bases" && method === "GET") {
       const search = url.searchParams.get("search")?.toLowerCase();
-      const items = state.kbs.filter((k) => k.tenant_id === tid && (!search || k.name.toLowerCase().includes(search))).map(kbView);
+      const items = state.kbs
+        .filter((k) => k.tenant_id === tid && (!search || k.name.toLowerCase().includes(search)) && !hiddenKnowledgeBase(state.kbOrders, tid, k.id, documentCount(k.id)))
+        .map(kbView);
       return send(res, 200, { items, page_size: 50, has_more: false, next_cursor: null });
     }
     if (p === "/api/v1/knowledge-bases" && method === "POST") {
@@ -2397,7 +2405,40 @@ export async function startFakeServer(): Promise<FakeServer> {
         },
       },
       effective_conversation_retention: {},
+      ...kbOrderTenantFields(state.kbOrders, tid),
       ...fields,
+    };
+  }
+
+  function documentCount(kbId: string): number {
+    return state.documents.filter((d) => d.kb_id === kbId && !d.deleted).length;
+  }
+
+  /** What the KB order routes read of the request and the rest of the fake. */
+  function kbOrderRoute(res: http.ServerResponse, p: string, method: string, url: URL, json: unknown, tid: string, info: TokenInfo): KbOrderRoute {
+    return {
+      method, path: p, url, json, tenantId: tid,
+      permissions: permissionsOf(info, tid, true),
+      keyScopes: info.kind === "key" ? (info.scopes ?? ["admin"]) : undefined,
+      harnesses: state.harnesses,
+      kbs: state.kbs,
+      documentCount,
+      sandboxes: state.lr.sandboxes,
+      ordersEnabled: state.tenantFlags.get(tid)?.get("KNOWLEDGE_BASE_ORDERS") === true,
+      newHarness: (slug, name) => {
+        const harness = makeHarness(tid, slug, name, null);
+        state.harnesses.push(harness);
+        return harness;
+      },
+      tenantDetail: () => {
+        const tenant = state.tenants.find((t) => t.id === tid);
+        return tenant ? tenantDetailOf(tenant) : undefined;
+      },
+      renameTenant: (name) => {
+        const tenant = state.tenants.find((t) => t.id === tid);
+        if (tenant) tenant.name = name;
+      },
+      send: (status, payload) => send(res, status, payload),
     };
   }
 
