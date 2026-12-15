@@ -21,6 +21,25 @@ CLI, the skills and the plugin.
   is sent (`operation_unavailable`). An unknown order profile is reported as
   one, not as a test suite's run profile, following the instance's
   `reason_code` where it sends one.
+- Change KB order profiles, the order settings and the sign-in gate with new
+  `kb-order` commands and their MCP tools. Each previews first (with the
+  instance's own `dry_run` where it offers it) and then needs a person's yes,
+  in YOLO mode too, as the change is tenant-wide and live.
+  `kb-order profile create <slug> --access …` (empty, with the catch-all list,
+  or `--copy-of`; a confirmed create sends an Idempotency-Key),
+  `profile save <slug> <file>` (the version from the file, a check against the
+  instance's profile schema, `--rename old=new`, a clear refusal when the
+  profile changed since, and the save's impact), `profile remove` (both
+  versions it read; names the harnesses it kept) and `profile propagate-schema`.
+  `kb-order settings show` and `settings set` (retrieval sources, callback
+  targets, default profile and answer, by slug; secrets are never taken, a
+  person sets them in the Admin), and `kb-order gate set <claim>` and
+  `gate off`, which send the gate and the access of every affected profile in
+  one write. `kb-order preparation <external_ref>` reads how far a collection
+  is prepared. The kit reads what an instance offers from
+  `/api/v1/meta/capabilities` (`kb_order_profiles`) first; an instance without
+  it never gets `dry_run` or the settings route, and the settings are only
+  read there. Refusals carry the instance's `reason_code` with a hint.
 - A knowledge-base name that matches a KB order profile's hidden template
   names that profile and says the template changes only through it.
   `harness list --help` says that a profile's managed step harnesses are not

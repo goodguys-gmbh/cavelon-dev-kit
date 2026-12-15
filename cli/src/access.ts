@@ -53,6 +53,15 @@ export const OPERATION_PERMISSIONS: Readonly<Record<string, ReadonlyArray<string
   // An API key reads these under its knowledge_base scope, the profile document only under admin.
   "GET /api/v1/knowledge-bases/order-profiles": ["settings.manage"],
   "GET /api/v1/knowledge-bases/order-profiles/{slug}/document": ["settings.manage"],
+  "GET /api/v1/knowledge-bases/order-profiles/schema": ["settings.manage"],
+  "POST /api/v1/knowledge-bases/order-profiles": ["settings.manage"],
+  "PUT /api/v1/knowledge-bases/order-profiles/{slug}/document": ["settings.manage"],
+  "DELETE /api/v1/knowledge-bases/order-profiles/{slug}": ["settings.manage"],
+  // Many knowledge bases change at once, so the dashboard asks for both.
+  "POST /api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema": ["settings.manage", "knowledge_bases.manage"],
+  "GET /api/v1/knowledge-bases/order-settings": ["settings.manage"],
+  "PATCH /api/v1/knowledge-bases/order-settings": ["settings.manage"],
+  "GET /api/v1/knowledge-bases/by-ref/{external_ref}/preparation": ["knowledge_bases.view"],
   "GET /api/v1/knowledge-bases/orders": ["knowledge_bases.view"],
   "GET /api/v1/knowledge-bases/orders/{order_id}": ["knowledge_bases.view"],
   "GET /api/v1/knowledge-bases/orders/{order_id}/manifest": ["knowledge_bases.view"],

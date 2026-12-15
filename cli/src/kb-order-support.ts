@@ -2,28 +2,41 @@ import type { Context } from "./command.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import type { QueryValue } from "./http.js";
-import { callStable, openapiOrWarn, type CallArguments } from "./invoke.js";
+import { callStableResult, openapiOrWarn, type CallArguments, type CallResult } from "./invoke.js";
 import { deref, jsonBodySchema, operationAt } from "./openapi.js";
+import { kitErrorEntry } from "./kit-codes.js";
 import { cavelonCommand } from "./printed.js";
 
 /**
- * What an instance offers for KB order profiles, orders and their tenant
- * settings, decided in one place. Commands name an operation here, never a
- * route, so the answer can later come from the instance's published
- * capabilities instead of its OpenAPI without changing a caller.
+ * What an instance offers for KB order profiles, orders and their settings,
+ * decided in one place. Commands name an operation here, never a route.
  *
- * Today the live OpenAPI decides: an operation is offered when its route is
- * published, and a field when the operation's request schema names it. An
- * instance without an OpenAPI is left to answer for itself.
+ * A recent instance publishes its offer in `/meta/capabilities`
+ * (`kb_order_profiles.operations`): the profile schema, previews (`dry_run`)
+ * of create, save and remove, the idempotent create, the preparation read and
+ * the order settings with their preview. Where it publishes no offer, the
+ * live OpenAPI decides as before: an operation is offered when its route is
+ * published, a field when the request schema names it, a preview when the
+ * operation takes `dry_run`. The order settings are the exception: without
+ * the offer their version guard is not promised, so they count as missing
+ * (see `settings.write`). An instance without an OpenAPI is left to answer
+ * for itself, but is never sent a `dry_run` it did not promise: an instance
+ * that does not know the parameter ignores it and makes the change.
  */
 
-/** Each operation, the route that carries it, and what a person calls it. */
+/** Each operation, the route that carries it, what a person calls it, and the capability that offers it on a recent instance. */
 export const KB_ORDER_OPERATIONS = {
   "profiles.list": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles", what: "listing KB order profiles" },
   "profile.read": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/document", what: "reading a KB order profile" },
   "profile.save": { method: "PUT", path: "/api/v1/knowledge-bases/order-profiles/{slug}/document", what: "saving a KB order profile" },
   "profile.create": { method: "POST", path: "/api/v1/knowledge-bases/order-profiles", what: "creating KB order profiles" },
   "profile.remove": { method: "DELETE", path: "/api/v1/knowledge-bases/order-profiles/{slug}", what: "removing KB order profiles" },
+  "profile.schema": {
+    method: "GET",
+    path: "/api/v1/knowledge-bases/order-profiles/schema",
+    what: "the KB order profile schema",
+    capability: "document_schema",
+  },
   "profile.propagate-schema": {
     method: "POST",
     path: "/api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema",
@@ -34,12 +47,44 @@ export const KB_ORDER_OPERATIONS = {
   "order.manifest": { method: "GET", path: "/api/v1/knowledge-bases/orders/{order_id}/manifest", what: "reading a KB order's manifest" },
   "order.by-ref": { method: "GET", path: "/api/v1/knowledge-bases/by-ref/{external_ref}/order", what: "reading the latest order of a collection" },
   "order.binding": { method: "GET", path: "/api/v1/knowledge-bases/{kb_id}/order-binding", what: "reading a knowledge base's order binding" },
-  // The connection, defaults and sign-in gate live in the tenant's settings until the instance gives them a route of their own.
-  "settings.read": { method: "GET", path: "/api/v1/tenants/{tenant_id}", what: "reading the tenant's KB order settings" },
-  "settings.write": { method: "PATCH", path: "/api/v1/tenants/{tenant_id}", what: "changing the tenant's KB order settings" },
-} as const satisfies Record<string, { method: string; path: string; what: string }>;
+  preparation: {
+    method: "GET",
+    path: "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation",
+    what: "reading how far an ordered collection is prepared",
+    capability: "preparation_state",
+  },
+  "settings.read": { method: "GET", path: "/api/v1/knowledge-bases/order-settings", what: "reading the KB order settings", capability: "order_settings" },
+  "settings.write": { method: "PATCH", path: "/api/v1/knowledge-bases/order-settings", what: "changing the KB order settings", capability: "order_settings" },
+  // An older instance keeps the connection, defaults and sign-in gate in the tenant's settings.
+  "tenant-settings.read": { method: "GET", path: "/api/v1/tenants/{tenant_id}", what: "reading the tenant's KB order settings" },
+  "tenant-settings.write": { method: "PATCH", path: "/api/v1/tenants/{tenant_id}", what: "changing the tenant's KB order settings" },
+} as const satisfies Record<string, { method: string; path: string; what: string; capability?: KbOrderCapability }>;
 
 export type KbOrderOperation = keyof typeof KB_ORDER_OPERATIONS;
+
+/** What `/meta/capabilities` lists in `kb_order_profiles.operations`. */
+export const KB_ORDER_CAPABILITIES = [
+  "document_schema",
+  "preview_create",
+  "preview_update",
+  "preview_delete",
+  "reason_codes",
+  "idempotent_create",
+  "preparation_state",
+  "order_settings",
+  "preview_order_settings",
+] as const;
+
+export type KbOrderCapability = (typeof KB_ORDER_CAPABILITIES)[number];
+
+/** The capabilities that change how an offered operation is called, and the operation each belongs to. */
+const CALLING = {
+  preview_create: { operation: "profile.create", parameter: "dry_run" },
+  preview_update: { operation: "profile.save", parameter: "dry_run" },
+  preview_delete: { operation: "profile.remove", parameter: "dry_run" },
+  idempotent_create: { operation: "profile.create", parameter: "Idempotency-Key" },
+  preview_order_settings: { operation: "settings.write", parameter: "dry_run" },
+} as const satisfies Partial<Record<KbOrderCapability, { operation: KbOrderOperation; parameter: string }>>;
 
 /**
  * Request fields that arrived after their operation. An instance without one
@@ -48,28 +93,85 @@ export type KbOrderOperation = keyof typeof KB_ORDER_OPERATIONS;
  */
 export const KB_ORDER_FIELDS = {
   renames: { operation: "profile.save", what: "explicit renames in a profile save" },
-  kb_orders_version: { operation: "settings.write", what: "a version check on the tenant's KB order settings" },
+  kb_orders_version: { operation: "tenant-settings.write", what: "a version check on the tenant's KB order settings" },
 } as const satisfies Record<string, { operation: KbOrderOperation; what: string }>;
 
 export type KbOrderField = keyof typeof KB_ORDER_FIELDS;
 
-export interface KbOrderSupport {
-  /** `openapi`: read from the instance's OpenAPI; `unpublished`: it serves none, so everything is assumed and the instance answers. */
-  source: "openapi" | "unpublished";
-  operations: Record<KbOrderOperation, boolean>;
-  fields: Record<KbOrderField, boolean>;
+/** `kb_order_profiles` of `/meta/capabilities`, where the instance publishes it. */
+export interface KbOrderOffer {
+  schema_version?: string;
+  schema_path?: string;
+  operations: string[];
+  preparation_enabled_for_tenant?: boolean | null;
 }
 
-/** What `doc` offers; without a document, everything (the instance refuses what it lacks). */
-export function kbOrderSupportFrom(doc: OpenApiDoc | undefined): KbOrderSupport {
-  const names = Object.keys(KB_ORDER_OPERATIONS) as KbOrderOperation[];
+export interface KbOrderSupport {
+  /**
+   * `capabilities`: the instance publishes its offer (the OpenAPI still decides the routes older than it);
+   * `openapi`: read from the OpenAPI alone; `unpublished`: neither, so the routes are assumed and the instance answers.
+   */
+  source: "capabilities" | "openapi" | "unpublished";
+  operations: Record<KbOrderOperation, boolean>;
+  fields: Record<KbOrderField, boolean>;
+  /** Each capability: whether the instance offers it. */
+  offers: Record<KbOrderCapability, boolean>;
+  /** The profile schema's route and version, from the offer. */
+  schema?: { path: string; version?: string };
+  /** Whether KB orders run for the tenant, where the offer says. */
+  ordersEnabled?: boolean | null;
+}
+
+/** The offer in a capabilities body; undefined where it has none or an unreadable one. */
+export function kbOrderOfferOf(capabilities: unknown): KbOrderOffer | undefined {
+  const offer = capabilities && typeof capabilities === "object" ? (capabilities as Record<string, unknown>).kb_order_profiles : undefined;
+  if (!offer || typeof offer !== "object" || Array.isArray(offer)) return undefined;
+  const operations = (offer as Record<string, unknown>).operations;
+  if (!Array.isArray(operations)) return undefined;
+  return { ...(offer as KbOrderOffer), operations: operations.filter((o): o is string => typeof o === "string") };
+}
+
+/** What `doc` and `offer` offer; without either, the routes (the instance refuses what it lacks) but no capability. */
+export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderOffer): KbOrderSupport {
+  const route = (name: KbOrderOperation) => (doc ? operationAt(doc, KB_ORDER_OPERATIONS[name].method, KB_ORDER_OPERATIONS[name].path) : undefined);
+  const offers = Object.fromEntries(
+    KB_ORDER_CAPABILITIES.map((capability) => {
+      if (offer) return [capability, offer.operations.includes(capability)];
+      // Without an offer the OpenAPI tells what it can; the order settings need the offer itself.
+      if (!doc || capability === "order_settings" || capability === "preview_order_settings" || capability === "reason_codes") return [capability, false];
+      const calling = (CALLING as Partial<Record<KbOrderCapability, { operation: KbOrderOperation; parameter: string }>>)[capability];
+      if (calling) return [capability, Boolean(route(calling.operation)?.parameters.some((p) => p.name === calling.parameter))];
+      const owner = (Object.keys(KB_ORDER_OPERATIONS) as KbOrderOperation[]).find((name) => capabilityOf(name) === capability);
+      return [capability, Boolean(owner && route(owner))];
+    }),
+  ) as Record<KbOrderCapability, boolean>;
   const operations = Object.fromEntries(
-    names.map((name) => [name, doc ? operationAt(doc, KB_ORDER_OPERATIONS[name].method, KB_ORDER_OPERATIONS[name].path) !== undefined : true]),
+    (Object.keys(KB_ORDER_OPERATIONS) as KbOrderOperation[]).map((name) => {
+      const capability = capabilityOf(name);
+      if (capability) return [name, offers[capability] && (doc ? route(name) !== undefined : true)];
+      return [name, doc ? route(name) !== undefined : true];
+    }),
   ) as Record<KbOrderOperation, boolean>;
   const fields = Object.fromEntries(
     (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : true]),
   ) as Record<KbOrderField, boolean>;
-  return { source: doc ? "openapi" : "unpublished", operations, fields };
+  return {
+    source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
+    operations,
+    fields,
+    offers,
+    ...(offer && offers.document_schema
+      ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
+      : offers.document_schema
+        ? { schema: { path: KB_ORDER_OPERATIONS["profile.schema"].path } }
+        : {}),
+    ...(offer && "preparation_enabled_for_tenant" in offer ? { ordersEnabled: offer.preparation_enabled_for_tenant ?? null } : {}),
+  };
+}
+
+function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {
+  const spec = KB_ORDER_OPERATIONS[name] as { capability?: KbOrderCapability };
+  return spec.capability;
 }
 
 function publishesField(doc: OpenApiDoc, field: KbOrderField): boolean {
@@ -81,42 +183,50 @@ function publishesField(doc: OpenApiDoc, field: KbOrderField): boolean {
 }
 
 export async function kbOrderSupport(ctx: Context): Promise<KbOrderSupport> {
-  return kbOrderSupportFrom(await openapiOrWarn(ctx));
+  const caps = await (await ctx.contracts()).capabilities().catch(() => null);
+  return kbOrderSupportFrom(await openapiOrWarn(ctx), kbOrderOfferOf(caps));
 }
 
 /** The refusal for an operation or field the instance does not offer; nothing was sent. */
 export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderField): CavelonError {
   const { method, path, what } = KB_ORDER_OPERATIONS[operation];
+  const capability = capabilityOf(operation);
   const message = field
     ? `This instance does not offer ${KB_ORDER_FIELDS[field].what} (${method} ${path} does not take ${field}).`
-    : `This instance does not offer ${what} (${method} ${path} is not in its OpenAPI).`;
+    : capability
+      ? `This instance does not offer ${what} (its /api/v1/meta/capabilities lists no kb_order_profiles ${capability}).`
+      : `This instance does not offer ${what} (${method} ${path} is not in its OpenAPI).`;
   return new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message,
     hint: `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
-    details: { operation, ...(field ? { field } : {}), sent: false },
+    details: { operation, ...(field ? { field } : {}), ...(capability && !field ? { capability } : {}), sent: false },
   });
 }
 
 /** Refuse, before anything is sent, an operation or a field the instance does not offer. */
-export async function requireKbOrder(ctx: Context, operation: KbOrderOperation, fields: KbOrderField[] = []): Promise<void> {
+export async function requireKbOrder(ctx: Context, operation: KbOrderOperation, fields: KbOrderField[] = []): Promise<KbOrderSupport> {
   const support = await kbOrderSupport(ctx);
   if (!support.operations[operation]) throw kbOrderUnavailable(operation);
   const missing = fields.find((field) => !support.fields[field]);
   if (missing) throw kbOrderUnavailable(operation, missing);
+  return support;
 }
 
+type KbOrderCall = CallArguments & { query?: Record<string, QueryValue>; fields?: KbOrderField[] };
+
 /** Call one operation by name, after the same check. */
-export async function callKbOrder<T>(
-  ctx: Context,
-  operation: KbOrderOperation,
-  args: CallArguments & { query?: Record<string, QueryValue>; fields?: KbOrderField[] } = {},
-): Promise<T> {
+export async function callKbOrder<T>(ctx: Context, operation: KbOrderOperation, args: KbOrderCall = {}): Promise<T> {
+  return (await callKbOrderResult(ctx, operation, args)).data as T;
+}
+
+/** callKbOrder with the response's status and headers. */
+export async function callKbOrderResult(ctx: Context, operation: KbOrderOperation, args: KbOrderCall = {}): Promise<CallResult> {
   const { fields, ...call } = args;
   await requireKbOrder(ctx, operation, fields);
   const { method, path, what } = KB_ORDER_OPERATIONS[operation];
   try {
-    return await callStable<T>(ctx, method, path, what, call);
+    return await callStableResult(ctx, method, path, what, call);
   } catch (error) {
     throw kbOrderRefusal(operation, error, call.params);
   }
@@ -129,28 +239,48 @@ export const KB_ORDER_PROFILE_UNKNOWN_REASON = "kb_order_profile_unknown";
 const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema"]);
 
 /**
- * An instance's refusal of a KB order operation, said in its own terms. The
- * catalog and the kit use `profile_unknown` for a test suite's run profile;
- * the order routes answer the same code for an order profile. The instance's
- * `reason_code` decides where it sends one; otherwise the route does.
+ * An instance's refusal of a KB order operation, said in its own terms. A
+ * recent instance names why in `error.reason_code` beside the code older
+ * clients branch on; the kit explains the reasons a person acts on
+ * (kit-codes.ts), and otherwise the primary code. The catalog and the kit use
+ * `profile_unknown` for a test suite's run profile; the order routes answer
+ * the same code for an order profile. The `reason_code` decides where the
+ * instance sends one; otherwise the route does.
  */
 export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, params?: Record<string, string[]>): unknown {
-  if (!(error instanceof CavelonError) || error.code !== KB_ORDER_PROFILE_CODES.unknown) return error;
+  if (!(error instanceof CavelonError)) return error;
   const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
-  if (reason !== undefined ? reason !== KB_ORDER_PROFILE_UNKNOWN_REASON : !PROFILE_OPERATIONS.has(operation)) return error;
   const slug = params?.slug?.[0];
+  if (error.code === KB_ORDER_PROFILE_CODES.unknown && (reason !== undefined ? reason === KB_ORDER_PROFILE_UNKNOWN_REASON : PROFILE_OPERATIONS.has(operation))) {
+    return new CavelonError(error.exitCode, {
+      code: error.code,
+      message: error.message,
+      hint:
+        `${slug ? `No KB order profile "${slug}" in this tenant` : "No KB order profile of that slug in this tenant"}: ` +
+        `\`${cavelonCommand("kb-order", "profiles")}\` lists them. This is an order profile, not a test suite's run profile.`,
+      docs: error.docs,
+      status: error.status,
+      details: { ...details, reason_code: KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
+    });
+  }
+  // Only a refusal of the order routes themselves: a reason the kit explains, else the shared primary code's.
+  if (reason === undefined && !Object.values(KB_ORDER_PROFILE_CODES).includes(error.code as never) && error.code !== "order_settings_invalid") return error;
+  const explained = (reason && kitErrorEntry(reason)) || (REASONED_CODES.has(error.code) ? kitErrorEntry(error.code) : undefined);
+  if (!explained?.hint) return error;
   return new CavelonError(error.exitCode, {
     code: error.code,
     message: error.message,
-    hint:
-      `${slug ? `No KB order profile "${slug}" in this tenant` : "No KB order profile of that slug in this tenant"}: ` +
-      `\`${cavelonCommand("kb-order", "profiles")}\` lists them. This is an order profile, not a test suite's run profile.`,
+    hint: error.hint && error.hint !== explained.hint ? `${explained.hint} ${error.hint}` : explained.hint,
     docs: error.docs,
     status: error.status,
-    details: { ...details, reason_code: KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
+    details: { ...details, ...(slug ? { slug } : {}) },
+    blockers: error.blockers,
   });
 }
+
+/** Primary codes whose own explanation fits every reason they carry. */
+const REASONED_CODES = new Set(["profile_conflict", "profile_in_use", "profile_step_busy", "profile_exists", "knowledge_base_exists"]);
 
 /**
  * The codes the profile routes answer in their `{"error": {"code", "message"}}`

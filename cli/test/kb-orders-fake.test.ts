@@ -97,15 +97,15 @@ describe("profiles", () => {
     await create("a");
     expect(await call("POST", PROFILES, { slug: "a", name: "Other", access: { mode: "tenant" } })).toMatchObject({
       status: 409,
-      data: { error: { code: "profile_exists", message: "Profile 'a' already exists in this tenant. Choose another slug." } },
+      data: { error: { code: "profile_exists", message: "Profile 'a' already exists in this tenant. Choose another slug.", reason_code: "profile_exists" } },
     });
     expect(await call("POST", PROFILES, { slug: "b", name: "B", access: { mode: "tenant" }, copy_of: "nope" })).toMatchObject({
       status: 422,
-      data: { error: { code: "profile_unknown", message: "No profile 'nope' is configured for this tenant." } },
+      data: { error: { code: "profile_unknown", message: "No profile 'nope' is configured for this tenant.", reason_code: "kb_order_profile_unknown" } },
     });
     expect(await call("POST", PROFILES, { slug: "c", name: "C", access: { mode: "source_system" } })).toMatchObject({
       status: 422,
-      data: { error: { code: "profile_invalid", message: "access.mode requires kb_orders.chat_external_ref_claim" } },
+      data: { error: { code: "profile_invalid", message: "access.mode requires kb_orders.chat_external_ref_claim", reason_code: "profile_sign_in_claim_required" } },
     });
   });
 
@@ -129,7 +129,7 @@ describe("profiles", () => {
     expect(saved.data.version).not.toBe(first.version);
     expect(await save("p", withReading(first))).toEqual({
       status: 409,
-      data: { error: { code: "profile_conflict", message: "The stored profile has changed. Reload it." } },
+      data: { error: { code: "profile_conflict", message: "The stored profile has changed. Reload it.", reason_code: "profile_conflict" } },
     });
     expect(await call("GET", `${PROFILES}/missing/document`)).toMatchObject({ status: 422, data: { error: { code: "profile_unknown" } } });
   });
@@ -151,7 +151,7 @@ describe("profiles", () => {
     renamed.metadata.columns = [{ name: "tribunal", type: "string" }];
     expect(await save("p", { version: withColumn.data.version, profile: renamed, renames: { columns: { missing: "tribunal" } } })).toMatchObject({
       status: 422,
-      data: { error: { code: "profile_invalid", message: "renames.columns: 'missing' is not stored on this profile" } },
+      data: { error: { code: "profile_invalid", message: "renames.columns: 'missing' is not stored on this profile", reason_code: "profile_rename_source_missing" } },
     });
     const done = await save("p", { version: withColumn.data.version, profile: renamed, renames: { columns: { court: "tribunal" } } });
     expect(done.status, JSON.stringify(done.data)).toBe(200);
@@ -171,7 +171,7 @@ describe("profiles", () => {
     server.state.kbOrders.busy.set(harness, "a run (run-1)");
     expect(await save("p", off(withStep))).toEqual({
       status: 409,
-      data: { error: { code: "profile_step_busy", message: "Step 'reading' still has a run (run-1) in progress. Try again when it has finished." } },
+      data: { error: { code: "profile_step_busy", message: "Step 'reading' still has a run (run-1) in progress. Try again when it has finished.", reason_code: "profile_step_busy" } },
     });
     expect((await read("p")).profile.reading.harness_id).toBe(harness);
     server.state.kbOrders.busy.clear();
@@ -225,7 +225,7 @@ describe("removing a profile", () => {
 
   it("refuses a stale settings or profile version, a profile in use and a step still running", async () => {
     const created = await create("p");
-    expect(await call("DELETE", `${PROFILES}/p?kb_orders_version=stale`)).toMatchObject({ status: 409, data: { error: { code: "profile_conflict" } } });
+    expect(await call("DELETE", `${PROFILES}/p?kb_orders_version=stale`)).toMatchObject({ status: 409, data: { error: { code: "profile_conflict", reason_code: "order_settings_version_conflict" } } });
     expect(await call("DELETE", `${PROFILES}/p?profile_version=stale`)).toMatchObject({ status: 409, data: { error: { code: "profile_conflict" } } });
     expect(await call("DELETE", `${PROFILES}/missing`)).toMatchObject({ status: 422, data: { error: { code: "profile_unknown" } } });
 
@@ -238,7 +238,7 @@ describe("removing a profile", () => {
     seedOrder({ externalRef: "case-1", profileSlug: "p", state: "in_progress" });
     expect(await call("DELETE", `${PROFILES}/p`)).toEqual({
       status: 409,
-      data: { error: { code: "profile_in_use", message: "Profile 'p' cannot be removed while 1 ordered collection and 1 unfinished order depend on it." } },
+      data: { error: { code: "profile_in_use", message: "Profile 'p' cannot be removed while 1 ordered collection and 1 unfinished order depend on it.", reason_code: "profile_in_use" } },
     });
   });
 
@@ -370,7 +370,7 @@ describe("orders", () => {
     const byRef = "/api/v1/knowledge-bases/by-ref/case-1/order";
     expect(await call("GET", byRef)).toEqual({
       status: 404,
-      data: { error: { code: "unknown_knowledge_base", message: "The knowledge-base order resource is not enabled for this tenant." } },
+      data: { error: { code: "unknown_knowledge_base", message: "The knowledge-base order resource is not enabled for this tenant.", reason_code: "order_resource_disabled" } },
     });
     server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
     expect(await ok("GET", byRef, "/api/v1/knowledge-bases/by-ref/{external_ref}/order")).toMatchObject({ order_id: order.id, state: "completed", chat_ready: true });

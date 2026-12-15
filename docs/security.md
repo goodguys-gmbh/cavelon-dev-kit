@@ -108,8 +108,8 @@ Over MCP, `cavelon` limits it further:
 - By default, `apply` imports only with the id of a preview, and `tenant_create`,
   `variables_set` where it replaces another value, `loop_start`,
   `limits_set`, `models_set_limit`, `loop_cancel`, `sandbox_seed`,
-  `trigger_identity`, `harness_default`, `activate` of a solution a channel
-  or an active trigger reaches, whose activation takes the default route or
+  `trigger_identity`, `harness_default`, the changing `kb_order_*` tools,
+  `activate` of a solution a channel or an active trigger reaches, whose activation takes the default route or
   whose reach or route effect is unknown, or with `make_default`, `deactivate`,
   `kb_upload` where it would deactivate documents, and `api` (for any
   operation that is not read-only) change nothing without the
@@ -125,7 +125,8 @@ Over MCP, `cavelon` limits it further:
   agent cannot answer. These are `tenant_create`, `variables_set` where it
   replaces a value, `loop_start` (except for a trigger of a draft solution),
   `limits_set`, `models_set_limit`, `trigger_identity`, `harness_default`,
-  `activate` where it previews, `deactivate`, `api` outside its known routine
+  the changing `kb_order_*` tools (KB order profiles, order settings and the
+  sign-in gate), `activate` where it previews, `deactivate`, `api` outside its known routine
   operations, and `apply` where its preview needs a person (it changes the
   tenant-wide sections, reaches an active solution, changes shared rows on an
   instance whose preview does not follow them, deletes, goes to
@@ -269,7 +270,9 @@ before each guarded change.
 The commands with a `--confirm` flag are held to the same as their MCP tools:
 `tenant create`, `variables set` (replacing a value), `loop start`,
 `limits set`, `models set-limit`, `loop cancel`, `sandbox seed`,
-`trigger identity`, `harness default`, `activate` (of a solution a channel
+the changing `kb-order` commands (`profile create`, `profile save`,
+`profile remove`, `profile propagate-schema`, `settings set`, `gate set`,
+`gate off`), `trigger identity`, `harness default`, `activate` (of a solution a channel
 or trigger reaches, whose activation takes the default route or whose reach
 or route effect is unknown, or with `--make-default`), `deactivate`,
 `kb upload --replace`, `variables delete` and `apply --confirm <preview-id>`.
@@ -361,6 +364,12 @@ your requested work; critical previews are presented in the approval step.
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
+| `kb-order profile create` | `kb_order_profile_create` | a new KB order profile source systems can order with | preview (the instance's `dry_run` where offered), always, and your yes, in YOLO mode too; a retry reuses the Idempotency-Key |
+| `kb-order profile save` | `kb_order_profile_save` | a KB order profile, for new orders | schema check, preview, always, and your yes, in YOLO mode too; refused when the profile changed since it was read |
+| `kb-order profile remove` | `kb_order_profile_remove` | removes a KB order profile no collection or open order uses | preview, always, and your yes, in YOLO mode too; sends both versions it read |
+| `kb-order profile propagate-schema` | `kb_order_profile_propagate_schema` | copies a profile's metadata schema onto its collections; the extractor reads again | preview, always, and your yes, in YOLO mode too |
+| `kb-order settings set` | `kb_order_settings_set` | the tenant's KB order sources, callback targets and defaults | preview, always, and your yes, in YOLO mode too; secrets never taken (a person sets them in the Admin); refused on an instance without the order settings' own route |
+| `kb-order gate set`, `kb-order gate off` | `kb_order_gate_set`, `kb_order_gate_off` | the tenant's sign-in gate for ordered collections, with the access of the profiles it affects | preview, always, and your yes, in YOLO mode too |
 | `db test`, `db test-run` | `db_test`, `db_test_run` | a connection test or one saved/unsaved query test; rows return once | at once; writes dry-run and roll back; saved tests need database_connectors.test/manage, drafts need the Owner's managing PAT or the Admin |
 | `sandbox seed` | `sandbox_seed` | replaces a Sandbox's workspace | preview, always |
 | `sandbox validate`, `sandbox refresh` | `sandbox_validate`, `sandbox_refresh` | runs a Sandbox's readiness checks, or accepts a customer VM's workspace as it is now | at once |

@@ -309,7 +309,7 @@ describe("hidden managed objects", () => {
 });
 
 describe("over MCP", () => {
-  it("offers six read-only tools whose hints name tools, and confines the snapshot to the solution folder", async () => {
+  it("offers eight read-only tools whose hints name tools, and confines the snapshot to the solution folder", async () => {
     await profile("court");
     const mcp = createMcpServer(
       {
@@ -328,8 +328,17 @@ describe("over MCP", () => {
     await mcp.connect(serverSide);
     await client.connect(clientSide);
     try {
-      const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_"));
-      expect(tools.map((t) => t.name).sort()).toEqual(["kb_order_binding", "kb_order_order", "kb_order_orders", "kb_order_profile", "kb_order_profiles", "kb_order_status"]);
+      const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && t.annotations?.readOnlyHint);
+      expect(tools.map((t) => t.name).sort()).toEqual([
+        "kb_order_binding",
+        "kb_order_order",
+        "kb_order_orders",
+        "kb_order_preparation",
+        "kb_order_profile",
+        "kb_order_profiles",
+        "kb_order_settings",
+        "kb_order_status",
+      ]);
       for (const tool of tools) expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;

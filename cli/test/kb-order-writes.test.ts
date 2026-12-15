@@ -1,0 +1,442 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parse, stringify } from "yaml";
+import { COMMANDS } from "../src/commands/index.js";
+import { renamesFrom } from "../src/commands/kb-order-writes.js";
+import type { InStream } from "../src/io.js";
+import { createMcpServer } from "../src/mcp.js";
+import { kbOrderState, seedKbOrder } from "./fake-kb-orders.js";
+import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+
+/**
+ * The changing `kb-order` commands against the fake instance: each previews
+ * (with the instance's dry_run where it offers it), changes only when
+ * confirmed, and on an older instance never sends what it does not know.
+ */
+
+type J = Record<string, any>;
+
+let server: FakeServer;
+let sb: Sandbox;
+let tenant: string;
+let admin: string;
+let tenants = 0;
+
+const PROFILES = "/api/v1/knowledge-bases/order-profiles";
+const SETTINGS = "/api/v1/knowledge-bases/order-settings";
+const PERMISSIONS = ["harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
+
+beforeAll(async () => {
+  server = await startFakeServer();
+});
+afterAll(() => server.close());
+
+beforeEach(async () => {
+  server.state.kbOrders = kbOrderState();
+  server.state.serveOpenapi = true;
+  tenant = server.addTenant(`kb-order-write-${++tenants}`);
+  admin = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: PERMISSIONS });
+  sb?.cleanup();
+  sb = sandbox();
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  await login(sb, server.url, admin);
+  server.state.requests.length = 0;
+});
+
+async function call(method: string, p: string, body?: unknown): Promise<J> {
+  const response = await fetch(`${server.url}${p}`, {
+    method,
+    headers: { Authorization: `Bearer ${admin}`, "X-Tenant-Id": tenant, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = (await response.json()) as J;
+  expect(response.status, JSON.stringify(data)).toBeLessThan(300);
+  return data;
+}
+
+async function profile(slug: string, options: { columns?: boolean; access?: J } = {}): Promise<J> {
+  const created = await call("POST", PROFILES, { slug, name: `Profile ${slug}`, access: options.access ?? { mode: "tenant" } });
+  if (!options.columns) return created;
+  const document = structuredClone(created.profile);
+  document.metadata.columns = [{ name: "court", type: "string" }];
+  return call("PUT", `${PROFILES}/${slug}/document`, { version: created.version, profile: document });
+}
+
+const sent = (method: string, prefix: string) => server.state.requests.filter((r) => r.method === method && r.path.startsWith(prefix));
+const dryRuns = () => server.state.requests.filter((r) => r.query?.get("dry_run") === "true");
+const run = async (args: string[], env?: Record<string, string>) => cli(sb, [...args, "--json"], env ? { env: { ...sb.env, ...env } } : undefined);
+
+/** A snapshot written by `kb-order profile --output`, edited as a person would, keeping the kit's marker line. */
+async function snapshot(slug: string, edit: (doc: J) => void): Promise<string> {
+  const file = `kb-orders/${slug}.yaml`;
+  mkdirSync(path.join(sb.home, "kb-orders"), { recursive: true });
+  const written = await cli(sb, ["kb-order", "profile", slug, "--output", file]);
+  expect(written.code, written.stderr).toBe(0);
+  const full = path.join(sb.home, file);
+  const content = readFileSync(full, "utf8");
+  const marker = content.split("\n")[0]!;
+  const doc = parse(content) as J;
+  edit(doc);
+  writeFileSync(full, `${marker}\n${stringify(doc)}`);
+  return file;
+}
+
+describe("kb-order profile create", () => {
+  it("previews with the instance's dry_run, then creates once with an Idempotency-Key", async () => {
+    const preview = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({ slug: "manuals", changed: false, sent: false, preview: "instance", confirm: "cavelon kb-order profile create manuals --access tenant --confirm" });
+    expect(dryRuns().map((r) => [r.method, r.path])).toEqual([["POST", PROFILES]]);
+    expect(server.state.kbOrders.profiles.size).toBe(0);
+    const text = await cli(sb, ["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
+    expect(text.stdout).toContain("It starts with the catch-all reading list key_statements");
+    expect(text.stdout).toContain("Nothing was changed. Create it with: cavelon kb-order profile create manuals --access tenant --confirm");
+
+    server.state.requests.length = 0;
+    const created = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant", "--confirm"]);
+    expect(created.code, created.stderr).toBe(0);
+    expect(created.json()).toMatchObject({ slug: "manuals", created: true, replayed: false, changed: true, idempotency_key: expect.any(String) });
+    const posts = sent("POST", PROFILES);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.headers["idempotency-key"]).toBe(created.json<J>().idempotency_key);
+    expect(posts[0]!.body).toEqual({ slug: "manuals", name: "manuals", access: { mode: "tenant" } });
+  });
+
+  it("returns the earlier result for a repeated Idempotency-Key and creates nothing again", async () => {
+    const key = "0b0e8d8e-6b39-4d1c-9a4b-6c1f3a2f9e10";
+    const args = ["kb-order", "profile", "create", "manuals", "--access", "groups", "--groups", "judges,clerks", "--idempotency-key", key, "--confirm"];
+    expect((await run(args)).json()).toMatchObject({ created: true, idempotency_key: key });
+    const again = await run(args);
+    expect(again.code, again.stderr).toBe(0);
+    expect(again.json()).toMatchObject({ created: false, replayed: true, changed: false });
+    const preview = await cli(sb, args.slice(0, -1));
+    expect(preview.stdout).toContain("This Idempotency-Key created it before");
+  });
+
+  it("needs a chosen access before anything is sent", async () => {
+    for (const args of [[], ["--access", "everyone"], ["--access", "groups"], ["--access", "tenant", "--groups", "a"]]) {
+      const result = await run(["kb-order", "profile", "create", "manuals", ...args]);
+      expect(result.code, args.join(" ")).toBe(2);
+    }
+    expect((await run(["kb-order", "profile", "create", "-bad", "--access", "tenant"])).code).toBe(2);
+    expect(server.state.requests.filter((r) => r.path.startsWith(PROFILES))).toEqual([]);
+  });
+
+  it("on an instance without dry_run previews locally and never sends dry_run", async () => {
+    server.state.kbOrders.release = "m2";
+    const preview = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({ preview: "local", plan: null, sent: false });
+    expect(server.state.requests.filter((r) => r.path.startsWith(PROFILES))).toEqual([]);
+    const created = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant", "--confirm"]);
+    expect(created.code, created.stderr).toBe(0);
+    expect(created.json<J>().idempotency_key).toBeUndefined();
+    expect(sent("POST", PROFILES)[0]!.headers["idempotency-key"]).toBeUndefined();
+    expect(dryRuns()).toEqual([]);
+  });
+});
+
+describe("kb-order profile save", () => {
+  it("checks the file, previews the impact, saves with the version and updates the kit's snapshot", async () => {
+    const before = await profile("court", { columns: true });
+    const file = await snapshot("court", (doc) => {
+      doc.profile.metadata.columns[0].name = "court_name";
+    });
+    const preview = await run(["kb-order", "profile", "save", "court", file, "--rename", "court=court_name"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({ version: before.version, checked: "schema", preview: "instance", renames: { columns: { court: "court_name" } }, changed_parts: ["metadata"] });
+    expect(dryRuns().map((r) => r.method)).toEqual(["PUT"]);
+    expect(server.state.requests.some((r) => r.method === "GET" && r.path === `${PROFILES}/schema`)).toBe(true);
+
+    const saved = await run(["kb-order", "profile", "save", "court", file, "--rename", "court=court_name", "--confirm"]);
+    expect(saved.code, saved.stderr).toBe(0);
+    const out = saved.json<J>();
+    expect(out).toMatchObject({ previous_version: before.version, changed: true, file_updated: true });
+    expect(sent("PUT", PROFILES).at(-1)!.body).toMatchObject({ version: before.version, renames: { columns: { court: "court_name" } } });
+    const rewritten = parse(readFileSync(path.join(sb.home, file), "utf8")) as J;
+    expect(rewritten.version).toBe(out.version);
+    expect(rewritten.profile.metadata.columns[0].name).toBe("court_name");
+  });
+
+  it("refuses a file read before the profile changed, and sends nothing", async () => {
+    await profile("court");
+    const file = await snapshot("court", (doc) => {
+      doc.profile.reading.instruction = "Mine.";
+    });
+    const now = await call("GET", `${PROFILES}/court/document`);
+    await call("PUT", `${PROFILES}/court/document`, { version: now.version, profile: { ...now.profile, retrieval: { ...now.profile.retrieval } }, renames: {} }).catch(() => undefined);
+    const doc = await call("GET", `${PROFILES}/court/document`);
+    doc.profile.metadata.columns = [{ name: "other", type: "string" }];
+    await call("PUT", `${PROFILES}/court/document`, { version: doc.version, profile: doc.profile });
+    server.state.requests.length = 0;
+    const result = await run(["kb-order", "profile", "save", "court", file, "--confirm"]);
+    expect(result.code).toBe(4);
+    expect(result.json<J>().error).toMatchObject({ code: "profile_conflict", hint: expect.stringContaining("cavelon kb-order profile court --output") });
+    expect(sent("PUT", PROFILES)).toEqual([]);
+  });
+
+  it("refuses a file the instance's schema rejects before sending (exit 3)", async () => {
+    await profile("court");
+    const file = await snapshot("court", (doc) => {
+      doc.profile.reading.surprise = true;
+    });
+    const result = await run(["kb-order", "profile", "save", "court", file]);
+    expect(result.code).toBe(3);
+    expect(result.json<J>().error).toMatchObject({ code: "profile_schema_invalid", details: { sent: false } });
+    expect(result.json<J>().error.message).toContain("reading");
+    expect(sent("PUT", PROFILES)).toEqual([]);
+  });
+
+  it("resolves the answering solution's slug and refuses a slug it cannot find", async () => {
+    await profile("court");
+    const harness = await call("POST", "/api/v1/harnesses", { slug: "court-chat", name: "Court chat" });
+    server.state.harnesses.find((h) => h.id === harness.id)!.status = "active";
+    const file = await snapshot("court", (doc) => {
+      doc.profile.use.chat.harness_id = "court-chat";
+    });
+    const preview = await run(["kb-order", "profile", "save", "court", file]);
+    expect(preview.code, preview.stdout).toBe(0);
+    expect((dryRuns().at(-1)!.body as J).profile.use.chat.harness_id).toBe(harness.id);
+    const missing = await snapshot("court", (doc) => {
+      doc.profile.use.chat.harness_id = "nobody";
+    });
+    const refused = await run(["kb-order", "profile", "save", "court", missing]);
+    expect(refused.code).not.toBe(0);
+    expect(refused.json<J>().error.message).toContain("managed step harnesses cannot answer");
+  });
+
+  it("keeps a file the kit did not write and refuses one outside the solution folder", async () => {
+    const created = await profile("court");
+    writeFileSync(path.join(sb.home, "mine.json"), JSON.stringify({ version: created.version, profile: created.profile }));
+    const saved = await run(["kb-order", "profile", "save", "court", "mine.json", "--confirm"]);
+    expect(saved.code, saved.stderr).toBe(0);
+    expect(saved.json()).toMatchObject({ file_updated: false });
+    expect(JSON.parse(readFileSync(path.join(sb.home, "mine.json"), "utf8")).version).toBe(created.version);
+    expect((await run(["kb-order", "profile", "save", "court", "../court.yaml"])).json<J>().error.code).toBe("path_outside_solution");
+  });
+
+  it("names renames by what the stored profile has", () => {
+    const stored = { metadata: { columns: [{ name: "az" }, { name: "both" }] }, reading: { lists: [{ name: "parties" }, { name: "both" }] } };
+    expect(renamesFrom(["az=aktenzeichen", "parties=people", "parties.role=part", "lists:both=b2"], stored)).toEqual({
+      columns: { az: "aktenzeichen" },
+      lists: { parties: "people", both: "b2" },
+      fields: { parties: { role: "part" } },
+    });
+    expect(() => renamesFrom(["both=x"], stored)).toThrow(/is a column and a list/);
+    expect(() => renamesFrom(["missing=x"], stored)).toThrow(/no column or list "missing"/);
+    expect(() => renamesFrom(["=x"], stored)).toThrow(/old=new/);
+    expect(renamesFrom([], stored)).toBeUndefined();
+  });
+});
+
+describe("kb-order profile remove", () => {
+  it("previews with both versions and removes only when confirmed", async () => {
+    const created = await profile("old");
+    const preview = await run(["kb-order", "profile", "remove", "old"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    const deletes = sent("DELETE", PROFILES);
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.query.get("dry_run")).toBe("true");
+    expect(deletes[0]!.query.get("profile_version")).toBe(created.version);
+    expect(deletes[0]!.query.get("kb_orders_version")).toEqual(expect.any(String));
+    expect(preview.json()).toMatchObject({ slug: "old", preview: "instance", sent: false });
+    const removed = await run(["kb-order", "profile", "remove", "old", "--confirm"]);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(removed.json()).toMatchObject({ removed: "old", changed: true });
+  });
+
+  it("explains a profile in use", async () => {
+    await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+    const result = await run(["kb-order", "profile", "remove", "court"]);
+    expect(result.code).toBe(4);
+    expect(result.json<J>().error).toMatchObject({ code: "profile_in_use", hint: expect.any(String) });
+  });
+
+  it("on an instance without dry_run previews locally", async () => {
+    await profile("old");
+    server.state.kbOrders.release = "m2";
+    const preview = await run(["kb-order", "profile", "remove", "old"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json()).toMatchObject({ preview: "local" });
+    expect(sent("DELETE", PROFILES)).toEqual([]);
+    expect((await run(["kb-order", "profile", "remove", "old", "--confirm"])).code).toBe(0);
+    expect(dryRuns()).toEqual([]);
+  });
+});
+
+describe("kb-order profile propagate-schema", () => {
+  it("says when there is nothing to copy, and copies only when confirmed", async () => {
+    await profile("court", { columns: true });
+    expect((await run(["kb-order", "profile", "propagate-schema", "court"])).json()).toMatchObject({ changed: false, sent: false });
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+    const preview = await run(["kb-order", "profile", "propagate-schema", "court"]);
+    expect(preview.json()).toMatchObject({ changed: false, plan: { dry_run: true, corpora: [{ external_ref: "AZ-1", changed: true }] } });
+    const done = await run(["kb-order", "profile", "propagate-schema", "court", "--confirm"]);
+    expect(done.json()).toMatchObject({ applied: 1, changed: true });
+    expect(sent("POST", `${PROFILES}/court/propagate-schema`).map((r) => r.body)).toEqual([{ dry_run: true }, { dry_run: true }, { dry_run: true }, { dry_run: false }]);
+  });
+});
+
+describe("kb-order settings", () => {
+  it("shows the settings with whether each callback has a secret, never the secret", async () => {
+    await call("PATCH", SETTINGS, { kb_orders_version: (await call("GET", SETTINGS)).kb_orders_version, settings: { callback_targets: { dms: "https://dms.example.com/cb" } } });
+    const shown = await cli(sb, ["kb-order", "settings", "show"]);
+    expect(shown.code, shown.stderr).toBe(0);
+    expect(shown.stdout).toContain("dms=https://dms.example.com/cb (no signing secret: a person sets it in the Admin)");
+    expect(shown.stdout).toMatch(/Sign-in gate:\s+off/);
+  });
+
+  it("changes only what is named, sends the version, and resolves the default answer's slug", async () => {
+    const harness = await call("POST", "/api/v1/harnesses", { slug: "court-chat", name: "Court chat" });
+    const args = ["kb-order", "settings", "set", "--retrieval-source", "dms=https://dms.example.com/files/", "--callback-target", "dms=https://dms.example.com/cb", "--default-answer", "court-chat"];
+    const preview = await run(args);
+    expect(preview.code, preview.stderr).toBe(0);
+    const request = preview.json<J>().request;
+    expect(request).toEqual({
+      kb_orders_version: expect.any(String),
+      settings: { retrieval_sources: { dms: "https://dms.example.com/files/" }, callback_targets: { dms: "https://dms.example.com/cb" }, default_answer_harness: harness.id },
+    });
+    expect(preview.json()).toMatchObject({ preview: "instance", plan: { changed_settings: ["retrieval_sources", "callback_targets", "default_answer_harness"] } });
+    const text = await cli(sb, args);
+    expect(text.stdout).toContain("Callback target dms has no signing secret yet: a person sets it in the Admin");
+    const saved = await run([...args, "--confirm"]);
+    expect(saved.code, saved.stderr).toBe(0);
+    expect(saved.json()).toMatchObject({ settings: { default_answer_harness: harness.id }, changed: true });
+    expect((await run(args)).json()).toMatchObject({ changed: false, sent: false });
+  });
+
+  it("refuses a stale version with a clear conflict", async () => {
+    const args = ["kb-order", "settings", "set", "--default-profile", "none"];
+    await profile("court");
+    await call("PATCH", SETTINGS, { kb_orders_version: (await call("GET", SETTINGS)).kb_orders_version, settings: { default_profile: "court" } });
+    const preview = await run(args);
+    expect(preview.code, preview.stderr).toBe(0);
+    await call("PATCH", SETTINGS, { kb_orders_version: (await call("GET", SETTINGS)).kb_orders_version, settings: { retrieval_sources: { a: "https://a.example.com/" } } });
+    expect((await run([...args, "--confirm"])).code).toBe(0);
+  });
+
+  it("on an instance without the order settings route shows them from the tenant and refuses to change them", async () => {
+    server.state.kbOrders.release = "m2";
+    const shown = await cli(sb, ["kb-order", "settings", "show"]);
+    expect(shown.code, shown.stderr).toBe(0);
+    expect(shown.stderr).toContain("read from the tenant's settings");
+    const set = await run(["kb-order", "settings", "set", "--default-profile", "none"]);
+    expect(set.code).toBe(1);
+    expect(set.json<J>().error).toMatchObject({ code: "operation_unavailable", hint: expect.stringContaining("Admin") });
+    expect(set.json<J>().error.message).toContain("order_settings");
+    expect(server.state.requests.filter((r) => r.method === "PATCH")).toEqual([]);
+  });
+
+  it("never takes a secret on the command line", async () => {
+    const result = await run(["kb-order", "settings", "set", "--callback-secret", "dms=hunter2"]);
+    expect(result.code).toBe(2);
+    expect(server.state.requests.filter((r) => r.method === "PATCH")).toEqual([]);
+  });
+});
+
+describe("kb-order gate", () => {
+  it("switches on with the access of every chosen profile in one write", async () => {
+    await profile("court", { access: { mode: "tenant" } });
+    const preview = await run(["kb-order", "gate", "set", "external_refs"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.json<J>().request).toEqual({
+      kb_orders_version: expect.any(String),
+      settings: { chat_external_ref_claim: "external_refs" },
+      profile_access: { court: { mode: "source_system" } },
+    });
+    expect(preview.json()).toMatchObject({ plan: { profile_access: ["court"] } });
+    const on = await run(["kb-order", "gate", "set", "external_refs", "--confirm"]);
+    expect(on.code, on.stderr).toBe(0);
+    expect(on.json()).toMatchObject({ settings: { chat_external_ref_claim: "external_refs" } });
+    expect(server.state.requests.filter((r) => r.method === "PATCH")).toHaveLength(2);
+
+    const off = await run(["kb-order", "gate", "off"]);
+    expect(off.code).toBe(2);
+    expect(off.json<J>().error.message).toContain("court");
+    const named = await run(["kb-order", "gate", "off", "--profile", "court=groups:judges", "--confirm"]);
+    expect(named.code, named.stderr).toBe(0);
+    expect(server.state.requests.filter((r) => r.method === "PATCH").at(-1)!.body).toMatchObject({
+      settings: { chat_external_ref_claim: null },
+      profile_access: { court: { mode: "groups", groups: ["judges"] } },
+    });
+    expect((await run(["kb-order", "gate", "off"])).json()).toMatchObject({ changed: false, sent: false });
+  });
+
+  it("is refused on an instance without the order settings route", async () => {
+    server.state.kbOrders.release = "m2";
+    const result = await run(["kb-order", "gate", "set", "external_refs"]);
+    expect(result.json<J>().error).toMatchObject({ code: "operation_unavailable" });
+  });
+});
+
+describe("kb-order preparation", () => {
+  it("reads one page of documents with the collection's summary", async () => {
+    await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", items: 3 });
+    const first = await cli(sb, ["kb-order", "preparation", "AZ-1", "--limit", "2"]);
+    expect(first.code, first.stderr).toBe(0);
+    expect(first.stdout).toMatch(/Profile:\s+court/);
+    expect(first.stdout).toMatch(/doc-1\s+done 3\/3/);
+    expect(first.stdout).toContain("More: cavelon kb-order preparation AZ-1 --cursor doc-2");
+    const rest = await run(["kb-order", "preparation", "AZ-1", "--cursor", "doc-2"]);
+    expect(rest.json<J>().documents.map((d: J) => d.document_id)).toEqual(["doc-3"]);
+    expect((await run(["kb-order", "preparation", "AZ-1", "--limit", "501"])).code).toBe(2);
+  });
+
+  it("is refused on an instance without the route", async () => {
+    server.state.kbOrders.release = "m2";
+    expect((await run(["kb-order", "preparation", "AZ-1"])).json<J>().error).toMatchObject({ code: "operation_unavailable" });
+  });
+});
+
+describe("over MCP", () => {
+  it("needs the person's yes for every changing kb_order tool, in YOLO mode too", async () => {
+    const mcp = createMcpServer(
+      {
+        stdout: { write: () => true },
+        stderr: { write: () => true },
+        stdin: Readable.from([]) as unknown as InStream,
+        env: sb.env,
+        cwd: sb.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      },
+      COMMANDS,
+      {},
+      { yolo: true },
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = askingClient();
+    await mcp.connect(serverSide);
+    await client.connect(clientSide);
+    try {
+      const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && !t.annotations?.readOnlyHint);
+      expect(tools.map((t) => t.name).sort()).toEqual([
+        "kb_order_gate_off",
+        "kb_order_gate_set",
+        "kb_order_profile_create",
+        "kb_order_profile_propagate_schema",
+        "kb_order_profile_remove",
+        "kb_order_profile_save",
+        "kb_order_settings_set",
+      ]);
+      const body = async (name: string, args: Record<string, unknown>) =>
+        JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
+      const preview = await body("kb_order_profile_create", { slug: "manuals", access: "tenant" });
+      expect(preview).toMatchObject({ changed: false, needs_person: "client", confirm_token: expect.any(String) });
+      expect(server.state.kbOrders.profiles.size).toBe(0);
+      const created = await body("kb_order_profile_create", { slug: "manuals", access: "tenant", confirm: preview.confirm_token });
+      expect(created).toMatchObject({ created: true });
+      expect(client.asked).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  });
+});
