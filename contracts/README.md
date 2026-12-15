@@ -6,6 +6,21 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-15 the OpenAPI and the error catalog were refreshed whole from
+the instance's main branch after its KB order profile release (M2). The
+OpenAPI generator matched the checked-in full reference. The selection adds
+the order-profile list, create, remove, document read and save, and schema
+propagation, the order list, detail and manifest, the latest order by
+external reference, a knowledge base's order binding, and the tenant PATCH
+with `kb_orders_version`. Because the trim is whole, the snapshot also takes
+main's changes to existing operations and schemas since 2026-12-05, and its
+operations are now in the trim's canonical order. The error catalog comes
+from the instance's publisher. The profile routes' own codes (`profile_*`)
+are not in it yet, and its `profile_unknown` names a test suite's run
+profile. Package schema and capabilities are unchanged. The scrub keeps
+`PKCS#12` and leaves an unchanged file untouched, so a large integer keeps
+its digits. The trim now scrubs the instance's `x-cavelon-*` texts too.
+
 On 2026-12-05 the merged instance source emitted its OpenAPI, v3 package
 schema, package capabilities and error catalog. The OpenAPI generator
 matched the checked-in full reference byte-for-byte. The selection covers

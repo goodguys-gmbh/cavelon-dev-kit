@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { scrubText } from "./scrub-contracts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const METHODS = ["get", "put", "post", "delete", "patch", "head", "options", "trace"];
@@ -38,14 +39,18 @@ function collectRefs(value, out) {
   }
 }
 
-/** A copy without prose: every `description` whose value is text. A property named `description` is an object and stays. */
+/**
+ * A copy without prose: every `description` whose value is text. A property
+ * named `description` is an object and stays. The instance's own `x-cavelon-*`
+ * texts stay too, without the issue references they may carry.
+ */
 function withoutProse(value) {
   if (Array.isArray(value)) return value.map(withoutProse);
   if (!value || typeof value !== "object") return value;
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
     if (key === "description" && typeof inner === "string") continue;
-    out[key] = withoutProse(inner);
+    out[key] = key.startsWith("x-cavelon-") && typeof inner === "string" ? scrubText(inner) : withoutProse(inner);
   }
   return out;
 }

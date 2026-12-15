@@ -1,0 +1,1289 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * The fake instance's KB order profiles, orders and the tenant's `kb_orders`
+ * settings, answered as the instance's knowledge_bases_orders.py,
+ * kb_order_profile_lifecycle.py, kb_order_profile_write.py and the tenant
+ * PATCH do: success bodies in the OpenAPI snapshot's shapes (checked in
+ * kb-orders-fake.test.ts), refusals in the route's own body. The profile and
+ * order routes refuse with `{"error": {"code", "message"}}`; the tenant PATCH
+ * and the harness and knowledge-base routes with FastAPI's `{"detail"}`, and
+ * a dev-kit operation adds its catalog code.
+ *
+ * `release` plays older instances: `m1` reads and saves profiles but has no
+ * create, remove, `renames` or `kb_orders_version` (and ignores the last, as
+ * its tenant PATCH ignores unknown fields); `m0` lists profiles and orders
+ * only. Hidden and locked managed objects arrived with `m2`.
+ */
+
+type J = Record<string, any>;
+export type KbOrderRelease = "m2" | "m1" | "m0";
+export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
+const STEPS: ProfileStep[] = ["metadata", "reading", "condensing", "merging"];
+const STEP_TITLES: Record<ProfileStep, string> = { metadata: "Metadata", reading: "Read", condensing: "Condense", merging: "Merge" };
+
+export interface FakeProfile {
+  tenantId: string;
+  slug: string;
+  templateKbId: string;
+  /** The editable parts of the document as last saved; steps, chat and access are rebuilt from the bindings. */
+  body: J;
+  /** The extractor of the template's metadata schema; the other steps are bound in the settings entry's `reading`. */
+  extractorHarnessId: string | null;
+}
+
+export interface FakeCollection {
+  tenantId: string;
+  knowledgeBaseId: string;
+  externalRef: string;
+  caseReference: string;
+  profileSlug: string;
+  documents: number;
+  groups: string[];
+  status: "active" | "emptied";
+  /** The `type.column` names its metadata schema declares. */
+  columns: string[];
+}
+
+export interface FakeOrderItem {
+  document_id: string;
+  ordnungsnummer: string;
+  version: string;
+  checksum: string;
+  media_type: string;
+  path: string;
+  title?: string;
+  outcome: string;
+  detail?: string | null;
+}
+
+export interface FakeOrder {
+  id: string;
+  tenantId: string;
+  externalRef: string;
+  kind: "full" | "increment" | "status";
+  state: "accepted" | "in_progress" | "completed" | "incomplete" | "failed" | "superseded";
+  manifestVersion: number;
+  fingerprint: string;
+  createdAt: string;
+  items: FakeOrderItem[];
+  /** The body the order arrived with; absent for an order placed before bodies were kept (a reconstructed manifest). */
+  requestBody?: J;
+  callbackTarget?: string | null;
+}
+
+export interface KbOrderState {
+  release: KbOrderRelease;
+  /** Each tenant's `settings`, `kb_orders` among them, as the tenant PATCH merges them. */
+  settings: Map<string, J>;
+  /** Callback signing secrets set per tenant (`kb_order_callback:<target>`), by name, with when they changed. */
+  callbackSecrets: Map<string, Map<string, string>>;
+  profiles: Map<string, FakeProfile>;
+  /** A step harness's single agent, as the profile shows it. */
+  agents: Map<string, { model: string | null; instruction: string | null }>;
+  /** Step harnesses a profile built and keeps: hidden from the lists and locked (m2). */
+  managed: Map<string, { tenantId: string; slug: string; step: ProfileStep }>;
+  collections: FakeCollection[];
+  orders: FakeOrder[];
+  /** Unfinished work on a step harness, by harness id: "a run (<id>)" and the like. */
+  busy: Map<string, string>;
+  /** Live uses outside the profile that keep a removed step's harness, by harness id. */
+  retained: Map<string, string[]>;
+}
+
+export function kbOrderState(): KbOrderState {
+  return {
+    release: "m2",
+    settings: new Map(),
+    callbackSecrets: new Map(),
+    profiles: new Map(),
+    agents: new Map(),
+    managed: new Map(),
+    collections: [],
+    orders: [],
+    busy: new Map(),
+    retained: new Map(),
+  };
+}
+
+type FakeHarness = J & { id: string; tenant_id: string; slug: string; name: string };
+type FakeKb = { id: string; tenant_id: string; name: string };
+
+export interface KbOrderRoute {
+  method: string;
+  path: string;
+  url: URL;
+  json: unknown;
+  tenantId: string;
+  permissions: string[];
+  /** An API key's scopes; undefined for a personal access token. */
+  keyScopes?: string[];
+  harnesses: FakeHarness[];
+  kbs: FakeKb[];
+  /** How many documents a knowledge base holds, uploaded or ordered. */
+  documentCount: (kbId: string) => number;
+  sandboxes: Array<{ tenant_id: string; name: string; allowed_harness_ids: string[] }>;
+  /** The tenant's KNOWLEDGE_BASE_ORDERS flag. */
+  ordersEnabled: boolean;
+  newHarness: (slug: string, name: string) => FakeHarness;
+  /** The tenant as GET /tenants/{id} answers it, before these fields. */
+  tenantDetail: () => J | undefined;
+  renameTenant: (name: string) => void;
+  send: (status: number, body: unknown) => void;
+}
+
+// --- shapes ---------------------------------------------------------------
+
+const CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts/cavelon/meta-error-catalog.json");
+let conflictEntry: { hint: string | null; docs: string } | undefined;
+function conflictCoded(message: string): J {
+  conflictEntry ??= (JSON.parse(readFileSync(CATALOG, "utf8")) as { api_error_codes: Array<J> }).api_error_codes.find((e) => e.code === "conflict") as {
+    hint: string | null;
+    docs: string;
+  };
+  return { detail: message, code: "conflict", message, hint: conflictEntry.hint, docs: conflictEntry.docs };
+}
+
+const orderError = (code: string, message: string, field?: string) => ({ error: { code, message, ...(field ? { field } : {}) } });
+
+/** Python's `json.dumps(value, sort_keys=True)`, the input of the instance's opaque versions. */
+function pyJson(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (Array.isArray(value)) return `[${value.map(pyJson).join(", ")}]`;
+  if (typeof value === "object") {
+    const keys = Object.keys(value as J).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}: ${pyJson((value as J)[k])}`).join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const same = (a: unknown, b: unknown) => pyJson(a) === pyJson(b);
+const clone = <T>(value: T): T => structuredClone(value);
+
+/** The opaque version of `settings.kb_orders` and its callback secrets (kb_orders_section_version). */
+export function kbOrdersVersion(state: KbOrderState, tenantId: string): string {
+  const section = state.settings.get(tenantId)?.kb_orders ?? null;
+  const secrets = state.callbackSecrets.get(tenantId);
+  const payload = secrets?.size ? { kb_orders: section, callback_secret_revs: Object.fromEntries([...secrets].sort()) } : section;
+  return sha256(pyJson(payload));
+}
+
+function section(state: KbOrderState, tenantId: string): J {
+  return (state.settings.get(tenantId)?.kb_orders as J | undefined) ?? {};
+}
+function entries(state: KbOrderState, tenantId: string): Record<string, J> {
+  const profiles = section(state, tenantId).profiles;
+  if (!profiles || typeof profiles !== "object") return {};
+  return Object.fromEntries(Object.entries(profiles as J).map(([slug, raw]) => [slug, typeof raw === "object" && raw ? (raw as J) : { template: raw }]));
+}
+function writeSection(state: KbOrderState, tenantId: string, next: J | null): void {
+  const settings = { ...(state.settings.get(tenantId) ?? {}) };
+  if (next === null) delete settings.kb_orders;
+  else settings.kb_orders = next;
+  state.settings.set(tenantId, settings);
+}
+const key = (tenantId: string, slug: string) => `${tenantId}/${slug}`;
+const claimOf = (state: KbOrderState, tenantId: string) => section(state, tenantId).chat_external_ref_claim ?? null;
+
+/** What a new profile's template holds: every setting unset, as an empty knowledge base reads. */
+function emptyBody(): J {
+  return {
+    fetch: { max_file_mb: null, allowed_types: null, other: {} },
+    convert: {
+      language: null, engine: null, ocr: null, ocr_engine: null, ocr_languages: null,
+      force_full_page_ocr: null, code_enrichment: null, formula_enrichment: null, other: {},
+    },
+    tables: { mode: null, optimizer: null, export_xlsx: null },
+    images: {
+      extract: null, scale: null, describe: null, vision_model: null, skip_kinds: null, description_language: null,
+      concurrency: null, instruction: null, two_part: null, other: {},
+    },
+    privacy: { mode: "off", document: null, outputs: null, word_file: null, names_model: null, unclean: null, other: {} },
+    search: { chunk_tokens: null, chunk_overlap_tokens: null, remove_near_duplicates: null, other: {} },
+    metadata: { document_type: null, columns: [], column_order: [], other: { agent: {}, document_type: {}, schema: {} } },
+    reading: { parallelism: null, max_tokens: null, lists: [], lists_read: null },
+    indexes: [],
+    merging: { max_calls: null },
+    retrieval: {
+      citation: null, top_k: null, rerank_candidates: null, rerank_top_k: null, score_threshold: null, rerank_score_threshold: null,
+      context_token_limit: null, past_dated: null, recency_date_column: null, recency_weight: null, valid_from_field: null,
+      valid_until_field: null, other: {},
+    },
+    other: { description: null, scraping_config: null, sync_interval_hours: null, display_order: 0, metadata_schema_version: 1 },
+  };
+}
+
+// --- the document ---------------------------------------------------------
+
+function bindings(state: KbOrderState, profile: FakeProfile): Record<ProfileStep, string | null> {
+  const reading = (entries(state, profile.tenantId)[profile.slug]?.reading ?? {}) as J;
+  return {
+    metadata: profile.extractorHarnessId,
+    reading: reading.read_harness ?? null,
+    condensing: reading.read_harness ? (reading.condense_harness ?? null) : null,
+    merging: reading.read_harness ? (reading.match_harness ?? null) : null,
+  };
+}
+
+function stepView(state: KbOrderState, harnessId: string | null, harnesses: FakeHarness[]): J {
+  const agent = harnessId ? state.agents.get(harnessId) : undefined;
+  const custom = harnessId && !harnesses.some((h) => h.id === harnessId) ? { harness_id: harnessId, reasons: ["harness_missing"] } : null;
+  return { harness_id: harnessId, model: agent?.model ?? null, instruction: agent?.instruction ?? null, custom, other: {} };
+}
+
+function chatView(rc: KbOrderRoute, state: KbOrderState, entry: J): J {
+  const own = typeof entry.answer_harness === "string" ? rc.harnesses.find((h) => h.id === entry.answer_harness) : undefined;
+  if (own) return { harness_id: own.id, name: own.name, source: "profile" };
+  const fallback = section(state, rc.tenantId).default_answer_harness;
+  const named = typeof fallback === "string" ? rc.harnesses.find((h) => h.id === fallback) : undefined;
+  if (named) return { harness_id: null, name: named.name, source: "tenant_default" };
+  const tenantDefault = rc.harnesses.find((h) => h.tenant_id === rc.tenantId && h.is_default);
+  return { harness_id: null, name: tenantDefault?.name ?? null, source: "tenant_harness" };
+}
+
+/** The profile's slugs whose template is `kbId`. */
+function templateFor(state: KbOrderState, tenantId: string, kbId: string): string[] {
+  return Object.entries(entries(state, tenantId)).filter(([, e]) => e.template === kbId).map(([slug]) => slug).sort();
+}
+
+function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): { profile: J; version: string; limits: J } {
+  const entry = entries(state, rc.tenantId)[profile.slug]!;
+  const body = profile.body;
+  const bound = bindings(state, profile);
+  const claim = claimOf(state, rc.tenantId);
+  const access = (entry.access ?? {}) as J;
+  const groups: string[] = access.groups ?? [];
+  const columns: J[] = body.metadata.columns;
+  const metadataSkipped = !bound.metadata ? "no_extractor_harness" : !columns.length ? "no_facet_columns" : null;
+  const merging: J = { enabled: Boolean(bound.merging), ...stepView(state, bound.merging, rc.harnesses), max_calls: body.merging.max_calls };
+  const matchInstruction = merging.instruction;
+  delete merging.instruction;
+  if (bound.merging) merging.other = { instruction: matchInstruction };
+  const kb = rc.kbs.find((k) => k.id === profile.templateKbId);
+  const doc: J = {
+    slug: profile.slug,
+    name: kb?.name ?? profile.slug,
+    fetch: body.fetch,
+    convert: body.convert,
+    tables: body.tables,
+    images: body.images,
+    privacy: body.privacy,
+    search: body.search,
+    metadata: {
+      enabled: metadataSkipped === null,
+      skipped_reason: metadataSkipped,
+      document_type: body.metadata.document_type,
+      columns,
+      column_order: columns.map((c) => c.name),
+      ...stepView(state, bound.metadata, rc.harnesses),
+      other: body.metadata.other,
+    },
+    reading: {
+      enabled: Boolean(bound.reading),
+      ...stepView(state, bound.reading, rc.harnesses),
+      parallelism: body.reading.parallelism,
+      max_tokens: body.reading.max_tokens,
+      lists: body.reading.lists,
+      lists_read: body.reading.lists_read,
+    },
+    condensing: { enabled: Boolean(bound.condensing), ...stepView(state, bound.condensing, rc.harnesses) },
+    indexes: body.indexes,
+    merging,
+    use: {
+      chat: chatView(rc, state, entry),
+      also: [],
+      access: {
+        mode: access.mode ?? (claim !== null ? "source_system" : "tenant"),
+        mode_chosen: "mode" in access,
+        groups,
+        visible_to: groups,
+        new_documents_readable_by: groups,
+        sign_in_claim: claim,
+        sign_in_claim_scope: "tenant",
+        other: {
+          acl_groups: [],
+          default_acl_groups: [],
+          ...("mode" in access ? {} : { reason: "not_applied_to_ordered_collections" }),
+          filing_access: "kb_readers",
+          accepts_email_attachments: false,
+        },
+      },
+      retrieval: body.retrieval,
+    },
+    other: body.other,
+  };
+  const owned = Object.fromEntries(STEPS.map((step) => [step, Boolean(bound[step] && state.managed.get(bound[step]!)?.slug === profile.slug)]));
+  const owners = templateFor(state, rc.tenantId, profile.templateKbId);
+  const dedicated = owners.length > 0 && rc.documentCount(profile.templateKbId) === 0 && !state.collections.some((c) => c.knowledgeBaseId === profile.templateKbId);
+  const limits = {
+    pages_per_document: 2000,
+    largest_file_mb: 200,
+    tenant_max_file_mb: 50,
+    allowed_types: ["docx", "pdf", "txt"],
+    knowledge_bases: { used: rc.kbs.filter((k) => k.tenant_id === rc.tenantId).length, limit: 10 },
+    metadata_bytes_per_document: 65536,
+    queue_ceiling_items: 5000,
+    no_progress_hours: 24,
+    fetch_record_retention_days: 30,
+    incomplete_on_missing_pages: false,
+    template_storage: dedicated ? "managed" : "shared",
+    template_shared_with: owners.filter((s) => s !== profile.slug),
+    step_ownership: owned,
+  };
+  const agents = STEPS.map((step) => (bound[step] ? [bound[step], state.agents.get(bound[step]!) ?? null] : null));
+  return { profile: doc, version: sha256(pyJson([doc, entry, agents])), limits };
+}
+
+// --- profile lifecycle ----------------------------------------------------
+
+class Refusal {
+  constructor(
+    readonly status: number,
+    readonly body: J,
+  ) {}
+}
+const profileError = (code: string, message: string, status = 422) => new Refusal(status, orderError(code, message));
+const invalid = (message: string) => profileError("profile_invalid", message);
+const unknownProfile = (slug: string) => profileError("profile_unknown", `No profile '${slug}' is configured for this tenant.`);
+
+/** validate_profile_access: the choice, and against the tenant's sign-in gate. */
+function checkAccess(access: unknown, where: string, claim: unknown): void {
+  if (!access || typeof access !== "object" || Array.isArray(access) || Object.keys(access).some((k) => k !== "mode" && k !== "groups")) {
+    throw invalid(`${where} must be an object with mode and optional groups`);
+  }
+  const { mode, groups = [] } = access as J;
+  if (!["groups", "tenant", "source_system"].includes(mode)) throw invalid(`${where}.mode must be groups, tenant or source_system`);
+  if (claim !== null && mode !== "source_system") throw invalid(`${where}.mode: this tenant uses the source system's sign-in for all ordered collections`);
+  if (claim === null && mode === "source_system") throw invalid(`${where}.mode requires kb_orders.chat_external_ref_claim`);
+  const ok =
+    Array.isArray(groups) &&
+    groups.length <= 100 &&
+    groups.every((g) => typeof g === "string" && g !== "" && g === g.trim() && g.length <= 255) &&
+    new Set(groups).size === groups.length;
+  if (!ok) throw invalid(`${where}.groups must be a list of up to 100 unique group names of 1–255 characters`);
+  if (mode === "groups" && !groups.length) throw invalid(`${where}.groups must name at least one reader group`);
+  if (mode !== "groups" && groups.length) throw invalid(`${where}.groups must be empty unless mode is groups`);
+}
+
+/** Pydantic's refusal of a body field the model forbids. */
+function extraFields(body: J, allowed: string[]): Refusal | undefined {
+  const extra = Object.keys(body).filter((k) => !allowed.includes(k));
+  if (!extra.length) return undefined;
+  return new Refusal(422, { detail: extra.map((k) => ({ type: "extra_forbidden", loc: ["body", k], msg: "Extra inputs are not permitted", input: body[k] })) });
+}
+function missingFields(body: J, required: string[]): Refusal | undefined {
+  const missing = required.filter((k) => !(k in body));
+  if (!missing.length) return undefined;
+  return new Refusal(422, { detail: missing.map((k) => ({ type: "missing", loc: ["body", k], msg: "Field required", input: body })) });
+}
+
+function stepHarness(rc: KbOrderRoute, state: KbOrderState, slug: string, name: string, step: ProfileStep, agent: { model: string | null; instruction: string | null }): string {
+  const harness = rc.newHarness(`${slug}-${step}`.slice(0, 100), `${name} – ${STEP_TITLES[step]}`);
+  harness.status = "active";
+  state.agents.set(harness.id, agent);
+  state.managed.set(harness.id, { tenantId: rc.tenantId, slug, step });
+  return harness.id;
+}
+
+/** Unbound step harnesses of `slug`: kept and released where something else still uses them, deleted otherwise. */
+function retire(rc: KbOrderRoute, state: KbOrderState, slug: string, unbound: Map<string, ProfileStep[]>): { deleted: string[]; kept: J[] } {
+  for (const [harnessId, steps] of unbound) {
+    const work = state.busy.get(harnessId);
+    if (work) {
+      const subject = steps.length === 1 ? `Step '${steps[0]}'` : `Steps ${steps.map((s) => `'${s}'`).join(", ")}`;
+      throw profileError("profile_step_busy", `${subject} still has ${work} in progress. Try again when it has finished.`, 409);
+    }
+  }
+  const deleted: string[] = [];
+  const kept: J[] = [];
+  for (const harnessId of unbound.keys()) {
+    const harness = rc.harnesses.find((h) => h.id === harnessId);
+    if (!harness) continue;
+    const reasons = [...(harness.is_default ? ["the tenant's default solution route"] : []), ...(state.retained.get(harnessId) ?? [])];
+    for (const [other, entry] of Object.entries(entries(state, rc.tenantId))) {
+      const reading = (entry.reading ?? {}) as J;
+      if (other !== slug && [entry.answer_harness, reading.read_harness, reading.condense_harness, reading.match_harness].includes(harnessId)) {
+        reasons.push(`order profile '${other}'`);
+      }
+    }
+    state.managed.delete(harnessId);
+    if (reasons.length) {
+      kept.push({ harness_id: harnessId, slug: harness.slug, name: harness.name, released_to_solutions: true, reasons });
+    } else {
+      rc.harnesses.splice(rc.harnesses.indexOf(harness), 1);
+      state.agents.delete(harnessId);
+      deleted.push(harnessId);
+    }
+  }
+  return { deleted, kept };
+}
+
+function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
+  const body = (rc.json ?? {}) as J;
+  const refused = missingFields(body, ["slug", "name", "access"]) ?? extraFields(body, ["slug", "name", "access", "copy_of"]);
+  if (refused) throw refused;
+  const { slug, name, access, copy_of: copyOf } = body;
+  if (typeof slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(slug)) {
+    throw invalid("slug must be 1 to 120 letters, digits, hyphens or underscores, starting with a letter or digit");
+  }
+  if (slug in entries(state, rc.tenantId)) throw profileError("profile_exists", `Profile '${slug}' already exists in this tenant. Choose another slug.`, 409);
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  if (cleanName.length < 1 || cleanName.length > 255) throw invalid("name must be 1 to 255 characters");
+  if (rc.kbs.some((k) => k.tenant_id === rc.tenantId && k.name === cleanName)) {
+    throw profileError("knowledge_base_exists", `A knowledge base named '${cleanName}' already exists in this tenant. Choose another name.`, 409);
+  }
+  checkAccess(access, "access", claimOf(state, rc.tenantId));
+  const groups: string[] = access.groups ?? [];
+  const stored = groups.length ? { mode: access.mode, groups } : { mode: access.mode };
+  const template = { id: randomUUID(), tenant_id: rc.tenantId, name: cleanName };
+  let entry: J = { template: template.id, access: stored };
+  const profile: FakeProfile = { tenantId: rc.tenantId, slug, templateKbId: template.id, body: emptyBody(), extractorHarnessId: null };
+  if (copyOf !== undefined && copyOf !== null) {
+    const source = typeof copyOf === "string" ? copyOf.trim() : "";
+    if (!source) throw invalid("copy_of must name an existing profile slug");
+    const from = state.profiles.get(key(rc.tenantId, source));
+    if (!from || !(source in entries(state, rc.tenantId))) throw unknownProfile(source);
+    profile.body = clone(from.body);
+    entry = { ...clone(entries(state, rc.tenantId)[source]!), template: template.id, access: stored };
+    // Only the steps the source owns are cloned; a shared or custom step keeps pointing at the same harness.
+    const bound = bindings(state, from);
+    const cloned: Partial<Record<ProfileStep, string>> = {};
+    for (const step of STEPS) {
+      const id = bound[step];
+      if (id && state.managed.get(id)?.slug === source) cloned[step] = stepHarness(rc, state, slug, cleanName, step, { ...state.agents.get(id)! });
+    }
+    profile.extractorHarnessId = cloned.metadata ?? from.extractorHarnessId;
+    if (entry.reading) {
+      const keys: Array<[ProfileStep, string]> = [["reading", "read_harness"], ["condensing", "condense_harness"], ["merging", "match_harness"]];
+      for (const [step, field] of keys) if (cloned[step]) entry.reading[field] = cloned[step];
+    }
+  }
+  rc.kbs.push(template);
+  state.profiles.set(key(rc.tenantId, slug), profile);
+  const current = section(state, rc.tenantId);
+  writeSection(state, rc.tenantId, { ...current, profiles: { ...(current.profiles ?? {}), [slug]: entry } });
+  return document(rc, state, profile);
+}
+
+function removeProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
+  const query = rc.url.searchParams;
+  const settingsVersion = query.get("kb_orders_version");
+  const profileVersion = query.get("profile_version");
+  if (settingsVersion !== null && settingsVersion !== kbOrdersVersion(state, rc.tenantId)) {
+    throw profileError(
+      "profile_conflict",
+      "The tenant's KB Order settings were changed by another administrator. Reload and review before removing this profile.",
+      409,
+    );
+  }
+  const profile = state.profiles.get(key(rc.tenantId, slug));
+  if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug);
+  if (profileVersion !== null && profileVersion !== document(rc, state, profile).version) {
+    throw profileError(
+      "profile_conflict",
+      `Profile '${slug}' was changed by another administrator while you were reviewing its removal. Reload and review the current profile before removing it.`,
+      409,
+    );
+  }
+  assertNotInUse(state, rc.tenantId, slug, (message) => profileError("profile_in_use", message, 409));
+  const bound = bindings(state, profile);
+  const unbound = new Map<string, ProfileStep[]>();
+  for (const step of STEPS) {
+    const id = bound[step];
+    if (id && state.managed.get(id)?.slug === slug) unbound.set(id, [...(unbound.get(id) ?? []), step]);
+  }
+  const owners = templateFor(state, rc.tenantId, profile.templateKbId);
+  const dedicated = owners.length === 1 && rc.documentCount(profile.templateKbId) === 0;
+  const current = section(state, rc.tenantId);
+  const profiles = { ...(current.profiles ?? {}) };
+  delete profiles[slug];
+  const defaultCleared = current.default_profile === slug;
+  const next = { ...current, profiles, ...(defaultCleared ? { default_profile: null } : {}) };
+  // Retired after the entry is gone, so the profile's own binding is no reason to keep a harness.
+  const before = state.settings.get(rc.tenantId);
+  writeSection(state, rc.tenantId, next);
+  let retired: { deleted: string[]; kept: J[] };
+  try {
+    retired = retire(rc, state, slug, unbound);
+  } catch (error) {
+    if (before) state.settings.set(rc.tenantId, before);
+    throw error;
+  }
+  if (dedicated) rc.kbs.splice(rc.kbs.findIndex((k) => k.id === profile.templateKbId), 1);
+  state.profiles.delete(key(rc.tenantId, slug));
+  return {
+    removed: slug,
+    default_profile_cleared: defaultCleared,
+    template_knowledge_base_id: profile.templateKbId,
+    template_knowledge_base_deleted: dedicated,
+    deleted_managed_harnesses: retired.deleted,
+    kept_managed_harnesses: retired.kept,
+    kb_orders_version: kbOrdersVersion(state, rc.tenantId),
+  };
+}
+
+function assertNotInUse(state: KbOrderState, tenantId: string, slug: string, refusal: (message: string) => Refusal): void {
+  const collections = state.collections.filter((c) => c.tenantId === tenantId && c.profileSlug === slug).length;
+  const unfinished = state.orders.filter(
+    (o) => o.tenantId === tenantId && ["accepted", "in_progress"].includes(o.state) && collectionOf(state, o)?.profileSlug === slug,
+  ).length;
+  if (collections || unfinished) {
+    throw refusal(
+      `Profile '${slug}' cannot be removed while ${collections} ordered ${collections === 1 ? "collection" : "collections"} ` +
+        `and ${unfinished} unfinished ${unfinished === 1 ? "order" : "orders"} depend on it.`,
+    );
+  }
+}
+
+/** The save's renames, checked as keep_stored_with_renames checks them. */
+function checkRenames(old: J, next: J, renames: J): void {
+  const pair = (where: string, stored: string[], submitted: string[], mapping: unknown) => {
+    if (!mapping || typeof mapping !== "object") throw invalid(`${where} must be an object`);
+    for (const [from, to] of Object.entries(mapping as J)) {
+      if (!from || typeof to !== "string" || !to) throw invalid(`${where} must map non-empty stored names to submitted names`);
+      if (!stored.includes(from)) throw invalid(`${where}: '${from}' is not stored on this profile`);
+      if (submitted.filter((n) => n === to).length !== 1) throw invalid(`${where}: '${to}' is not a unique submitted name`);
+    }
+    const targets = Object.values(mapping as J);
+    const twice = targets.find((t, i) => targets.indexOf(t) !== i);
+    if (twice) throw invalid(`${where}: '${twice}' is named more than once`);
+  };
+  const unknown = Object.keys(renames).filter((k) => !["columns", "lists", "fields"].includes(k)).sort();
+  if (unknown.length) throw invalid(`renames.${unknown[0]} is not a setting here`);
+  const names = (items: unknown) => (Array.isArray(items) ? items.map((i) => (i as J)?.name).filter((n): n is string => typeof n === "string") : []);
+  pair("renames.columns", names(old.metadata.columns), names(next.metadata.columns), renames.columns ?? {});
+  const submittedLists = names(next.reading.lists);
+  pair("renames.lists", names(old.reading.lists), submittedLists, renames.lists ?? {});
+  for (const [list, fields] of Object.entries((renames.fields ?? {}) as J)) {
+    if (submittedLists.filter((n) => n === list).length !== 1) throw invalid(`renames.fields: '${list}' is not a unique submitted reading list`);
+    const storedName = Object.entries((renames.lists ?? {}) as J).find(([, to]) => to === list)?.[0] ?? list;
+    const prior = (old.reading.lists as J[]).find((l) => l.name === storedName);
+    if (!prior) throw invalid(`renames.fields.${list}: list is not paired with a stored list`);
+    const props = (l: J | undefined) => Object.keys(l?.items?.properties ?? {});
+    pair(`renames.fields.${list}`, props(prior), props((next.reading.lists as J[]).find((l) => l.name === list)), fields);
+  }
+}
+
+/** What the reading, metadata and index fingerprints depend on, per step (kb_order_profile_write._fingerprints). */
+function fingerprints(state: KbOrderState, doc: J): Record<string, string> {
+  const agentOf = (step: string) => [doc[step].harness_id, doc[step].harness_id ? (state.agents.get(doc[step].harness_id) ?? null) : null];
+  return {
+    metadata: pyJson([doc.metadata.columns, doc.metadata.document_type, agentOf("metadata")]),
+    reading: pyJson(doc.reading.enabled ? [doc.reading.lists, doc.reading.lists_read, doc.reading.max_tokens, doc.reading.parallelism, agentOf("reading")] : null),
+    indexes: pyJson(doc.indexes),
+    condensing: pyJson(agentOf("condensing")),
+    merging: pyJson(agentOf("merging")),
+  };
+}
+
+function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
+  const body = (rc.json ?? {}) as J;
+  const allowed = ["version", "profile", "limits", ...(state.release === "m2" ? ["renames"] : [])];
+  const refused = missingFields(body, ["version", "profile"]) ?? extraFields(body, allowed);
+  if (refused) throw refused;
+  const profile = state.profiles.get(key(rc.tenantId, slug));
+  if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug);
+  const original = document(rc, state, profile);
+  if (body.version !== original.version) throw profileError("profile_conflict", "The stored profile has changed. Reload it.", 409);
+  if ("limits" in body && body.limits === null) throw invalid("limits is read-only");
+  if (body.limits !== undefined && !same(body.limits, original.limits)) throw invalid("limits is read-only");
+  const old = original.profile;
+  const next = body.profile as J;
+  for (const field of Object.keys(next)) if (!(field in old)) throw invalid(`profile.${field} is not a setting here`);
+  for (const field of Object.keys(old)) if (!(field in next)) throw invalid(`profile.${field} is required`);
+  if (next.slug !== old.slug) throw invalid("slug is read-only");
+  if (!same(next.use?.also, old.use.also)) throw invalid("use.also is read-only");
+  for (const field of ["name", "source"]) if (!same(next.use?.chat?.[field], old.use.chat[field])) throw invalid(`use.chat.${field} is read-only`);
+  if (body.renames) checkRenames(old, next, body.renames);
+
+  const entry = clone(entries(state, rc.tenantId)[slug]!);
+  const bound = bindings(state, profile);
+  const steps: Partial<Record<ProfileStep, string | null>> = {};
+  const name = (rc.kbs.find((k) => k.id === profile.templateKbId)?.name ?? slug) as string;
+  const sandboxOf = (harnessId: string) => rc.sandboxes.find((s) => s.tenant_id === rc.tenantId && s.allowed_harness_ids.includes(harnessId));
+  for (const step of STEPS) {
+    const wanted = next[step] as J;
+    if (!wanted?.enabled) {
+      steps[step] = null;
+      continue;
+    }
+    const agent = { model: wanted.model ?? null, instruction: (step === "merging" ? wanted.other?.instruction : wanted.instruction) ?? null };
+    const id = typeof wanted.harness_id === "string" ? wanted.harness_id : null;
+    if (id && id === bound[step]) {
+      // A managed step takes the instruction and model; a custom harness keeps its own configuration.
+      if (state.managed.get(id)?.slug === slug) state.agents.set(id, agent);
+      steps[step] = id;
+    } else if (id) {
+      const harness = rc.harnesses.find((h) => h.id === id && h.tenant_id === rc.tenantId);
+      if (!harness) throw invalid(`${step}.harness_id must name a harness of this tenant`);
+      // An unmarked harness is taken over as this profile's step, unless it answers or routes the tenant's chat.
+      const answers = harness.is_default || Object.values(entries(state, rc.tenantId)).some((e) => e.answer_harness === id) || section(state, rc.tenantId).default_answer_harness === id;
+      if (!state.managed.has(id) && !answers) {
+        const sandbox = sandboxOf(id);
+        if (sandbox) throw invalid(`${step} cannot take over harness '${harness.name}' as a managed preparation step while sandbox '${sandbox.name}' allows it.`);
+        state.managed.set(id, { tenantId: rc.tenantId, slug, step });
+        if (agent.instruction) state.agents.set(id, agent);
+      }
+      steps[step] = id;
+    } else if (agent.instruction) {
+      if (!agent.model) throw invalid(`${step}.model is required with a first instruction`);
+      steps[step] = stepHarness(rc, state, slug, name, step, agent);
+    } else {
+      throw invalid(`${step}.instruction is required to enable ${step}`);
+    }
+  }
+  if (!steps.reading) {
+    for (const step of ["condensing", "merging"] as const) if (steps[step]) throw invalid(`${step}.enabled requires reading.enabled`);
+  }
+  if (steps.metadata && !(Array.isArray(next.metadata.columns) && next.metadata.columns.length)) {
+    throw invalid("metadata.enabled cannot take effect with this configuration");
+  }
+
+  const chatId = next.use.chat.harness_id;
+  if (chatId !== old.use.chat.harness_id) {
+    if (chatId === null) delete entry.answer_harness;
+    else {
+      const chat = rc.harnesses.find((h) => h.id === chatId && h.tenant_id === rc.tenantId);
+      if (typeof chatId !== "string" || !chat || chat.status !== "active" || state.managed.has(chat.id)) {
+        throw invalid("use.chat.harness_id must name an active chat harness of this tenant");
+      }
+      entry.answer_harness = chat.id;
+    }
+  }
+  const access = next.use.access as J;
+  const previous = old.use.access as J;
+  if (typeof access.mode_chosen !== "boolean" || (previous.mode_chosen && !access.mode_chosen)) {
+    throw invalid("use.access.mode_chosen must be true once the mode has been chosen");
+  }
+  const changedChoice = !same(access.mode, previous.mode) || !same(access.groups, previous.groups);
+  if (!access.mode_chosen && changedChoice) throw invalid("use.access.mode_chosen must be true to change mode or groups");
+  checkAccess({ mode: access.mode, groups: access.groups }, "use.access", previous.sign_in_claim);
+  if (changedChoice || access.mode_chosen !== previous.mode_chosen) entry.access = access.groups.length ? { mode: access.mode, groups: access.groups } : { mode: access.mode };
+
+  const reading: J = steps.reading
+    ? {
+        ...(entry.reading ?? {}),
+        read_harness: steps.reading,
+        lists: next.reading.lists_read,
+        max_tokens: next.reading.max_tokens,
+        parallelism: next.reading.parallelism,
+        registers: next.indexes,
+        max_match_calls: next.merging.max_calls,
+      }
+    : {};
+  for (const [step, field] of [["condensing", "condense_harness"], ["merging", "match_harness"]] as const) {
+    if (steps[step]) reading[field] = steps[step];
+    else delete reading[field];
+  }
+  if (steps.reading) entry.reading = reading;
+  else delete entry.reading;
+
+  const unbound = new Map<string, ProfileStep[]>();
+  for (const step of STEPS) {
+    const id = bound[step];
+    if (id && steps[step] !== id && state.managed.get(id)?.slug === slug) unbound.set(id, [...(unbound.get(id) ?? []), step]);
+  }
+  const savedBody = clone(profile.body);
+  const savedEntry = section(state, rc.tenantId);
+  const before = fingerprints(state, old);
+  profile.body = {
+    ...profile.body,
+    fetch: next.fetch, convert: next.convert, tables: next.tables, images: next.images, privacy: next.privacy, search: next.search,
+    metadata: { document_type: next.metadata.document_type, columns: next.metadata.columns, column_order: next.metadata.columns.map((c: J) => c.name), other: next.metadata.other },
+    reading: { parallelism: next.reading.parallelism, max_tokens: next.reading.max_tokens, lists: next.reading.lists, lists_read: next.reading.lists_read },
+    indexes: next.indexes,
+    merging: { max_calls: next.merging.max_calls },
+    retrieval: next.use.retrieval,
+    other: next.other,
+  };
+  profile.extractorHarnessId = steps.metadata ?? null;
+  writeSection(state, rc.tenantId, { ...savedEntry, profiles: { ...savedEntry.profiles, [slug]: entry } });
+  let retired: { deleted: string[]; kept: J[] };
+  try {
+    retired = retire(rc, state, slug, unbound);
+  } catch (error) {
+    profile.body = savedBody;
+    profile.extractorHarnessId = bound.metadata;
+    writeSection(state, rc.tenantId, savedEntry);
+    throw error;
+  }
+  const saved = document(rc, state, profile);
+  const after = fingerprints(state, saved.profile);
+  const changed = Object.keys(before).filter((k) => before[k] !== after[k]);
+  const live = state.collections.filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug);
+  const active = live.filter((c) => c.status === "active");
+  const impact: J = {
+    changed_steps: changed,
+    collections: changed.length ? active.length : 0,
+    documents: changed.length ? active.reduce((n, c) => n + c.documents, 0) : 0,
+    collections_with_different_access: active.filter((c) => !same([...c.groups].sort(), [...access.groups].sort())).length,
+  };
+  if (retired.kept.length) impact.kept_managed_harnesses = retired.kept;
+  return { ...saved, impact };
+}
+
+function propagateSchema(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
+  const body = (rc.json ?? {}) as J;
+  const refused = extraFields(body, ["dry_run"]);
+  if (refused) throw refused;
+  const dryRun = body.dry_run !== false;
+  const profile = state.profiles.get(key(rc.tenantId, slug));
+  if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug);
+  const declared = (profile.body.metadata.columns as J[]).map((c) => `${profile.body.metadata.document_type ?? "document"}.${c.name}`);
+  const corpora = state.collections
+    .filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug)
+    .map((c) => {
+      const added = declared.filter((name) => !c.columns.includes(name));
+      if (!dryRun && added.length) c.columns = [...declared];
+      return { knowledge_base_id: c.knowledgeBaseId, external_ref: c.externalRef, name: c.caseReference, documents: c.documents, new_columns: added, changed: added.length > 0 };
+    });
+  const applied = corpora.filter((c) => c.changed).length;
+  return {
+    slug,
+    template_knowledge_base_id: profile.templateKbId,
+    dry_run: dryRun,
+    applied,
+    skipped: corpora.length - applied,
+    documents: corpora.filter((c) => c.changed).reduce((n, c) => n + c.documents, 0),
+    corpora,
+  };
+}
+
+function profileList(rc: KbOrderRoute, state: KbOrderState): J[] {
+  return Object.entries(entries(state, rc.tenantId)).map(([slug, entry]) => {
+    const profile = state.profiles.get(key(rc.tenantId, slug));
+    const kb = rc.kbs.find((k) => k.id === entry.template);
+    if (!profile || !kb) {
+      return { slug, name: slug, usable: false, knowledge_base_id: entry.template ?? null, blocked_code: "profile_invalid", blocked_reason: `Profile '${slug}' names a template that is not a knowledge base of this tenant.` };
+    }
+    const doc = document(rc, state, profile).profile;
+    const extractor = profile.extractorHarnessId ? rc.harnesses.find((h) => h.id === profile.extractorHarnessId) : undefined;
+    return {
+      slug,
+      name: kb.name,
+      usable: true,
+      knowledge_base_id: kb.id,
+      extractor_harness_name: extractor?.name ?? null,
+      extraction_will_run: doc.metadata.enabled,
+      extraction_skipped_reason: doc.metadata.skipped_reason,
+      answer_harness_name: doc.use.chat.name,
+      answer_harness_source: doc.use.chat.source,
+      blocked_code: null,
+      blocked_reason: null,
+    };
+  });
+}
+
+// --- tenant settings ------------------------------------------------------
+
+/** settings and kb_orders_version, as GET and PATCH /tenants/{tenant_id} add them to the tenant. */
+export function kbOrderTenantFields(state: KbOrderState, tenantId: string): J {
+  return { settings: clone(state.settings.get(tenantId) ?? {}), ...(state.release === "m2" ? { kb_orders_version: kbOrdersVersion(state, tenantId) } : {}) };
+}
+
+const detailRefusal = (status: number, detail: string) => new Refusal(status, { detail });
+
+function patchTenant(rc: KbOrderRoute, state: KbOrderState, target: string): J {
+  if (target !== rc.tenantId) throw detailRefusal(403, "Platform mode is required, or this tenant selected: the request acts in another tenant");
+  const manage = rc.permissions.includes("settings.manage") || rc.permissions.includes("tenants.manage");
+  if (!manage) throw detailRefusal(403, "Missing permissions: tenants.manage");
+  const body = (rc.json ?? {}) as J;
+  const stored = clone(state.settings.get(rc.tenantId) ?? {});
+  // An instance before kb_orders_version ignores the field, as Pydantic ignores any unknown one there.
+  if (state.release === "m2" && typeof body.kb_orders_version === "string" && body.kb_orders_version !== kbOrdersVersion(state, rc.tenantId)) {
+    throw detailRefusal(409, "The tenant's KB Order settings were changed by another administrator. Reload and review the current settings before saving.");
+  }
+  if (typeof body.name === "string") rc.renameTenant(body.name);
+  let switched = false;
+  if (body.settings && typeof body.settings === "object") {
+    const merged: J = { ...stored };
+    for (const [field, value] of Object.entries(body.settings as J)) {
+      if (field.startsWith("__")) continue;
+      const written = field === "kb_orders" ? orderSettingsForWrite(rc, state, stored.kb_orders, value) : value;
+      if (written === null || written === undefined) delete merged[field];
+      else merged[field] = written;
+    }
+    switched = (stored.kb_orders?.chat_external_ref_claim ?? null) !== (merged.kb_orders?.chat_external_ref_claim ?? null);
+    state.settings.set(rc.tenantId, merged);
+  }
+  for (const name of Object.keys((body.secret_replacements ?? {}) as J)) {
+    if (!name.startsWith("kb_order_callback:")) continue;
+    const secrets = state.callbackSecrets.get(rc.tenantId) ?? new Map<string, string>();
+    secrets.set(name, new Date().toISOString());
+    state.callbackSecrets.set(rc.tenantId, secrets);
+  }
+  const affected = switched ? new Set(state.collections.filter((c) => c.tenantId === rc.tenantId).map((c) => c.knowledgeBaseId)).size : null;
+  return { ...rc.tenantDetail(), ...kbOrderTenantFields(state, rc.tenantId), ...(affected !== null ? { ordered_collections_affected_by_gate_switch: affected } : {}) };
+}
+
+/** order_settings_for_write and the checks of validate_tenant_settings_write_for_tenant. */
+function orderSettingsForWrite(rc: KbOrderRoute, state: KbOrderState, stored: J | undefined, submitted: unknown): J | null {
+  const live = (stored?.profiles ?? {}) as J;
+  const dropped = Object.keys(live).filter((slug) => !(submitted && typeof submitted === "object" && slug in ((submitted as J).profiles ?? {})));
+  for (const slug of dropped.sort()) {
+    assertNotInUse(state, rc.tenantId, slug, (message) => detailRefusal(409, message));
+    const profile = state.profiles.get(key(rc.tenantId, slug));
+    if (profile && templateFor(state, rc.tenantId, profile.templateKbId).length === 1 && rc.documentCount(profile.templateKbId) === 0) {
+      throw detailRefusal(409, `Remove profile '${slug}' in Settings → KB Order so its dedicated storage is removed with it.`);
+    }
+  }
+  if (submitted === null) return null;
+  if (typeof submitted !== "object" || Array.isArray(submitted)) throw detailRefusal(422, "settings.kb_orders must be an object");
+  let next: J = { ...(submitted as J) };
+  // A profile edit keeps the instance's sign-in policy; switching it is said explicitly.
+  if (stored && "chat_external_ref_claim" in stored && !("chat_external_ref_claim" in next)) next.chat_external_ref_claim = stored.chat_external_ref_claim;
+  const before = stored?.chat_external_ref_claim ?? null;
+  const after = next.chat_external_ref_claim ?? null;
+  const profiles = (next.profiles ?? {}) as J;
+  if ((before === null) !== (after === null)) {
+    const allowed = after !== null ? ["source_system"] : ["groups", "tenant"];
+    const chosen = Object.entries(live).filter(([, e]) => typeof e === "object" && e?.access).map(([slug]) => slug).sort();
+    const required = chosen.filter((slug) => !allowed.includes(profiles[slug]?.access?.mode));
+    if (required.length) {
+      throw detailRefusal(422, `Switching the sign-in gate for all ordered collections requires a compatible access.mode in this write for profiles: ${required.join(", ")}`);
+    }
+  }
+  const kept: J = {};
+  for (const [slug, raw] of Object.entries(profiles)) {
+    const previous = (typeof live[slug] === "object" ? live[slug] : {}) as J;
+    const supplied = { ...(typeof raw === "object" && raw ? (raw as J) : { template: raw }) };
+    for (const field of ["reading", "access"]) if (!(field in supplied) && previous[field] != null) supplied[field] = previous[field];
+    if ("reading" in supplied && supplied.reading === null) delete supplied.reading;
+    if ("access" in supplied) {
+      try {
+        checkAccess(supplied.access, `profiles.${slug}.access`, after);
+      } catch (error) {
+        throw error instanceof Refusal ? detailRefusal(422, error.body.error.message) : error;
+      }
+    }
+    kept[slug] = supplied;
+    if (!state.profiles.has(key(rc.tenantId, slug))) {
+      state.profiles.set(key(rc.tenantId, slug), { tenantId: rc.tenantId, slug, templateKbId: String(supplied.template), body: emptyBody(), extractorHarnessId: null });
+    }
+  }
+  next = { ...next, profiles: kept };
+  const answerers: Array<[string, unknown]> = [
+    ["settings.kb_orders.default_answer_harness", next.default_answer_harness],
+    ...Object.entries(kept).map(([slug, e]): [string, unknown] => [`settings.kb_orders.profiles.${slug}.answer_harness`, e.answer_harness]),
+  ];
+  for (const [field, id] of answerers) {
+    const owner = typeof id === "string" ? state.managed.get(id) : undefined;
+    if (owner) throw detailRefusal(422, `${field} names a managed preparation step harness of order profile ${owner.slug}, which cannot be used as an answering chat harness.`);
+  }
+  for (const slug of dropped) state.profiles.delete(key(rc.tenantId, slug));
+  return next;
+}
+
+// --- orders ---------------------------------------------------------------
+
+function collectionOf(state: KbOrderState, order: FakeOrder): FakeCollection | undefined {
+  return state.collections.find((c) => c.tenantId === order.tenantId && c.externalRef === order.externalRef);
+}
+
+function report(state: KbOrderState, order: FakeOrder): J {
+  const collection = collectionOf(state, order)!;
+  const failed = order.items.filter((i) => i.outcome === "failed" || i.outcome === "fetch_failed");
+  const done = order.items.filter((i) => i.outcome === "ready").length;
+  return {
+    order_id: order.id,
+    external_ref: order.externalRef,
+    knowledge_base_id: collection.knowledgeBaseId,
+    case_reference: collection.caseReference,
+    fingerprint: order.fingerprint,
+    state: order.state,
+    chat_ready: order.state === "completed",
+    difference: { new: order.items.length, changed: 0, removed: 0, unchanged: 0 },
+    progress: { done, total: order.items.length },
+    estimated_completion: null,
+    estimate_quality: "unknown",
+    failed_items: failed.map((i) => ({ document_id: i.document_id, ordnungsnummer: i.ordnungsnummer, reason: "unreachable", permanent: false })),
+    retry_after_seconds: null,
+    profile: { profile: collection.profileSlug, extraction: "none", extraction_skipped_reason: "no_extractor_harness", answer_harness_source: "tenant_harness" },
+    privacy: null,
+    references: null,
+    source_redacted: null,
+    completeness: { items_pages_incomplete: 0, items_pages_unknown: 0, items_not_reported: 0, items: [] },
+  };
+}
+
+function summary(state: KbOrderState, order: FakeOrder): J {
+  const r = report(state, order);
+  const collection = collectionOf(state, order)!;
+  return {
+    order_id: order.id,
+    external_ref: order.externalRef,
+    case_reference: collection.caseReference,
+    knowledge_base_id: collection.knowledgeBaseId,
+    kind: order.kind,
+    state: order.state,
+    chat_ready: r.chat_ready,
+    difference: r.difference,
+    progress: r.progress,
+    failed_items: r.failed_items.length,
+    completeness: { items_pages_incomplete: 0, items_pages_unknown: 0, items_not_reported: 0 },
+    profile_slug: collection.profileSlug,
+    callback_target: order.callbackTarget ?? null,
+    request_fingerprint: order.fingerprint,
+    manifest_version: order.manifestVersion,
+    created_at: order.createdAt,
+    updated_at: order.createdAt,
+  };
+}
+
+/** Newest first, the id breaking a tie, as list_orders sorts. */
+const newestFirst = (a: FakeOrder, b: FakeOrder) => (a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1);
+
+function filtered(rc: KbOrderRoute, state: KbOrderState): FakeOrder[] {
+  const q = rc.url.searchParams;
+  const wanted = q.get("state");
+  const ref = q.get("external_ref");
+  const contains = q.get("external_ref_contains")?.toLowerCase();
+  return state.orders
+    .filter((o) => o.tenantId === rc.tenantId && (!wanted || o.state === wanted) && (!ref || o.externalRef === ref))
+    .filter((o) => !contains || o.externalRef.toLowerCase().includes(contains))
+    .sort(newestFirst);
+}
+
+function listOrders(rc: KbOrderRoute, state: KbOrderState): J {
+  const q = rc.url.searchParams;
+  const limit = Number(q.get("limit") ?? 50);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new Refusal(422, { detail: [{ type: "less_than_equal", loc: ["query", "limit"], msg: "Input should be between 1 and 200" }] });
+  }
+  let rows = filtered(rc, state);
+  const cursor = q.get("cursor");
+  if (cursor) {
+    let mark: { created_at: string; id: string };
+    try {
+      mark = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as { created_at: string; id: string };
+      if (typeof mark.created_at !== "string" || typeof mark.id !== "string") throw new Error("cursor");
+    } catch {
+      throw detailRefusal(422, "Invalid order cursor");
+    }
+    rows = rows.filter((o) => o.createdAt < mark.created_at || (o.createdAt === mark.created_at && o.id < mark.id));
+  }
+  const page = rows.slice(0, limit);
+  const more = rows.length > limit;
+  const last = page.at(-1);
+  return {
+    items: page.map((o) => summary(state, o)),
+    has_more: more,
+    next_cursor: more && last ? Buffer.from(JSON.stringify({ created_at: last.createdAt, id: last.id })).toString("base64url") : null,
+  };
+}
+
+const orderNotFound = () => detailRefusal(404, "Order not found");
+function orderOf(rc: KbOrderRoute, state: KbOrderState, id: string): FakeOrder {
+  const order = state.orders.find((o) => o.id === id && o.tenantId === rc.tenantId);
+  if (!order || !collectionOf(state, order)) throw orderNotFound();
+  return order;
+}
+
+function orderDetail(rc: KbOrderRoute, state: KbOrderState, id: string): J {
+  const order = orderOf(rc, state, id);
+  const list = filtered(rc, state);
+  const all = state.orders.filter((o) => o.tenantId === rc.tenantId).sort(newestFirst);
+  const at = all.indexOf(order);
+  const newer = all.slice(0, at).reverse().find((o) => list.includes(o));
+  const older = all.slice(at + 1).find((o) => list.includes(o));
+  const inList = list.includes(order);
+  return {
+    order: summary(state, order),
+    report: report(state, order),
+    items: order.items.map((i) => ({ ...i, title: i.title ?? null, document_type: null, folder: null, pages: null, detail: i.detail ?? null })),
+    fetch_attempts: [],
+    callbacks: [],
+    previous_id: newer?.id ?? null,
+    next_id: older?.id ?? null,
+    position: inList ? list.indexOf(order) + 1 : 0,
+    total: list.length,
+  };
+}
+
+const CAVEATS: Record<string, string> = {
+  "retrieval.token":
+    "The bearer token the source system sent is replaced before the body is stored. The token itself is kept encrypted where the fetch needs it; nothing reads it back out of here.",
+  created_at: "The timestamp the source system sent is validated on arrival and not stored. `recorded_at` beside this manifest is when the platform wrote the order row.",
+  retrieval: "The retrieval descriptor is pinned to the corpus rather than kept per order, and it carries a bearer token, so it is never shown here.",
+  profile:
+    "What is stored is the profile the corpus was created from, not the field this order sent: a first order that omits it takes the tenant's default, and a later order's value is discarded once it matches. The profile in use is in the report above; this reconstruction cannot say whether the field was sent.",
+  items:
+    "Each item's `document_id`, `version` and `checksum` are this order's — they make up the fingerprint. The rest (`path`, `media_type`, `title`, `document_type`, `folder`, `pages`) is taken from the most recent delivery at the same fingerprint, which section 12.5 requires, so it need not be what this order sent. The order the items are listed in is not recorded either; they are shown by `document_id`, the order the fingerprint is computed in.",
+};
+
+function manifest(rc: KbOrderRoute, state: KbOrderState, id: string): J {
+  const order = orderOf(rc, state, id);
+  if (order.requestBody) {
+    const delivered = clone(order.requestBody);
+    if (delivered.retrieval && typeof delivered.retrieval === "object" && delivered.retrieval.token != null) delivered.retrieval.token = "[redacted]";
+    return {
+      order_id: order.id,
+      source: "delivered",
+      manifest: delivered,
+      item_count: Array.isArray(delivered.items) ? delivered.items.length : 0,
+      caveats: [{ field: "retrieval.token", note: CAVEATS["retrieval.token"] }],
+      recorded_at: order.createdAt,
+    };
+  }
+  const collection = collectionOf(state, order)!;
+  const items = [...order.items]
+    .sort((a, b) => (a.document_id < b.document_id ? -1 : 1))
+    .map(({ document_id, ordnungsnummer, path: itemPath, version, checksum, media_type, title }) => ({
+      document_id, ordnungsnummer, path: itemPath, version, checksum, media_type, ...(title ? { title } : {}),
+    }));
+  return {
+    order_id: order.id,
+    source: "reconstructed",
+    manifest: {
+      kind: order.kind,
+      external_ref: order.externalRef,
+      case_reference: collection.caseReference,
+      manifest_version: order.manifestVersion,
+      fingerprint: order.fingerprint,
+      ...(order.callbackTarget ? { callback: { target: order.callbackTarget } } : {}),
+      items,
+    },
+    item_count: items.length,
+    caveats: ["created_at", "retrieval", "profile", "items"].map((field) => ({ field, note: CAVEATS[field] })),
+    recorded_at: order.createdAt,
+  };
+}
+
+function byRef(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
+  if (!rc.ordersEnabled) throw new Refusal(404, orderError("unknown_knowledge_base", "The knowledge-base order resource is not enabled for this tenant."));
+  const latest = state.orders.filter((o) => o.tenantId === rc.tenantId && o.externalRef === ref).sort(newestFirst)[0];
+  if (!latest || !collectionOf(state, latest)) {
+    throw new Refusal(404, orderError("unknown_knowledge_base", `No knowledge base with external reference '${ref}' for this tenant.`));
+  }
+  return report(state, latest);
+}
+
+function binding(rc: KbOrderRoute, state: KbOrderState, kbId: string): J {
+  if (!/^[0-9a-f-]{36}$/i.test(kbId)) return { ordered: false, template_for: [] };
+  const templates = templateFor(state, rc.tenantId, kbId);
+  const collection = state.collections.find((c) => c.tenantId === rc.tenantId && c.knowledgeBaseId === kbId);
+  if (!collection) return { ordered: false, template_for: templates };
+  const latest = state.orders.filter((o) => o.tenantId === rc.tenantId && o.externalRef === collection.externalRef).sort(newestFirst)[0];
+  const r = latest ? report(state, latest) : undefined;
+  return {
+    ordered: true,
+    template_for: templates,
+    external_ref: collection.externalRef,
+    case_reference: collection.caseReference,
+    profile_slug: collection.profileSlug,
+    retrieval_base_url: "https://source.example.com/files/",
+    retrieval_expires_at: null,
+    target_fingerprint: latest?.fingerprint ?? null,
+    state: r?.state ?? null,
+    chat_ready: r?.chat_ready ?? null,
+    progress: r?.progress ?? null,
+    last_order_at: latest?.createdAt ?? null,
+  };
+}
+
+/** A collection and its order, as a source system's order leaves them. */
+export function seedKbOrder(
+  state: KbOrderState,
+  kbs: FakeKb[],
+  init: { tenantId: string; externalRef: string; profileSlug: string; state?: FakeOrder["state"]; items?: number; groups?: string[]; delivered?: boolean; createdAt?: string },
+): { order: FakeOrder; collection: FakeCollection } {
+  let collection = state.collections.find((c) => c.tenantId === init.tenantId && c.externalRef === init.externalRef);
+  if (!collection) {
+    const kb = { id: randomUUID(), tenant_id: init.tenantId, name: `Order ${init.externalRef}` };
+    kbs.push(kb);
+    collection = {
+      tenantId: init.tenantId, knowledgeBaseId: kb.id, externalRef: init.externalRef, caseReference: `Case ${init.externalRef}`,
+      profileSlug: init.profileSlug, documents: init.items ?? 2, groups: init.groups ?? [], status: "active", columns: [],
+    };
+    state.collections.push(collection);
+  }
+  const finished = (init.state ?? "completed") === "completed";
+  const items: FakeOrderItem[] = Array.from({ length: init.items ?? 2 }, (_, i) => ({
+    document_id: `doc-${i + 1}`,
+    ordnungsnummer: String(i + 1),
+    version: "1",
+    checksum: `sha256:${sha256(`${init.externalRef}/${i}`)}`,
+    media_type: "application/pdf",
+    path: `files/${i + 1}.pdf`,
+    title: `Document ${i + 1}`,
+    outcome: finished ? "ready" : i === 0 ? "ready" : "outstanding",
+  }));
+  const fingerprint = `sha256:${sha256(pyJson(items.map((i) => [i.document_id, i.version, i.checksum])))}`;
+  const order: FakeOrder = {
+    id: randomUUID(),
+    tenantId: init.tenantId,
+    externalRef: init.externalRef,
+    kind: "full",
+    state: init.state ?? "completed",
+    manifestVersion: 1,
+    fingerprint,
+    createdAt: init.createdAt ?? new Date(Date.now() + state.orders.length).toISOString(),
+    items,
+    ...(init.delivered
+      ? {
+          requestBody: {
+            kind: "full", external_ref: init.externalRef, case_reference: collection.caseReference, manifest_version: 1, fingerprint,
+            retrieval: { base_url: "https://source.example.com/files/", token: "source-token" },
+            items: items.map(({ outcome: _o, ...item }) => item),
+          },
+        }
+      : {}),
+  };
+  state.orders.push(order);
+  return { order, collection };
+}
+
+// --- hidden and locked ----------------------------------------------------
+
+/** A step harness a profile keeps: GET /harnesses leaves it out (m2). */
+export function hiddenHarness(state: KbOrderState, harnessId: string): boolean {
+  return state.release === "m2" && state.managed.has(harnessId);
+}
+
+/** A profile's own empty template: GET /knowledge-bases leaves it out (m2). */
+export function hiddenKnowledgeBase(state: KbOrderState, tenantId: string, kbId: string, documents: number): boolean {
+  return state.release === "m2" && documents === 0 && templateFor(state, tenantId, kbId).length > 0 && !state.collections.some((c) => c.knowledgeBaseId === kbId);
+}
+
+const KIT_OPERATION_WRITES = /^\/api\/v1\/harnesses\/([0-9a-f-]{36})\/(activate|publish|discard-draft|rollback)$/;
+const PLAIN_WRITES = /^\/api\/v1\/harnesses\/([0-9a-f-]{36})(?:\/(deactivate|default))?$/;
+const KB_WRITES = /^\/api\/v1\/knowledge-bases\/([0-9a-f-]{36})(\/documents\/upload|\/documents\/active)?$/;
+
+/** A direct write to a managed step harness or a profile's template: 409 with a pointer to the profile. */
+function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined {
+  if (state.release !== "m2" || rc.method === "GET") return undefined;
+  const coded = KIT_OPERATION_WRITES.exec(rc.path);
+  const plain = coded ? undefined : PLAIN_WRITES.exec(rc.path);
+  const harnessId = coded?.[1] ?? plain?.[1];
+  const owner = harnessId ? state.managed.get(harnessId) : undefined;
+  if (owner && owner.tenantId === rc.tenantId) {
+    const message = `Edit this preparation step in Settings → KB Order, profile ${owner.slug}.`;
+    return coded ? new Refusal(409, conflictCoded(message)) : new Refusal(409, { detail: message });
+  }
+  const kb = KB_WRITES.exec(rc.path);
+  if (kb) {
+    const slugs = templateFor(state, rc.tenantId, kb[1]!);
+    if (slugs.length && hiddenKnowledgeBase(state, rc.tenantId, kb[1]!, rc.documentCount(kb[1]!))) {
+      const message = `Edit this template in Settings → KB Order, profile ${slugs.join(", ")}.`;
+      return new Refusal(409, kb[2] === "/documents/upload" ? conflictCoded(message) : { detail: message });
+    }
+  }
+  return undefined;
+}
+
+// --- routes ---------------------------------------------------------------
+
+/** The served OpenAPI of an older release. */
+export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
+  if (release === "m2") return;
+  const profiles = "/api/v1/knowledge-bases/order-profiles";
+  delete doc.paths[profiles]?.post;
+  delete doc.paths[`${profiles}/{slug}`];
+  const schemas = doc.components.schemas as J;
+  delete schemas.OrderProfileDocumentIn?.properties?.renames;
+  delete schemas.OrderProfileSaveImpact?.properties?.kept_managed_harnesses;
+  delete schemas.TenantUpdateRequest?.properties?.kb_orders_version;
+  const detail = schemas.TenantDetailResponse;
+  if (detail) {
+    delete detail.properties.kb_orders_version;
+    detail.required = (detail.required ?? []).filter((k: string) => k !== "kb_orders_version");
+  }
+  if (release === "m0") delete doc.paths[`${profiles}/{slug}/document`];
+}
+
+const PROFILES = /^\/api\/v1\/knowledge-bases\/order-profiles(?:\/([^/]+)(\/document|\/propagate-schema)?)?$/;
+const ORDERS = /^\/api\/v1\/knowledge-bases\/orders(?:\/([^/]+)(\/manifest)?)?$/;
+const BY_REF = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/order$/;
+const BINDING = /^\/api\/v1\/knowledge-bases\/([^/]+)\/order-binding$/;
+const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
+
+/** Answers a KB order route, a tenant PATCH or a locked write; false for any other request. */
+export function handleKbOrders(state: KbOrderState, rc: KbOrderRoute): boolean {
+  try {
+    const locked = lockedWrite(rc, state);
+    if (locked) throw locked;
+    const result = route(rc, state);
+    if (result === undefined) return false;
+    rc.send(result[0], result[1]);
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    rc.send(error.status, error.body);
+  }
+  return true;
+}
+
+function need(rc: KbOrderRoute, permission: string, keyScope?: string): void {
+  if (rc.keyScopes) {
+    if (keyScope && !rc.keyScopes.includes(keyScope) && !rc.keyScopes.includes("admin")) throw detailRefusal(403, `API key lacks the '${keyScope}' scope`);
+    return;
+  }
+  if (!rc.permissions.includes(permission)) throw detailRefusal(403, `Missing permission: ${permission}`);
+}
+function needAdminKey(rc: KbOrderRoute): void {
+  if (rc.keyScopes && !rc.keyScopes.includes("admin")) throw detailRefusal(403, "API key lacks the 'admin' scope");
+}
+
+function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown] | undefined {
+  const { method } = rc;
+  const tenant = TENANT.exec(rc.path);
+  if (tenant && method === "PATCH") return [200, patchTenant(rc, state, tenant[1]!)];
+  const profiles = PROFILES.exec(rc.path);
+  if (profiles) {
+    const [, rawSlug, tail] = profiles;
+    const slug = rawSlug === undefined ? undefined : decodeURIComponent(rawSlug);
+    if (slug === undefined) {
+      if (method === "GET") {
+        need(rc, "settings.manage", "knowledge_base");
+        return [200, profileList(rc, state)];
+      }
+      if (method !== "POST" || state.release !== "m2") return [405, { detail: "Method Not Allowed" }];
+      need(rc, "settings.manage");
+      needAdminKey(rc);
+      return [201, createProfile(rc, state)];
+    }
+    if (tail === "/document") {
+      if (state.release === "m0") return [404, { detail: "Not Found" }];
+      need(rc, "settings.manage");
+      needAdminKey(rc);
+      const profile = state.profiles.get(key(rc.tenantId, slug));
+      if (method === "GET") {
+        if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug);
+        return [200, document(rc, state, profile)];
+      }
+      if (method === "PUT") return [200, saveProfile(rc, state, slug)];
+      return [405, { detail: "Method Not Allowed" }];
+    }
+    if (tail === "/propagate-schema") {
+      if (method !== "POST") return [405, { detail: "Method Not Allowed" }];
+      need(rc, "settings.manage", "knowledge_base");
+      need(rc, "knowledge_bases.manage", "knowledge_base");
+      return [200, propagateSchema(rc, state, slug)];
+    }
+    if (method !== "DELETE" || state.release !== "m2") return [404, { detail: "Not Found" }];
+    need(rc, "settings.manage");
+    needAdminKey(rc);
+    return [200, removeProfile(rc, state, slug)];
+  }
+  if (method !== "GET") return undefined;
+  const orders = ORDERS.exec(rc.path);
+  if (orders) {
+    need(rc, "knowledge_bases.view", "knowledge_base");
+    const [, id, tail] = orders;
+    if (id === undefined) return [200, listOrders(rc, state)];
+    return [200, tail ? manifest(rc, state, decodeURIComponent(id)) : orderDetail(rc, state, decodeURIComponent(id))];
+  }
+  const ref = BY_REF.exec(rc.path);
+  if (ref) {
+    need(rc, "knowledge_bases.view", "knowledge_base");
+    return [200, byRef(rc, state, decodeURIComponent(ref[1]!))];
+  }
+  const bindingRoute = BINDING.exec(rc.path);
+  if (bindingRoute) {
+    need(rc, "knowledge_bases.view", "knowledge_base");
+    return [200, binding(rc, state, decodeURIComponent(bindingRoute[1]!))];
+  }
+  return undefined;
+}

@@ -455,6 +455,13 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const map = body as Record<string, unknown>;
     pick(map);
+    // The KB order and profile routes answer `{"error": {"code", "message", "field"?}}`.
+    const nested = map.error;
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      pick(nested as Record<string, unknown>);
+      const field = (nested as Record<string, unknown>).field;
+      if (typeof field === "string") details = { field };
+    }
     const detail = map.detail;
     if (typeof detail === "string") {
       message = detail;
