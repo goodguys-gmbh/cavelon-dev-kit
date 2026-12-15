@@ -168,6 +168,12 @@ only reads it).
 | `kb_documents` | `cavelon kb documents` | read-only |
 | `kb_files` | `cavelon kb files` | read-only |
 | `kb_download` | `cavelon kb download` | read-only (saves a new local file) |
+| `kb_order_profiles` | `cavelon kb-order profiles` | read-only |
+| `kb_order_profile` | `cavelon kb-order profile` | read-only (may save a snapshot file) |
+| `kb_order_orders` | `cavelon kb-order orders` | read-only |
+| `kb_order_order` | `cavelon kb-order order` | read-only |
+| `kb_order_status` | `cavelon kb-order status` | read-only |
+| `kb_order_binding` | `cavelon kb-order binding` | read-only |
 | `test_run` | `cavelon test run` | changing |
 | `trace` | `cavelon trace` | read-only |
 | `db_instance` | `cavelon db instance` | read-only |
@@ -246,6 +252,37 @@ these server instructions name `trace {"run":"<test-run-id>"}` where the
 terminal reads `cavelon trace <test-run-id>`, and a tool without arguments by
 its name alone (`status`). A command an instance's error
 catalog names that the kit does not have stays as the catalog wrote it.
+
+### KB orders and profiles
+
+The `kb_order_*` tools read; none changes a profile, an order or the tenant's
+order settings (a person does that in Settings → KB Order, or with `api`).
+
+- `kb_order_profiles` lists the profiles. Without `brief` it reads each
+  profile's document as well, for its access mode, whether a person chose it,
+  and its version. That needs `settings.manage` (an API key: the `admin`
+  scope); without it the list comes back without those fields and a warning.
+  The instance publishes no use count per profile.
+- `kb_order_profile` shows one profile's nine steps in the profile page's
+  order (1 Fetch to 9 Indexes; step 7, verifying quotes, has nothing to set)
+  and `use`. With `output` it writes the document, its version and the
+  instance's limits to a `.yaml` or `.json` file inside the solution folder.
+  The file is a snapshot to read and compare: `apply` does not read it, and
+  the tool replaces only a snapshot it wrote. A saved profile applies to new
+  orders only; collections that exist keep how they were prepared.
+- `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
+  sent, its retrieval token replaced), `kb_order_status` (the latest report of
+  an external reference, with each item's reading state where the instance
+  reports it) and `kb_order_binding` read orders and ordered collections with
+  `knowledge_bases.view` (an API key: the `knowledge_base` scope).
+- On an instance older than a route, the tool refuses before sending anything
+  (`operation_unavailable`). `profile_unknown` from these tools means an order
+  profile, not a test suite's run profile; `details.reason_code` is
+  `kb_order_profile_unknown`.
+- A profile's own template knowledge base and the step harnesses it manages
+  are hidden from `kb_*` tools and `harness_list` on a recent instance and
+  change only through the profile. A `kb_*` tool given the template's name
+  says which profile it belongs to.
 
 ### What is not a tool
 

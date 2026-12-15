@@ -7,6 +7,25 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- Read KB orders and their profiles with the new `kb-order` commands and their
+  read-only MCP tools: `kb-order profiles` lists each profile with its access
+  mode (and whether a person chose it) and version; `kb-order profile <slug>`
+  shows the nine steps in the profile page's order and `use`, or saves the
+  document with its version as a snapshot file in the solution folder
+  (`--output`, YAML or JSON; `apply` does not read it). `kb-order orders`,
+  `order <id> [--manifest]`, `status <external_ref>` (with each item's reading
+  state where the instance reports it) and `binding <kb>` read orders and
+  ordered collections. An instance without a route is refused before anything
+  is sent (`operation_unavailable`). An unknown order profile is reported as
+  one, not as a test suite's run profile, following the instance's
+  `reason_code` where it sends one.
+- A knowledge-base name that matches a KB order profile's hidden template
+  names that profile and says the template changes only through it.
+  `harness list --help` says that a profile's managed step harnesses are not
+  listed.
+
 ### Changed
 
 - A solution's folder no longer claims that `apply --include-tenant-wide`

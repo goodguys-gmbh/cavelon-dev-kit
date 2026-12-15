@@ -1,0 +1,554 @@
+import path from "node:path";
+import { boolOption, CURSOR_OPTION, intOption, positional, stringOption, type CommandSpec, type Context } from "../command.js";
+import { CavelonError, ExitCode, usageError } from "../errors.js";
+import { clip, keyValues, moreHint, table } from "../format.js";
+import { readTextFile, writeFileAtomic } from "../fsutil.js";
+import {
+  callKbOrder,
+  KB_ORDER_OPERATIONS,
+  kbOrderSupport,
+  type KbOrderOperation,
+  type KbOrderProfileDocument,
+  type KbOrderProfileListEntry as ProfileListEntry,
+} from "../kb-order-support.js";
+import { GENERATED_TOKEN, isGenerated } from "../markers.js";
+import { toYaml } from "../package-format.js";
+import { confinedPath } from "../paths.js";
+import { cavelonCommand, fill } from "../printed.js";
+import { isUuid } from "../session.js";
+import { resolveKbId } from "./work.js";
+
+/**
+ * Reading KB order profiles, orders and an ordered collection's state. Each
+ * command names a logical operation of kb-order-support.ts, which refuses one
+ * an older instance does not offer before anything is sent. Nothing here
+ * writes to the instance; `profile --output` writes a snapshot file in the
+ * solution folder.
+ */
+
+type J = Record<string, unknown>;
+
+const obj = (value: unknown): J => (value && typeof value === "object" && !Array.isArray(value) ? (value as J) : {});
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
+
+/** Said wherever a profile is shown: saving one changes no collection that exists. */
+export const NEW_ORDERS_ONLY = "A saved profile applies to new orders only; collections that exist keep how they were prepared.";
+
+const MANAGED_OBJECTS =
+  "A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.";
+
+// --- profiles -------------------------------------------------------------
+
+
+/** At most this many documents are read to fill a profile list; a tenant has a handful. */
+const DOCUMENTS_READ = 25;
+
+export const kbOrderProfiles: CommandSpec = {
+  name: "kb-order profiles",
+  summary: "List the tenant's KB order profiles with access mode, version and whether each is usable.",
+  description:
+    "The list route names each profile, whether orders may use it and who answers in its chat. Without --brief each usable\n" +
+    "profile's document is read too, for its access mode (and whether it was chosen) and version; that needs settings.manage\n" +
+    "(an API key: the admin scope). The instance publishes no use count per profile. " +
+    MANAGED_OBJECTS,
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_profiles",
+  operations: operationsOf("profiles.list"),
+  operationModes: { "without --brief": operationsOf("profile.read") },
+  options: { brief: { type: "boolean", description: "Only what the list route returns: no access mode or version, one request." } },
+  examples: ["cavelon kb-order profiles", "cavelon kb-order profiles --brief --json"],
+  async run(ctx, input) {
+    const entries = await callKbOrder<ProfileListEntry[]>(ctx, "profiles.list");
+    const brief = boolOption(input, "brief");
+    const documents = brief ? new Map<string, KbOrderProfileDocument>() : await documentsOf(ctx, entries);
+    const items = entries.map((entry) => {
+      const doc = documents.get(entry.slug);
+      const access = obj(obj(obj(doc?.profile).use).access);
+      return {
+        ...entry,
+        access_mode: doc ? (text(access.mode) ?? null) : null,
+        access_mode_chosen: doc && typeof access.mode_chosen === "boolean" ? access.mode_chosen : null,
+        version: doc?.version ?? null,
+        template_storage: doc ? (text(obj(doc.limits).template_storage) ?? null) : null,
+      };
+    });
+    const rows = items.map((item) => ({
+      ...item,
+      access: item.access_mode ? `${item.access_mode}${item.access_mode_chosen === false ? " (not chosen)" : ""}` : "",
+      answers: item.answer_harness_name ? `${item.answer_harness_name}${item.answer_harness_source ? ` (${item.answer_harness_source})` : ""}` : "",
+      extraction: item.extraction_will_run ? "runs" : (item.extraction_skipped_reason ?? ""),
+      usable: item.usable ? "yes" : `no: ${item.blocked_reason ?? item.blocked_code ?? "blocked"}`,
+      version: item.version ? item.version.slice(0, 12) : "",
+    }));
+    const columns = ["slug", "name", "usable", ...(brief ? [] : ["access", "version"]), "answers", "extraction"];
+    const next = items.length ? `\nRead one: ${cavelonCommand("kb-order", "profile", fill("slug"))}` : "";
+    return {
+      data: { items, documents_read: !brief },
+      text: (table(rows, columns) || "No KB order profiles in this tenant.") + next,
+    };
+  },
+};
+
+/** Each usable profile's document, by slug; stops at the first refusal of the credential, which holds for all of them. */
+async function documentsOf(ctx: Context, entries: ProfileListEntry[]): Promise<Map<string, KbOrderProfileDocument>> {
+  const out = new Map<string, KbOrderProfileDocument>();
+  const usable = entries.filter((e) => e.usable);
+  if (!usable.length) return out;
+  if (!(await kbOrderSupport(ctx)).operations["profile.read"]) {
+    ctx.warn("This instance does not offer reading a profile's document, so access mode and version are not shown.");
+    return out;
+  }
+  if (usable.length > DOCUMENTS_READ) {
+    ctx.warn(`Access mode and version are shown for the first ${DOCUMENTS_READ} of ${usable.length} usable profiles; ${cavelonCommand("kb-order", "profile", fill("slug"))} reads any one.`);
+  }
+  for (const entry of usable.slice(0, DOCUMENTS_READ)) {
+    try {
+      out.set(entry.slug, await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [entry.slug] } }));
+    } catch (error) {
+      if (!(error instanceof CavelonError)) throw error;
+      if (error.exitCode === ExitCode.unauthorized) {
+        ctx.warn("Reading a profile's document needs settings.manage (an API key: the admin scope), so access mode and version are not shown.");
+        return out;
+      }
+      ctx.warn(`Profile ${entry.slug}: ${error.message}`);
+    }
+  }
+  return out;
+}
+
+/** The profile page's nine steps in their order, each with the parts of the document it shows; step 7 sets nothing. */
+export const PROFILE_STEPS: ReadonlyArray<{ step: number; title: string; parts: readonly string[] }> = [
+  { step: 1, title: "Fetch", parts: ["fetch"] },
+  { step: 2, title: "Convert", parts: ["convert", "tables", "images"] },
+  { step: 3, title: "Redact personal data", parts: ["privacy"] },
+  { step: 4, title: "Make searchable", parts: ["search"] },
+  { step: 5, title: "Metadata", parts: ["metadata"] },
+  { step: 6, title: "Read", parts: ["reading"] },
+  { step: 7, title: "Verify quotes", parts: [] },
+  { step: 8, title: "Condense", parts: ["condensing"] },
+  { step: 9, title: "Indexes", parts: ["indexes", "merging"] },
+];
+
+/** Shown by a step of its own or by `use`; everything else of a part is a setting. */
+const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read"]);
+
+function value(v: unknown): string {
+  if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",");
+  return typeof v === "object" ? JSON.stringify(v) : String(v);
+}
+
+/** `key=value` for what is set; null and empty values leave the platform's default. */
+function settings(part: J): string[] {
+  const out = Object.entries(part)
+    .filter(([key, v]) => !NOT_SETTINGS.has(key) && v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0))
+    .map(([key, v]) => `${key}=${clip(value(v), 60)}`);
+  const other = Object.keys(obj(part.other)).filter((key) => {
+    const v = obj(part.other)[key];
+    return v !== null && v !== undefined && !(typeof v === "object" && Object.keys(v as object).length === 0);
+  });
+  if (other.length) out.push(`other: ${other.join(", ")}`);
+  return out;
+}
+
+const names = (items: unknown): string[] => list(items).map((item) => text(obj(item).name) ?? clip(JSON.stringify(item), 40));
+
+/** A step a harness runs: on or off, its model, who owns the harness and the first line of its instruction. */
+function harnessStep(part: J, owned: boolean | undefined): string[] {
+  if (part.enabled === false) return ["off"];
+  const custom = obj(part.custom);
+  const owner = Object.keys(custom).length ? `custom harness${list(custom.reasons).length ? ` (${list(custom.reasons).join(", ")})` : ""}` : owned === false ? "shared harness" : owned ? "managed harness" : undefined;
+  const instruction = text(part.instruction) ?? text(obj(part.other).instruction);
+  return [
+    "on",
+    ...(text(part.model) ? [`model ${part.model as string}`] : []),
+    ...(owner ? [owner] : []),
+    ...(instruction ? [`instruction: ${clip(instruction.split("\n")[0]!.trim(), 80)}`] : []),
+  ];
+}
+
+/** One line or a few per step, then `use`: what a person checks at a glance. */
+export function profileView(slug: string, doc: KbOrderProfileDocument): string {
+  const profile = obj(doc.profile);
+  const limits = obj(doc.limits);
+  const owned = obj(limits.step_ownership) as Record<string, boolean | undefined>;
+  const lines: string[] = [`Profile ${slug}${text(profile.name) ? ` (${profile.name as string})` : ""}`, `Version: ${doc.version}`];
+  const storage = text(limits.template_storage);
+  if (storage) {
+    const shared = list(limits.template_shared_with).map(String);
+    lines.push(`Template: ${storage}${shared.length ? `, shared with ${shared.join(", ")}` : ""}`);
+  }
+  lines.push("");
+  const reading = obj(profile.reading);
+  for (const { step, title, parts } of PROFILE_STEPS) {
+    const said: string[] = [];
+    if (step === 7) said.push(reading.enabled === false ? "off (Read is off)" : "checks the quotes Read produces; nothing to set");
+    for (const name of parts) {
+      const part = profile[name];
+      if (name === "indexes") {
+        const indexes = names(part);
+        if (indexes.length) said.push(`indexes: ${indexes.join(", ")}`);
+        continue;
+      }
+      const p = obj(part);
+      if (name === "metadata") {
+        said.push(...harnessStep(p, owned.metadata));
+        if (p.enabled === false && text(p.skipped_reason)) said[said.length - 1] = `off (${p.skipped_reason as string})`;
+        const columns = names(p.columns);
+        if (columns.length) said.push(`columns: ${columns.join(", ")}`);
+      } else if (name === "reading" || name === "condensing" || name === "merging") {
+        if (name === "merging" && p.enabled === false) continue;
+        said.push(...(name === "merging" ? ["merging", ...harnessStep(p, owned.merging).slice(1)] : harnessStep(p, owned[name])));
+        if (name === "reading" && p.enabled !== false) {
+          const lists = names(p.lists);
+          if (lists.length) said.push(`lists: ${lists.join(", ")}`);
+          if (Array.isArray(p.lists_read)) said.push(`reads: ${(p.lists_read as unknown[]).map(String).join(", ") || "none"}`);
+        }
+      }
+      if (p.enabled !== false) said.push(...settings(p).map((s) => (parts.length > 1 && name !== "merging" && name !== "indexes" ? `${name}.${s}` : s)));
+    }
+    const none = step === 9 ? "no indexes, merging off" : "platform defaults";
+    lines.push(`${String(step).padStart(2)}. ${title}: ${said.length ? said.join("; ") : none}`);
+  }
+  const use = obj(profile.use);
+  const chat = obj(use.chat);
+  const access = obj(use.access);
+  const groups = list(access.groups).map(String);
+  lines.push(
+    "",
+    "Use",
+    `    Chat: ${text(chat.name) ?? "none"}${text(chat.source) ? ` (${chat.source as string})` : ""}`,
+    `    Access: ${text(access.mode) ?? "?"}${groups.length ? ` (${groups.join(", ")})` : ""}${access.mode_chosen === false ? ", not chosen: follows the tenant's sign-in gate until a person chooses" : ""}`,
+  );
+  if (text(access.sign_in_claim)) lines.push(`    Sign-in claim: ${access.sign_in_claim as string}`);
+  const retrieval = settings(obj(use.retrieval));
+  lines.push(`    Retrieval: ${retrieval.length ? retrieval.join("; ") : "platform defaults"}`);
+  const also = names(use.also);
+  if (also.length) lines.push(`    Also: ${also.join(", ")}`);
+  return lines.join("\n");
+}
+
+/**
+ * Where a snapshot goes: a .yaml or .json file inside the solution folder,
+ * new or a snapshot the kit wrote before. Checked before the profile is read.
+ */
+async function snapshotTarget(ctx: Context, raw: string): Promise<{ file: string; json: boolean }> {
+  const ext = path.extname(raw).toLowerCase();
+  if (![".yaml", ".yml", ".json"].includes(ext)) throw usageError(`--output ${raw} must end in .yaml, .yml or .json.`, "The extension picks the format.");
+  const file = await confinedPath(ctx, raw, "The output file", true);
+  const existing = await readTextFile(file);
+  if (existing !== undefined && !isGenerated(existing)) {
+    throw new CavelonError(ExitCode.usage, {
+      code: "output_exists",
+      message: `${raw} exists and is not a snapshot the kit wrote; it was left alone.`,
+      hint: "Name a new file, or remove that one yourself.",
+    });
+  }
+  return { file, json: ext === ".json" };
+}
+
+/** The document as a snapshot to read and compare, not an input of `apply`. */
+async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, instance: string): Promise<void> {
+  const readAt = ctx.io.now().toISOString();
+  const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${NEW_ORDERS_ONLY}`;
+  const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };
+  const content = target.json ? `${JSON.stringify({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
+  await writeFileAtomic(target.file, content);
+}
+
+export const kbOrderProfile: CommandSpec = {
+  name: "kb-order profile",
+  summary: "Read a KB order profile: its nine steps and use, or save it as a snapshot file in the solution folder.",
+  description:
+    "Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json\n" +
+    "returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the\n" +
+    "solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote.\n" +
+    "Needs settings.manage (an API key: the admin scope). " +
+    NEW_ORDERS_ONLY,
+  readOnly: true,
+  mcpTool: "kb_order_profile",
+  operations: operationsOf("profile.read"),
+  positionals: [{ name: "slug", description: "The profile's slug (kb-order profiles lists them).", required: true }],
+  options: { output: { type: "string", value: "<file>", description: "Write the document to this .yaml or .json file in the solution folder." } },
+  examples: ["cavelon kb-order profile court-files", "cavelon kb-order profile court-files --output kb-orders/court-files.yaml"],
+  async run(ctx, input) {
+    const slug = positional(input, "slug")!;
+    const output = stringOption(input, "output");
+    const target = output ? await snapshotTarget(ctx, output) : undefined;
+    const doc = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [slug] } });
+    const data: J = { slug, version: doc.version, profile: doc.profile, limits: doc.limits };
+    if (target) {
+      await writeSnapshot(ctx, target, slug, doc, (await ctx.client()).url);
+      data.written = output;
+    }
+    data.note = NEW_ORDERS_ONLY;
+    return {
+      data,
+      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), NEW_ORDERS_ONLY].join("\n\n"),
+    };
+  },
+};
+
+// --- orders ---------------------------------------------------------------
+
+interface OrderSummary {
+  order_id: string;
+  external_ref: string;
+  case_reference: string;
+  knowledge_base_id: string;
+  kind: string;
+  state: string;
+  chat_ready: boolean;
+  progress: { done?: number; total?: number };
+  failed_items: number;
+  profile_slug?: string | null;
+  created_at: string;
+}
+
+const progressOf = (progress: unknown) => {
+  const p = obj(progress);
+  return typeof p.done === "number" && typeof p.total === "number" ? `${p.done}/${p.total}` : "";
+};
+
+export const kbOrderOrders: CommandSpec = {
+  name: "kb-order orders",
+  summary: "List the tenant's KB orders, newest first, with state and progress.",
+  description: "Needs knowledge_bases.view (an API key: the knowledge_base scope).",
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_orders",
+  operations: operationsOf("orders.list"),
+  options: {
+    state: { type: "string", value: "<state>", description: "Only orders in this state: accepted, in_progress, completed, incomplete, failed or superseded." },
+    ref: { type: "string", value: "<external-ref>", description: "Only orders of this external reference." },
+    "ref-contains": { type: "string", value: "<text>", description: "Only orders whose external reference contains this text." },
+    limit: { type: "string", value: "<n>", description: "Return at most n orders (default 50, at most 200)." },
+    cursor: CURSOR_OPTION,
+  },
+  examples: ["cavelon kb-order orders --state failed", "cavelon kb-order orders --ref AZ-2026-17 --json"],
+  async run(ctx, input) {
+    const limit = intOption(input, "limit", { min: 1, max: 200, fallback: 50 })!;
+    const page = await callKbOrder<{ items: OrderSummary[]; has_more: boolean; next_cursor?: string | null }>(ctx, "orders.list", {
+      query: {
+        state: stringOption(input, "state"),
+        external_ref: stringOption(input, "ref"),
+        external_ref_contains: stringOption(input, "ref-contains"),
+        limit,
+        cursor: stringOption(input, "cursor"),
+      },
+    });
+    const rows = page.items.map((o) => ({ ...o, progress: progressOf(o.progress), chat_ready: o.chat_ready ? "yes" : "", profile: o.profile_slug ?? "" }));
+    const columns = ["created_at", "external_ref", "state", "progress", "failed_items", "chat_ready", "profile", "order_id"];
+    return {
+      data: { items: page.items, has_more: page.has_more, next_cursor: page.next_cursor ?? null },
+      text: (table(rows, columns) || "No orders.") + moreHint(page.next_cursor, cavelonCommand("kb-order", "orders")),
+    };
+  },
+};
+
+/** A retrieval token is replaced before the instance stores a manifest; this never prints one that is not. */
+function withoutToken(manifest: J): J {
+  const retrieval = obj(manifest.retrieval);
+  if (retrieval.token === undefined || retrieval.token === null || retrieval.token === "[redacted]") return manifest;
+  return { ...manifest, retrieval: { ...retrieval, token: "[redacted]" } };
+}
+
+export const kbOrderOrder: CommandSpec = {
+  name: "kb-order order",
+  summary: "Read one KB order: its report, items, fetch attempts and callbacks; --manifest adds what the order sent.",
+  description:
+    "The manifest is the body the order arrived with, its retrieval token replaced, or for an older order one the instance\n" +
+    "reconstructs; its caveats say which. Needs knowledge_bases.view (an API key: the knowledge_base scope).",
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_order",
+  operations: operationsOf("order.read"),
+  operationModes: { "with --manifest": operationsOf("order.manifest") },
+  positionals: [{ name: "order", description: "The order's id (kb-order orders lists them).", required: true }],
+  options: { manifest: { type: "boolean", description: "Also read the order's manifest." } },
+  examples: ["cavelon kb-order order <order-id>", "cavelon kb-order order <order-id> --manifest --json"],
+  async run(ctx, input) {
+    const id = positional(input, "order")!;
+    const detail = await callKbOrder<J>(ctx, "order.read", { params: { order_id: [id] } });
+    const manifest = boolOption(input, "manifest") ? await callKbOrder<J>(ctx, "order.manifest", { params: { order_id: [id] } }) : undefined;
+    const safe = manifest ? { ...manifest, manifest: withoutToken(obj(manifest.manifest)) } : undefined;
+    const order = obj(detail.order);
+    const report = obj(detail.report);
+    const items = list(detail.items).map(obj);
+    const attempts = list(detail.fetch_attempts).map(obj);
+    const callbacks = list(detail.callbacks).map(obj);
+    const parts = [
+      keyValues([
+        ["Order", order.order_id ?? id],
+        ["External ref", order.external_ref],
+        ["Case", order.case_reference],
+        ["Kind", order.kind],
+        ["State", order.state],
+        ["Chat ready", order.chat_ready],
+        ["Progress", progressOf(order.progress)],
+        ["Profile", order.profile_slug ?? null],
+        ["Created", order.created_at],
+      ]),
+      ...reportLines(report),
+      table(items.map((i) => ({ ...i, title: i.title ?? "", detail: i.detail ?? "" })), ["ordnungsnummer", "title", "outcome", "detail", "document_id"]) || "No items.",
+      ...(attempts.length ? [`Fetch attempts: ${attempts.length} item(s) retried or failed; --json lists them.`] : []),
+      ...(callbacks.length ? [table(callbacks, ["event", "target", "attempts", "last_status", "delivered_at"])] : []),
+      ...(safe ? [manifestLines(safe)] : []),
+    ];
+    return { data: { ...detail, ...(safe ? { manifest: safe } : {}) }, text: parts.join("\n\n") };
+  },
+};
+
+function manifestLines(manifest: J): string {
+  const caveats = list(manifest.caveats).map(obj);
+  return [
+    `Manifest (${text(manifest.source) ?? "?"}, ${String(manifest.item_count ?? "?")} items, recorded ${String(manifest.recorded_at ?? "?")})`,
+    ...caveats.map((c) => `- ${String(c.field)}: ${clip(String(c.note ?? ""), 200)}`),
+  ].join("\n");
+}
+
+/** How an ordered collection's items were read, from the report's completeness block; null where the instance does not report it. */
+export function readingSummary(report: J): { reported: number; states: Record<string, number>; summary_missing: number } | null {
+  const items = list(obj(report.completeness).items).map(obj);
+  const readings = items.map((i) => i.reading).filter((r) => r !== undefined);
+  if (!readings.length) return null;
+  const states: Record<string, number> = {};
+  let missing = 0;
+  for (const reading of readings) {
+    if (reading === null) continue;
+    const r = obj(reading);
+    const state = text(r.state) ?? "unknown";
+    states[state] = (states[state] ?? 0) + 1;
+    if (r.summary === false && state !== "pending" && state !== "failed") missing++;
+  }
+  return { reported: readings.filter((r) => r !== null).length, states, summary_missing: missing };
+}
+
+function reportLines(report: J): string[] {
+  if (!Object.keys(report).length) return [];
+  const failed = list(report.failed_items).map(obj);
+  const completeness = obj(report.completeness);
+  const profile = obj(report.profile);
+  const difference = obj(report.difference);
+  const reading = readingSummary(report);
+  const out = [
+    keyValues([
+      ["Difference", Object.keys(difference).length ? Object.entries(difference).map(([k, v]) => `${k} ${String(v)}`).join(", ") : undefined],
+      ["Estimated completion", report.estimated_completion ?? undefined],
+      ["Extraction", text(profile.extraction) ? `${profile.extraction as string}${text(profile.extraction_skipped_reason) ? ` (${profile.extraction_skipped_reason as string})` : ""}` : undefined],
+      ["Answer harness", profile.answer_harness_source ?? undefined],
+      [
+        "Completeness",
+        Object.keys(completeness).length
+          ? `pages incomplete ${String(completeness.items_pages_incomplete ?? 0)}, unknown ${String(completeness.items_pages_unknown ?? 0)}, not reported ${String(completeness.items_not_reported ?? 0)}`
+          : undefined,
+      ],
+      [
+        "Reading",
+        reading
+          ? `${Object.entries(reading.states).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}${reading.summary_missing ? `; summary missing ${reading.summary_missing}` : ""}`
+          : list(completeness.items).length
+            ? "not reported by this instance"
+            : "no item reported yet",
+      ],
+    ]),
+  ];
+  if (failed.length) out.push(table(failed, ["ordnungsnummer", "reason", "permanent", "document_id"]));
+  return out;
+}
+
+export const kbOrderStatus: CommandSpec = {
+  name: "kb-order status",
+  summary: "Read the latest order report of an ordered collection by its external reference, reading state included.",
+  description:
+    "The report the source system polls: state, progress, difference, failed items, completeness and, where the instance\n" +
+    "reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for\n" +
+    "the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (an API key: the knowledge_base scope).",
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_status",
+  operations: operationsOf("order.by-ref"),
+  positionals: [{ name: "external-ref", description: "The collection's external reference.", required: true }],
+  examples: ["cavelon kb-order status AZ-2026-17"],
+  async run(ctx, input) {
+    const ref = positional(input, "external-ref")!;
+    let report: J;
+    try {
+      report = await callKbOrder<J>(ctx, "order.by-ref", { params: { external_ref: [ref] } });
+    } catch (error) {
+      if (error instanceof CavelonError && error.status === 404) {
+        throw new CavelonError(error.exitCode, {
+          code: error.code,
+          message: error.message,
+          hint: `No ordered collection with this external reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). \`${cavelonCommand("kb-order", "orders", "--ref-contains", fill("part"))}\` finds its orders.`,
+          status: error.status,
+          details: error.details,
+        });
+      }
+      throw error;
+    }
+    const reading = readingSummary(report);
+    const head = keyValues([
+      ["External ref", report.external_ref ?? ref],
+      ["Case", report.case_reference],
+      ["Order", report.order_id],
+      ["State", report.state],
+      ["Chat ready", report.chat_ready],
+      ["Progress", progressOf(report.progress)],
+      ["Profile", obj(report.profile).profile ?? null],
+    ]);
+    return { data: { ...report, reading_summary: reading }, text: [head, ...reportLines(report)].join("\n\n") };
+  },
+};
+
+// --- binding --------------------------------------------------------------
+
+export const kbOrderBinding: CommandSpec = {
+  name: "kb-order binding",
+  summary: "Whether a knowledge base is an ordered collection or a profile's template, and how far its order is.",
+  description: `Needs knowledge_bases.view. ${MANAGED_OBJECTS}`,
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_binding",
+  operations: operationsOf("order.binding"),
+  positionals: [{ name: "kb", description: "The knowledge base's name or id; a profile's hidden template by its name too.", required: true }],
+  examples: ["cavelon kb-order binding Records"],
+  async run(ctx, input) {
+    const ref = positional(input, "kb")!;
+    let id: string;
+    try {
+      id = isUuid(ref) ? ref : (await resolveKbId(ctx, ref)).id;
+    } catch (error) {
+      // resolveKbId names a profile's hidden template; its binding is still readable.
+      const template = error instanceof CavelonError && error.code === "kb_not_found" ? text(obj(error.details).knowledge_base_id) : undefined;
+      if (!template) throw error;
+      id = template;
+    }
+    const binding = await callKbOrder<J>(ctx, "order.binding", { params: { kb_id: [id] } });
+    const templateFor = list(binding.template_for).map(String);
+    const lines = [
+      keyValues([
+        ["Knowledge base", id],
+        ["Ordered", binding.ordered],
+        ...(binding.ordered
+          ? ([
+              ["External ref", binding.external_ref],
+              ["Case", binding.case_reference],
+              ["Profile", binding.profile_slug],
+              ["State", binding.state],
+              ["Chat ready", binding.chat_ready],
+              ["Progress", progressOf(binding.progress)],
+              ["Last order", binding.last_order_at],
+            ] as Array<[string, unknown]>)
+          : []),
+        ["Template of", templateFor.length ? templateFor.join(", ") : undefined],
+      ]),
+      ...(templateFor.length
+        ? [`This knowledge base is the template of KB order profile ${templateFor.join(", ")}: change it through the profile (${cavelonCommand("kb-order", "profile", templateFor[0]!)}).`]
+        : []),
+    ];
+    return { data: { knowledge_base_id: id, ...binding }, text: lines.join("\n\n") };
+  },
+};

@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding)
 
 ## Session
 
@@ -473,7 +473,7 @@ List the tenant's solutions (harnesses), marking the default route.
 cavelon harness list [options]
 ```
 
-DEFAULT marks the tenant's default route: the solution that answers where a conversation names none (the tenant's chat and widget). An instance that does not say which one it is leaves the column out; `is_default` in --json is null then.
+DEFAULT marks the tenant's default route: the solution that answers where a conversation names none (the tenant's chat and widget). An instance that does not say which one it is leaves the column out; `is_default` in --json is null then. The step harnesses a KB order profile manages are not listed on a recent instance: they change only through their profile (`cavelon kb-order profile <slug>` shows each step's harness id).
 
 | Option | Description | MCP |
 |---|---|---|
@@ -2378,3 +2378,151 @@ cavelon client-certificates get <name> [options]
 | Option | Description | MCP |
 |---|---|---|
 | `--env <name>` | Act in the tenant that env/&lt;name&gt;.yaml names. | yes |
+
+### cavelon kb-order profiles
+
+List the tenant's KB order profiles with access mode, version and whether each is usable.
+
+**read-only** · MCP tool: `kb_order_profiles`
+
+```text
+cavelon kb-order profiles [options]
+```
+
+The list route names each profile, whether orders may use it and who answers in its chat. Without --brief each usable profile's document is read too, for its access mode (and whether it was chosen) and version; that needs settings.manage (an API key: the admin scope). The instance publishes no use count per profile. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
+
+| Option | Description | MCP |
+|---|---|---|
+| `--brief` | Only what the list route returns: no access mode or version, one request. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profiles
+cavelon kb-order profiles --brief --json
+```
+
+### cavelon kb-order profile
+
+Read a KB order profile: its nine steps and use, or save it as a snapshot file in the solution folder.
+
+**read-only** · MCP tool: `kb_order_profile`
+
+```text
+cavelon kb-order profile <slug> [options]
+```
+
+Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote. Needs settings.manage (an API key: the admin scope). A saved profile applies to new orders only; collections that exist keep how they were prepared.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile's slug (kb-order profiles lists them). Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--output <file>` | Write the document to this .yaml or .json file in the solution folder. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profile court-files
+cavelon kb-order profile court-files --output kb-orders/court-files.yaml
+```
+
+### cavelon kb-order orders
+
+List the tenant's KB orders, newest first, with state and progress.
+
+**read-only** · MCP tool: `kb_order_orders`
+
+```text
+cavelon kb-order orders [options]
+```
+
+Needs knowledge_bases.view (an API key: the knowledge_base scope).
+
+| Option | Description | MCP |
+|---|---|---|
+| `--state <state>` | Only orders in this state: accepted, in_progress, completed, incomplete, failed or superseded. | yes |
+| `--ref <external-ref>` | Only orders of this external reference. | yes |
+| `--ref-contains <text>` | Only orders whose external reference contains this text. | yes |
+| `--limit <n>` | Return at most n orders (default 50, at most 200). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order orders --state failed
+cavelon kb-order orders --ref AZ-2026-17 --json
+```
+
+### cavelon kb-order order
+
+Read one KB order: its report, items, fetch attempts and callbacks; --manifest adds what the order sent.
+
+**read-only** · MCP tool: `kb_order_order`
+
+```text
+cavelon kb-order order <order> [options]
+```
+
+The manifest is the body the order arrived with, its retrieval token replaced, or for an older order one the instance reconstructs; its caveats say which. Needs knowledge_bases.view (an API key: the knowledge_base scope).
+
+| Argument | Description |
+|---|---|
+| `order` | The order's id (kb-order orders lists them). Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--manifest` | Also read the order's manifest. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order order <order-id>
+cavelon kb-order order <order-id> --manifest --json
+```
+
+### cavelon kb-order status
+
+Read the latest order report of an ordered collection by its external reference, reading state included.
+
+**read-only** · MCP tool: `kb_order_status`
+
+```text
+cavelon kb-order status <external-ref>
+```
+
+The report the source system polls: state, progress, difference, failed items, completeness and, where the instance reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (an API key: the knowledge_base scope).
+
+| Argument | Description |
+|---|---|
+| `external-ref` | The collection's external reference. Required. |
+
+Examples:
+
+```bash
+cavelon kb-order status AZ-2026-17
+```
+
+### cavelon kb-order binding
+
+Whether a knowledge base is an ordered collection or a profile's template, and how far its order is.
+
+**read-only** · MCP tool: `kb_order_binding`
+
+```text
+cavelon kb-order binding <kb>
+```
+
+Needs knowledge_bases.view. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
+
+| Argument | Description |
+|---|---|
+| `kb` | The knowledge base's name or id; a profile's hidden template by its name too. Required. |
+
+Examples:
+
+```bash
+cavelon kb-order binding Records
+```

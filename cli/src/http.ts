@@ -459,8 +459,11 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     const nested = map.error;
     if (nested && typeof nested === "object" && !Array.isArray(nested)) {
       pick(nested as Record<string, unknown>);
-      const field = (nested as Record<string, unknown>).field;
-      if (typeof field === "string") details = { field };
+      // `reason_code` tells one meaning of a shared code from another (an order profile's `profile_unknown`).
+      const { field, reason_code: reasonCode } = nested as Record<string, unknown>;
+      if (typeof field === "string" || typeof reasonCode === "string") {
+        details = { ...(typeof field === "string" ? { field } : {}), ...(typeof reasonCode === "string" ? { reason_code: reasonCode } : {}) };
+      }
     }
     const detail = map.detail;
     if (typeof detail === "string") {
