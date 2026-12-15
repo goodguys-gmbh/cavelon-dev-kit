@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2525,4 +2525,247 @@ Examples:
 
 ```bash
 cavelon kb-order binding Records
+```
+
+### cavelon kb-order preparation
+
+Read how far an ordered collection is prepared: reading, condensing and indexes, per document and in all.
+
+**read-only** · MCP tool: `kb_order_preparation`
+
+```text
+cavelon kb-order preparation <external-ref> [options]
+```
+
+One page of the accepted order's documents (in document_id order) with the state of each step: not_started, running, done, failed or incomplete, the reason where one is recorded, and whether the collection was prepared with the profile as it is now. Continue with --cursor; if the order changes between pages, start again. Needs knowledge_bases.view (an API key: the knowledge_base scope). Fetching, converting and metadata show in kb-order order and kb documents. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
+
+| Argument | Description |
+|---|---|
+| `external-ref` | The collection's external reference. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Documents per page (default 100, at most 500). | yes |
+| `--cursor <cursor>` | The next_cursor of the previous page. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order preparation AZ-2026-17
+cavelon kb-order preparation AZ-2026-17 --json
+```
+
+### cavelon kb-order profile create
+
+Create a KB order profile, empty or as a copy, with its access mode (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_profile_create`
+
+```text
+cavelon kb-order profile create <slug> [options]
+```
+
+An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it); --copy-of copies another profile, cloning only the step harnesses that profile manages. Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new collections; changing reader groups does not rewrite collections that exist. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. A saved profile applies to new orders only; collections that exist keep how they were prepared. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The new profile's slug: letters, digits, - and _, starting with a letter or digit. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--access <mode>` | Who reads its collections: source_system, tenant or groups (required). | yes |
+| `--groups <a,b>` | The reader groups for --access groups, comma-separated. | yes |
+| `--name <name>` | The profile's name, which its template knowledge base takes (default: the slug). | yes |
+| `--copy-of <slug>` | Copy this profile instead of starting empty. | yes |
+| `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profile create manuals --access tenant
+cavelon kb-order profile create court-files-2 --copy-of court-files --access groups --groups judges --name "Court files 2"
+```
+
+### cavelon kb-order profile save
+
+Save a KB order profile from a file, with the version it was read at (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_profile_save`
+
+```text
+cavelon kb-order profile save <slug> <file> [options]
+```
+
+The file is what kb-order profile &lt;slug&gt; --output wrote, edited: the whole document under profile, with its version (or --version). The kit checks it against the instance's profile schema before anything is sent, then previews the save: the steps it changes, the harnesses it creates or retires, and the collections prepared with what it changes. A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does. A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering solution by its slug. After the save a snapshot file the kit wrote takes the new version. A saved profile applies to new orders only; collections that exist keep how they were prepared. A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile's slug. Required. |
+| `file` | The .yaml, .yml or .json file inside the solution folder. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--version <version>` | The version the file's edit started from, where the file does not carry it. | yes |
+| `--rename <old=new>` | A renamed column or list (old=new), or a list's field (&lt;list&gt;.&lt;old&gt;=&lt;new&gt;); columns: or lists: before old where both have it. Repeatable. | yes |
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profile save court-files kb-orders/court-files.yaml
+cavelon kb-order profile save court-files kb-orders/court-files.yaml --rename az=aktenzeichen --rename parties.role=part
+```
+
+### cavelon kb-order profile remove
+
+Remove a KB order profile no collection or open order uses (preview first; a person confirms).
+
+**changing (destructive)** · MCP tool: `kb_order_profile_remove`
+
+```text
+cavelon kb-order profile remove <slug> [options]
+```
+
+Sends the profile's version and the order settings' version from the moment it read them, so a change made meanwhile is refused instead of removed. A profile in use (an ordered collection, an unfinished order) is refused, as is one whose step still runs. Its own template knowledge base is deleted with it; step harnesses used elsewhere are kept and released to Solutions, and the result names them. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile's slug. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profile remove old-manuals
+cavelon kb-order profile remove old-manuals --confirm
+```
+
+### cavelon kb-order profile propagate-schema
+
+Copy a profile's metadata schema onto the collections ordered with it, so the extractor fills new columns (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_profile_propagate_schema`
+
+```text
+cavelon kb-order profile propagate-schema <slug> [options]
+```
+
+A collection copies its profile once, when its first order arrives; a column added later reaches only new collections. This applies the template's metadata schema (columns, document types, extractor) to every collection of the profile and lets the extractor read their documents again, which uses the tenant's model budget. Chunking, retrieval and reading are not touched. Needs settings.manage and knowledge_bases.manage. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile's slug. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order profile propagate-schema court-files
+```
+
+### cavelon kb-order settings show
+
+Show the KB order settings: retrieval sources, callback targets, defaults and the sign-in gate.
+
+**read-only** · MCP tool: `kb_order_settings`
+
+```text
+cavelon kb-order settings show
+```
+
+Callback targets say whether their signing secret is set, never the secret. Needs settings.manage (an API key: the admin scope). An instance without the settings' own route shows them from the tenant's settings.
+
+Examples:
+
+```bash
+cavelon kb-order settings show
+cavelon kb-order settings show --json
+```
+
+### cavelon kb-order settings set
+
+Change the KB order settings: retrieval sources, callback targets and defaults (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_settings_set`
+
+```text
+cavelon kb-order settings set [options]
+```
+
+Changes only what is named and keeps the rest; sends the version the settings were read at, so a change made meanwhile is refused. A callback target's signing secret and a retrieval token are never taken: a person sets them in the Admin (Settings → KB Order). --default-answer names a chat solution by slug; a profile's managed step harness cannot answer. The sign-in gate changes with kb-order gate. Needs a recent instance (order_settings in its capabilities); an older one keeps these settings in the tenant's, which the kit does not change. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Option | Description | MCP |
+|---|---|---|
+| `--retrieval-source <name>=<url>` | Add or change a source the instance fetches ordered documents from. Repeatable. | yes |
+| `--remove-retrieval-source <name>` | Remove a retrieval source. Repeatable. | yes |
+| `--callback-target <name>=<url>` | Add or change a target the instance reports orders to. Repeatable. | yes |
+| `--remove-callback-target <name>` | Remove a callback target. Repeatable. | yes |
+| `--default-profile <slug|none>` | The profile an order without one uses; none clears it. | yes |
+| `--default-answer <solution|none>` | The solution that answers a profile without its own; none: the tenant's default. | yes |
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order settings set --retrieval-source dms=https://dms.example.com/files/
+cavelon kb-order settings set --default-profile court-files --default-answer court-chat
+```
+
+### cavelon kb-order gate set
+
+Switch the KB order sign-in gate on with a claim path; chosen profiles move to source_system (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_gate_set`
+
+```text
+cavelon kb-order gate set <claim> [options]
+```
+
+The gate is tenant-wide: with a claim, every chat about an ordered collection needs the source system's signed sign-in and every profile uses source_system access; without one, each profile's own access applies. The kit sends the gate and the access of every profile whose access was chosen in one write, so no profile is left with an access the gate refuses. The preview says how many ordered collections switch. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `claim` | Where the signed sign-in carries the collection's external reference (a claim path). Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order gate set external_refs
+```
+
+### cavelon kb-order gate off
+
+Switch the KB order sign-in gate off; profiles on source_system take the access you name (preview first; a person confirms).
+
+**changing** · MCP tool: `kb_order_gate_off`
+
+```text
+cavelon kb-order gate off [options]
+```
+
+The gate is tenant-wide: with a claim, every chat about an ordered collection needs the source system's signed sign-in and every profile uses source_system access; without one, each profile's own access applies. The kit sends the gate and the access of every profile whose access was chosen in one write, so no profile is left with an access the gate refuses. The preview says how many ordered collections switch. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Option | Description | MCP |
+|---|---|---|
+| `--access <mode>` | The access chosen profiles take: tenant or groups. | yes |
+| `--groups <a,b>` | The reader groups for --access groups. | yes |
+| `--profile <slug>=<mode>` | One profile's access: &lt;slug&gt;=tenant or &lt;slug&gt;=groups:&lt;a,b&gt;. Repeatable. | yes |
+| `--confirm [<token>]` | Make the change; without it the command previews it and changes nothing. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order gate off --access tenant
+cavelon kb-order gate off --profile court-files=groups:judges --access tenant
 ```

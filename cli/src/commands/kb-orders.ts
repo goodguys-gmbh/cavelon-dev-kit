@@ -250,7 +250,7 @@ async function snapshotTarget(ctx: Context, raw: string): Promise<{ file: string
 }
 
 /** The document as a snapshot to read and compare, not an input of `apply`. */
-async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, instance: string): Promise<void> {
+export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, instance: string): Promise<void> {
   const readAt = ctx.io.now().toISOString();
   const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${NEW_ORDERS_ONLY}`;
   const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };

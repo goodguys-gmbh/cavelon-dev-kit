@@ -174,6 +174,15 @@ only reads it).
 | `kb_order_order` | `cavelon kb-order order` | read-only |
 | `kb_order_status` | `cavelon kb-order status` | read-only |
 | `kb_order_binding` | `cavelon kb-order binding` | read-only |
+| `kb_order_preparation` | `cavelon kb-order preparation` | read-only |
+| `kb_order_profile_create` | `cavelon kb-order profile create` | changing |
+| `kb_order_profile_save` | `cavelon kb-order profile save` | changing |
+| `kb_order_profile_remove` | `cavelon kb-order profile remove` | destructive |
+| `kb_order_profile_propagate_schema` | `cavelon kb-order profile propagate-schema` | changing |
+| `kb_order_settings` | `cavelon kb-order settings show` | read-only |
+| `kb_order_settings_set` | `cavelon kb-order settings set` | changing |
+| `kb_order_gate_set` | `cavelon kb-order gate set` | changing |
+| `kb_order_gate_off` | `cavelon kb-order gate off` | changing |
 | `test_run` | `cavelon test run` | changing |
 | `trace` | `cavelon trace` | read-only |
 | `db_instance` | `cavelon db instance` | read-only |
@@ -255,8 +264,11 @@ catalog names that the kit does not have stays as the catalog wrote it.
 
 ### KB orders and profiles
 
-The `kb_order_*` tools read; none changes a profile, an order or the tenant's
-order settings (a person does that in Settings → KB Order, or with `api`).
+The reading `kb_order_*` tools change nothing. The changing ones
+(`kb_order_profile_create`, `_save`, `_remove`, `_propagate_schema`,
+`kb_order_settings_set`, `kb_order_gate_set`, `kb_order_gate_off`) change the
+whole tenant at once and live, so each previews and then needs your own yes,
+in YOLO mode as well. Orders already placed keep how they were prepared.
 
 - `kb_order_profiles` lists the profiles. Without `brief` it reads each
   profile's document as well, for its access mode, whether a person chose it,
@@ -283,6 +295,33 @@ order settings (a person does that in Settings → KB Order, or with `api`).
   are hidden from `kb_*` tools and `harness_list` on a recent instance and
   change only through the profile. A `kb_*` tool given the template's name
   says which profile it belongs to.
+- `kb_order_profile_create` needs `access` (`source_system`, `tenant`, or
+  `groups` with `groups`); `copy_of` copies another profile. A confirmed create
+  sends an `Idempotency-Key` where the instance offers it (pass the one an
+  error names as `idempotency_key` to retry).
+- `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
+  with the version it was read at. It checks the file against the instance's
+  profile schema first (`profile_schema_invalid`), names renamed columns,
+  lists and fields with `rename`, and refuses a profile that changed since
+  (`profile_conflict`: read it again). `use.chat.harness_id` may name the
+  answering solution by slug; a profile's managed step harness cannot answer.
+- `kb_order_profile_remove` sends the versions it read; a profile in use or
+  with a busy step is refused, and the result names the harnesses it kept.
+- `kb_order_settings` shows retrieval sources, callback targets (whether each
+  has a signing secret, never the secret), the defaults and the sign-in gate.
+  `kb_order_settings_set` changes the sources, targets and defaults. Secrets
+  are never taken: a person sets a callback's signing secret or a retrieval
+  token in the Admin.
+- `kb_order_gate_set` and `kb_order_gate_off` switch the sign-in gate together
+  with the access of every profile that needs another mode, in one write; the
+  preview says how many ordered collections switch.
+- `kb_order_preparation` reads how far a collection is prepared, per document
+  and in all, one page at a time.
+- Where the instance publishes no preview (`dry_run`), the preview shows what
+  would be sent; the kit never sends `dry_run` to an instance that did not
+  promise it. The order settings change only on an instance that offers their
+  own route (`order_settings` in `/api/v1/meta/capabilities`); an older one
+  keeps them in the tenant's settings, which the kit only reads.
 
 ### What is not a tool
 
@@ -314,6 +353,9 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
+  the changing `kb_order_*` tools (`kb_order_profile_create`, `kb_order_profile_save`,
+  `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
+  `kb_order_gate_set`, `kb_order_gate_off`),
   `db_query_delete`, `db_query_enable`, `db_query_disable`, `db_query_rename`,
   `activate` of a solution a channel or an active trigger reaches, whose
   activation takes the default route or whose reach or route effect is
@@ -344,7 +386,8 @@ repeat them:
   reads it), `variables_delete`, `loop_start` (a run acts as you and spends
   budget) except for a trigger of a draft solution, `limits_set`, `models_set_limit`,
   `trigger_identity`, `harness_default` (which solution the tenant's chat and
-  widget answer with), `activate` where it previews (a channel or trigger
+  widget answer with), the changing `kb_order_*` tools (profiles, order
+  settings and the sign-in gate are tenant-wide and live), `activate` where it previews (a channel or trigger
   reaches the solution, activation takes the default route, reach or route
   effect is unknown, or `make_default`), `deactivate` (it takes a solution
   out of live traffic), `api` outside its known routine operations, and

@@ -1,4 +1,20 @@
 {
+  "kb_order_profiles": {
+    "schema_version": "4cd30e22e15f77f730cde297bcb0c2948c771441c6bfab65d1f9764cff459ee7",
+    "schema_path": "/api/v1/knowledge-bases/order-profiles/schema",
+    "operations": [
+      "document_schema",
+      "preview_create",
+      "preview_update",
+      "preview_delete",
+      "reason_codes",
+      "idempotent_create",
+      "preparation_state",
+      "order_settings",
+      "preview_order_settings"
+    ],
+    "preparation_enabled_for_tenant": false
+  },
   "instance": {
     "version": "v0.0.0-dev",
     "phase": "dev"

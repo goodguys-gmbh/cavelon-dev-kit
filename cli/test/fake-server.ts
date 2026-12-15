@@ -1012,7 +1012,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       res.writeHead(200, { "content-type": "application/json" });
       const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m2") return res.end(served);
+      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m3") return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
       if (!state.runBatchContract) {
         delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
@@ -1261,7 +1261,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       if (refused) return send(res, 428, refused);
     }
 
-    if (handleKbOrders(state.kbOrders, kbOrderRoute(res, p, method, url, body.json, tid, info))) return;
+    if (handleKbOrders(state.kbOrders, kbOrderRoute(req, res, p, method, url, body.json, tid, info))) return;
     if (p === "/api/v1/tenants/current/quota-usage" && method === "GET") return send(res, 200, quotaUsageFor(tid));
     if (p === "/api/v1/tenants/current/processing-step-cap" && method === "PATCH") return handleProcessingStepCap(res, tid, body.json, info);
     if (method === "PATCH" && p.startsWith("/api/v1/tenants/current/")) return handleTenantLimits(res, p, tid, body.json, info);
@@ -2105,6 +2105,9 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
     if (state.confirmations) caps.confirmations = { ...caps.confirmations, enforced: state.confirmations.enforced };
     else delete caps.confirmations;
+    // KB order profiles published their offer with m3.
+    if (state.kbOrders.release !== "m3") delete caps.kb_order_profiles;
+    else caps.kb_order_profiles.preparation_enabled_for_tenant = state.tenantFlags.get(tenantId)?.get("KNOWLEDGE_BASE_ORDERS") === true;
     const merged = { ...caps, ...structuredClone(state.capsPatch) } as Record<string, unknown> & { limits?: { values?: Array<Record<string, unknown>> } };
     const own = state.tenantLimits.get(tenantId);
     const stored: Record<string, number | undefined> = {
@@ -2415,9 +2418,9 @@ export async function startFakeServer(): Promise<FakeServer> {
   }
 
   /** What the KB order routes read of the request and the rest of the fake. */
-  function kbOrderRoute(res: http.ServerResponse, p: string, method: string, url: URL, json: unknown, tid: string, info: TokenInfo): KbOrderRoute {
+  function kbOrderRoute(req: http.IncomingMessage, res: http.ServerResponse, p: string, method: string, url: URL, json: unknown, tid: string, info: TokenInfo): KbOrderRoute {
     return {
-      method, path: p, url, json, tenantId: tid,
+      method, path: p, url, json, headers: req.headers, tenantId: tid,
       permissions: permissionsOf(info, tid, true),
       keyScopes: info.kind === "key" ? (info.scopes ?? ["admin"]) : undefined,
       harnesses: state.harnesses,
@@ -2438,7 +2441,10 @@ export async function startFakeServer(): Promise<FakeServer> {
         const tenant = state.tenants.find((t) => t.id === tid);
         if (tenant) tenant.name = name;
       },
-      send: (status, payload) => send(res, status, payload),
+      send: (status, payload, headers) => {
+        for (const [name, value] of Object.entries(headers ?? {})) res.setHeader(name, value);
+        send(res, status, payload);
+      },
     };
   }
 

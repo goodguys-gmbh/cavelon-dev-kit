@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createContext } from "../src/context.js";
@@ -5,7 +6,7 @@ import type { OpenApiDoc } from "../src/contracts.js";
 import type { CavelonError } from "../src/errors.js";
 import { errorFromResponse } from "../src/http.js";
 import type { Io, InStream } from "../src/io.js";
-import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderSupportFrom, requireKbOrder } from "../src/kb-order-support.js";
+import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderSupport, kbOrderSupportFrom, requireKbOrder, type KbOrderOffer } from "../src/kb-order-support.js";
 import { withKbOrderRelease, type KbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { login, sandbox, type Sandbox } from "./helpers.js";
@@ -54,39 +55,75 @@ afterAll(async () => {
   await server.close();
 });
 beforeEach(() => {
-  server.state.kbOrders.release = "m2";
+  server.state.kbOrders.release = "m3";
   server.state.serveOpenapi = true;
   server.state.requests.length = 0;
 });
 
+const OFFER = JSON.parse(readFileSync(new URL("../../contracts/cavelon/meta-capabilities.json", import.meta.url), "utf8")).kb_order_profiles as KbOrderOffer;
+
 describe("what an instance offers", () => {
-  it("offers every operation and field the snapshot publishes", () => {
-    const support = kbOrderSupportFrom(snapshot());
-    expect(support.source).toBe("openapi");
+  it("reads a recent instance's offer from its capabilities first", () => {
+    const support = kbOrderSupportFrom(snapshot(), OFFER);
+    expect(support.source).toBe("capabilities");
     expect(Object.values(support.operations).every(Boolean)).toBe(true);
+    expect(Object.values(support.offers).every(Boolean)).toBe(true);
     expect(support.fields).toEqual({ renames: true, kb_orders_version: true });
+    expect(support.schema).toEqual({ path: "/api/v1/knowledge-bases/order-profiles/schema", version: OFFER.schema_version });
+    // An offer without an operation takes it away, whatever the OpenAPI publishes.
+    const narrow = kbOrderSupportFrom(snapshot(), { ...OFFER, operations: ["document_schema", "preview_update"] });
+    expect(narrow.operations).toMatchObject({ "profile.schema": true, "settings.write": false, preparation: false, "profile.create": true });
+    expect(narrow.offers).toMatchObject({ preview_update: true, preview_create: false, idempotent_create: false, order_settings: false });
   });
 
-  it("tells an m1 and an m0 instance by the routes and fields they lack", () => {
+  it("reads the OpenAPI where the instance publishes no offer, but never promises the order settings", () => {
+    const support = kbOrderSupportFrom(snapshot());
+    expect(support.source).toBe("openapi");
+    expect(support.offers).toMatchObject({ preview_create: true, preview_update: true, preview_delete: true, idempotent_create: true, document_schema: true });
+    expect(support.offers).toMatchObject({ order_settings: false, preview_order_settings: false });
+    expect(support.operations).toMatchObject({ "settings.read": false, "settings.write": false, "tenant-settings.write": true, preparation: true });
+  });
+
+  it("tells an m2, m1 and m0 instance by the routes and fields they lack", () => {
+    const m2 = kbOrderSupportFrom(released("m2"));
+    expect(Object.values(m2.offers).some(Boolean)).toBe(false);
+    expect(m2.operations).toMatchObject({ "profile.create": true, "profile.remove": true, "profile.schema": false, preparation: false, "settings.write": false });
     const m1 = kbOrderSupportFrom(released("m1"));
-    expect(m1.operations).toMatchObject({ "profile.create": false, "profile.remove": false, "profile.read": true, "profile.save": true, "settings.write": true });
+    expect(m1.operations).toMatchObject({ "profile.create": false, "profile.remove": false, "profile.read": true, "profile.save": true, "tenant-settings.write": true });
     expect(m1.fields).toEqual({ renames: false, kb_orders_version: false });
     const m0 = kbOrderSupportFrom(released("m0"));
     expect(m0.operations).toMatchObject({ "profile.read": false, "profile.save": false, "profiles.list": true, "orders.list": true });
   });
 
-  it("leaves an instance without an OpenAPI to answer for itself", () => {
+  it("leaves an instance without an OpenAPI to answer for itself, but sends it no preview", () => {
     const support = kbOrderSupportFrom(undefined);
     expect(support.source).toBe("unpublished");
-    expect(Object.values(support.operations).every(Boolean)).toBe(true);
+    expect(support.operations).toMatchObject({ "profile.save": true, "profile.create": true, "settings.write": false });
+    expect(Object.values(support.offers).some(Boolean)).toBe(false);
     expect(Object.values(support.fields).every(Boolean)).toBe(true);
   });
 
   it("names each operation by a route the snapshot publishes", () => {
     const doc = snapshot();
     for (const [name, { method, path }] of Object.entries(KB_ORDER_OPERATIONS)) {
-      expect(kbOrderSupportFrom(doc).operations[name as keyof typeof KB_ORDER_OPERATIONS], `${method} ${path}`).toBe(true);
+      expect(kbOrderSupportFrom(doc, OFFER).operations[name as keyof typeof KB_ORDER_OPERATIONS], `${method} ${path}`).toBe(true);
     }
+  });
+
+  it("asks the fake's capabilities: an m3 instance offers, an m2 instance publishes none", async () => {
+    const ctx = createContext(io(), { json: true });
+    expect((await kbOrderSupport(ctx)).source).toBe("capabilities");
+    server.state.kbOrders.release = "m2";
+    const old = createContext(io(), { json: true });
+    const support = await kbOrderSupport(old);
+    expect(support.source).toBe("openapi");
+    expect(support.offers.preview_update).toBe(false);
+    const error = await failure(requireKbOrder(old, "settings.write"));
+    expect(error).toMatchObject({
+      code: "operation_unavailable",
+      message: "This instance does not offer changing the KB order settings (its /api/v1/meta/capabilities lists no kb_order_profiles order_settings).",
+      details: { operation: "settings.write", capability: "order_settings", sent: false },
+    });
   });
 });
 
@@ -107,11 +144,11 @@ describe("refusing before anything is sent", () => {
   it("refuses a field the instance would drop without a word", async () => {
     server.state.kbOrders.release = "m1";
     const ctx = createContext(io(), { json: true });
-    const error = await failure(requireKbOrder(ctx, "settings.write", ["kb_orders_version"]));
+    const error = await failure(requireKbOrder(ctx, "tenant-settings.write", ["kb_orders_version"]));
     expect(error).toMatchObject({
       code: "operation_unavailable",
       message: "This instance does not offer a version check on the tenant's KB order settings (PATCH /api/v1/tenants/{tenant_id} does not take kb_orders_version).",
-      details: { operation: "settings.write", field: "kb_orders_version", sent: false },
+      details: { operation: "tenant-settings.write", field: "kb_orders_version", sent: false },
     });
   });
 

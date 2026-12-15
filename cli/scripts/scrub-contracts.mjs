@@ -72,7 +72,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (at < 1) throw new Error(`--rename takes <old>=<new>, not ${pair}`);
     return [pair.slice(0, at), pair.slice(at + 1)];
   });
-  for (const name of readdirSync(dir).filter((f) => f.startsWith("meta-") && f.endsWith(".json"))) {
+  for (const name of readdirSync(dir).filter((f) => (f.startsWith("meta-") || f === "order-profile-schema.json") && f.endsWith(".json"))) {
     const file = path.join(dir, name);
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     const scrubbed = JSON.stringify(scrubValue(parsed), null, 2) + "\n";

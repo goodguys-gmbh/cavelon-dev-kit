@@ -3960,6 +3960,78 @@
         }
       }
     },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order Preparation",
+        "operationId": "get_order_preparation_api_v1_knowledge_bases_by_ref__external_ref__preparation_get",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/knowledge-bases/order-profiles": {
       "get": {
         "tags": [
@@ -3972,10 +4044,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/OrderProfileOut"
                   },
-                  "type": "array",
                   "title": "Response List Order Profiles Api V1 Knowledge Bases Order Profiles Get"
                 }
               }
@@ -3989,17 +4061,54 @@
         ],
         "summary": "Create Order Profile",
         "operationId": "create_order_profile_api_v1_knowledge_bases_order_profiles_post",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/OrderProfileCreateIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilePreview"
+                }
+              }
+            }
+          },
           "201": {
             "content": {
               "application/json": {
@@ -4021,6 +4130,24 @@
         }
       }
     },
+    "/api/v1/knowledge-bases/order-profiles/schema": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order Profile Schema",
+        "operationId": "get_order_profile_schema_api_v1_knowledge_bases_order_profiles_schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/knowledge-bases/order-profiles/{slug}": {
       "delete": {
         "tags": [
@@ -4036,6 +4163,16 @@
             "schema": {
               "type": "string",
               "title": "Slug"
+            }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
             }
           },
           {
@@ -4078,7 +4215,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RemovedOrderProfileOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RemovedOrderProfileOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfilePreview"
+                    }
+                  ],
+                  "title": "Response Delete Order Profile Api V1 Knowledge Bases Order Profiles  Slug  Delete"
                 }
               }
             }
@@ -4149,6 +4294,16 @@
               "type": "string",
               "title": "Slug"
             }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
           }
         ],
         "requestBody": {
@@ -4166,7 +4321,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedOrderProfileDocument"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SavedOrderProfileDocument"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfilePreview"
+                    }
+                  ],
+                  "title": "Response Put Order Profile Document Api V1 Knowledge Bases Order Profiles  Slug  Document Put"
                 }
               }
             }
@@ -4218,6 +4381,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SchemaPropagationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-settings": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Read Order Settings",
+        "operationId": "read_order_settings_api_v1_knowledge_bases_order_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettingsSnapshot"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Patch Order Settings",
+        "operationId": "patch_order_settings_api_v1_knowledge_bases_order_settings_patch",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderSettingsPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderSettingsSnapshot"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderSettingsPreview"
+                    }
+                  ],
+                  "title": "Response Patch Order Settings Api V1 Knowledge Bases Order Settings Patch"
                 }
               }
             }
@@ -14074,6 +14314,87 @@
         "type": "object",
         "title": "CompletenessReport"
       },
+      "CondensingEvidence": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "prepared_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CondensingFingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "prepared_with",
+          "reason"
+        ],
+        "title": "CondensingEvidence"
+      },
+      "CondensingFingerprint": {
+        "properties": {
+          "harness_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Harness Id"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "harness_id",
+          "graph",
+          "rules"
+        ],
+        "title": "CondensingFingerprint"
+      },
       "ConfiguredMcpDiscoverRequest": {
         "properties": {
           "mcp_server_slug": {
@@ -16560,6 +16881,42 @@
           "created_at"
         ],
         "title": "ConversationTriggerRunResponse"
+      },
+      "CurrentFingerprints": {
+        "properties": {
+          "reading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "condensing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CondensingFingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "indexes": {
+            "type": "string",
+            "title": "Indexes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reading",
+          "condensing",
+          "indexes"
+        ],
+        "title": "CurrentFingerprints"
       },
       "DatabaseConnectionCreate": {
         "properties": {
@@ -19327,6 +19684,44 @@
         ],
         "title": "DocumentFilesResponse"
       },
+      "DocumentIndexEvidence": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scope": {
+            "type": "string",
+            "const": "collection",
+            "title": "Scope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "scope"
+        ],
+        "title": "DocumentIndexEvidence"
+      },
       "DocumentPartSummary": {
         "properties": {
           "id": {
@@ -22069,6 +22464,51 @@
         "type": "object",
         "title": "ImportTargetNeeds"
       },
+      "IndexEvidence": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "enabled",
+          "missing",
+          "fingerprint"
+        ],
+        "title": "IndexEvidence"
+      },
       "ItemReadingReport": {
         "properties": {
           "state": {
@@ -22733,6 +23173,44 @@
         },
         "type": "object",
         "title": "KBUpdateRequest"
+      },
+      "KbOrderProfileOffer": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version"
+          },
+          "schema_path": {
+            "type": "string",
+            "title": "Schema Path"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Operations"
+          },
+          "preparation_enabled_for_tenant": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparation Enabled For Tenant"
+          }
+        },
+        "type": "object",
+        "required": [
+          "schema_version",
+          "schema_path",
+          "operations",
+          "preparation_enabled_for_tenant"
+        ],
+        "title": "KbOrderProfileOffer"
       },
       "KeptManagedHarnessOut": {
         "properties": {
@@ -24867,6 +25345,9 @@
       },
       "MetaCapabilities": {
         "properties": {
+          "kb_order_profiles": {
+            "$ref": "#/components/schemas/KbOrderProfileOffer"
+          },
           "instance": {
             "$ref": "#/components/schemas/MetaInstance"
           },
@@ -24901,6 +25382,7 @@
         },
         "type": "object",
         "required": [
+          "kb_order_profiles",
           "instance",
           "contracts",
           "features",
@@ -27226,6 +27708,199 @@
         ],
         "title": "OrderRequest"
       },
+      "OrderSettings": {
+        "properties": {
+          "retrieval_sources": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval Sources"
+          },
+          "callback_targets": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Callback Targets"
+          },
+          "default_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Profile"
+          },
+          "default_answer_harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Answer Harness"
+          },
+          "chat_external_ref_claim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat External Ref Claim"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OrderSettings"
+      },
+      "OrderSettingsPatch": {
+        "properties": {
+          "kb_orders_version": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Kb Orders Version"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/OrderSettings"
+          },
+          "profile_access": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProfileAccessChoice"
+            },
+            "type": "object",
+            "title": "Profile Access"
+          },
+          "callback_secrets": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Callback Secrets",
+            "writeOnly": true,
+            "x-cavelon-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kb_orders_version"
+        ],
+        "title": "OrderSettingsPatch"
+      },
+      "OrderSettingsPlan": {
+        "properties": {
+          "changed_settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Settings"
+          },
+          "profile_access": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Access"
+          },
+          "callback_secrets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Callback Secrets"
+          },
+          "collections_affected_by_gate": {
+            "type": "integer",
+            "title": "Collections Affected By Gate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed_settings",
+          "profile_access",
+          "callback_secrets",
+          "collections_affected_by_gate"
+        ],
+        "title": "OrderSettingsPlan"
+      },
+      "OrderSettingsPreview": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "const": true,
+            "title": "Dry Run"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OrderSettingsSnapshot"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/OrderSettingsPlan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run",
+          "result",
+          "plan"
+        ],
+        "title": "OrderSettingsPreview"
+      },
+      "OrderSettingsSnapshot": {
+        "properties": {
+          "kb_orders_version": {
+            "type": "string",
+            "title": "Kb Orders Version"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/OrderSettings"
+          },
+          "callback_secrets_set": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Callback Secrets Set"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kb_orders_version",
+          "settings",
+          "callback_secrets_set"
+        ],
+        "title": "OrderSettingsSnapshot"
+      },
       "OrderSummaryOut": {
         "properties": {
           "order_id": {
@@ -27657,6 +28332,152 @@
           "chunks_failed"
         ],
         "title": "PrefixCoverageReport"
+      },
+      "PreparationPage": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "profile_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Slug"
+          },
+          "target_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Fingerprint"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/PreparedCollection"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/PreparedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "external_ref",
+          "profile_slug",
+          "target_fingerprint",
+          "collection",
+          "documents",
+          "next_cursor"
+        ],
+        "title": "PreparationPage"
+      },
+      "PreparedCollection": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "profile_comparison": {
+            "type": "string",
+            "enum": [
+              "older",
+              "unknown",
+              "current"
+            ],
+            "title": "Profile Comparison"
+          },
+          "current_fingerprints": {
+            "$ref": "#/components/schemas/CurrentFingerprints"
+          },
+          "recorded_reading_fingerprints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recorded Reading Fingerprints"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/StageCounts"
+          },
+          "condensing": {
+            "$ref": "#/components/schemas/StageCounts"
+          },
+          "indexes": {
+            "$ref": "#/components/schemas/IndexEvidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "profile_comparison",
+          "current_fingerprints",
+          "recorded_reading_fingerprints",
+          "reading",
+          "condensing",
+          "indexes"
+        ],
+        "title": "PreparedCollection"
+      },
+      "PreparedDocument": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "stored_document_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Document Id"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/ReadingEvidence"
+          },
+          "condensing": {
+            "$ref": "#/components/schemas/CondensingEvidence"
+          },
+          "indexes": {
+            "$ref": "#/components/schemas/DocumentIndexEvidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "stored_document_id",
+          "reading",
+          "condensing",
+          "indexes"
+        ],
+        "title": "PreparedDocument"
       },
       "PresetModelPayload": {
         "properties": {
@@ -28416,6 +29237,112 @@
           "quota"
         ],
         "title": "ProcessingStepCapChanged"
+      },
+      "ProfileAccessChoice": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "source_system",
+              "tenant",
+              "groups"
+            ],
+            "title": "Mode"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "ProfileAccessChoice"
+      },
+      "ProfileActionPlan": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "enum": [
+              "created",
+              "kept",
+              "deleted"
+            ],
+            "title": "Template"
+          },
+          "steps": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "created",
+                "adopted",
+                "kept",
+                "released",
+                "deleted"
+              ]
+            },
+            "type": "object",
+            "title": "Steps"
+          },
+          "affected_collections": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Affected Collections"
+          },
+          "older_collections": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Older Collections"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "template",
+          "steps",
+          "affected_collections",
+          "older_collections"
+        ],
+        "title": "ProfileActionPlan"
+      },
+      "ProfilePreview": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "const": true,
+            "title": "Dry Run"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ProfileActionPlan"
+          },
+          "result": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run",
+          "plan",
+          "result"
+        ],
+        "title": "ProfilePreview"
       },
       "ProfileReport": {
         "properties": {
@@ -29491,6 +30418,83 @@
           "href"
         ],
         "title": "ReadinessRequirementResponse"
+      },
+      "ReadingEvidence": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "sections_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Read"
+          },
+          "sections_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Total"
+          },
+          "gaps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "fingerprint",
+          "sections_read",
+          "sections_total",
+          "gaps"
+        ],
+        "title": "ReadingEvidence"
       },
       "ReasoningConfigInput": {
         "properties": {
@@ -31433,6 +32437,48 @@
           "host_key_fingerprint"
         ],
         "title": "SshTunnelSettings"
+      },
+      "StageCounts": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "not_started",
+                "running",
+                "done",
+                "failed",
+                "incomplete"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "enabled",
+          "counts"
+        ],
+        "title": "StageCounts"
       },
       "StructuredIndexingProgressResponse": {
         "properties": {

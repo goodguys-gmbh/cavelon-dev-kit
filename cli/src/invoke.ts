@@ -38,6 +38,8 @@ export interface CallResult {
   contentType: string;
   data: unknown;
   bytes?: Uint8Array;
+  /** The response's headers, for a caller that reads one (an idempotent replay's `Idempotent-Replayed`). */
+  headers?: Headers;
 }
 
 /** The OpenAPI, or undefined (with a warning) when the instance does not serve it. */
@@ -166,7 +168,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
   }
   let responseData: unknown;
   if (isText) responseData = text ? data : null;
-  return { status: response.status, contentType, data: responseData, bytes: !isText || args.preserveBytes ? bytes : undefined };
+  return { status: response.status, contentType, data: responseData, bytes: !isText || args.preserveBytes ? bytes : undefined, headers: response.headers };
 }
 
 /**
@@ -211,6 +213,17 @@ export async function callStable<T>(
   what: string,
   args: CallArguments & { query?: Record<string, QueryValue> } = {},
 ): Promise<T> {
+  return (await callStableResult(ctx, method, pathTemplate, what, args)).data as T;
+}
+
+/** callStable with the response's status and headers. */
+export async function callStableResult(
+  ctx: Context,
+  method: string,
+  pathTemplate: string,
+  what: string,
+  args: CallArguments & { query?: Record<string, QueryValue> } = {},
+): Promise<CallResult> {
   const client = await ctx.client({ tenant: args.sendTenant !== false });
   const { doc, op } = await workflowOperation(ctx, method, pathTemplate, what);
   const params: Record<string, string[]> = { ...(args.params ?? {}) };
@@ -232,6 +245,5 @@ export async function callStable<T>(
   } else {
     for (const key of Object.keys(args.query ?? {})) op.parameters.push({ name: key, in: "query" });
   }
-  const result = await callOperation(ctx, client, doc, op, { ...args, params });
-  return result.data as T;
+  return callOperation(ctx, client, doc, op, { ...args, params });
 }
