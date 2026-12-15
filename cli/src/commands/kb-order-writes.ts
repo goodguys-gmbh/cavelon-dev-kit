@@ -351,7 +351,7 @@ function staleFile(slug: string, raw: string, version: string, current: string):
   });
 }
 
-/** Take an example from the first page of each open state so the check stays bounded. */
+/** Take an example from the first page of each open state. Reading can continue after an order completes. */
 async function openOrdersWarning(ctx: Context, support: KbOrderSupport, slug: string): Promise<string | undefined> {
   if (!support.operations["orders.list"]) return undefined;
   const refs = await Promise.all(["accepted", "in_progress"].map(async (state) => {

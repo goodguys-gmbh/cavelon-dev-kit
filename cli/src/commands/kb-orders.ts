@@ -35,7 +35,7 @@ const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB
 
 export const PROFILE_SAVE_GUIDANCE =
   "A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. " +
-  "Wait until preparation finishes. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. " +
+  "Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. " +
   "If a collection ends up with mixed results, prepare it again.";
 
 const MANAGED_OBJECTS =
