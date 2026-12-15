@@ -53,6 +53,14 @@ Write cases for:
 - in a pipeline with an approval: the cases that must reach it, and the ones
   that must not.
 
+A solution that answers from an ordered collection (one an order profile
+claims for answering) needs the collections each suite is about: the source
+system's references in the suite's `settings.external_refs`. A run of a suite
+that names none stops at preflight with `ordered_corpus_unaddressed` instead
+of grading answers that had no documents to read. The instance's
+documentation gives the setting's limits (`cavelon docs get
+concepts/regression-testing`, `docs_get` over MCP).
+
 ## Assertions: tools and routing
 
 A step's `evaluation_criteria` can hold, besides the judge's criteria (plain

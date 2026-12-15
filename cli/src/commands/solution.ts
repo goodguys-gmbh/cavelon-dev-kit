@@ -48,7 +48,7 @@ import { cliFix, similarCodes } from "../code-hints.js";
 import { KIT_ERROR_CODES } from "../kit-codes.js";
 import { confirmationPointer } from "../change-confirmation.js";
 import { pairOrderHint, pairOrderPointer } from "../pair-order.js";
-import { locate, readPackage, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
+import { locate, readPackage, targetSolutionSkips, tenantWideSections, writePackage, type Finding, type ItemFiles, type PackageOnDisk, type WriteOptions } from "../package-files.js";
 import { blockerDetails, blockerLines, changeLines, locateBlockers, notApplied, notAppliedLines, readChanges, tenantWideReport } from "../preview-report.js";
 import { readPrincipal } from "../principal.js";
 import { hasManagedFields, packageToSend, packageToWrite, type ManagedFields, type SentPackage } from "../managed-fields.js";
@@ -496,18 +496,23 @@ export const pull: CommandSpec = {
       files: report,
     };
     await writeState(project.root, "pull.json", JSON.stringify(record, null, 2));
+    // Sections the instance does not apply in an import into one solution, include_tenant_wide or not.
+    const skipped = harness ? targetSolutionSkips(schema) : new Set<string>();
     for (const file of report.kept) {
       const section = path.posix.basename(file).replace(/\.(ya?ml|json)$/i, "");
       ctx.warn(
-        report.tenant_wide.includes(section)
-          ? `Kept ${file} as it is: it holds a tenant-wide section, which pull leaves out of a solution's folder. apply leaves it out too, and \`apply --include-tenant-wide\` sends it for the whole tenant; remove the file unless you mean that.`
-          : `Kept ${file}: its section is not in this instance's package schema.`,
+        skipped.has(section) && report.tenant_wide.includes(section)
+          ? `Kept ${file} as it is: it holds ${section}, a tenant-wide section the instance does not apply in an import into one solution, also not with \`apply --include-tenant-wide\`; remove the file.`
+          : report.tenant_wide.includes(section)
+            ? `Kept ${file} as it is: it holds a tenant-wide section, which pull leaves out of a solution's folder. apply leaves it out too, and \`apply --include-tenant-wide\` sends it for the whole tenant; remove the file unless you mean that.`
+            : `Kept ${file}: its section is not in this instance's package schema.`,
       );
     }
     for (const section of report.refused) ctx.warn(`Did not write section ${JSON.stringify(section)}: its name is not a plain file name.`);
     // What --include-tenant-wide brought, so an export without any says so instead of writing nothing silently.
     // A section the export carries empty ([], {} or null) holds nothing of the tenant's, so it is not named.
     const pulledShared = harness && tenantWide ? Object.keys(exported).filter((section) => shared.has(section) && !emptyValue(exported[section])) : undefined;
+    const pulledSkipped = (pulledShared ?? []).filter((section) => skipped.has(section));
 
     const rewritten = report.written.length + report.removed.length;
     const lines = [
@@ -525,7 +530,10 @@ export const pull: CommandSpec = {
       ...(pulledShared
         ? [
             pulledShared.length
-              ? `Tenant-wide: ${pulledShared.join(", ")} (shared by every solution of the tenant; only \`apply --include-tenant-wide\` sends them back).`
+              ? `Tenant-wide: ${pulledShared.join(", ")} (shared by every solution of the tenant; only \`apply --include-tenant-wide\` sends them back).` +
+                (pulledSkipped.length
+                  ? ` The instance does not apply ${pulledSkipped.join(", ")} in an import into one solution, so this solution's apply leaves ${pulledSkipped.length === 1 ? "it" : "them"} out.`
+                  : "")
               : Object.keys(exported).some((section) => shared.has(section))
                 ? "The export's tenant-wide sections are empty: the tenant has none of their settings yet."
                 : `The export carries no tenant-wide sections${askTenantWide ? "" : " (this instance's export does not take include_tenant_wide)"}, so --include-tenant-wide wrote none.`,
@@ -1580,7 +1588,8 @@ export const apply: CommandSpec = {
     "`cavelon status` lists them with when each expires.\n" +
     "A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide\n" +
     "imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with\n" +
-    "every solution's package, and apply says so.",
+    "every solution's package, and apply says so. The instance does not apply kb_orders in an import into one solution:\n" +
+    "a solution's apply leaves it out, also with --include-tenant-wide, and says so.",
   readOnly: false,
   destructive: true,
   mcpTool: "apply",
@@ -1658,10 +1667,23 @@ export const apply: CommandSpec = {
     // A solution's import leaves the sections the whole tenant shares out unless asked; an older instance imports them always.
     const solutionImport = Boolean(harness) && scope !== "full_config";
     if (tenantWide && !solutionImport) ctx.warn("--include-tenant-wide applies to a solution's import; this one goes to the whole tenant anyway.");
-    const shared = solutionImport ? [...tenantWideSections(schema)].filter((section) => section in disk.package) : [];
+    // The instance skips these in an import into one solution, with include_tenant_wide too: left out and said, not sent for nothing.
+    const skipped = solutionImport ? [...targetSolutionSkips(schema)].filter((section) => section in sent.package) : [];
+    for (const section of skipped) delete sent.package[section];
+    if (skipped.length) {
+      const files = sectionFiles(disk, skipped).join(", ") || skipped.join(", ");
+      const them = skipped.length === 1 ? "it" : "them";
+      ctx.warn(
+        `${files} ${skipped.length === 1 ? "holds" : "hold"} ${skipped.join(", ")}, which the instance does not apply in an import into one solution: ` +
+          `this import leaves ${them} out, also with --include-tenant-wide. Remove the file, or apply ${them} in an import without a target solution (a folder without a solution).`,
+      );
+    }
+    const shared = solutionImport ? [...tenantWideSections(schema)].filter((section) => section in disk.package && !skipped.includes(section)) : [];
     const takes = solutionImport && (tenantWide || shared.length > 0) && (await takesTenantWide(ctx, "import"));
     if (tenantWide && takes) request[INCLUDE_TENANT_WIDE] = true;
-    if (tenantWide && solutionImport && !shared.length) ctx.warn("--include-tenant-wide: the package holds no tenant-wide section, so this import changes nothing the whole tenant shares.");
+    if (tenantWide && solutionImport && !shared.length && !skipped.length) {
+      ctx.warn("--include-tenant-wide: the package holds no tenant-wide section, so this import changes nothing the whole tenant shares.");
+    }
 
     // Query tools: what the instance offers this credential, said before the preview blocks on it.
     const baseline = await readQueryBaseline(project.root);
@@ -1691,6 +1713,7 @@ export const apply: CommandSpec = {
     const acting = await actingTarget(ctx);
     const data: Record<string, unknown> = { previewed: true, ...preview, env: envFile?.name ?? null, harness: target, target: acting };
     if (hasManagedFields(project.managed)) data.managed = { left_out: sent.left_out, kinds: sent.kinds };
+    if (skipped.length) data.target_solution_skips = { sections: skipped, files: sectionFiles(disk, skipped), sent: false };
     // Persona widget fields reach visitors at once: as the instance reports them, else as its diff names live fields.
     const live = liveFields(schema);
     const reportedLive = previewLiveFields(preview, live.fields);

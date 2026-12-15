@@ -347,6 +347,11 @@ An instance that does not publish `include_tenant_wide` imports them with
 every solution's package; `apply` says so when the folder holds one, and
 `validate` warns about such a file in a solution's folder
 (`tenant_wide_section`). The tenant's full configuration always carries them.
+The instance does not apply `kb_orders` (the tenant's knowledge-base order
+settings) in an import into one solution, also not with
+`--include-tenant-wide`, so a solution's `apply` leaves it out and warns. An
+import without a target solution applies it: `apply` in a folder without a
+solution, or of a full-configuration package.
 
 Tools, knowledge bases, skills and guardrails are tenant rows too: a
 solution's import that changes one changes it at once for every solution that

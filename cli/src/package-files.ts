@@ -84,6 +84,21 @@ export function tenantWideSections(schema: PackageSchema | null): Set<string> {
   return new Set(TENANT_WIDE_UNMARKED.filter((section) => section in properties));
 }
 
+/**
+ * Tenant-wide sections the instance does not apply in an import into one
+ * solution (one with harness_id), even with include_tenant_wide; an import
+ * without a target solution applies them. The package schema marks them like
+ * the others, so the kit names them here; the platform confirmed this for
+ * kb_orders, the tenant's knowledge-base order settings.
+ */
+const TARGET_SOLUTION_SKIPS = ["kb_orders"];
+
+/** The tenant-wide sections an import into one solution never applies, as this instance's schema has them. */
+export function targetSolutionSkips(schema: PackageSchema | null): Set<string> {
+  const shared = tenantWideSections(schema);
+  return new Set(TARGET_SOLUTION_SKIPS.filter((section) => shared.has(section)));
+}
+
 // ---------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------

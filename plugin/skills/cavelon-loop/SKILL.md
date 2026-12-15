@@ -207,7 +207,10 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    `validate` warns about a tenant-wide file in the folder
    (`tenant_wide_section`); on an instance that does not publish
    `include_tenant_wide`, `apply` imports such a file anyway and says so:
-   remove it unless the person wants it.
+   remove it unless the person wants it. The instance does not apply
+   `kb_orders` in an import into one solution: a solution's `apply` leaves it
+   out and warns, also with `--include-tenant-wide`; `apply` in a folder
+   without a solution applies it.
 2. **Edit** the files in `package/` (one file per schema section) and `tests/`
    (one file per test suite). See the cavelon-authoring skill.
    For a new ordinary chat/trigger solution, also author the connected Chat
