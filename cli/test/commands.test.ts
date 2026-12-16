@@ -456,7 +456,7 @@ describe("docs", () => {
     ]) {
       const result = await cli(sb, ["docs", "get", page!, "--json"]);
       expect(result.code, result.stderr).toBe(0);
-      expect(result.json<{ markdown: string }>().markdown).toContain(`# ${heading}\n`);
+      expect(result.json<{ markdown: string }>().markdown.split(/\r?\n/, 1)[0]).toBe(`# ${heading}`);
     }
   });
 
