@@ -6,6 +6,12 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-16 the docs index and the pages linked from the KB order guidance
+were rendered from ChatFlow main (961f4f8af) with its docs corpus publisher,
+ahead of deployment. The tenant index keeps Database Connector pages visible
+for the connector tests. Configuration Reference is served to the fake
+server's platform readers. The OpenAPI and profile schema still describe M3.
+
 On 2026-12-15 the OpenAPI was refreshed whole again from the instance's main
 branch (31addcaf7) after its third KB order release (M3). The selection adds
 the profile schema route, the order settings read and PATCH and the
