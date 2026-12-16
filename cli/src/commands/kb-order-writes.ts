@@ -160,7 +160,7 @@ export const kbOrderProfileCreate: CommandSpec = {
   summary: "Create a KB order profile, empty or as a copy, with its access mode (preview first; a person confirms).",
   description:
     "An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an\n" +
-    "instance that has it); --copy-of copies another profile, cloning only the step harnesses that profile manages.\n" +
+    "instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps.\n" +
     `${ACCESS_HELP}\n` +
     "With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile\n" +
     `is not created twice. Then edit it with kb-order profile <slug> --output <file> and kb-order profile save. ${PROFILE_SAVE_GUIDANCE}\n` +
@@ -168,6 +168,7 @@ export const kbOrderProfileCreate: CommandSpec = {
   readOnly: false,
   mcpTool: "kb_order_profile_create",
   operations: operationsOf("profile.create"),
+  operationModes: { "with --copy-of on an instance without dry run": operationsOf("profile.read") },
   positionals: [{ name: "slug", description: "The new profile's slug: letters, digits, - and _, starting with a letter or digit.", required: true }],
   options: {
     access: { type: "string", value: "<mode>", description: "Who reads its collections: source_system, tenant or groups (required)." },
@@ -187,9 +188,9 @@ export const kbOrderProfileCreate: CommandSpec = {
     const name = (stringOption(input, "name") ?? slug).trim();
     if (!name || name.length > 255) throw usageError("--name must be 1 to 255 characters.");
     const access = accessChoice(stringOption(input, "access"), stringOption(input, "groups"), "--access");
-    const copyOf = stringOption(input, "copy-of");
-    const given = stringOption(input, "idempotency-key");
-    if (given !== undefined) idempotencyKey(input);
+    const copyOf = stringOption(input, "copy-of")?.trim();
+    if (copyOf !== undefined && !PROFILE_SLUG.test(copyOf)) throw usageError("--copy-of must name an existing profile slug.");
+    const given = stringOption(input, "idempotency-key") === undefined ? undefined : idempotencyKey(input);
     const support = await requireKbOrder(ctx, "profile.create");
     const body: J = { slug, name, access, ...(copyOf ? { copy_of: copyOf } : {}) };
     const keyed = support.offers.idempotent_create;
@@ -204,14 +205,23 @@ export const kbOrderProfileCreate: CommandSpec = {
     const header = (key: string | undefined) => (key && keyed ? { headers: { "Idempotency-Key": key } } : {});
     const what = `Create the KB order profile ${slug} (${name})${copyOf ? ` as a copy of ${copyOf}` : ""} with access ${accessText(access)}: source systems can order with it once it exists.`;
     const gate = await confirmation(ctx, input, "kb_order_profile_create", { body }, { person: { what, words } });
-    if (!gate.confirmed) {
-      let plan: J | undefined;
-      let result: J | undefined;
-      if (support.offers.preview_create) {
-        const preview = await callKbOrder<J>(ctx, "profile.create", { query: DRY_RUN, body, ...header(given) });
-        plan = obj(preview.plan);
-        result = obj(preview.result);
+    const key = keyed ? (given ?? (gate.confirmed ? randomUUID() : undefined)) : undefined;
+    let plan: J | undefined;
+    let result: J | undefined;
+    if (support.offers.preview_create && (!gate.confirmed || copyOf)) {
+      const preview = await callKbOrder<J>(ctx, "profile.create", { query: DRY_RUN, body, ...header(key) });
+      plan = obj(preview.plan);
+      result = obj(preview.result);
+    }
+    // A copy inherits the source settings. Inspect the projected copy where available,
+    // including replay detection so a retry still works after the source changes.
+    if (copyOf && plan?.replayed !== true) {
+      const source = result ?? await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [copyOf] } });
+      if (obj(obj(source.profile).condensing).levels === true) {
+        throw usageError(`Profile ${copyOf} has group and collection summaries enabled. Choose a source profile with summaries in levels off.`);
       }
+    }
+    if (!gate.confirmed) {
       const catchAll = result ? names(list(obj(obj(result.profile).reading).lists).filter((l) => obj(l).catch_all === true)) : [];
       const lines = [
         what,
@@ -222,7 +232,6 @@ export const kbOrderProfileCreate: CommandSpec = {
       ];
       return previewResult({ slug, name, access, copy_of: copyOf ?? null, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null }, lines, gate, cavelonCommand(...words), "Create it");
     }
-    const key = keyed ? (given ? idempotencyKey(input) : randomUUID()) : undefined;
     let answer;
     try {
       answer = await callKbOrderResult(ctx, "profile.create", { body, ...header(key) });

@@ -274,8 +274,8 @@ approve, including in YOLO mode.
 - `kb_order_profiles` lists the profiles. Without `brief` it reads each
   profile's document as well, for its access mode, whether a person chose it,
   and its version. That needs `settings.manage` (an API key: the `admin`
-  scope); without it the list comes back without those fields and a warning.
-  The instance publishes no use count per profile.
+  scope); without it the kit returns a warning. A recent instance also
+  publishes `collection_count` for each profile.
 - `kb_order_profile` shows one profile's nine steps in the order of the
   **Steps** tab, from **Fetch** through **Indexes**, followed by **Use**.
   Step 7 (**Verify quotes**) is fixed. With `output` it writes the document,
@@ -301,9 +301,9 @@ approve, including in YOLO mode.
   name says which profile owns it. A shared template stays visible and
   editable. Edit custom step harnesses in **Solutions**.
 - `kb_order_profile_create` needs `access` (`source_system`, `tenant`, or
-  `groups` with `groups`); `copy_of` copies another profile. A confirmed create
-  sends an `Idempotency-Key` where the instance offers it (pass the one an
-  error names as `idempotency_key` to retry).
+  `groups` with `groups`); `copy_of` copies a profile with group and collection
+  summaries off. A confirmed create sends an `Idempotency-Key` where the
+  instance offers it. Pass the key an error names as `idempotency_key` to retry.
 - `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
   with the version it was read at. It checks the file against the instance's
   profile schema first (`profile_schema_invalid`), names renamed columns,
@@ -342,7 +342,11 @@ approve, including in YOLO mode.
   fingerprints with the current profile. Pass `next_cursor` as `cursor`
   to continue. Start a new read if the order changes between pages.
 
-  <!-- B10-follow-up: Document additional preparation detail per index when published. -->
+  The preparation API accepts `include=indexes` for reading-list entry counts
+  and register build status, freshness and evidence counts across the
+  collection. `include=documents` gives more evidence for documents on the
+  requested page. See **Preparation state by external reference** in
+  `reference/kb-management-api` with `docs_get`.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not

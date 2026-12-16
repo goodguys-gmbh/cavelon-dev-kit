@@ -119,7 +119,11 @@ shows **Fetch**, **Convert**, **Redact personal data**, **Make searchable**,
 that order. **Verify quotes** is fixed and runs with **Read**. The **Use**
 block sets **Answering chat**, **Access** and **Retrieval**.
 
-<!-- B10-follow-up: Document additional image description behavior when published. -->
+**Convert** can generate image descriptions. A quote matched wholly or partly
+in a generated description without a document-text match may appear with its
+wording and known place, marked unverified. Read
+`cavelon docs get concepts/kb-orders` under **Quote verification and evidence
+rules** for how the reader tracks image descriptions and repeated quotes.
 
 A dedicated template knowledge base and managed preparation harnesses are
 hidden and locked. Edit them through the profile. A direct write returns
@@ -234,6 +238,13 @@ index evidence and, where fingerprints are available, compares the
 collection's preparation with the current profile. Continue with
 `--cursor` when the response gives a next cursor. Use the order report for
 fetch attempts and `cavelon kb documents --kb <kb>` for document status.
+
+On a recent instance the preparation API also accepts `include=documents`
+for per-document source, conversion, ingestion, extraction, reading and
+summary-call evidence, and `include=indexes` for list counts and register
+build evidence across the collection. Read
+`cavelon docs get reference/kb-management-api` under **Preparation state by
+external reference** for the request and response fields.
 
 ## Chat with an ordered corpus
 

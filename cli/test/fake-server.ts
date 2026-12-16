@@ -22,7 +22,8 @@ export const CONTRACTS = path.resolve(path.dirname(fileURLToPath(import.meta.url
 /** The docs pages only a platform operator in Platform mode is listed; the snapshot is a tenant member's index. */
 export const PLATFORM_DOCS_SECTION =
   "## Platform Operations\n\n" +
-  "- [Operating the Platform](https://cavelon.example.com/api/v1/docs/platform/operating-the-platform.md): Tenants, platform settings and model endpoints, for platform operators\n";
+  "- [Operating the Platform](https://cavelon.example.com/api/v1/docs/platform/operating-the-platform.md): Tenants, platform settings and model endpoints, for platform operators\n" +
+  "- [Configuration Reference](https://cavelon.example.com/api/v1/docs/reference/configuration.md): Every environment variable the platform reads at startup, with defaults and tuning guidance, grouped by subsystem.\n";
 
 let openapiText: string | undefined;
 export function openapiSnapshot(): string {
@@ -1077,11 +1078,14 @@ export async function startFakeServer(): Promise<FakeServer> {
         // A recent instance lists them to anyone whose owner has a platform role, marked by audience.
         const listed = state.docsAudience ? ownerHasPlatformRole(info) : info.platform && !tenantId;
         let section = PLATFORM_DOCS_SECTION.replaceAll("https://cavelon.example.com", host);
-        if (state.docsAudience) section = section.replace(/\n$/, " (audience: platform)\n");
+        if (state.docsAudience) section = section.replace(/^- .+$/gm, "$& (audience: platform)");
         return send(res, 200, index + (listed ? `\n${section}` : ""), "text/plain; charset=utf-8");
       }
       const m = /^\/api\/v1\/docs\/([^/]+)\/([^/]+)\.md$/.exec(p);
-      if (m && state.docsAudience) res.setHeader("x-docs-audience", m[1] === "platform" ? "platform" : "tenant");
+      if (m && state.docsAudience) {
+        const platformPage = m[1] === "platform" || p === "/api/v1/docs/reference/configuration.md";
+        res.setHeader("x-docs-audience", platformPage ? "platform" : "tenant");
+      }
       // The pages the snapshot holds are served as the instance renders them.
       if (m && existsSync(path.join(CONTRACTS, "docs", `${m[1]}__${m[2]}.md`))) {
         return send(res, 200, readContract(`docs/${m[1]}__${m[2]}.md`), "text/markdown; charset=utf-8");

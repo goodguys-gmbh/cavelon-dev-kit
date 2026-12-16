@@ -449,6 +449,17 @@ describe("harness", () => {
 });
 
 describe("docs", () => {
+  it("reads the published KB order roundtrip and signed-in integration guides", async () => {
+    for (const [page, heading] of [
+      ["reference/kb-order-roundtrip", "KB-order roundtrip integration contract"],
+      ["tutorials/ordered-corpus-integration-examples", "Ordered corpus integration examples"],
+    ]) {
+      const result = await cli(sb, ["docs", "get", page!, "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json<{ markdown: string }>().markdown).toContain(`# ${heading}\n`);
+    }
+  });
+
   it("searches the instance's llms.txt and reads a page", async () => {
     const search = await cli(sb, ["docs", "search", "regression", "testing", "--json"]);
     expect(search.code).toBe(0);
@@ -461,16 +472,23 @@ describe("docs", () => {
     expect(head.markdown).toMatch(/^# /);
     // The page is longer than one default read: the cursor reads on to its end.
     expect(head.next_cursor).toBe(String(head.markdown.length));
-    const tail = (await cli(sb, ["docs", "get", "concepts/regression-testing", "--cursor", head.next_cursor!, "--json"])).json<{ markdown: string; next_cursor: string | null }>();
-    expect(tail.next_cursor).toBeNull();
-    const doc = { markdown: head.markdown + tail.markdown };
-    expect(doc.markdown.length).toBe(head.length);
+    let markdown = head.markdown;
+    let cursor = head.next_cursor;
+    while (cursor !== null) {
+      expect(cursor).toBe(String(markdown.length));
+      expect(markdown.length).toBeLessThan(head.length);
+      const part = (await cli(sb, ["docs", "get", "concepts/regression-testing", "--cursor", cursor, "--json"])).json<{ markdown: string; next_cursor: string | null }>();
+      expect(part.markdown.length).toBeGreaterThan(0);
+      markdown += part.markdown;
+      cursor = part.next_cursor;
+    }
+    expect(markdown.length).toBe(head.length);
 
     const chunk = await cli(sb, ["docs", "get", "concepts/regression-testing", "--max-chars", "1000", "--json"]);
     const first = chunk.json<{ markdown: string; next_cursor: string }>();
     expect(first.markdown).toHaveLength(1000);
     const rest = await cli(sb, ["docs", "get", "concepts/regression-testing", "--max-chars", "1000", "--cursor", first.next_cursor, "--json"]);
-    expect(rest.json<{ markdown: string }>().markdown.slice(0, 20)).toBe(doc.markdown.slice(1000, 1020));
+    expect(rest.json<{ markdown: string }>().markdown.slice(0, 20)).toBe(markdown.slice(1000, 1020));
   });
 
   it("caches the docs index per token, so each sees its own pages whichever filled the cache", async () => {

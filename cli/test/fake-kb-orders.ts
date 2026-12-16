@@ -339,7 +339,11 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
       lists: body.reading.lists,
       lists_read: body.reading.lists_read,
     },
-    condensing: { enabled: Boolean(bound.condensing), ...stepView(state, bound.condensing, rc.harnesses) },
+    condensing: {
+      enabled: Boolean(bound.condensing),
+      ...stepView(state, bound.condensing, rc.harnesses),
+      ...(typeof body.condensing?.levels === "boolean" ? { levels: body.condensing.levels } : {}),
+    },
     indexes: body.indexes,
     merging,
     use: {

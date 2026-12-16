@@ -18,8 +18,16 @@ of collection, such as product manuals or contract sets. In the Admin, open
 | 8. Condense | Per-document summaries of the reading results. |
 | 9. Indexes | Collection-wide registers built from reading entries, with optional model-assisted person matching. |
 
-<!-- B10-follow-up: Document ambiguous quote places when the platform documents their handling. -->
-<!-- B10-follow-up: Document summaries above the document when the platform documents that display. -->
+**Verify quotes** records the source position of a located quote. Repeated
+matches across pages carry candidate pages and an ambiguity flag. Unmapped
+matches can leave the location unknown. When every match is on one page, that
+page can stay on the entry. Open the candidate passages to establish which
+location supports the entry. Text from generated image descriptions carries
+no verified evidence credit.
+
+**Condense** supports group and collection summaries through
+`profile.condensing.levels`, which defaults to off. Keep it off in new and
+example profiles. Cite the source document for any claim.
 
 The order of the steps is fixed. Steps 1–4 are required. Steps 5, 6, 8 and
 9 are optional, and Step 7 runs whenever **Read** is enabled. The **Use**
@@ -39,7 +47,7 @@ guides published by the connected instance. Pass these page IDs to
 | `reference/kb-management-api` | Profile, order settings and preparation-state API |
 | `reference/kb-order-roundtrip` | Manifests, retrieval, polling and signed callbacks |
 | `reference/builtin-tools` | Built-in corpus tools and their inputs |
-| `reference/configuration` | Tenant connection settings and destination allowlists |
+| `reference/configuration` | Tenant connection settings and destination allowlists (platform operator access) |
 | `reference/limits-and-quotas` | Knowledge-base order limits |
 
 ## Create, edit and try a profile
@@ -49,8 +57,8 @@ guides published by the connected instance. Pass these page IDs to
    `tenant` (**Everyone in this tenant**) or `groups` (**Named user groups**)
    with `--groups <a,b>`. With the tenant sign-in gate on, choose
    `source_system` (**Only the user the source system names at sign-in**).
-   `--copy-of <slug>` copies another profile and clones its managed steps.
-   Custom step harnesses stay shared.
+   `--copy-of <slug>` copies a profile with group and collection summaries
+   off and clones its managed steps. Custom step harnesses stay shared.
 2. Read the new profile with
    `cavelon kb-order profile <slug> --output kb-orders/<slug>.yaml`. Edit the
    settings under `profile` in that snapshot, preserving the version and
@@ -94,7 +102,12 @@ guides published by the connected instance. Pass these page IDs to
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
 
-<!-- B10-follow-up: Document additional preparation detail per document when published. -->
+The preparation API can add `include=documents` for source-attempt,
+conversion, ingestion, extraction, reading and summary-call evidence on
+the requested page. `include=indexes` adds collection-wide reading-list
+counts and register build evidence. Read
+`cavelon docs get reference/kb-management-api` under **Preparation state by
+external reference** for both options.
 
 ## Access and existing collections
 

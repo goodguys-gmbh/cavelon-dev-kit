@@ -18,6 +18,8 @@ the **Key statements** (`key_statements`) catch-all preset. Add the
 `indexes`, keyed by part number. Keep the rest of the snapshot's fields.
 If the instance has no catch-all preset, leave `key_statements` out of
 `column_order` and `lists_read` until you add that list.
+Keep the new profile's default condensing settings with group and collection
+summaries off.
 
 ```yaml
 metadata:
