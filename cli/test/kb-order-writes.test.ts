@@ -209,7 +209,7 @@ describe("kb-order profile save", () => {
       sent: false,
       warnings: [
         "Open orders use this profile. Check preparation with cavelon kb-order preparation AZ-accepted and cavelon kb-order preparation AZ-running.",
-        expect.stringContaining("Documents whose reading starts after the save use the new settings"),
+        expect.stringContaining("Reading that starts after the save can use the new settings"),
       ],
     });
     expect(sent("GET", ORDERS).map((r) => r.query.get("state")).sort()).toEqual(["accepted", "in_progress"]);
@@ -226,7 +226,7 @@ describe("kb-order profile save", () => {
     expect(preview.code, preview.stderr).toBe(0);
     expect(preview.json()).toMatchObject({
       sent: false,
-      warnings: [expect.stringContaining("If a collection ends up with mixed results, prepare it again.")],
+      warnings: [expect.stringContaining("Previously completed reading keeps its results")],
     });
   });
 
@@ -423,7 +423,8 @@ describe("kb-order settings", () => {
 });
 
 describe("kb-order gate", () => {
-  it("switches on with the access of every chosen profile in one write", async () => {
+  it.each(["m4", "m3"] as const)("switches with the access of every chosen profile in one write on %s", async (release) => {
+    server.state.kbOrders.release = release;
     await profile("court", { access: { mode: "tenant" } });
     const preview = await run(["kb-order", "gate", "set", "external_refs"]);
     expect(preview.code, preview.stderr).toBe(0);
@@ -448,6 +449,9 @@ describe("kb-order gate", () => {
       profile_access: { court: { mode: "groups", groups: ["judges"] } },
     });
     expect((await run(["kb-order", "gate", "off"])).json()).toMatchObject({ changed: false, sent: false });
+    const documents = sent("GET", `${PROFILES}/court/document`);
+    expect(documents).toHaveLength(release === "m4" ? 0 : 4);
+    expect(sent("GET", PROFILES).every((r) => !r.query?.has("include"))).toBe(true);
   });
 
   it("is refused on an instance without the order settings route", async () => {
@@ -477,7 +481,35 @@ describe("kb-order preparation", () => {
     expect((await run(["kb-order", "preparation", "AZ-1"])).json<J>().error).toMatchObject({ code: "operation_unavailable" });
   });
 
-  it("explains how to recover from preparation results under an older profile", async () => {
+  it.each(["m4", "m3"] as const)("requests detailed evidence only when explicitly selected on %s", async (release) => {
+    server.state.kbOrders.release = release;
+    await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", items: 2 });
+    const scope = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] });
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: scope };
+    const route = "/api/v1/knowledge-bases/by-ref/AZ-1/preparation";
+    const standard = await run(["kb-order", "preparation", "AZ-1"], env);
+    expect(standard.code, standard.stdout).toBe(0);
+    expect(standard.json<J>().documents[0]).not.toHaveProperty("details");
+    expect(standard.json<J>().collection).not.toHaveProperty("index_details");
+    expect(sent("GET", route)[0]?.query?.has("include")).toBe(false);
+    const details = await run(["kb-order", "preparation", "AZ-1", "--include", "documents", "--include", "indexes", "--limit", "1"], env);
+    if (release === "m4") {
+      expect(details.code, details.stdout).toBe(0);
+      expect(sent("GET", route)[1]?.query?.getAll("include")).toEqual(["documents", "indexes"]);
+      expect(details.json()).toMatchObject({
+        collection: { index_details: { lists: [], registers: [] } },
+        documents: [{ details: { reading: { sections_total: 3 } } }],
+        next_cursor: "doc-1",
+      });
+    } else {
+      expect(details.json()).toMatchObject({ error: { code: "operation_unavailable", details: { sent: false } } });
+      expect(sent("GET", route)).toHaveLength(1);
+    }
+  });
+
+  it("reports preparation results recorded under an older profile", async () => {
     await profile("court");
     server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
     const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
@@ -485,7 +517,7 @@ describe("kb-order preparation", () => {
 
     const result = await cli(sb, ["kb-order", "preparation", "AZ-1"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain("Prepare the collection again to use the current profile throughout.");
+    expect(result.stdout).toContain("the collection has preparation results from an older profile");
   });
 });
 
@@ -521,7 +553,7 @@ describe("over MCP", () => {
         "kb_order_settings_set",
       ]);
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");
-      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("Documents whose reading starts after the save use the new settings");
+      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("Reading that starts after the save can use the new settings");
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
       const preview = await body("kb_order_profile_create", { slug: "manuals", access: "tenant" });

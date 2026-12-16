@@ -34,9 +34,8 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
 
 export const PROFILE_SAVE_GUIDANCE =
-  "A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. " +
-  "Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. " +
-  "If a collection ends up with mixed results, prepare it again.";
+  "Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. " +
+  "Wait for preparation to finish, even if the order is already marked completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results, so a collection can contain results from different settings.";
 
 const MANAGED_OBJECTS =
   "A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.";
@@ -51,29 +50,32 @@ export const kbOrderProfiles: CommandSpec = {
   name: "kb-order profiles",
   summary: "List the tenant's KB order profiles with access mode, version and whether each is usable.",
   description:
-    "The list route names each profile, whether orders may use it and who answers in its chat. Without --brief each usable\n" +
-    "profile's document is read too, for its access mode (and whether it was chosen) and version; that needs settings.manage\n" +
-    "(an API key: the admin scope). The instance publishes no use count per profile. " +
+    "Shows access mode, whether it was chosen, the document version and the collection count when the list publishes them.\n" +
+    "On older instances, reads up to 25 usable profile documents for access and version unless --brief is set. The list needs\n" +
+    "settings.manage (API key scope knowledge_base). Reading older profile documents needs the admin key scope. " +
     MANAGED_OBJECTS,
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_profiles",
   operations: operationsOf("profiles.list"),
-  operationModes: { "without --brief": operationsOf("profile.read") },
-  options: { brief: { type: "boolean", description: "Only what the list route returns: no access mode or version, one request." } },
+  operationModes: { "older instances without --brief": operationsOf("profile.read") },
+  options: { brief: { type: "boolean", description: "Use one list request without computing versions or fetching profile documents." } },
   examples: ["cavelon kb-order profiles", "cavelon kb-order profiles --brief --json"],
   async run(ctx, input) {
-    const entries = await callKbOrder<ProfileListEntry[]>(ctx, "profiles.list");
     const brief = boolOption(input, "brief");
-    const documents = brief ? new Map<string, KbOrderProfileDocument>() : await documentsOf(ctx, entries);
+    const { profileListVersion } = await kbOrderSupport(ctx);
+    const entries = await callKbOrder<ProfileListEntry[]>(ctx, "profiles.list", {
+      query: { include: profileListVersion && !brief ? "version" : undefined },
+    });
+    const documents = brief || profileListVersion ? undefined : await documentsOf(ctx, entries);
     const items = entries.map((entry) => {
-      const doc = documents.get(entry.slug);
+      const doc = documents?.get(entry.slug);
       const access = obj(obj(obj(doc?.profile).use).access);
       return {
         ...entry,
-        access_mode: doc ? (text(access.mode) ?? null) : null,
-        access_mode_chosen: doc && typeof access.mode_chosen === "boolean" ? access.mode_chosen : null,
-        version: doc?.version ?? null,
+        access_mode: entry.access_mode ?? text(access.mode) ?? null,
+        access_mode_chosen: entry.access_mode_chosen ?? (typeof access.mode_chosen === "boolean" ? access.mode_chosen : null),
+        version: entry.version ?? doc?.version ?? null,
         template_storage: doc ? (text(obj(doc.limits).template_storage) ?? null) : null,
       };
     });
@@ -85,10 +87,14 @@ export const kbOrderProfiles: CommandSpec = {
       usable: item.usable ? "yes" : `no: ${item.blocked_reason ?? item.blocked_code ?? "blocked"}`,
       version: item.version ? item.version.slice(0, 12) : "",
     }));
-    const columns = ["slug", "name", "usable", ...(brief ? [] : ["access", "version"]), "answers", "extraction"];
+    const columns = [
+      "slug", "name", "usable", ...(!brief || entries.some((entry) => "access_mode" in entry) ? ["access"] : []),
+      ...(brief ? [] : ["version"]), ...(items.some((item) => item.collection_count !== undefined) ? ["collection_count"] : []),
+      "answers", "extraction",
+    ];
     const next = items.length ? `\nRead one: ${cavelonCommand("kb-order", "profile", fill("slug"))}` : "";
     return {
-      data: { items, documents_read: !brief },
+      data: { items, documents_read: documents !== undefined && documents.size > 0 },
       text: (table(rows, columns) || "No KB order profiles in this tenant.") + next,
     };
   },
@@ -467,7 +473,7 @@ export const kbOrderStatus: CommandSpec = {
   description:
     "The report the source system polls: state, progress, difference, failed items, completeness and, where the instance\n" +
     "reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for\n" +
-    "the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (an API key: the knowledge_base scope).",
+    "the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_status",

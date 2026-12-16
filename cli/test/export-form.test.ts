@@ -44,6 +44,7 @@ beforeAll(async () => {
   server = await startFakeServer();
   tenant = server.addTenant("acme", "Acme");
   sb = sandbox();
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, mayActivate: true }));
   await cli(sb, ["harness", "new", "support", "--name", "Support"]);
 });
@@ -57,6 +58,7 @@ beforeEach(() => {
   server.state.packageSchemaEdit = null;
   server.state.tenantWideFlag = true;
   server.state.tenantWideReport = true;
+  server.state.kbOrders.release = "m4";
 });
 
 /** The export and import requests this test made, with what they asked about the tenant-wide sections. */
@@ -281,7 +283,8 @@ describe("tenant-wide sections", () => {
     expect(imported[0]!.headers["x-cavelon-confirmation"]).toMatch(/^cfm_/);
   });
 
-  it("kb_orders in a solution's folder: the instance does not apply it in an import into one solution, so the kit says so and apply leaves it out", async () => {
+  it.each(["m4", "m3"] as const)("reports kb_orders left out of a solution import on %s", async (release) => {
+    server.state.kbOrders.release = release;
     const dir = await pulled();
     const config = server.state.configs.get(tenant)!;
     const tenants = { retrieval_sources: { files: "https://files.example.com/" } };
@@ -303,23 +306,37 @@ describe("tenant-wide sections", () => {
     expect(findings.find((f) => f.file === "package/tenant_settings.yaml")?.message).toMatch(/apply leaves it out unless --include-tenant-wide/);
     expect((await cli(sb, ["explain", "tenant_wide_section"], { cwd: dir })).stdout).toMatch(/kb_orders is different: the instance does not apply it in an import into one solution/);
 
-    // apply warns and leaves it out instead of sending it, with --include-tenant-wide too.
     for (const args of [[], ["--include-tenant-wide"]]) {
       server.state.requests.length = 0;
       const preview = await cli(sb, ["apply", ...args, "--json"], { cwd: dir });
       expect(preview.code, preview.stderr).toBe(0);
-      expect(importBodies()[0]!.package).not.toHaveProperty("kb_orders");
-      expect(preview.stderr).toMatch(
-        /package\/kb_orders\.yaml holds kb_orders, which the instance does not apply in an import into one solution: this import leaves it out, also with --include-tenant-wide\./,
-      );
-      const shown = preview.json<{ target_solution_skips: unknown; tenant_wide: { sections: string[] } }>();
-      expect(shown.target_solution_skips).toEqual({ sections: ["kb_orders"], files: ["package/kb_orders.yaml"], sent: false });
-      expect(shown.tenant_wide.sections).not.toContain("kb_orders");
+      const shown = preview.json<{ target_solution_skips?: unknown; warnings: string[]; tenant_wide: { left_out: string[]; would_import: string[] } }>();
+      if (release === "m4") {
+        expect(importBodies()[0]!.package).toHaveProperty("kb_orders");
+        expect(shown.target_solution_skips).toBeUndefined();
+        expect(shown.tenant_wide.left_out).toContain("kb_orders");
+        expect(shown.tenant_wide.would_import).not.toContain("kb_orders");
+        expect(shown.warnings.filter((warning) => warning.includes("kb_orders"))).toEqual([
+          "This import leaves kb_orders out: it applies only without a target solution.",
+        ]);
+        expect(preview.stderr).not.toContain("kb_orders");
+      } else {
+        expect(importBodies()[0]!.package).not.toHaveProperty("kb_orders");
+        expect(shown.target_solution_skips).toEqual({ sections: ["kb_orders"], files: ["package/kb_orders.yaml"], sent: false });
+        expect(preview.stderr).toContain("this import leaves it out, also with --include-tenant-wide");
+      }
+    }
+    const human = await cli(sb, ["apply"], { cwd: dir });
+    if (release === "m4") {
+      expect(human.stdout.match(/leaves kb_orders out/g)).toHaveLength(1);
+      expect(human.stdout).not.toMatch(/kb_orders[^\n]*left out[^\n]*--include-tenant-wide/);
     }
     const preview = await cli(sb, ["apply", "--include-tenant-wide", "--json"], { cwd: dir });
     const done = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
     expect(done.code, done.stderr).toBe(0);
-    expect(importBodies().at(-1)!.package).not.toHaveProperty("kb_orders");
+    const sentPackage = importBodies().at(-1)!.package;
+    if (release === "m4") expect(sentPackage).toHaveProperty("kb_orders");
+    else expect(sentPackage).not.toHaveProperty("kb_orders");
     expect(server.state.configs.get(tenant)!.pkg.kb_orders).toEqual(tenants);
 
     // A pull without the flag keeps the file and says it has no effect here.

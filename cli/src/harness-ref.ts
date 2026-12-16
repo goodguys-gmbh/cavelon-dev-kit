@@ -18,6 +18,7 @@ export interface HarnessSummary {
   name: string;
   status: string;
   is_default?: boolean;
+  managed_by_profile_slug?: string | null;
 }
 
 /** Undefined when nothing matched; `candidates` holds the closest solutions then. */

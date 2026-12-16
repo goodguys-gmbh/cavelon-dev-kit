@@ -6,11 +6,22 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-16 the checked-in OpenAPI from ChatFlow main
+(`19ae22053`, including M4 at `961f4f8af`) matched the OpenAPI generator and
+was trimmed and scrubbed as below. The selection includes the profile list's
+`include=version` and access and collection fields, profile and managed-resource
+refusals, the owner in harness details, and the optional preparation evidence.
+The profile schema and the package schema's `kb_orders` marker come from their
+publishers at the same revision. The profile schema version updates the
+capabilities offer. The error-catalog publisher still emits the same catalog.
+`cavelon-m3/order-profile-schema.json` holds the previous profile schema, and
+the fake can omit the M4 fields, parameters and refusals.
+
 On 2026-12-16 the docs index and the pages linked from the KB order guidance
 were rendered from ChatFlow main (961f4f8af) with its docs corpus publisher,
 ahead of deployment. The tenant index keeps Database Connector pages visible
 for the connector tests. Configuration Reference is served to the fake
-server's platform readers. The OpenAPI and profile schema still describe M3.
+server's platform readers.
 
 On 2026-12-15 the OpenAPI was refreshed whole again from the instance's main
 branch (31addcaf7) after its third KB order release (M3). The selection adds

@@ -271,11 +271,12 @@ a preview. For a confirmed change, call the same tool with the same arguments
 and the preview's `confirm_token` as `confirm`. The client asks the person to
 approve, including in YOLO mode.
 
-- `kb_order_profiles` lists the profiles. Without `brief` it reads each
-  profile's document as well, for its access mode, whether a person chose it,
-  and its version. That needs `settings.manage` (an API key: the `admin`
-  scope); without it the kit returns a warning. A recent instance also
-  publishes `collection_count` for each profile.
+- `kb_order_profiles` returns the access mode, whether it was chosen, the
+  version and `collection_count` in one request on current instances.
+  `brief` skips version computation. On older instances the tool reads up to
+  25 usable profile documents for access and version unless `brief` is set.
+  The list requires `settings.manage` for a person or the `knowledge_base`
+  API key scope. The older document reads require the `admin` key scope.
 - `kb_order_profile` shows one profile's nine steps in the order of the
   **Steps** tab, from **Fetch** through **Indexes**, followed by **Use**.
   Step 7 (**Verify quotes**) is fixed. With `output` it writes the document,
@@ -291,14 +292,16 @@ approve, including in YOLO mode.
   external reference, including each item's reading state where the instance
   reports it. The by-reference status and preparation endpoints use
   `knowledge_bases.view` for a person and `knowledge_bases.order` for an API key.
-- On an instance older than a route, the tool refuses before sending anything
-  (`operation_unavailable`). `profile_unknown` from these tools means an order
-  profile, not a test suite's run profile; `details.reason_code` is
-  `kb_order_profile_unknown`.
+- A missing profile in the path returns 404 with `details.reason_code`
+  `kb_order_profile_not_found`. Older instances return 422 with
+  `kb_order_profile_unknown`. Both point to `kb_order_profiles`.
 - A dedicated template knowledge base and managed preparation harnesses
   are hidden from `kb_*` tools and `harness_list` on a recent instance.
   Edit them through the profile. A `kb_*` tool given the dedicated template's
-  name says which profile owns it. A shared template stays visible and
+  name says which profile owns it. Harness details include
+  `managed_by_profile_slug` when the caller can read profiles. A refusal with
+  `kb_order_managed_harness` or `kb_order_managed_template` identifies the
+  owning profile in `details.profile_slug`. A shared template stays visible and
   editable. Edit custom step harnesses in **Solutions**.
 - `kb_order_profile_create` needs `access` (`source_system`, `tenant`, or
   `groups` with `groups`); `copy_of` copies a profile with group and collection
@@ -316,8 +319,8 @@ approve, including in YOLO mode.
   profile bindings for existing collections too. Check collections using it
   with `kb_order_preparation` and wait for preparation to finish before confirming.
   Reading can continue after an order is marked completed. Documents whose
-  reading starts after the save use the new settings. If a collection mixes
-  earlier and later reading results, prepare it again.
+  reading starts after the save can use the new settings. Previously completed
+  reading keeps its results.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
 - `kb_order_profile_propagate_schema` previews **Apply schema to existing
@@ -336,16 +339,17 @@ approve, including in YOLO mode.
   with compatible access modes for every chosen profile in one write. For
   gate off, supply `access` and, for groups, `groups`, or use `profile` for
   per-profile choices such as `manuals=groups:readers`. The instance preview
-  reports how many ordered collections switch.
+  reports how many ordered collections switch. Gate tools use the access
+  modes from the profile list when it publishes them.
 - `kb_order_preparation` reads reading and condensing evidence per document
   and index state at collection scope. It compares available preparation
   fingerprints with the current profile. Pass `next_cursor` as `cursor`
   to continue. Start a new read if the order changes between pages.
 
-  The preparation API accepts `include=indexes` for reading-list entry counts
-  and register build status, freshness and evidence counts across the
-  collection. `include=documents` gives more evidence for documents on the
-  requested page. See **Preparation state by external reference** in
+  On instances that publish detail options, pass `include: ["documents"]`
+  for progress and evidence on the requested page, `include: ["indexes"]`
+  for reading-list entry counts and register coverage across the collection,
+  or pass both values. See **Preparation state by external reference** in
   `reference/kb-management-api` with `docs_get`.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what

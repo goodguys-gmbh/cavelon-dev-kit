@@ -50,13 +50,18 @@ CLI, the skills and the plugin.
 - KB order profile commands explain that a save can change how unread
   documents in an open order are read. Save previews look for open orders
   using the profile and point to `kb-order preparation` to check collections
-  before saving. Prepare a collection again if the save left it with mixed
-  reading results.
+  before saving. Previously completed reading keeps its results.
+- On instances publishing the milestone 4 contracts, the profile list gets
+  access, version and collection count in one request. Sign-in gate previews
+  use the list's access data. Preparation accepts `--include documents` and
+  `--include indexes` for additional evidence. Managed harness details and
+  refused writes identify the owning profile when the credential may read it.
 - A solution's folder no longer claims that `apply --include-tenant-wide`
   imports `kb_orders`: the instance does not apply it in an import into one
-  solution. `validate`, `pull` and `explain tenant_wide_section` say so, and a
-  solution's `apply` leaves the section out with a warning
-  (`target_solution_skips` in `--json`). The testing skill notes that suites of a
+  solution. `validate` and `pull` read the exclusion marker in the package
+  schema. The import preview uses the instance's omission reason when
+  available. Older instances still get the kit's warning and
+  `target_solution_skips` in `--json`. The testing skill notes that suites of a
   solution answering from an ordered collection need `settings.external_refs`.
 - `models list` shows the registry's reason and repair step for an unreadable
   reasoning setting. The import preview can preserve an unchanged legacy mapping.

@@ -312,6 +312,188 @@
       "title": "Column",
       "type": "object"
     },
+    "CondenseOutline": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "anyOf": [
+            {
+              "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+              "items": {
+                "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fixed headings in order for upper-level collection and group structured summaries, or null to let the model choose headings.",
+          "title": "Collection"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+              "items": {
+                "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default fixed headings in order for document structured summaries when the document's type has no entry in document_types, or null to let the model choose headings.",
+          "title": "Default"
+        },
+        "document_types": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+                "items": {
+                  "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Map from non-empty document type name (1-200 characters) to its ordered list of 1-32 fixed structured-summary headings.",
+          "title": "Document Types"
+        }
+      },
+      "title": "CondenseOutline",
+      "type": "object"
+    },
+    "Condensing": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Harness Id"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomHarness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "other": {
+          "$ref": "#/$defs/OutputSettings"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "levels": {
+          "description": "Build multi-level summaries (collection, group, document, and section) and expose upper-level and section summary views in the index tools. Requires condensing.enabled. Omitting preserves the stored value.",
+          "title": "Levels",
+          "type": "boolean"
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Field used to group documents for group-level summaries: 'document_type', the name of a scalar column in metadata.columns (1-120 characters, trimmed), or null for consecutive index-order groups. Requires condensing.levels to be true.",
+          "title": "Group By"
+        },
+        "outline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CondenseOutline"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fixed heading lists for structured summaries at collection/group and document levels, or null to let the model choose headings. At least one heading list must be declared when non-null. Requires condensing.enabled."
+        }
+      },
+      "required": [
+        "enabled",
+        "harness_id",
+        "custom",
+        "model",
+        "other",
+        "instruction"
+      ],
+      "title": "Condensing",
+      "type": "object"
+    },
     "Convert": {
       "additionalProperties": false,
       "properties": {
@@ -1593,7 +1775,7 @@
           "$ref": "#/$defs/Reading"
         },
         "condensing": {
-          "$ref": "#/$defs/PromptStep"
+          "$ref": "#/$defs/Condensing"
         },
         "indexes": {
           "anyOf": [
@@ -1792,73 +1974,6 @@
         "metadata_schema_version"
       ],
       "title": "ProfileOther",
-      "type": "object"
-    },
-    "PromptStep": {
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "title": "Enabled",
-          "type": "boolean"
-        },
-        "harness_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "readOnly": true,
-          "title": "Harness Id"
-        },
-        "custom": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CustomHarness"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "readOnly": true
-        },
-        "model": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Model"
-        },
-        "other": {
-          "$ref": "#/$defs/OutputSettings"
-        },
-        "instruction": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Instruction"
-        }
-      },
-      "required": [
-        "enabled",
-        "harness_id",
-        "custom",
-        "model",
-        "other",
-        "instruction"
-      ],
-      "title": "PromptStep",
       "type": "object"
     },
     "Reading": {
@@ -2499,7 +2614,6 @@
   ],
   "title": "ProfileWrite",
   "type": "object",
-  "x-schema-version": "4cd30e22e15f77f730cde297bcb0c2948c771441c6bfab65d1f9764cff459ee7",
   "x-reason-codes": {
     "RATE_LIMIT_EXCEEDED": {
       "code": "RATE_LIMIT_EXCEEDED",
@@ -2529,6 +2643,12 @@
       "code": "idempotency_request_in_progress",
       "http_status": [
         409
+      ]
+    },
+    "kb_order_profile_not_found": {
+      "code": "profile_unknown",
+      "http_status": [
+        404
       ]
     },
     "kb_order_profile_unknown": {
@@ -2592,6 +2712,36 @@
       ]
     },
     "order_settings_claim_path_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_group_by_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_outline_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_required": {
       "code": "order_settings_invalid",
       "http_status": [
         422
@@ -2663,6 +2813,12 @@
         422
       ]
     },
+    "order_settings_secret_conflict": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
     "order_settings_secret_is_ciphertext": {
       "code": "order_settings_invalid",
       "http_status": [
@@ -2688,6 +2844,12 @@
       ]
     },
     "order_settings_source_sign_in_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_step_in_sandbox": {
       "code": "order_settings_invalid",
       "http_status": [
         422
@@ -2784,6 +2946,36 @@
       ]
     },
     "profile_column_order_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_group_by_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_outline_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_required": {
       "code": "profile_invalid",
       "http_status": [
         422
@@ -3168,5 +3360,6 @@
         404
       ]
     }
-  }
+  },
+  "x-schema-version": "2c7c2994da5b44b283e3a4b7b2262f334c7cff4c183b2afd5dfff73c361ab0fd"
 }

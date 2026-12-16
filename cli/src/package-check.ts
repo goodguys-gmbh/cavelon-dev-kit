@@ -1180,7 +1180,7 @@ function checkTenantWide(disk: PackageOnDisk, schema: PackageSchema, solution: s
   const shared = tenantWideSections(schema);
   const skipped = targetSolutionSkips(schema);
   return Object.keys(disk.package)
-    .filter((section) => shared.has(section))
+    .filter((section) => shared.has(section) || skipped.has(section))
     .map((section) => {
       const source = disk.sources[section];
       return {
@@ -1210,7 +1210,7 @@ function noteTenantWide(findings: Finding[], schema: PackageSchema, solution: st
   for (const finding of findings) {
     if (finding.code === TENANT_WIDE_CODE || !finding.path) continue;
     const section = /^\/?([A-Za-z0-9_]+)/.exec(finding.path)?.[1];
-    if (!section || !shared.has(section)) continue;
+    if (!section || !(shared.has(section) || skipped.has(section))) continue;
     finding.message += skipped.has(section)
       ? ` ${section} is tenant-wide: the instance does not apply it in an import into one solution, only in an import without a target solution.`
       : ` ${section} is tenant-wide: a solution's apply leaves it out unless --include-tenant-wide, which changes it for every solution of the tenant.`;

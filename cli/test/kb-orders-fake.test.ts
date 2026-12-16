@@ -131,7 +131,9 @@ describe("profiles", () => {
       status: 409,
       data: { error: { code: "profile_conflict", message: "The stored profile has changed. Reload it.", reason_code: "profile_conflict" } },
     });
-    expect(await call("GET", `${PROFILES}/missing/document`)).toMatchObject({ status: 422, data: { error: { code: "profile_unknown" } } });
+    const missing = await call("GET", `${PROFILES}/missing/document`);
+    check("GET", `${PROFILES}/{slug}/document`, 404, missing.data);
+    expect(missing).toMatchObject({ status: 404, data: { error: { code: "profile_unknown", reason_code: "kb_order_profile_not_found" } } });
   });
 
   it("counts the collections and documents a changed step touches", async () => {
@@ -227,7 +229,7 @@ describe("removing a profile", () => {
     const created = await create("p");
     expect(await call("DELETE", `${PROFILES}/p?kb_orders_version=stale`)).toMatchObject({ status: 409, data: { error: { code: "profile_conflict", reason_code: "order_settings_version_conflict" } } });
     expect(await call("DELETE", `${PROFILES}/p?profile_version=stale`)).toMatchObject({ status: 409, data: { error: { code: "profile_conflict" } } });
-    expect(await call("DELETE", `${PROFILES}/missing`)).toMatchObject({ status: 422, data: { error: { code: "profile_unknown" } } });
+    expect(await call("DELETE", `${PROFILES}/missing`)).toMatchObject({ status: 404, data: { error: { code: "profile_unknown", reason_code: "kb_order_profile_not_found" } } });
 
     const saved = (await save("p", withReading({ version: created.version, profile: created.profile }))).data;
     server.state.kbOrders.busy.set(saved.profile.reading.harness_id, "a run (run-2)");
@@ -318,14 +320,20 @@ describe("managed objects", () => {
   it("hides a profile's step harness from the harness list and refuses writes to it with a pointer to the profile", async () => {
     await create("p");
     const step = (await save("p", withReading(await read("p")))).data.profile.reading.harness_id as string;
+    const slug = server.state.harnesses.find((h) => h.id === step)!.slug;
     expect(await harnessIds()).not.toContain(step);
+    for (const ref of [step, `by-slug/${slug}`]) {
+      expect(await call("GET", `/api/v1/harnesses/${ref}`)).toMatchObject({ status: 200, data: { managed_by_profile_slug: "p" } });
+    }
     const message = "Edit this preparation step in Settings → KB Order, profile p.";
     // A dev-kit operation adds its catalog code; a plain route answers FastAPI's detail.
     expect(await call("POST", `/api/v1/harnesses/${step}/activate`, {})).toMatchObject({
       status: 409,
-      data: { detail: message, code: "conflict", message, docs: expect.any(String) },
+      data: { detail: message, code: "conflict", message, docs: expect.any(String), reason_code: "kb_order_managed_harness", profile_slug: "p" },
     });
-    expect(await call("DELETE", `/api/v1/harnesses/${step}`)).toEqual({ status: 409, data: { detail: message } });
+    const locked = await call("PATCH", `/api/v1/harnesses/${step}`, { name: "Renamed" });
+    check("PATCH", "/api/v1/harnesses/{harness_id}", 409, locked.data);
+    expect(locked).toEqual({ status: 409, data: { detail: message, reason_code: "kb_order_managed_harness", profile_slug: "p" } });
   });
 
   it("hides an empty dedicated template from the knowledge-base list and refuses writes to it", async () => {
@@ -334,7 +342,9 @@ describe("managed objects", () => {
     const listed = (await call("GET", "/api/v1/knowledge-bases")).data.items as J[];
     expect(listed.map((k) => k.id)).not.toContain(templateId);
     const message = "Edit this template in Settings → KB Order, profile p.";
-    expect(await call("PATCH", `/api/v1/knowledge-bases/${templateId}`, { name: "Renamed" })).toEqual({ status: 409, data: { detail: message } });
+    const locked = await call("PATCH", `/api/v1/knowledge-bases/${templateId}`, { name: "Renamed" });
+    check("PATCH", "/api/v1/knowledge-bases/{kb_id}", 409, locked.data);
+    expect(locked).toEqual({ status: 409, data: { detail: message, reason_code: "kb_order_managed_template", profile_slug: "p" } });
     expect(await call("POST", `/api/v1/knowledge-bases/${templateId}/documents/upload`, {})).toMatchObject({ status: 409, data: { code: "conflict", message } });
   });
 });
@@ -429,6 +439,8 @@ describe("older releases", () => {
     expect(operationAt(m0, "GET", `${PROFILES}/{slug}/document`)).toBeUndefined();
     expect(operationAt(m0, "GET", PROFILES)).toBeDefined();
     expect(await call("GET", `${PROFILES}/p/document`)).toEqual({ status: 404, data: { detail: "Not Found" } });
-    expect((await ok("GET", PROFILES, PROFILES)).map((p: J) => p.slug)).toEqual(["p"]);
+    const listed = await call("GET", PROFILES);
+    check("GET", PROFILES, 200, listed.data, m0);
+    expect(listed.data.map((p: J) => p.slug)).toEqual(["p"]);
   });
 });

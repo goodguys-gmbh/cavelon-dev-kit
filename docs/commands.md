@@ -2389,11 +2389,11 @@ List the tenant's KB order profiles with access mode, version and whether each i
 cavelon kb-order profiles [options]
 ```
 
-The list route names each profile, whether orders may use it and who answers in its chat. Without --brief each usable profile's document is read too, for its access mode (and whether it was chosen) and version; that needs settings.manage (an API key: the admin scope). The instance publishes no use count per profile. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
+Shows access mode, whether it was chosen, the document version and the collection count when the list publishes them. On older instances, reads up to 25 usable profile documents for access and version unless --brief is set. The list needs settings.manage (API key scope knowledge_base). Reading older profile documents needs the admin key scope. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
 
 | Option | Description | MCP |
 |---|---|---|
-| `--brief` | Only what the list route returns: no access mode or version, one request. | yes |
+| `--brief` | Use one list request without computing versions or fetching profile documents. | yes |
 
 Examples:
 
@@ -2412,7 +2412,7 @@ Read a KB order profile: its nine steps and use, or save it as a snapshot file i
 cavelon kb-order profile <slug> [options]
 ```
 
-Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote. Needs settings.manage (an API key: the admin scope). A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. If a collection ends up with mixed results, prepare it again.
+Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote. Needs settings.manage (an API key: the admin scope). Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait for preparation to finish, even if the order is already marked completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results, so a collection can contain results from different settings.
 
 | Argument | Description |
 |---|---|
@@ -2493,7 +2493,7 @@ Read the latest order report of an ordered collection by its external reference,
 cavelon kb-order status <external-ref>
 ```
 
-The report the source system polls: state, progress, difference, failed items, completeness and, where the instance reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (an API key: the knowledge_base scope).
+The report the source system polls: state, progress, difference, failed items, completeness and, where the instance reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2537,7 +2537,7 @@ Read preparation evidence: reading and condensing per document, and indexes for 
 cavelon kb-order preparation <external-ref> [options]
 ```
 
-One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (an API key: the knowledge_base scope). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
+One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile. With --include documents, request document progress and reading evidence for this page. With --include indexes, request entry counts and register coverage for the collection. Repeat --include for both. Detailed evidence is in --json. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
 
 | Argument | Description |
 |---|---|
@@ -2547,12 +2547,13 @@ One page of the accepted order's documents (in document_id order) with reading a
 |---|---|---|
 | `--limit <n>` | Documents per page (default 100, at most 500). | yes |
 | `--cursor <cursor>` | The next_cursor of the previous page. | yes |
+| `--include <part>` | Request documents or indexes where the instance offers detailed evidence. Repeatable. | yes |
 
 Examples:
 
 ```bash
 cavelon kb-order preparation AZ-2026-17
-cavelon kb-order preparation AZ-2026-17 --json
+cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json
 ```
 
 ### cavelon kb-order profile create
@@ -2565,7 +2566,7 @@ Create a KB order profile, empty or as a copy, with its access mode (preview fir
 cavelon kb-order profile create <slug> [options]
 ```
 
-An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps. Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new collections; changing reader groups does not rewrite collections that exist. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. If a collection ends up with mixed results, prepare it again. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps. Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new collections; changing reader groups does not rewrite collections that exist. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait for preparation to finish, even if the order is already marked completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results, so a collection can contain results from different settings. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -2597,7 +2598,7 @@ Save a KB order profile from a file, with the version it was read at (preview fi
 cavelon kb-order profile save <slug> <file> [options]
 ```
 
-The file is what kb-order profile &lt;slug&gt; --output wrote, edited: the whole document under profile, with its version (or --version). The kit checks it against the instance's profile schema before anything is sent, then previews the save: the steps it changes, the harnesses it creates or retires, and the collections prepared with what it changes. A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does. A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering solution by its slug. After the save a snapshot file the kit wrote takes the new version. When the order list is readable, the preview looks for open orders using the profile. A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. If a collection ends up with mixed results, prepare it again. A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+The file is what kb-order profile &lt;slug&gt; --output wrote, edited: the whole document under profile, with its version (or --version). The kit checks it against the instance's profile schema before anything is sent, then previews the save: the steps it changes, the harnesses it creates or retires, and the collections prepared with what it changes. A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does. A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering solution by its slug. After the save a snapshot file the kit wrote takes the new version. When the order list is readable, the preview looks for open orders using the profile. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait for preparation to finish, even if the order is already marked completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results, so a collection can contain results from different settings. A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|

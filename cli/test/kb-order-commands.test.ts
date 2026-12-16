@@ -77,6 +77,7 @@ const seed = (init: { externalRef: string; profileSlug: string; [field: string]:
 describe("kb-order profiles", () => {
   it("lists each profile with its access mode, whether it was chosen, and its version", async () => {
     const chosen = await profile("contracts");
+    seed({ externalRef: "AZ-1", profileSlug: "contracts" });
     // A profile the tenant PATCH wrote without an access choice reads as not chosen.
     const template = { id: crypto.randomUUID(), tenant_id: tenant, name: "Legacy" };
     server.state.kbs.push(template);
@@ -85,9 +86,10 @@ describe("kb-order profiles", () => {
     expect(result.code, result.stderr).toBe(0);
     const items = result.json<{ items: J[] }>().items;
     expect(items).toEqual([
-      expect.objectContaining({ slug: "contracts", name: "Profile contracts", usable: true, access_mode: "tenant", access_mode_chosen: true, version: chosen.version, template_storage: "managed" }),
-      expect.objectContaining({ slug: "legacy", name: "Legacy", usable: true, access_mode: "tenant", access_mode_chosen: false }),
+      expect.objectContaining({ slug: "contracts", name: "Profile contracts", usable: true, access_mode: "tenant", access_mode_chosen: true, version: chosen.version, collection_count: 1 }),
+      expect.objectContaining({ slug: "legacy", name: "Legacy", usable: true, access_mode: "tenant", access_mode_chosen: false, collection_count: 0 }),
     ]);
+    expect(sent("GET", PROFILES).map((r) => [r.path, r.query?.get("include")])).toEqual([[PROFILES, "version"]]);
     const text = await cli(sb, ["kb-order", "profiles"]);
     expect(text.stdout).toMatch(/^SLUG\s+NAME\s+USABLE\s+ACCESS\s+VERSION/m);
     expect(text.stdout).toMatch(/legacy\s+Legacy\s+yes\s+tenant \(not chosen\)/);
@@ -98,17 +100,36 @@ describe("kb-order profiles", () => {
   it("sends one request with --brief", async () => {
     await profile("contracts");
     const result = await cli(sb, ["kb-order", "profiles", "--brief", "--json"]);
-    expect(result.json<{ items: J[]; documents_read: boolean }>()).toMatchObject({ documents_read: false, items: [{ slug: "contracts", access_mode: null, version: null }] });
+    expect(result.json<{ items: J[]; documents_read: boolean }>()).toMatchObject({ documents_read: false, items: [{ slug: "contracts", access_mode: "tenant", version: null }] });
     expect(sent("GET", PROFILES).map((r) => r.path)).toEqual([PROFILES]);
+    expect(sent("GET", PROFILES)[0]?.query?.has("include")).toBe(false);
   });
 
-  it("lists what an API key's knowledge_base scope reaches and says why access and version are missing", async () => {
-    await profile("contracts");
+  it.each(["m4", "m3"] as const)("lists profiles with the knowledge_base API key scope on %s", async (release) => {
+    server.state.kbOrders.release = release;
+    const saved = await profile("contracts");
     const key = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_base"] });
     const result = await cli(sb, ["kb-order", "profiles", "--json"], { env: { CAVELON_URL: server.url, CAVELON_TOKEN: key } });
     expect(result.code, result.stderr).toBe(0);
-    expect(result.json<{ items: J[] }>().items).toEqual([expect.objectContaining({ slug: "contracts", access_mode: null, version: null })]);
-    expect(result.stderr).toMatch(/needs settings\.manage \(an API key: the admin scope\)/);
+    if (release === "m4") {
+      expect(result.json<{ items: J[] }>().items).toEqual([expect.objectContaining({ slug: "contracts", access_mode: "tenant", version: saved.version })]);
+      expect(sent("GET", `${PROFILES}/`)).toEqual([]);
+    } else {
+      expect(result.json<{ items: J[] }>().items).toEqual([expect.objectContaining({ slug: "contracts", access_mode: null, version: null })]);
+      expect(result.stderr).toMatch(/needs settings\.manage \(an API key: the admin scope\)/);
+    }
+  });
+
+  it("retains document-backed listing on M3", async () => {
+    server.state.kbOrders.release = "m3";
+    const chosen = await profile("contracts");
+    const result = await cli(sb, ["kb-order", "profiles", "--json"]);
+    expect(result.json()).toMatchObject({
+      documents_read: true,
+      items: [{ access_mode: "tenant", access_mode_chosen: true, version: chosen.version, template_storage: "managed" }],
+    });
+    expect(sent("GET", PROFILES).map((r) => r.path)).toEqual([PROFILES, `${PROFILES}/contracts/document`]);
+    expect(sent("GET", PROFILES)[0]?.query?.has("include")).toBe(false);
   });
 
   it("lists without documents on an instance that cannot read one", async () => {
@@ -128,7 +149,7 @@ async function settingsEntry(slug: string): Promise<J> {
 }
 
 describe("kb-order profile", () => {
-  it("shows the nine steps in the profile page's order, then use and the new-orders note", async () => {
+  it("shows the nine steps in the profile page's order, then use and the save guidance", async () => {
     await profile("court", { reading: true });
     const result = await cli(sb, ["kb-order", "profile", "court"]);
     expect(result.code, result.stderr).toBe(0);
@@ -141,13 +162,13 @@ describe("kb-order profile", () => {
     expect(result.stdout).toMatch(/ 9\. Indexes: no indexes, merging off/);
     expect(result.stdout).toMatch(/ 3\. Redact personal data: mode=off/);
     expect(result.stdout).toMatch(/^Use\n {4}Chat: .*\n {4}Access: tenant\n/m);
-    expect(result.stdout).toContain("Documents whose reading starts after the save use the new settings");
+    expect(result.stdout).toContain("Reading that starts after the save can use the new settings");
   });
 
   it("returns the document, its version and limits with --json", async () => {
     const saved = await profile("court", { reading: true });
     const result = await cli(sb, ["kb-order", "profile", "court", "--json"]);
-    expect(result.json()).toEqual({ slug: "court", version: saved.version, profile: saved.profile, limits: saved.limits, note: expect.stringContaining("If a collection ends up with mixed results, prepare it again.") });
+    expect(result.json()).toEqual({ slug: "court", version: saved.version, profile: saved.profile, limits: saved.limits, note: expect.stringContaining("Previously completed reading keeps its results") });
   });
 
   it("writes a YAML or JSON snapshot in the solution folder and replaces only its own", async () => {
@@ -182,15 +203,19 @@ describe("kb-order profile", () => {
     expect(sent("GET", `${PROFILES}/`)).toEqual([]);
   });
 
-  it("says an unknown slug is an order profile, not a suite's run profile", async () => {
+  it.each([
+    ["m4", 404, ExitCode.failure, "kb_order_profile_not_found"],
+    ["m3", 422, ExitCode.validation, "kb_order_profile_unknown"],
+  ] as const)("explains a missing profile slug on %s", async (release, status, exit, reason) => {
+    server.state.kbOrders.release = release;
     const result = await cli(sb, ["kb-order", "profile", "missing", "--json"]);
-    expect(result.code).toBe(ExitCode.validation);
+    expect(result.code).toBe(exit);
     expect(result.json()).toMatchObject({
       error: {
         code: "profile_unknown",
-        status: 422,
-        hint: 'No KB order profile "missing" in this tenant: `cavelon kb-order profiles` lists them. This is an order profile, not a test suite\'s run profile.',
-        details: { reason_code: "kb_order_profile_unknown", slug: "missing" },
+        status,
+        hint: 'No KB order profile "missing" in this tenant: `cavelon kb-order profiles` lists the tenant\'s order profiles.',
+        details: { reason_code: reason, slug: "missing" },
       },
     });
   });
@@ -209,7 +234,7 @@ describe("profile_unknown by reason", () => {
     new CavelonError(ExitCode.validation, { code: "profile_unknown", message: "m", status: 422, details: reason ? { reason_code: reason } : undefined });
 
   it("follows the instance's reason_code where it sends one, and the route where not", () => {
-    expect(kbOrderRefusal("orders.list", refusal("kb_order_profile_unknown"))).toMatchObject({ hint: expect.stringMatching(/order profile, not a test suite/) });
+    expect(kbOrderRefusal("orders.list", refusal("kb_order_profile_unknown"))).toMatchObject({ hint: expect.stringMatching(/lists the tenant's order profiles/) });
     const other = refusal("suite_run_profile_unknown");
     expect(kbOrderRefusal("profile.read", other)).toBe(other);
     const plain = refusal();
@@ -264,6 +289,11 @@ describe("orders", () => {
     const result = await cli(sb, ["kb-order", "status", "AZ-5", "--json"]);
     expect(result.json()).toMatchObject({ external_ref: "AZ-5", state: "completed", chat_ready: true, reading_summary: null });
     expect((await cli(sb, ["kb-order", "status", "AZ-5"])).stdout).toMatch(/Reading:\s+no item reported yet/);
+    for (const [scope, status] of [["knowledge_bases.order", 0], ["knowledge_base", ExitCode.unauthorized]] as const) {
+      const key = server.addToken({ kind: "key", tenantIds: [tenant], scopes: [scope] });
+      const result = await cli(sb, ["kb-order", "status", "AZ-5", "--json"], { env: { CAVELON_URL: server.url, CAVELON_TOKEN: key } });
+      expect(result.code, result.stdout).toBe(status);
+    }
   });
 
   it("counts each item's reading state and missing summaries", () => {
@@ -305,6 +335,30 @@ describe("hidden managed objects", () => {
 
   it("says in harness list's help that managed step harnesses are not listed", async () => {
     expect((await cli(sb, ["harness", "list", "--help"])).stdout).toMatch(/step harnesses a KB order profile manages are not listed/);
+  });
+
+  it("shows a managed harness owner in details and uses both managed-resource reason codes", async () => {
+    const saved = await profile("court", { reading: true });
+    const harnessId = saved.profile.reading.harness_id as string;
+    const slug = server.state.harnesses.find((h) => h.id === harnessId)!.slug;
+    for (const [operation, param] of [["get_harness", `harness_id=${harnessId}`], ["get_harness_by_slug", `slug=${slug}`]]) {
+      expect((await cli(sb, ["api", operation!, param!, "--json"])).json()).toMatchObject({ managed_by_profile_slug: "court" });
+    }
+    const profiles = await call("GET", PROFILES) as unknown as J[];
+    const kbId = profiles[0]!.knowledge_base_id as string;
+    for (const [operation, param, reason] of [
+      ["update_harness", `harness_id=${harnessId}`, "kb_order_managed_harness"],
+      ["update_knowledge_base", `kb_id=${kbId}`, "kb_order_managed_template"],
+    ] as const) {
+      const error = await cli(sb, ["api", operation, param, "--body", '{"name":"Edited"}', "--json"]);
+      expect(error.code, error.stdout).toBe(ExitCode.conflict);
+      expect(error.json()).toMatchObject({
+        error: {
+          hint: expect.stringContaining('belongs to KB order profile "court"'),
+          details: { reason_code: reason, profile_slug: "court" },
+        },
+      });
+    }
   });
 });
 

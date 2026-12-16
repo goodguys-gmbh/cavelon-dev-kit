@@ -99,7 +99,11 @@ export const publication: CommandSpec = {
   options: { env: envOption },
   async run(ctx, input) {
     const harness = await target(ctx, input); const p = await read(ctx, harness.id);
-    return { data: { harness, ...p }, text: `${harness.name} (${harness.slug})\n${stateText(p)}` };
+    const owner = harness.managed_by_profile_slug;
+    return {
+      data: { harness, ...p },
+      text: [`${harness.name} (${harness.slug})`, ...(owner ? [`Managed by KB order profile ${owner}.`] : []), stateText(p)].join("\n"),
+    };
   },
 };
 
