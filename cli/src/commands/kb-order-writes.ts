@@ -903,12 +903,16 @@ export const kbOrderSettingsSet: CommandSpec = {
 
 // --- sign-in gate ---------------------------------------------------------
 
-/** Each usable profile's access as its document says; undefined where it could not be read. */
+/** The list publishes access on recent instances, including for blocked profiles. */
 async function profileAccess(ctx: Context): Promise<{ read: Array<{ slug: string; mode: string; chosen: boolean }>; unread: string[] }> {
   const entries = await callKbOrder<KbOrderProfileListEntry[]>(ctx, "profiles.list");
   const read: Array<{ slug: string; mode: string; chosen: boolean }> = [];
   const unread: string[] = [];
   for (const entry of entries) {
+    if (typeof entry.access_mode_chosen === "boolean") {
+      read.push({ slug: entry.slug, mode: entry.access_mode ?? "", chosen: entry.access_mode_chosen });
+      continue;
+    }
     if (!entry.usable) {
       unread.push(entry.slug);
       continue;
@@ -992,7 +996,7 @@ export const kbOrderGateSet: CommandSpec = {
   readOnly: false,
   mcpTool: "kb_order_gate_set",
   operations: operationsOf("settings.write"),
-  operationModes: { preview: operationsOf("settings.read", "profiles.list", "profile.read") },
+  operationModes: { preview: operationsOf("settings.read", "profiles.list"), "older instances": operationsOf("profile.read") },
   positionals: [{ name: "claim", description: "Where the signed sign-in carries the collection's external reference (a claim path).", required: true }],
   options: { confirm: CONFIRM },
   examples: ["cavelon kb-order gate set external_refs"],
@@ -1010,7 +1014,7 @@ export const kbOrderGateOff: CommandSpec = {
   readOnly: false,
   mcpTool: "kb_order_gate_off",
   operations: operationsOf("settings.write"),
-  operationModes: { preview: operationsOf("settings.read", "profiles.list", "profile.read") },
+  operationModes: { preview: operationsOf("settings.read", "profiles.list"), "older instances": operationsOf("profile.read") },
   options: {
     access: { type: "string", value: "<mode>", description: "The access chosen profiles take: tenant or groups." },
     groups: { type: "string", value: "<a,b>", description: "The reader groups for --access groups." },
@@ -1036,7 +1040,7 @@ type Stage = { state?: string; reason?: string | null };
 
 const COMPARISON: Record<string, string> = {
   current: "prepared with the profile as it is now",
-  older: "the collection has preparation results from an older profile. Prepare the collection again to use the current profile throughout.",
+  older: "the collection has preparation results from an older profile",
   unknown: "the instance has no record to compare with the profile",
 };
 
@@ -1051,8 +1055,10 @@ export const kbOrderPreparation: CommandSpec = {
   description:
     "One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons\n" +
     "where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile.\n" +
-    "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (an API key: the\n" +
-    `knowledge_base scope). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
+    "With --include documents, request document progress and reading evidence for this page. With --include indexes, request\n" +
+    "entry counts and register coverage for the collection. Repeat --include for both. Detailed evidence is in --json.\n" +
+    "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope\n" +
+    `knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_preparation",
@@ -1061,12 +1067,24 @@ export const kbOrderPreparation: CommandSpec = {
   options: {
     limit: { type: "string", value: "<n>", description: "Documents per page (default 100, at most 500)." },
     cursor: { type: "string", value: "<cursor>", description: "The next_cursor of the previous page." },
+    include: { type: "string", value: "<part>", multiple: true, description: "Request documents or indexes where the instance offers detailed evidence." },
   },
-  examples: ["cavelon kb-order preparation AZ-2026-17", "cavelon kb-order preparation AZ-2026-17 --json"],
+  examples: ["cavelon kb-order preparation AZ-2026-17", "cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json"],
   async run(ctx, input) {
     const ref = positional(input, "external-ref")!;
     const limit = intOption(input, "limit", { min: 1, max: 500, fallback: 100 })!;
-    const page = await callKbOrder<J>(ctx, "preparation", { params: { external_ref: [ref] }, query: { limit, after: stringOption(input, "cursor") } });
+    const include = [...new Set(listOption(input, "include"))];
+    if (include.length && !(await requireKbOrder(ctx, "preparation")).preparationDetails) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "operation_unavailable",
+        message: "This instance's preparation route does not publish an include option for detailed evidence.",
+        details: { sent: false },
+      });
+    }
+    const page = await callKbOrder<J>(ctx, "preparation", {
+      params: { external_ref: [ref] },
+      query: { limit, after: stringOption(input, "cursor"), include: include.length ? include : undefined },
+    });
     const collection = obj(page.collection);
     const indexes = obj(collection.indexes);
     const comparison = text(collection.profile_comparison) ?? "unknown";
@@ -1089,6 +1107,8 @@ export const kbOrderPreparation: CommandSpec = {
     const rows = list(page.documents).map((d) => {
       const doc = obj(d);
       const reading = obj(doc.reading);
+      const details = obj(doc.details);
+      const readingProgress = obj(details.reading);
       const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
       return {
         document_id: doc.document_id,
@@ -1096,14 +1116,22 @@ export const kbOrderPreparation: CommandSpec = {
         condensing: stage(doc.condensing),
         indexes: stage(doc.indexes),
         gaps: list(reading.gaps).length || "",
+        ingestion: obj(details.ingestion).status,
+        sections_failed: readingProgress.sections_failed,
+        sections_pending: readingProgress.sections_pending,
       };
     });
+    const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
+    if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
+    const coverage = obj(collection.index_details);
+    const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
+    const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
     return {
       data: page,
-      text: [head, table(rows, ["document_id", "reading", "condensing", "indexes", "gaps"]) || "No documents in the accepted order yet."].join("\n\n") +
-        moreHint(next, cavelonCommand("kb-order", "preparation", ref)) +
-        (rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
+      text: [head, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage].filter(Boolean).join("\n\n") +
+        moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
+        (include.length ? "\nFull evidence is in --json." : rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
     };
   },
 };

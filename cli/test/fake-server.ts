@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
-import { handleKbOrders, hiddenHarness, hiddenKnowledgeBase, kbOrderState, kbOrderTenantFields, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
-import { tenantWideSections } from "../src/package-files.js";
+import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
+import { targetSolutionSkips, tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
 /**
@@ -1013,7 +1013,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       res.writeHead(200, { "content-type": "application/json" });
       const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m3") return res.end(served);
+      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m4") return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
       if (!state.runBatchContract) {
         delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
@@ -1265,7 +1265,8 @@ export async function startFakeServer(): Promise<FakeServer> {
       if (refused) return send(res, 428, refused);
     }
 
-    if (handleKbOrders(state.kbOrders, kbOrderRoute(req, res, p, method, url, body.json, tid, info))) return;
+    const ordersRoute = kbOrderRoute(req, res, p, method, url, body.json, tid, info);
+    if (handleKbOrders(state.kbOrders, ordersRoute)) return;
     if (p === "/api/v1/tenants/current/quota-usage" && method === "GET") return send(res, 200, quotaUsageFor(tid));
     if (p === "/api/v1/tenants/current/processing-step-cap" && method === "PATCH") return handleProcessingStepCap(res, tid, body.json, info);
     if (method === "PATCH" && p.startsWith("/api/v1/tenants/current/")) return handleTenantLimits(res, p, tid, body.json, info);
@@ -1291,7 +1292,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (m) {
       const h = state.harnesses.find((x) => x.tenant_id === tid && x.id === m![1]);
       if (!h) return send(res, 404, { detail: "Harness not found." });
-      if (!m[2] && method === "GET") return send(res, 200, singleHarness(h));
+      if (!m[2] && method === "GET") return send(res, 200, { ...singleHarness(h), ...harnessProfileOwner(state.kbOrders, h.id, mayReadProfiles(ordersRoute)) });
       const readiness = {
         harness_id: h.id,
         status: h.status,
@@ -1410,7 +1411,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     m = /^\/api\/v1\/harnesses\/by-slug\/([^/]+)$/.exec(p);
     if (m) {
       const h = state.harnesses.find((x) => x.tenant_id === tid && x.slug === decodeURIComponent(m![1]!));
-      return h ? send(res, 200, singleHarness(h)) : send(res, 404, { detail: "Harness not found" });
+      return h ? send(res, 200, { ...singleHarness(h), ...harnessProfileOwner(state.kbOrders, h.id, mayReadProfiles(ordersRoute)) }) : send(res, 404, { detail: "Harness not found" });
     }
     m = /^\/api\/v1\/harnesses\/([^/]+)\/default$/.exec(p);
     if (m && method === "POST") {
@@ -1749,22 +1750,29 @@ export async function startFakeServer(): Promise<FakeServer> {
         runtime_bindings: b.runtime_bindings ?? {},
         ...(state.tenantWideFlag ? { include_tenant_wide: b.include_tenant_wide === true } : {}),
       };
+      const intoSolution = request.harness_id && (b.package.manifest as { scope?: string } | undefined)?.scope !== "full_config";
+      const solutionSkips = intoSolution ? [...targetSolutionSkips(packageSchema() as PackageSchema)] : [];
+      const reportedSkips = since(state.kbOrders, "m4") ? solutionSkips.filter((section) => b.package[section] != null) : [];
+      const shared = [
+        ...reportedSkips,
+        ...[...tenantWideSections(packageSchema() as PackageSchema)].filter((section) => section in b.package && !solutionSkips.includes(section)),
+      ];
       // A recent instance's solution import keeps the tenant's shared sections as they are unless asked.
       const sharedKept =
-        state.tenantWideFlag && request.harness_id && !b.include_tenant_wide
-          ? [...tenantWideSections(packageSchema() as PackageSchema)].filter((section) => section in b.package)
+        state.tenantWideFlag && intoSolution && !b.include_tenant_wide
+          ? shared.filter((section) => !solutionSkips.includes(section))
           : [];
       // The tenant-wide sections of a solution's package, and the active solutions they reach when applied.
-      const shared = [...tenantWideSections(packageSchema() as PackageSchema)].filter((section) => section in b.package);
       const sharedApplied = b.include_tenant_wide === true;
       const reaches = sharedApplied
         ? state.harnesses.filter((h) => h.tenant_id === tid && h.status === "active").map((h) => ({ id: h.id, slug: h.slug, name: h.name }))
         : [];
-      const wouldImport = sharedApplied ? shared.filter((section) => !state.tenantWideKept.includes(section)) : [];
-      const lists = state.tenantWideLists ? { would_import: wouldImport, left_out: shared.filter((section) => !wouldImport.includes(section)) } : {};
+      const wouldImport = sharedApplied ? shared.filter((section) => !state.tenantWideKept.includes(section) && !reportedSkips.includes(section)) : [];
+      const reportsLists = state.tenantWideLists || reportedSkips.length > 0;
+      const lists = reportsLists ? { would_import: wouldImport, left_out: shared.filter((section) => !wouldImport.includes(section)) } : {};
       const tenantWide =
         state.tenantWideFlag && state.tenantWideReport && request.harness_id && shared.length
-          ? { tenant_wide: { sections: shared, applied: sharedApplied, ...lists, reaches_active_solutions: reaches } }
+          ? { tenant_wide: { sections: shared, applied: sharedApplied && wouldImport.length > 0, ...lists, reaches_active_solutions: reaches } }
           : {};
       const previewId = `pv_${createHash("sha256").update(`${tid}:${config.version}:${canonical(request)}`).digest("hex").slice(0, 32)}`;
       const ignored = Object.keys(b.package).filter((k) => !(k in schema.properties));
@@ -1787,11 +1795,12 @@ export async function startFakeServer(): Promise<FakeServer> {
         mode: request.mode,
         summary: { creates: { agents: 1 }, updates: { knowledge_bases: 1 }, deletes: {}, references: {}, warnings: 0, blockers: blockers.length },
         warnings: [
+          ...reportedSkips.map((section) => `This import leaves ${section} out: it applies only without a target solution.`),
           ...sharedKept.map(
             (section) => `This solution import leaves ${section} out: they hold what the whole tenant shares, so every solution would see the change. Import with include_tenant_wide to apply them.`,
           ),
-          ...(state.tenantWideFlag && request.harness_id && sharedApplied && shared.length
-            ? [`This import changes ${shared.join(", ")} for every solution of the tenant (include_tenant_wide).`]
+          ...(state.tenantWideFlag && request.harness_id && sharedApplied && wouldImport.length
+            ? [`This import changes ${wouldImport.join(", ")} for every solution of the tenant (include_tenant_wide).`]
             : []),
         ],
         blockers,
@@ -1847,10 +1856,6 @@ export async function startFakeServer(): Promise<FakeServer> {
         });
       }
       const leftOut = state.tenantWideLists && sharedApplied ? state.tenantWideKept : [];
-      // The instance does not apply kb_orders in an import into one solution, include_tenant_wide or not;
-      // it drops the harness_id of a full-configuration package.
-      const intoSolution = request.harness_id && (b.package.manifest as { scope?: string } | undefined)?.scope !== "full_config";
-      const solutionSkips = intoSolution && !sharedKept.includes("kb_orders") ? ["kb_orders"] : [];
       const keptAsIs = [...sharedKept, ...solutionSkips];
       const kept = structuredClone(Object.fromEntries(Object.entries(b.package).filter(([k]) => k in schema.properties && !keptAsIs.includes(k) && !leftOut.includes(k))));
       for (const section of keptAsIs) if (section in config.pkg) kept[section] = config.pkg[section];
@@ -1875,11 +1880,11 @@ export async function startFakeServer(): Promise<FakeServer> {
         for (const row of declarations(b.package, kind)) values.declared[kind].set(row.name, row.description ?? values.declared[kind].get(row.name) ?? null);
       }
       const importedShared =
-        state.tenantWideLists && "tenant_wide" in tenantWide
+        reportsLists && "tenant_wide" in tenantWide
           ? {
               tenant_wide: {
                 sections: shared,
-                applied: sharedApplied,
+                applied: sharedApplied && wouldImport.length > 0,
                 imported: wouldImport,
                 left_out: shared.filter((section) => !wouldImport.includes(section)),
                 reaches_active_solutions: reaches,
@@ -2110,8 +2115,11 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (state.confirmations) caps.confirmations = { ...caps.confirmations, enforced: state.confirmations.enforced };
     else delete caps.confirmations;
     // KB order profiles published their offer with m3.
-    if (state.kbOrders.release !== "m3") delete caps.kb_order_profiles;
-    else caps.kb_order_profiles.preparation_enabled_for_tenant = state.tenantFlags.get(tenantId)?.get("KNOWLEDGE_BASE_ORDERS") === true;
+    if (!since(state.kbOrders, "m3")) delete caps.kb_order_profiles;
+    else {
+      caps.kb_order_profiles.schema_version = kbOrderProfileSchema(state.kbOrders.release)["x-schema-version"];
+      caps.kb_order_profiles.preparation_enabled_for_tenant = state.tenantFlags.get(tenantId)?.get("KNOWLEDGE_BASE_ORDERS") === true;
+    }
     const merged = { ...caps, ...structuredClone(state.capsPatch) } as Record<string, unknown> & { limits?: { values?: Array<Record<string, unknown>> } };
     const own = state.tenantLimits.get(tenantId);
     const stored: Record<string, number | undefined> = {
@@ -2656,6 +2664,7 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(readContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+    if (!since(state.kbOrders, "m4")) delete (schema.properties.kb_orders as Record<string, unknown>)["x-cavelon-requires-no-target-solution"];
     if (!state.responseRules) {
       const defs = (schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> }).$defs;
       delete defs.PackageAgent!.properties.response_rules;

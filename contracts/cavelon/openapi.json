@@ -3013,6 +3013,65 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Update Harness",
+        "operationId": "update_harness_api_v1_harnesses__harness_id__patch",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/harnesses/{harness_id}/activate": {
@@ -4008,6 +4067,29 @@
               ],
               "title": "After"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "documents",
+                      "indexes"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
           }
         ],
         "responses": {
@@ -4020,11 +4102,20 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderError"
                 }
               }
             }
@@ -4039,6 +4130,24 @@
         ],
         "summary": "List Order Profiles",
         "operationId": "list_order_profiles_api_v1_knowledge_bases_order_profiles_get",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4049,6 +4158,15 @@
                     "$ref": "#/components/schemas/OrderProfileOut"
                   },
                   "title": "Response List Order Profiles Api V1 Knowledge Bases Order Profiles Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4118,11 +4236,20 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4228,11 +4355,29 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4268,11 +4413,20 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4334,12 +4488,29 @@
               }
             }
           },
-          "409": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4385,11 +4556,20 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4462,11 +4642,20 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettingsConflict"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4808,7 +4997,15 @@
           },
           "400": {},
           "404": {},
-          "409": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
           "422": {}
         }
       }
@@ -14314,6 +14511,32 @@
         "type": "object",
         "title": "CompletenessReport"
       },
+      "CondensingAttemptEvidence": {
+        "properties": {
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recorded_at",
+          "duration_ms"
+        ],
+        "title": "CondensingAttemptEvidence"
+      },
       "CondensingEvidence": {
         "properties": {
           "state": {
@@ -16882,6 +17105,103 @@
         ],
         "title": "ConversationTriggerRunResponse"
       },
+      "ConversionCoverage": {
+        "properties": {
+          "recorded": {
+            "type": "boolean",
+            "title": "Recorded"
+          },
+          "pages_declared": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Declared"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "pages_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Read"
+          },
+          "pages_missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Missing"
+          },
+          "tables_failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tables Failed"
+          },
+          "pictures_failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pictures Failed"
+          },
+          "failed_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recorded",
+          "pages_declared",
+          "pages",
+          "pages_read",
+          "pages_missing",
+          "tables_failed",
+          "pictures_failed",
+          "failed_steps"
+        ],
+        "title": "ConversionCoverage"
+      },
       "CurrentFingerprints": {
         "properties": {
           "reading": {
@@ -19202,6 +19522,24 @@
         ],
         "title": "DatabaseSchemaTable"
       },
+      "DeduplicationCoverage": {
+        "properties": {
+          "chunks_dropped_exact": {
+            "type": "integer",
+            "title": "Chunks Dropped Exact"
+          },
+          "chunks_dropped_near": {
+            "type": "integer",
+            "title": "Chunks Dropped Near"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunks_dropped_exact",
+          "chunks_dropped_near"
+        ],
+        "title": "DeduplicationCoverage"
+      },
       "DeduplicationReport": {
         "properties": {
           "chunks_dropped_exact": {
@@ -20564,6 +20902,69 @@
         ],
         "title": "ExperimentalTool"
       },
+      "ExtractionEvidence": {
+        "properties": {
+          "record_created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Created At"
+          },
+          "record_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Updated At"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "extraction_recorded": {
+            "type": "boolean",
+            "title": "Extraction Recorded"
+          },
+          "partial": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "record_created_at",
+          "record_updated_at",
+          "schema_version",
+          "extraction_recorded",
+          "partial"
+        ],
+        "title": "ExtractionEvidence"
+      },
       "FailedItemReport": {
         "properties": {
           "document_id": {
@@ -20933,6 +21334,16 @@
               }
             ]
           },
+          "kb_orders_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KbOrdersImportResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "target_needs": {
             "anyOf": [
               {
@@ -20961,6 +21372,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/GraphPublicationMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kb_orders_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KbOrdersImportResult"
               },
               {
                 "type": "null"
@@ -21222,6 +21643,17 @@
             },
             "type": "array",
             "title": "Order Binding"
+          },
+          "managed_by_profile_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed By Profile Slug"
           },
           "iteration_of": {
             "items": {
@@ -22034,6 +22466,17 @@
             "type": "array",
             "title": "Order Binding"
           },
+          "managed_by_profile_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed By Profile Slug"
+          },
           "iteration_of": {
             "items": {
               "$ref": "#/components/schemas/HarnessReferenceResponse"
@@ -22100,6 +22543,83 @@
           "expected_draft_revision"
         ],
         "title": "HarnessRollback"
+      },
+      "HarnessUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "harness_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness Type"
+          },
+          "global_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Global Instructions"
+          },
+          "memory_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Config"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HarnessUpdate"
       },
       "HistoryMessage": {
         "properties": {
@@ -22508,6 +23028,113 @@
           "fingerprint"
         ],
         "title": "IndexEvidence"
+      },
+      "IngestionEvidence": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "processing_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Started At"
+          },
+          "processing_completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Completed At"
+          },
+          "retry_scheduled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Scheduled At"
+          },
+          "indexed_chunks": {
+            "type": "integer",
+            "title": "Indexed Chunks"
+          },
+          "chunks_over_embedding_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunks Over Embedding Limit"
+          },
+          "page_map_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "present",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Map State"
+          },
+          "contextual_prefix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrefixCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deduplication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeduplicationCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "processing_started_at",
+          "processing_completed_at",
+          "retry_scheduled_at",
+          "indexed_chunks",
+          "chunks_over_embedding_limit",
+          "page_map_state",
+          "contextual_prefix",
+          "deduplication"
+        ],
+        "title": "IngestionEvidence"
       },
       "ItemReadingReport": {
         "properties": {
@@ -23211,6 +23838,19 @@
           "preparation_enabled_for_tenant"
         ],
         "title": "KbOrderProfileOffer"
+      },
+      "KbOrdersImportResult": {
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied"
+        ],
+        "title": "KbOrdersImportResult"
       },
       "KeptManagedHarnessOut": {
         "properties": {
@@ -26900,6 +27540,80 @@
         ],
         "title": "OrderDetailOut"
       },
+      "OrderError": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "OrderError"
+      },
+      "OrderErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "current_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Fingerprint"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "OrderErrorBody"
+      },
       "OrderHarnessClaimResponse": {
         "properties": {
           "role": {
@@ -27213,6 +27927,73 @@
         ],
         "title": "OrderProfileDocumentOut"
       },
+      "OrderProfileErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "current_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Fingerprint"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "reason_code",
+          "message"
+        ],
+        "title": "OrderProfileErrorBody"
+      },
       "OrderProfileOut": {
         "properties": {
           "slug": {
@@ -27308,6 +28089,36 @@
               }
             ],
             "title": "Blocked Reason"
+          },
+          "access_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Mode"
+          },
+          "access_mode_chosen": {
+            "type": "boolean",
+            "title": "Access Mode Chosen"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "collection_count": {
+            "type": "integer",
+            "title": "Collection Count"
           }
         },
         "additionalProperties": false,
@@ -27315,9 +28126,25 @@
         "required": [
           "slug",
           "name",
-          "usable"
+          "usable",
+          "access_mode",
+          "access_mode_chosen",
+          "version",
+          "collection_count"
         ],
         "title": "OrderProfileOut"
+      },
+      "OrderProfileRefusal": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderProfileErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "OrderProfileRefusal"
       },
       "OrderProfileRenamesIn": {
         "properties": {
@@ -27394,6 +28221,84 @@
           "documents"
         ],
         "title": "OrderProfileSaveImpact"
+      },
+      "OrderProfileValidationRefusal": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderProfileErrorBody"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "docs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "OrderProfileValidationRefusal"
       },
       "OrderReport": {
         "properties": {
@@ -27708,6 +28613,44 @@
         ],
         "title": "OrderRequest"
       },
+      "OrderResourceConflict": {
+        "properties": {
+          "detail": {
+            "title": "Detail"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "kb_order_managed_harness",
+                  "kb_order_managed_template"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "profile_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "OrderResourceConflict"
+      },
       "OrderSettings": {
         "properties": {
           "retrieval_sources": {
@@ -27775,6 +28718,50 @@
         "additionalProperties": false,
         "type": "object",
         "title": "OrderSettings"
+      },
+      "OrderSettingsConflict": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderProfileErrorBody"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "docs": {
+            "type": "string",
+            "title": "Docs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "detail",
+          "code",
+          "message",
+          "hint",
+          "docs"
+        ],
+        "title": "OrderSettingsConflict"
       },
       "OrderSettingsPatch": {
         "properties": {
@@ -28310,6 +29297,29 @@
         ],
         "title": "PlatformUserConversationSummary"
       },
+      "PrefixCoverage": {
+        "properties": {
+          "chunks_total": {
+            "type": "integer",
+            "title": "Chunks Total"
+          },
+          "chunks_enriched": {
+            "type": "integer",
+            "title": "Chunks Enriched"
+          },
+          "chunks_failed": {
+            "type": "integer",
+            "title": "Chunks Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunks_total",
+          "chunks_enriched",
+          "chunks_failed"
+        ],
+        "title": "PrefixCoverage"
+      },
       "PrefixCoverageReport": {
         "properties": {
           "chunks_total": {
@@ -28332,6 +29342,143 @@
           "chunks_failed"
         ],
         "title": "PrefixCoverageReport"
+      },
+      "PreparationDocumentDetails": {
+        "properties": {
+          "source_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceAttemptEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversion": {
+            "$ref": "#/components/schemas/ConversionCoverage"
+          },
+          "ingestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "condensing_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CondensingAttemptEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_attempt",
+          "conversion",
+          "ingestion",
+          "extraction",
+          "reading",
+          "condensing_attempt"
+        ],
+        "title": "PreparationDocumentDetails"
+      },
+      "PreparationIndexDetails": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/PreparationListIndex"
+            },
+            "type": "array",
+            "title": "Lists"
+          },
+          "registers": {
+            "items": {
+              "$ref": "#/components/schemas/PreparationRegisterIndex"
+            },
+            "type": "array",
+            "title": "Registers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lists",
+          "registers"
+        ],
+        "title": "PreparationIndexDetails"
+      },
+      "PreparationListIndex": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "defined_in_schema": {
+            "type": "boolean",
+            "title": "Defined In Schema"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "verified_entries": {
+            "type": "integer",
+            "title": "Verified Entries"
+          },
+          "unverified_entries": {
+            "type": "integer",
+            "title": "Unverified Entries"
+          },
+          "latest_entry_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Entry At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "defined_in_schema",
+          "entries",
+          "verified_entries",
+          "unverified_entries",
+          "latest_entry_at"
+        ],
+        "title": "PreparationListIndex"
       },
       "PreparationPage": {
         "properties": {
@@ -28394,6 +29541,78 @@
         ],
         "title": "PreparationPage"
       },
+      "PreparationRegisterIndex": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "built": {
+            "type": "boolean",
+            "title": "Built"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "verified_entry_references": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Entry References"
+          },
+          "unverified_entry_references": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unverified Entry References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "built",
+          "current",
+          "built_at",
+          "rows",
+          "verified_entry_references",
+          "unverified_entry_references"
+        ],
+        "title": "PreparationRegisterIndex"
+      },
       "PreparedCollection": {
         "properties": {
           "documents": {
@@ -28419,6 +29638,11 @@
             "type": "array",
             "title": "Recorded Reading Fingerprints"
           },
+          "image_provenance_unchecked": {
+            "type": "integer",
+            "title": "Image Provenance Unchecked",
+            "default": 0
+          },
           "reading": {
             "$ref": "#/components/schemas/StageCounts"
           },
@@ -28427,6 +29651,16 @@
           },
           "indexes": {
             "$ref": "#/components/schemas/IndexEvidence"
+          },
+          "index_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparationIndexDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -28467,6 +29701,16 @@
           },
           "indexes": {
             "$ref": "#/components/schemas/DocumentIndexEvidence"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparationDocumentDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -30483,6 +31727,11 @@
             },
             "type": "array",
             "title": "Gaps"
+          },
+          "image_provenance_unchecked": {
+            "type": "boolean",
+            "title": "Image Provenance Unchecked",
+            "default": false
           }
         },
         "type": "object",
@@ -30495,6 +31744,78 @@
           "gaps"
         ],
         "title": "ReadingEvidence"
+      },
+      "ReadingProgress": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "latest_section_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Section Updated At"
+          },
+          "sections_total": {
+            "type": "integer",
+            "title": "Sections Total"
+          },
+          "sections_read": {
+            "type": "integer",
+            "title": "Sections Read"
+          },
+          "sections_failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Failed"
+          },
+          "sections_pending": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Pending"
+          },
+          "sections_missing": {
+            "type": "integer",
+            "title": "Sections Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "updated_at",
+          "latest_section_updated_at",
+          "sections_total",
+          "sections_read",
+          "sections_failed",
+          "sections_pending",
+          "sections_missing"
+        ],
+        "title": "ReadingProgress"
       },
       "ReasoningConfigInput": {
         "properties": {
@@ -32309,6 +33630,142 @@
           "value"
         ],
         "title": "SetTenantVariable"
+      },
+      "SourceAttemptEvidence": {
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unreachable",
+                  "checksum_mismatch",
+                  "unsupported_media_type",
+                  "too_large",
+                  "scan_unreadable",
+                  "conversion_failed",
+                  "platform_error",
+                  "retrieval_credential_expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "permanent": {
+            "type": "boolean",
+            "title": "Permanent"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "fetch_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetch Duration Ms"
+          },
+          "fetched_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched Bytes"
+          },
+          "attempts_taken": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts Taken"
+          },
+          "last_failure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unreachable",
+                  "checksum_mismatch",
+                  "unsupported_media_type",
+                  "too_large",
+                  "scan_unreadable",
+                  "conversion_failed",
+                  "platform_error",
+                  "retrieval_credential_expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failure Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempts",
+          "next_attempt_at",
+          "reason",
+          "permanent",
+          "fetched_at",
+          "http_status",
+          "fetch_duration_ms",
+          "fetched_bytes",
+          "attempts_taken",
+          "last_failure_reason"
+        ],
+        "title": "SourceAttemptEvidence"
       },
       "SourceCounts": {
         "properties": {

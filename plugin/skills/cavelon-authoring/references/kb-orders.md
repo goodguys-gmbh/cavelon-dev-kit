@@ -52,7 +52,8 @@ guides published by the connected instance. Pass these page IDs to
 
 ## Create, edit and try a profile
 
-1. List profiles with `cavelon kb-order profiles`. Create one with
+1. List profiles with `cavelon kb-order profiles`. Recent instances list
+   access modes, versions and collection counts in one request. Create one with
    `cavelon kb-order profile create <slug> --access <mode>`. Choose
    `tenant` (**Everyone in this tenant**) or `groups` (**Named user groups**)
    with `--groups <a,b>`. With the tenant sign-in gate on, choose
@@ -102,10 +103,11 @@ guides published by the connected instance. Pass these page IDs to
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
 
-The preparation API can add `include=documents` for source-attempt,
+On instances that publish detail options, pass `--include documents` for source-attempt,
 conversion, ingestion, extraction, reading and summary-call evidence on
-the requested page. `include=indexes` adds collection-wide reading-list
-counts and register build evidence. Read
+the requested page. `--include indexes` adds collection-wide reading-list
+counts and register build evidence. Use both flags together to request both
+sets of evidence and `--json` to see the full response. Read
 `cavelon docs get reference/kb-management-api` under **Preparation state by
 external reference** for both options.
 
@@ -115,14 +117,9 @@ external reference** for both options.
   copied conversion, redaction, chunking and ACL settings across later
   orders. **Read**, **Condense**, **Indexes** and answering-solution
   resolution use current profile bindings for existing collections too.
-  When a profile is saved during preparation, documents whose reading starts
-  after the save use the new settings while documents already read keep their
-  earlier results. Use `kb-order preparation <external_ref>` to compare
-  recorded preparation fingerprints with the current profile. If the
-  collection has mixed results, prepare it again.
-
-  <!-- B10-follow-up: Document the Prepare again action when available. -->
-  <!-- B10-follow-up: Update the save timing when Prepare again pins the profile state per order. -->
+  Reading that starts after the save can use the new settings. Previously
+  completed reading keeps its results. Use `kb-order preparation <external_ref>`
+  to compare recorded preparation fingerprints with the current profile.
 
 - `kb-order profile propagate-schema <slug>` previews **Apply schema to
   existing corpora**. Confirming copies the metadata schema to existing

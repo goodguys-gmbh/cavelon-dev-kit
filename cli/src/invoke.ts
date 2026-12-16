@@ -5,7 +5,7 @@ import type { Context } from "./command.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
 import { bodyBytes, isPlatformRoute, type ApiClient, type QueryValue } from "./http.js";
-import { coerceParameter, isArrayParameter, operationAt, validateBody, type Operation } from "./openapi.js";
+import { coerceParameter, deref, isArrayParameter, operationAt, validateBody, type Operation } from "./openapi.js";
 import { confirmationRefused } from "./change-confirmation.js";
 import { cavelonCommand } from "./printed.js";
 
@@ -159,10 +159,15 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
     const late = await client.confirmationAsked(response.status, data, change, confirmed);
     if (late) return callOperation(ctx, client, doc, op, { ...args, headers: { ...args.headers, ...late }, confirmation: false });
     const pathname = new URL(client.resolve(target)).pathname;
+    const schema = op.responses[String(response.status)]?.content?.["application/json"]?.schema;
+    const properties = doc && schema ? (deref(doc, schema) as { properties?: Record<string, unknown> } | undefined)?.properties : undefined;
+    const nested = doc && properties?.error ? (deref(doc, properties.error) as { properties?: Record<string, unknown> } | undefined)?.properties : undefined;
     const error = await client.refusal(response.status, data, `${op.method} ${pathname}`, response.headers, {
       platform: args.sendTenant === false || isPlatformRoute(pathname),
       method: op.method,
       path: pathname,
+      responseFields: properties,
+      errorFields: nested,
     });
     throw confirmationRefused(error, Boolean(confirmed) || args.confirmation === false);
   }

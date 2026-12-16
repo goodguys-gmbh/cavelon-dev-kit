@@ -114,6 +114,8 @@ export interface KbOrderSupport {
   source: "capabilities" | "openapi" | "unpublished";
   operations: Record<KbOrderOperation, boolean>;
   fields: Record<KbOrderField, boolean>;
+  profileListVersion: boolean;
+  preparationDetails: boolean;
   /** Each capability: whether the instance offers it. */
   offers: Record<KbOrderCapability, boolean>;
   /** The profile schema's route and version, from the offer. */
@@ -159,6 +161,8 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
     operations,
     fields,
+    profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
+    preparationDetails: route("preparation")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     offers,
     ...(offer && offers.document_schema
       ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
@@ -234,6 +238,7 @@ export async function callKbOrderResult(ctx: Context, operation: KbOrderOperatio
 
 /** The reason an instance gives (`error.reason_code`) for an unknown order profile, as opposed to a suite's run profile. */
 export const KB_ORDER_PROFILE_UNKNOWN_REASON = "kb_order_profile_unknown";
+const KB_ORDER_PROFILE_NOT_FOUND = "kb_order_profile_not_found";
 
 /** The operations whose `profile_unknown` can only mean an order profile, where the instance gives no reason_code. */
 const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema"]);
@@ -252,16 +257,17 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];
-  if (error.code === KB_ORDER_PROFILE_CODES.unknown && (reason !== undefined ? reason === KB_ORDER_PROFILE_UNKNOWN_REASON : PROFILE_OPERATIONS.has(operation))) {
+  if (reason === KB_ORDER_PROFILE_NOT_FOUND || (error.code === KB_ORDER_PROFILE_CODES.unknown &&
+    (reason !== undefined ? reason === KB_ORDER_PROFILE_UNKNOWN_REASON : PROFILE_OPERATIONS.has(operation)))) {
     return new CavelonError(error.exitCode, {
       code: error.code,
       message: error.message,
       hint:
         `${slug ? `No KB order profile "${slug}" in this tenant` : "No KB order profile of that slug in this tenant"}: ` +
-        `\`${cavelonCommand("kb-order", "profiles")}\` lists them. This is an order profile, not a test suite's run profile.`,
+        `\`${cavelonCommand("kb-order", "profiles")}\` lists the tenant's order profiles.`,
       docs: error.docs,
       status: error.status,
-      details: { ...details, reason_code: KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
+      details: { ...details, reason_code: reason ?? KB_ORDER_PROFILE_UNKNOWN_REASON, ...(slug ? { slug } : {}) },
     });
   }
   // An older instance has only the primary code. Use its hint when the code is unambiguous here.
@@ -361,6 +367,10 @@ export interface KbOrderProfileListEntry {
   answer_harness_source?: string | null;
   blocked_code?: string | null;
   blocked_reason?: string | null;
+  access_mode?: string | null;
+  access_mode_chosen?: boolean | null;
+  version?: string | null;
+  collection_count?: number;
 }
 
 /**

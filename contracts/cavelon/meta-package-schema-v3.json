@@ -10408,6 +10408,7 @@
         }
       ],
       "default": null,
+      "x-cavelon-requires-no-target-solution": true,
       "x-cavelon-scope": "tenant"
     },
     "registry_entities": {

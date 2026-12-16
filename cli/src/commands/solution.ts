@@ -1667,8 +1667,11 @@ export const apply: CommandSpec = {
     // A solution's import leaves the sections the whole tenant shares out unless asked; an older instance imports them always.
     const solutionImport = Boolean(harness) && scope !== "full_config";
     if (tenantWide && !solutionImport) ctx.warn("--include-tenant-wide applies to a solution's import; this one goes to the whole tenant anyway.");
-    // The instance skips these in an import into one solution, with include_tenant_wide too: left out and said, not sent for nothing.
-    const skipped = solutionImport ? [...targetSolutionSkips(schema)].filter((section) => section in sent.package) : [];
+    // Let an instance with schema markers report its omissions. For older
+    // instances, omit the sections the kit already knows cannot be applied.
+    const targetSkips = solutionImport ? targetSolutionSkips(schema) : new Set<string>();
+    const publishedSkips = targetSolutionSkips(schema, false);
+    const skipped = [...targetSkips].filter((section) => section in sent.package && !publishedSkips.has(section));
     for (const section of skipped) delete sent.package[section];
     if (skipped.length) {
       const files = sectionFiles(disk, skipped).join(", ") || skipped.join(", ");
@@ -1678,10 +1681,10 @@ export const apply: CommandSpec = {
           `this import leaves ${them} out, also with --include-tenant-wide. Remove the file, or apply ${them} in an import without a target solution (a folder without a solution).`,
       );
     }
-    const shared = solutionImport ? [...tenantWideSections(schema)].filter((section) => section in disk.package && !skipped.includes(section)) : [];
+    const shared = solutionImport ? [...tenantWideSections(schema)].filter((section) => section in disk.package && !targetSkips.has(section)) : [];
     const takes = solutionImport && (tenantWide || shared.length > 0) && (await takesTenantWide(ctx, "import"));
     if (tenantWide && takes) request[INCLUDE_TENANT_WIDE] = true;
-    if (tenantWide && solutionImport && !shared.length && !skipped.length) {
+    if (tenantWide && solutionImport && !shared.length && ![...targetSkips].some((section) => section in disk.package)) {
       ctx.warn("--include-tenant-wide: the package holds no tenant-wide section, so this import changes nothing the whole tenant shares.");
     }
 
@@ -1735,6 +1738,7 @@ export const apply: CommandSpec = {
     const applied = reported ? reported.applied : tenantWide || !takes;
     const sharedImported = reported ? reported.imports : applied ? sections : [];
     const sharedLeftOut = reported ? reported.left_out : applied ? [] : sections;
+    const optInLeftOut = sharedLeftOut.filter((section) => !targetSkips.has(section));
     const reaches = reported?.reaches_active_solutions ?? [];
     // A tenant-wide section equal to the instance's changes nothing, so it is only sent, never announced as a change.
     const sharedChanging = sharedImported.length ? sectionsChanging(preview, sharedImported) : [];
@@ -1766,8 +1770,8 @@ export const apply: CommandSpec = {
       ? `tenant-wide: ${sharedImported.join(", ")} sent as the instance holds ${sharedImported.length === 1 ? "it" : "them"}; nothing changes for the tenant's solutions`
       : sharedImported.length
         ? `tenant-wide: ${sharedChanging?.length ? sharedChanging.join(", ") : sharedImported.join(", ")} change for every solution of the tenant${reachText ? `, reaching ${reachText}` : ""}`
-        : sharedLeftOut.length
-          ? `tenant-wide: ${sharedLeftOut.join(", ")} left out (\`${cavelonCommand("apply", "--include-tenant-wide")}\` imports them, for every solution of the tenant${reachText ? `; they would reach ${reachText}` : ""})`
+        : optInLeftOut.length
+          ? `tenant-wide: ${optInLeftOut.join(", ")} left out (\`${cavelonCommand("apply", "--include-tenant-wide")}\` imports them, for every solution of the tenant${reachText ? `; they would reach ${reachText}` : ""})`
           : undefined;
     const access = await accessFor(await ctx.client());
     const mark = operationAccess(access, IMPORT_OPERATION);
@@ -1827,7 +1831,9 @@ export const apply: CommandSpec = {
           await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
-          "Nothing to import: the instance already holds what the package files say. No preview was stored.",
+          sharedLeftOut.length || skipped.length
+            ? "Nothing to import. The sections included in the preview already match the instance. No preview was stored."
+            : "Nothing to import: the instance already holds what the package files say. No preview was stored.",
         ].join("\n"),
       };
     }

@@ -384,6 +384,7 @@ function networkError(error: unknown, url: URL, signal?: AbortSignal): CavelonEr
 
 /** A machine code, as the instance's refusals spell them: `loop_review_reason_mismatch`. */
 const BARE_CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const MANAGED_KB_ORDER_REASONS = new Set(["kb_order_managed_harness", "kb_order_managed_template"]);
 
 /** The server's code, message, hint and docs link, from any error shape it sends. */
 /** What the refused request carried, where the refusal alone does not say why. */
@@ -399,6 +400,8 @@ export interface RefusalContext {
   credential?: RefusedCredential;
   /** The instance catalog's generic forbidden hint; a different hint still carries meaningful server advice. */
   genericForbiddenHint?: string;
+  responseFields?: Record<string, unknown>;
+  errorFields?: Record<string, unknown>;
 }
 
 /**
@@ -436,6 +439,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   let blockers: string[] | undefined;
   let structured: BlockerDetail[] | undefined;
   let changed: string[] | undefined;
+  let orderDetails: Record<string, unknown> | undefined;
   const pick = (source: Record<string, unknown>) => {
     if (typeof source.code === "string") code = source.code;
     if (typeof source.error === "string" && !code) code = source.error;
@@ -459,10 +463,23 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     const nested = map.error;
     if (nested && typeof nested === "object" && !Array.isArray(nested)) {
       pick(nested as Record<string, unknown>);
-      // `reason_code` tells one meaning of a shared code from another (an order profile's `profile_unknown`).
-      const { field, reason_code: reasonCode } = nested as Record<string, unknown>;
-      if (typeof field === "string" || typeof reasonCode === "string") {
-        details = { ...(typeof field === "string" ? { field } : {}), ...(typeof reasonCode === "string" ? { reason_code: reasonCode } : {}) };
+      const { field, reason_code, current_fingerprint, request_id, retry_after_seconds } = nested as Record<string, unknown>;
+      // Older profile routes use the envelope without publishing its schema.
+      const fields = sent.errorFields;
+      orderDetails = {
+        ...((!fields || fields.field) && typeof field === "string" ? { field } : {}),
+        ...((!fields || fields.reason_code) && typeof reason_code === "string" ? { reason_code } : {}),
+        ...(fields?.current_fingerprint && typeof current_fingerprint === "string" ? { current_fingerprint } : {}),
+        ...(fields?.request_id && typeof request_id === "string" ? { request_id } : {}),
+        ...(fields?.retry_after_seconds && typeof retry_after_seconds === "number" ? { retry_after_seconds } : {}),
+      };
+    }
+    // Managed-resource refusals also occur on routes whose OpenAPI omits the 409 body.
+    if (status === 409 && typeof map.reason_code === "string" &&
+      (sent.responseFields?.reason_code || MANAGED_KB_ORDER_REASONS.has(map.reason_code))) {
+      orderDetails = { ...orderDetails, reason_code: map.reason_code };
+      if (typeof map.profile_slug === "string" && (sent.responseFields?.profile_slug || MANAGED_KB_ORDER_REASONS.has(map.reason_code))) {
+        orderDetails.profile_slug = map.profile_slug;
       }
     }
     const detail = map.detail;
@@ -495,6 +512,9 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   } else if (typeof body === "string" && body.trim() && !/^\s*</.test(body)) {
     message = body.trim().slice(0, 300);
   }
+  if (orderDetails && Object.keys(orderDetails).length) {
+    details = Array.isArray(details) ? { validation: details, ...orderDetails } : { ...(details as Record<string, unknown> | undefined), ...orderDetails };
+  }
   const exitCode = exitCodeForStatus(status);
   const retryAfter = headers?.get("retry-after");
   if (status === 429 && !hint) hint = retryAfter ? `Retry after ${retryAfter} seconds.` : "Retry later.";
@@ -520,8 +540,13 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     hint ??= "Check that the signed-in end user has the current grant for the selected corpus.";
   } else if (status === 409 && code === "conversation_knowledge_base_mismatch") {
     hint ??= "Start a new session for the selected corpus.";
+  } else if (status === 409 && typeof orderDetails?.reason_code === "string" && MANAGED_KB_ORDER_REASONS.has(orderDetails.reason_code)) {
+    const slug = typeof orderDetails.profile_slug === "string" ? orderDetails.profile_slug : undefined;
+    hint = slug
+      ? `This resource belongs to KB order profile "${slug}". Change it only through the profile. Read it with \`${cavelonCommand("kb-order", "profile", slug)}\`.`
+      : "This resource belongs to a KB order profile. Change it only through the profile.";
   } else if (status === 409 && /^Edit this (?:template|preparation step) in Settings → KB Order, profile /u.test(message ?? "")) {
-    // Managed objects currently report their owner in a plain 409 detail.
+    // Older instances name the owner in a plain 409 detail.
     hint ??= `Read the named profile with \`${cavelonCommand("kb-order", "profile", fill("slug"))}\` and edit it through the profile.`;
   } else if (status === 403 && sent.credential) {
     const forbidden = forbiddenHint(message ?? "", sent.credential);
