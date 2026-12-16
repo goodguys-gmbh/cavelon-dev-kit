@@ -105,6 +105,34 @@ describe("kb-order profile create", () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]!.headers["idempotency-key"]).toBe(created.json<J>().idempotency_key);
     expect(posts[0]!.body).toEqual({ slug: "manuals", name: "manuals", access: { mode: "tenant" } });
+    expect(created.json<J>().profile.condensing.enabled).toBe(false);
+  });
+
+  it("copies an ordinary profile and checks for upper summaries again on confirmation", async () => {
+    await profile("source");
+    const key = "0b0e8d8e-6b39-4d1c-9a4b-6c1f3a2f9e10";
+    const args = ["kb-order", "profile", "create", "manuals", "--access", "tenant", "--copy-of", "source", "--idempotency-key", key];
+    const source = () => [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
+    expect((await run(args)).json()).toMatchObject({ preview: "instance", changed: false });
+
+    source().body.condensing = { levels: true };
+    server.state.requests.length = 0;
+    for (const flags of [[], ["--confirm"]]) {
+      const result = await run([...args, ...flags]);
+      expect(result.code, result.stderr).toBe(2);
+      expect(result.json<J>().error).toMatchObject({ message: expect.stringContaining("group and collection summaries enabled") });
+    }
+    expect(sent("POST", PROFILES)).toEqual(dryRuns());
+
+    source().body.condensing.levels = false;
+    const created = await run([...args, "--confirm"]);
+    expect(created.code, created.stderr).toBe(0);
+    expect(created.json()).toMatchObject({ created: true, profile: { condensing: { levels: false } } });
+
+    source().body.condensing.levels = true;
+    const replay = await run([...args, "--confirm"]);
+    expect(replay.code, replay.stderr).toBe(0);
+    expect(replay.json()).toMatchObject({ changed: false, replayed: true });
   });
 
   it("returns the earlier result for a repeated Idempotency-Key and creates nothing again", async () => {

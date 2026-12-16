@@ -7,6 +7,9 @@ pretend the feature is enabled.
 
 ## Configure a knowledge base
 
+For an ordered collection, configure these settings through its
+[KB order profile](#configure-a-kb-order-profile).
+
 The five settings live in `document_processing_config`, on a knowledge base in
 `package/knowledge_bases.yaml` or in the create/update API body:
 
@@ -15,7 +18,7 @@ The five settings live in `document_processing_config`, on a knowledge base in
 | `table_optimizer` | boolean | Transcribe, repair and check tables using the existing `vision_model`; there is no separate table model. |
 | `export_tables_xlsx` | boolean | Save the tables as an Excel workbook beside the converted document. |
 | `privacy_document` | `off`, `pseudonymize`, `anonymize` | Redact the stored PDF that readers and agents download. |
-| `privacy_outputs` | `off`, `pseudonymize`, `anonymize` | Redact the indexed Markdown, workbook, pictures and table findings. |
+| `privacy_outputs` | `off`, `pseudonymize`, `anonymize` | Redact the indexed Markdown, workbook, pictures and table findings. If `privacy_document` is also on, use the same mode for both. |
 | `privacy_model` | registry entry UUID or `null` | Select the names model by its registry **id**, not its `model_id`. |
 
 Unset switches mean off. Use `cavelon models list --json` to find the names
@@ -30,7 +33,7 @@ there are no `privacy_model_url` or `privacy_model_api_key` settings here.
     table_optimizer: true
     export_tables_xlsx: true
     privacy_document: pseudonymize
-    privacy_outputs: anonymize
+    privacy_outputs: pseudonymize
     privacy_model: <registry-entry-id>
 ```
 
@@ -106,31 +109,107 @@ operations are person-only. Neither an API key nor a personal access token
 can release one, even in a person's terminal or with YOLO; the kit sends no
 release request. KB orders continue waiting while a document is held.
 
+## Configure a KB order profile
+
+A KB order brings the desired revisions of a collection's documents into
+Cavelon. In **Settings › Memory & documents › KB Order**, create a profile
+for each collection type, for example product manuals. The **Steps** tab
+shows **Fetch**, **Convert**, **Redact personal data**, **Make searchable**,
+**Metadata**, **Read**, **Verify quotes**, **Condense** and **Indexes** in
+that order. **Verify quotes** is fixed and runs with **Read**. The **Use**
+block sets **Answering chat**, **Access** and **Retrieval**.
+
+**Convert** can generate image descriptions. A quote matched wholly or partly
+in a generated description without a document-text match may appear with its
+wording and known place, marked unverified. Read
+`cavelon docs get concepts/kb-orders` under **Quote verification and evidence
+rules** for how the reader tracks image descriptions and repeated quotes.
+
+A dedicated template knowledge base and managed preparation harnesses are
+hidden and locked. Edit them through the profile. A direct write returns
+409 and points to the profile in **Settings › KB Order**. A shared template
+knowledge base stays visible and editable. Edit custom step harnesses in
+**Solutions**. The profile read shows storage and step ownership under
+`limits`.
+
+Create a profile and export its snapshot inside the solution folder. This
+example chooses **Everyone in this tenant** for product manuals.
+
+```sh
+cavelon kb-order profiles
+cavelon kb-order profile create manuals --access tenant
+cavelon kb-order profile manuals --output kb-orders/manuals.yaml
+```
+
+Confirm the create in the client or in your terminal before exporting.
+Edit the snapshot's `profile` fields and preserve its version.
+`cavelon kb-order profile save manuals kb-orders/manuals.yaml` previews
+your edit. Specify `--rename old=new` for renamed
+columns or lists and `--rename list.old_field=new_field` for a renamed
+field. The version guard requires a fresh read on conflict.
+
+A save queues no preparation. Existing collections keep copied conversion,
+redaction, chunking and ACL settings across later orders. **Read**,
+**Condense**, **Indexes** and answering-solution resolution use current
+profile bindings for existing collections too. Before confirming the save,
+check the collections that use the profile with
+`cavelon kb-order preparation <external_ref>` and wait for preparation to
+finish. Reading can continue after an order is marked completed. Documents
+whose reading starts after the save use the new settings.
+Documents already read keep their earlier results. If a collection ends up
+with mixed results, prepare it again.
+
+Use `cavelon kb-order profile propagate-schema manuals` to preview **Apply
+schema to existing corpora**. Confirming copies the metadata schema and
+reruns **Metadata** from cached text, using the tenant's model budget.
+When extraction completes, the platform queues a reading sweep that can
+re-read documents if the reading fingerprint changed. Use `profile remove`
+once no collection or unfinished order uses the profile.
+
+See the [profile workflow](../plugin/skills/cavelon-authoring/references/kb-orders.md)
+for entry lists, indexes, access choices and tests.
+Read `cavelon docs get concepts/kb-orders` for the platform guide,
+`cavelon docs get administration/settings` for the Admin settings, and
+`cavelon docs get reference/kb-management-api` for the profile API.
+
 ## Ordering document revisions
 
 `cavelon api describe place_order` shows the order contract published by the
 selected instance. The CLI and MCP `api` call the same
 `POST /api/v1/knowledge-bases/by-ref/{external_ref}/order` operation.
+Read `cavelon docs get reference/kb-order-roundtrip` for the integration
+contract and `cavelon docs get tutorials/keep-a-knowledge-base-in-step-with-a-source-system`
+for the walkthrough.
 
-The tenant's `KNOWLEDGE_BASE_ORDERS` feature is off by default. While it
-is off, the order endpoint returns 404. Before enabling it, configure a
-document knowledge base as a template in `settings.kb_orders.profiles` and
-an allowed HTTPS base in `settings.kb_orders.retrieval_sources` for source
-fetching. When creating a corpus, name the configured profile in the order
-or set `kb_orders.default_profile`. The source backend submits orders with
-a server-side API key scoped to `knowledge_bases.order`.
+A platform administrator enables the **Knowledge base orders** feature
+flag for the tenant. It defaults to off, and the order endpoint returns 404
+while it is off. Use `cavelon kb-order settings show`
+to check the tenant's defaults, retrieval sources and callback targets.
+Use `cavelon kb-order settings set` to preview and confirm changes. For
+example, add a source with
+`--retrieval-source manuals=https://docs.example.com/files/`. When creating
+a collection, send its profile slug in the order or set `--default-profile`.
+The source backend submits orders with a server-side API key scoped to
+`knowledge_bases.order`. Read `cavelon docs get administration/api-keys-and-auth`
+for key permissions. Set `callback.target` to the name of a configured
+callback target. A person configures its write-only signing secret in
+**Settings › Memory & documents › KB Order**.
 
 | Published request | Retrieval descriptor | Manifest item |
 |---|---|---|
-| `OrderRequest` | `retrieval.base_url` selects an allowed HTTPS base | Supply the relative `path`. |
-| `VersionedOrderRequest` | `retrieval.versioned_source` names an exact key in the tenant's `kb_orders.retrieval_sources` | Supply literal `document_id` and `version`. Omit `path` and `base_url`. The instance encodes each identifier as a separate path segment. |
+| `OrderRequest` | `retrieval.base_url` selects a configured HTTPS retrieval root or a directory beneath it on the same host and port | Supply the relative `path`. |
+| `VersionedOrderRequest` | `retrieval.versioned_source` names a configured retrieval source | Supply literal `document_id` and `version`. Omit `path` and `base_url`. The instance encodes each identifier as a separate path segment. |
 
-Both forms require each item's `checksum` to be `sha256:` followed by 64
-lowercase hexadecimal digits for the source bytes. Both use the same target
-fingerprint. Keep only `document_id`, `version` and `checksum` from each item,
-sort by document ID in UTF-16 code-unit order, canonicalize the array with
-RFC 8785, and hash its UTF-8 bytes with SHA-256. An instance that publishes
-only `OrderRequest` takes the explicit-path form.
+For each item's `checksum`, use `sha256:` followed by 64 lowercase
+hexadecimal digits for the source bytes. A versioned source on an instance
+that publishes MD5 item support can also supply `md5:` followed by 32
+lowercase hexadecimal digits. Both request forms use the same fingerprint
+algorithm. Keep only `document_id`,
+`version` and `checksum` from each item in the target manifest, sort by
+document ID in UTF-16 code-unit order, canonicalize the array with RFC 8785
+and hash its UTF-8 bytes with SHA-256. Prefix the result with `sha256:`.
+Use the checksum as sent. Switching an item's checksum algorithm changes
+the target fingerprint even when its bytes are identical.
 
 `retrieval.token` is a write-only credential. Credentialed orders belong in
 the source integration. The kit refuses a supplied value before preview or
@@ -138,19 +217,49 @@ send. Sending a retrieval descriptor without a token clears a previously
 bound credential. Omit the entire descriptor to retain the binding on a
 request that permits reuse, such as a status refresh.
 
+For a small integration trial, submit an order with a new test reference
+and known source bytes. For direct item delivery, submit the explicit-path
+order without `retrieval`. In `order.json`, use `kind: "full"`, the same
+`external_ref` as in the path, the profile slug and the manifest required
+by the instance. After acceptance, use `submit_order_item` for each
+accepted item. It takes multipart `metadata` (JSON) and `content` (file).
+In `item-form.json`, put the manifest item under the top-level
+`metadata` key, with the same identity, version and checksum.
+
+```sh
+cavelon api place_order external_ref=manuals-trial --body @order.json
+cavelon api submit_order_item external_ref=manuals-trial --body @item-form.json --file content=manual.pdf
+```
+
+Use `cavelon kb-order status <external-ref>` to check progress and
+`cavelon kb-order order <id> --manifest` to inspect the accepted order.
+`cavelon kb-order preparation <external-ref>` shows reading, condensing and
+index evidence and, where fingerprints are available, compares the
+collection's preparation with the current profile. Continue with
+`--cursor` when the response gives a next cursor. Use the order report for
+fetch attempts and `cavelon kb documents --kb <kb>` for document status.
+
+On a recent instance the preparation API also accepts `include=documents`
+for per-document source, conversion, ingestion, extraction, reading and
+summary-call evidence, and `include=indexes` for list counts and register
+build evidence across the collection. Read
+`cavelon docs get reference/kb-management-api` under **Preparation state by
+external reference** for the request and response fields.
+
 ## Chat with an ordered corpus
 
-By default a tenant supports ordinary unscoped Chat and Chat with multiple
-ordered references. A tenant administrator can opt in to single-corpus Chat
-through `PATCH /api/v1/tenants/{tenant_id}`. A tenant-scoped writer needs
-`settings.manage` to change this setting and `settings.view` because the
-response includes the tenant's settings.
-Set `settings.kb_orders.chat_external_ref_claim` to the verified JWT claim
-path, for example `record.ref`. Preserve the other order settings when
-saving the `kb_orders` object. Omitting the claim field preserves its current
-value. An explicit `null` disables the policy. Start a fresh session when
-enabling or disabling it. The setting is local to the tenant and package
-transfer preserves the destination's policy.
+By default a tenant supports ordinary unscoped Chat and Chat with up to five
+ordered references from one profile. For single-corpus Chat with source-system
+sign-in, preview `cavelon kb-order gate set record.ref` using the claim path
+in your end-user JWT. This sets the tenant sign-in gate
+(`chat_external_ref_claim`) and updates the compatible access modes for
+all profiles with a chosen mode in one write. When the gate is on, chosen
+modes use `source_system`. To switch it off, use `cavelon kb-order gate off`
+with the intended replacement modes, for example `--profile manuals=groups:readers`.
+Review the affected collection count and confirm the switch. Start a fresh Chat session after
+the switch. The setting is local to the tenant. On an older instance
+without the order settings route, manage it in **Settings › Memory &
+documents › KB Order**.
 
 The host uses a Chat-scoped API key to select the tenant and call Chat.
 For an opted-in tenant, the host also supplies the signed-in person's JWT in
@@ -161,13 +270,18 @@ Send exactly one matching, case-sensitive string in
 Greeting takes the selection in its `external_refs` query parameter.
 End-user history, message reads, continuation and cancellation use the
 verified identity and current corpus grant. A history filter is optional
-and cannot grant access.
+and cannot grant access. Read `cavelon docs get tutorials/ordered-corpus-integration-examples`
+for signed-in Chat and `cavelon docs get channels/end-user-auth` for
+verified identity. In the answering agent's knowledge-base picker, choose
+**Ordered corpora** to follow the request's collection selection, plus any
+intended fixed reference knowledge bases.
 
 The kit keeps end-user tokens out of CLI arguments and MCP tools.
 `cavelon chat`, `--as-chat-user` and the internal Chat/dialogue test runner
 cannot supply the verified claim. Exercise bound dialogue in the signed-in
 host application. Tenants with the setting omitted can continue using their
-usual kit Chat and dialogue suites.
+usual kit Chat and dialogue suites. An answering solution's suites specify
+their collections in `settings.external_refs`.
 
 | Response | Action |
 |---|---|

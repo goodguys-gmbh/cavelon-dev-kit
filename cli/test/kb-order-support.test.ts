@@ -6,7 +6,8 @@ import type { OpenApiDoc } from "../src/contracts.js";
 import type { CavelonError } from "../src/errors.js";
 import { errorFromResponse } from "../src/http.js";
 import type { Io, InStream } from "../src/io.js";
-import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderSupport, kbOrderSupportFrom, requireKbOrder, type KbOrderOffer } from "../src/kb-order-support.js";
+import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderRefusal, kbOrderSupport, kbOrderSupportFrom, requireKbOrder, type KbOrderOffer, type KbOrderOperation } from "../src/kb-order-support.js";
+import { kitErrorEntry } from "../src/kit-codes.js";
 import { withKbOrderRelease, type KbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { login, sandbox, type Sandbox } from "./helpers.js";
@@ -176,5 +177,32 @@ describe("the profile routes' error body", () => {
     const error = errorFromResponse(422, { error: { code: "profile_invalid", message: "slug is read-only", field: "slug", request_id: "r-1" } }, "saving a KB order profile");
     expect(error).toMatchObject({ code: "profile_invalid", status: 422, details: { field: "slug" } });
     expect(error.message).toMatch(/slug is read-only$/);
+  });
+
+  it("explains the published profile and settings reasons even when absent from the instance error catalog", () => {
+    const schema = JSON.parse(readFileSync(new URL("../../contracts/cavelon/order-profile-schema.json", import.meta.url), "utf8")) as {
+      "x-reason-codes": Record<string, { code: string; http_status: number[] }>;
+    };
+    for (const [reason, { code, http_status }] of Object.entries(schema["x-reason-codes"])) {
+      if (!/^(?:profile_|order_settings_)/.test(reason)) continue;
+      const operation: KbOrderOperation = reason.startsWith("order_settings_") ? "settings.write" : "profile.save";
+      const error = errorFromResponse(http_status[0]!, { error: { code, message: "Instance detail", reason_code: reason } }, "previewing");
+      const entry = kitErrorEntry(reason);
+      expect(entry?.hint, reason).toBeTruthy();
+      expect(kbOrderRefusal(operation, error), reason).toMatchObject({
+        code,
+        message: "previewing: Instance detail",
+        hint: entry?.hint,
+        details: { reason_code: reason },
+      });
+    }
+  });
+
+  it("uses the primary reason on older instances and identifies the profile to edit on a managed-object lock", () => {
+    const legacy = errorFromResponse(422, { error: { code: "profile_invalid", message: "Invalid profile" } }, "saving");
+    expect(kbOrderRefusal("profile.save", legacy)).toMatchObject({ code: "profile_invalid", hint: expect.stringContaining("--output <file>") });
+    const locked = errorFromResponse(409, { detail: "Edit this preparation step in Settings → KB Order, profile manuals." }, "updating a solution");
+    expect(locked).toMatchObject({ status: 409, hint: expect.stringContaining("cavelon kb-order profile") });
+    expect(locked.message).toContain("profile manuals");
   });
 });

@@ -1,0 +1,206 @@
+# KB order profiles
+
+A KB order tells Cavelon which document revisions belong to a collection
+identified by the source system's `external_ref`. Use a profile for each kind
+of collection, such as product manuals or contract sets. In the Admin, open
+**Settings › Memory & documents › KB Order**. The profile editor has **Steps**,
+**JSON**, and **Data and tools** tabs.
+
+| Step | What to set |
+|---|---|
+| 1. Fetch | Limits and settings for receiving source documents. |
+| 2. Convert | Text conversion, OCR, tables and images. |
+| 3. Redact personal data | Privacy mode, model and the outputs it covers. |
+| 4. Make searchable | Chunking and search preparation. |
+| 5. Metadata | Document types, scalar columns and their extractor. |
+| 6. Read | Reading model, instruction and structured entry lists. |
+| 7. Verify quotes | Fixed quote verification against the originating text window. |
+| 8. Condense | Per-document summaries of the reading results. |
+| 9. Indexes | Collection-wide registers built from reading entries, with optional model-assisted person matching. |
+
+**Verify quotes** records the source position of a located quote. Repeated
+matches across pages carry candidate pages and an ambiguity flag. Unmapped
+matches can leave the location unknown. When every match is on one page, that
+page can stay on the entry. Open the candidate passages to establish which
+location supports the entry. Text from generated image descriptions carries
+no verified evidence credit.
+
+**Condense** supports group and collection summaries through
+`profile.condensing.levels`, which defaults to off. Keep it off in new and
+example profiles. Cite the source document for any claim.
+
+The order of the steps is fixed. Steps 1–4 are required. Steps 5, 6, 8 and
+9 are optional, and Step 7 runs whenever **Read** is enabled. The **Use**
+block sets **Access**, **Retrieval** and **Answering chat**. Set
+`use.chat.harness_id` to the active answering solution's slug in a kit save,
+or use `null` to use the tenant's fallback answering chat, then the tenant's
+default solution if no fallback is configured.
+
+Use `cavelon docs search "ordered knowledge bases"` or
+`cavelon docs search "KB order roundtrip"` (`docs_search` over MCP) to find
+guides published by the connected instance. Pass these page IDs to
+`cavelon docs get <page>` or `docs_get` over MCP.
+
+| Page ID | Covers |
+|---|---|
+| `concepts/kb-orders` | Ordered knowledge bases, preparation steps and answering scope |
+| `reference/kb-management-api` | Profile, order settings and preparation-state API |
+| `reference/kb-order-roundtrip` | Manifests, retrieval, polling and signed callbacks |
+| `reference/builtin-tools` | Built-in corpus tools and their inputs |
+| `reference/configuration` | Tenant connection settings and destination allowlists (platform operator access) |
+| `reference/limits-and-quotas` | Knowledge-base order limits |
+
+## Create, edit and try a profile
+
+1. List profiles with `cavelon kb-order profiles`. Create one with
+   `cavelon kb-order profile create <slug> --access <mode>`. Choose
+   `tenant` (**Everyone in this tenant**) or `groups` (**Named user groups**)
+   with `--groups <a,b>`. With the tenant sign-in gate on, choose
+   `source_system` (**Only the user the source system names at sign-in**).
+   `--copy-of <slug>` copies a profile with group and collection summaries
+   off and clones its managed steps. Custom step harnesses stay shared.
+2. Read the new profile with
+   `cavelon kb-order profile <slug> --output kb-orders/<slug>.yaml`. Edit the
+   settings under `profile` in that snapshot, preserving the version and
+   read-only fields. Keep the file inside the solution folder.
+3. Preview with `cavelon kb-order profile save <slug> kb-orders/<slug>.yaml`.
+   The kit checks against the instance's profile schema when available.
+   Review step changes and effects on collections in the instance's
+   dry-run result. On older instances the preview describes the request.
+   If the saved version changed, read a fresh snapshot and reapply your edit.
+   Check collections that use the profile with
+   `cavelon kb-order preparation <external_ref>` and wait for preparation to
+   finish before confirming. Reading can continue after an order is marked
+   completed.
+4. Have a person confirm the save. Every profile, settings and gate change
+   needs a person, including in YOLO mode. Use the MCP client's approval
+   or give the person the CLI confirmation command from the preview.
+   A solution's `apply` leaves KB order profiles out, including when
+   `--include-tenant-wide` is used. Use `profile save` with the snapshot.
+5. Review the tenant with `cavelon kb-order settings show`. Use
+   `kb-order settings set` for retrieval sources, callback targets,
+   the default profile and the fallback answering chat. Use
+   `kb-order gate set <claim>` or `kb-order gate off` for the
+   tenant sign-in gate (`chat_external_ref_claim`). Turning it off requires
+   a choice of tenant or groups access for each profile with a chosen mode.
+   Preview the switch and check the number of ordered collections affected.
+6. Try an order with a new test reference and a small set of representative
+   documents. A platform administrator enables the **Knowledge base orders**
+   feature flag for the tenant. It defaults to off, and the order endpoint
+   returns 404 while it is off.
+   `cavelon api describe place_order` shows the manifest contract. The
+   source integration submits the order, or a person can submit a
+   token-free test order through `cavelon api place_order`. Send documents
+   through the configured retrieval source or deliver accepted items directly
+   with `submit_order_item`.
+7. Check `cavelon kb-order status <external-ref>` for state and progress.
+   `kb-order orders --ref <external-ref>` finds order IDs, and
+   `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
+   and the manifest with the retrieval token redacted. Use
+   `kb-order binding <kb>` to identify a knowledge base's order binding.
+   Use `kb-order preparation <external-ref>` for reading, condensing and
+   index evidence for the accepted target and the comparison with the current
+   profile. Continue with `--cursor` when the response gives a next cursor.
+
+The preparation API can add `include=documents` for source-attempt,
+conversion, ingestion, extraction, reading and summary-call evidence on
+the requested page. `include=indexes` adds collection-wide reading-list
+counts and register build evidence. Read
+`cavelon docs get reference/kb-management-api` under **Preparation state by
+external reference** for both options.
+
+## Access and existing collections
+
+- A profile save queues no preparation. Existing collections keep their
+  copied conversion, redaction, chunking and ACL settings across later
+  orders. **Read**, **Condense**, **Indexes** and answering-solution
+  resolution use current profile bindings for existing collections too.
+  When a profile is saved during preparation, documents whose reading starts
+  after the save use the new settings while documents already read keep their
+  earlier results. Use `kb-order preparation <external_ref>` to compare
+  recorded preparation fingerprints with the current profile. If the
+  collection has mixed results, prepare it again.
+
+  <!-- B10-follow-up: Document the Prepare again action when available. -->
+  <!-- B10-follow-up: Update the save timing when Prepare again pins the profile state per order. -->
+
+- `kb-order profile propagate-schema <slug>` previews **Apply schema to
+  existing corpora**. Confirming copies the metadata schema to existing
+  collections and runs **Metadata** again from cached text, using the
+  tenant's model budget. When that finishes, it queues a reading sweep
+  that can re-read documents if the reading fingerprint changed.
+- Pick the mode explicitly. An inherited profile may show
+  `use.access.mode_chosen: false` and follows the tenant gate. Set
+  `mode_chosen: true` when choosing its access. With a claim, all profiles
+  with a chosen mode must use `source_system`. Without a claim, chosen modes
+  are `tenant` or `groups`. Gate commands send the claim and compatible access modes
+  for all chosen profiles in one write. New or replaced documents in existing
+  collections use the collection's stored ACL groups. An emptied collection
+  adopts the profile's current compatible chosen mode when refilled.
+- A person sets the write-only callback signing secret in **Settings ›
+  Memory & documents › KB Order** and supplies `retrieval.token` in the
+  source integration. Keep both out of kit files, arguments and tool calls.
+- Remove a profile with `kb-order profile remove <slug>` once no collection
+  or unfinished order uses it. A sole dedicated template is deleted if
+  unreferenced. A step harness still owned by another profile stays managed.
+  A step harness losing its last owning profile is released to **Solutions**
+  if a live consumer still uses it. The removal result names kept harnesses.
+
+## Templates, lists and indexes
+
+A dedicated template knowledge base (`limits.template_storage: managed`)
+and managed preparation harnesses are hidden from ordinary lists and
+locked. Edit them through the profile. A direct write returns 409 and
+names the profile in **Settings › KB Order**. A shared template knowledge
+base (`limits.template_storage: shared`) stays visible and editable, with
+deletion blocked while a profile references it. Check `limits.step_ownership`
+in the snapshot. Edit a step marked `custom` in **Solutions**.
+
+- Use `metadata.columns` for scalar fields and `reading.lists` for structured
+  lists. A list's `items` describes its rows in JSON Schema. Use `merge_key`
+  to identify repeated entries where applicable. `reading_only: true` keeps
+  a list out of metadata extraction. `reading.lists_read` selects which
+  lists the reader fills (`null` selects all).
+- A new empty profile includes the editable **Key statements**
+  (`key_statements`) catch-all preset on instances that support it. **Read**
+  starts disabled. Mark at most one list with `catch_all: true`. The reader
+  puts it last. Its
+  `filter_description` should ask for factual claims or positions that fit
+  none of the other lists, with verbatim quotes. If no catch-all exists,
+  claims outside the configured lists have no list to go into.
+- Configure Step 9 **Indexes** to build collection-wide registers from
+  eligible published, current reading entries. A row groups entries whose
+  normalized `key` and `split` values match. Rows that share a `key` and have
+  different `split` values stay separate and are flagged as a conflict.
+- When renaming a column or list, pass `--rename old=new` to `profile save`.
+  Use `columns:` or `lists:` before the old name to disambiguate and
+  `--rename list.old_field=new_field` for a field. In MCP use `rename`.
+  Without explicit renames the changes count as deletions and additions
+  and can change preparation fingerprints.
+
+## Answer and test
+
+- Bind the answering agent's `collection_overview` to inspect available
+  entry lists and registers and check their coverage. Use `lookup_index` to
+  page through register rows and their source evidence or to look up entries
+  in an entry list without a register. Both require **Read**. Existing aliases
+  `akt_overview` and `lookup_akt_register` still work.
+- For an ordered request, built-in corpus tools can reach its selected
+  ordered collections and non-ordered reference knowledge bases, subject to
+  access, the agent's selections and the order's `references` limits. In the
+  knowledge-base picker, choose **Ordered corpora** plus any intended fixed
+  reference knowledge bases. An unpinned tool can reach other corpora when
+  the solution runs outside an ordered request. Graph Check reports unpinned
+  corpus tools with `kb_order_corpus_tool_unpinned`.
+- Set the test suite's `settings.external_refs` to the external references
+  the answering solution should read. A suite missing the selection stops
+  at preflight with `ordered_corpus_unaddressed`. Exercise signed-in Chat
+  in the host application, which supplies the verified end-user JWT.
+  The kit's Chat and suite runner cannot supply that claim. Read the
+  instance's `concepts/regression-testing` page with `cavelon docs get`
+  or `docs_get` for the **Court files** suite setting. Read
+  `tutorials/ordered-corpus-integration-examples` for signed-in Chat.
+
+For a refusal with `details.reason_code`, try `cavelon explain <reason_code>`
+(`explain` over MCP). In particular `kb_order_profile_unknown` identifies an
+order profile even when the response's primary code is `profile_unknown`.

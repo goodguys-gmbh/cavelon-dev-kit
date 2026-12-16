@@ -264,64 +264,102 @@ catalog names that the kit does not have stays as the catalog wrote it.
 
 ### KB orders and profiles
 
-The reading `kb_order_*` tools change nothing. The changing ones
-(`kb_order_profile_create`, `_save`, `_remove`, `_propagate_schema`,
-`kb_order_settings_set`, `kb_order_gate_set`, `kb_order_gate_off`) change the
-whole tenant at once and live, so each previews and then needs your own yes,
-in YOLO mode as well. Orders already placed keep how they were prepared.
+Use the `kb_order_*` tools to manage tenant profiles, then inspect an order
+placed by the source integration. In the Admin, profiles are under
+**Settings › Memory & documents › KB Order**. Every write tool starts with
+a preview. For a confirmed change, call the same tool with the same arguments
+and the preview's `confirm_token` as `confirm`. The client asks the person to
+approve, including in YOLO mode.
 
 - `kb_order_profiles` lists the profiles. Without `brief` it reads each
   profile's document as well, for its access mode, whether a person chose it,
   and its version. That needs `settings.manage` (an API key: the `admin`
-  scope); without it the list comes back without those fields and a warning.
-  The instance publishes no use count per profile.
-- `kb_order_profile` shows one profile's nine steps in the profile page's
-  order (1 Fetch to 9 Indexes; step 7, verifying quotes, has nothing to set)
-  and `use`. With `output` it writes the document, its version and the
-  instance's limits to a `.yaml` or `.json` file inside the solution folder.
+  scope); without it the kit returns a warning. A recent instance also
+  publishes `collection_count` for each profile.
+- `kb_order_profile` shows one profile's nine steps in the order of the
+  **Steps** tab, from **Fetch** through **Indexes**, followed by **Use**.
+  Step 7 (**Verify quotes**) is fixed. With `output` it writes the document,
+  its version and the instance's limits to a `.yaml` or `.json` file inside
+  the solution folder.
   The file is a snapshot to read and compare: `apply` does not read it, and
-  the tool replaces only a snapshot it wrote. A saved profile applies to new
-  orders only; collections that exist keep how they were prepared.
+  the tool replaces only a snapshot it wrote. Read a fresh snapshot after
+  `profile_conflict` and reapply your edit.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
-  sent, its retrieval token replaced), `kb_order_status` (the latest report of
-  an external reference, with each item's reading state where the instance
-  reports it) and `kb_order_binding` read orders and ordered collections with
-  `knowledge_bases.view` (an API key: the `knowledge_base` scope).
+  sent, its retrieval token replaced) and `kb_order_binding` read order
+  history and bindings with `knowledge_bases.view` (API-key scope
+  `knowledge_base`). `kb_order_status` reads the latest report for an
+  external reference, including each item's reading state where the instance
+  reports it. The by-reference status and preparation endpoints use
+  `knowledge_bases.view` for a person and `knowledge_bases.order` for an API key.
 - On an instance older than a route, the tool refuses before sending anything
   (`operation_unavailable`). `profile_unknown` from these tools means an order
   profile, not a test suite's run profile; `details.reason_code` is
   `kb_order_profile_unknown`.
-- A profile's own template knowledge base and the step harnesses it manages
-  are hidden from `kb_*` tools and `harness_list` on a recent instance and
-  change only through the profile. A `kb_*` tool given the template's name
-  says which profile it belongs to.
+- A dedicated template knowledge base and managed preparation harnesses
+  are hidden from `kb_*` tools and `harness_list` on a recent instance.
+  Edit them through the profile. A `kb_*` tool given the dedicated template's
+  name says which profile owns it. A shared template stays visible and
+  editable. Edit custom step harnesses in **Solutions**.
 - `kb_order_profile_create` needs `access` (`source_system`, `tenant`, or
-  `groups` with `groups`); `copy_of` copies another profile. A confirmed create
-  sends an `Idempotency-Key` where the instance offers it (pass the one an
-  error names as `idempotency_key` to retry).
+  `groups` with `groups`); `copy_of` copies a profile with group and collection
+  summaries off. A confirmed create sends an `Idempotency-Key` where the
+  instance offers it. Pass the key an error names as `idempotency_key` to retry.
 - `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
   with the version it was read at. It checks the file against the instance's
   profile schema first (`profile_schema_invalid`), names renamed columns,
   lists and fields with `rename`, and refuses a profile that changed since
   (`profile_conflict`: read it again). `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
+  A save queues no preparation. Existing collections keep copied conversion,
+  redaction, chunking and ACL settings across later orders. **Read**,
+  **Condense**, **Indexes** and answering-solution resolution use current
+  profile bindings for existing collections too. Check collections using it
+  with `kb_order_preparation` and wait for preparation to finish before confirming.
+  Reading can continue after an order is marked completed. Documents whose
+  reading starts after the save use the new settings. If a collection mixes
+  earlier and later reading results, prepare it again.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
+- `kb_order_profile_propagate_schema` previews **Apply schema to existing
+  corpora**. Confirming copies the metadata schema to existing collections,
+  reruns **Metadata** from cached text and queues a reading sweep after
+  extraction completes. The sweep can re-read documents if the reading
+  fingerprint changed.
 - `kb_order_settings` shows retrieval sources, callback targets (whether each
-  has a signing secret, never the secret), the defaults and the sign-in gate.
-  `kb_order_settings_set` changes the sources, targets and defaults. Secrets
-  are never taken: a person sets a callback's signing secret or a retrieval
-  token in the Admin.
+  has a signing secret), the default profile, the fallback answering chat
+  and the tenant sign-in gate (`chat_external_ref_claim`).
+  `kb_order_settings_set` changes the sources, targets and defaults.
+  A person sets a callback's write-only signing secret in **Settings › Memory
+  & documents › KB Order** and supplies a retrieval token in the source
+  integration.
 - `kb_order_gate_set` and `kb_order_gate_off` switch the sign-in gate together
-  with the access of every profile that needs another mode, in one write; the
-  preview says how many ordered collections switch.
-- `kb_order_preparation` reads how far a collection is prepared, per document
-  and in all, one page at a time.
+  with compatible access modes for every chosen profile in one write. For
+  gate off, supply `access` and, for groups, `groups`, or use `profile` for
+  per-profile choices such as `manuals=groups:readers`. The instance preview
+  reports how many ordered collections switch.
+- `kb_order_preparation` reads reading and condensing evidence per document
+  and index state at collection scope. It compares available preparation
+  fingerprints with the current profile. Pass `next_cursor` as `cursor`
+  to continue. Start a new read if the order changes between pages.
+
+  The preparation API accepts `include=indexes` for reading-list entry counts
+  and register build status, freshness and evidence counts across the
+  collection. `include=documents` gives more evidence for documents on the
+  requested page. See **Preparation state by external reference** in
+  `reference/kb-management-api` with `docs_get`.
+
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not
   promise it. The order settings change only on an instance that offers their
   own route (`order_settings` in `/api/v1/meta/capabilities`); an older one
   keeps them in the tenant's settings, which the kit only reads.
+
+Use `api_describe` for the published `place_order` and `submit_order_item`
+contracts. Use `docs_get` for `concepts/kb-orders` (profile settings and
+answering), `reference/kb-management-api` (administration and preparation
+state), and `reference/kb-order-roundtrip` (source integration).
+See [Ordering document revisions](document-processing.md#ordering-document-revisions)
+for a trial and how to inspect its result.
 
 ### What is not a tool
 

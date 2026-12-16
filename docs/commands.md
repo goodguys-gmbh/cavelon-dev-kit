@@ -2529,7 +2529,7 @@ cavelon kb-order binding Records
 
 ### cavelon kb-order preparation
 
-Read how far an ordered collection is prepared: reading, condensing and indexes, per document and in all.
+Read preparation evidence: reading and condensing per document, and indexes for the collection.
 
 **read-only** · MCP tool: `kb_order_preparation`
 
@@ -2537,7 +2537,7 @@ Read how far an ordered collection is prepared: reading, condensing and indexes,
 cavelon kb-order preparation <external-ref> [options]
 ```
 
-One page of the accepted order's documents (in document_id order) with the state of each step: not_started, running, done, failed or incomplete, the reason where one is recorded, and whether the collection was prepared with the profile as it is now. Continue with --cursor; if the order changes between pages, start again. Needs knowledge_bases.view (an API key: the knowledge_base scope). Fetching, converting and metadata show in kb-order order and kb documents. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
+One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (an API key: the knowledge_base scope). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
 
 | Argument | Description |
 |---|---|
@@ -2565,7 +2565,7 @@ Create a KB order profile, empty or as a copy, with its access mode (preview fir
 cavelon kb-order profile create <slug> [options]
 ```
 
-An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it); --copy-of copies another profile, cloning only the step harnesses that profile manages. Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new collections; changing reader groups does not rewrite collections that exist. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. If a collection ends up with mixed results, prepare it again. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps. Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new collections; changing reader groups does not rewrite collections that exist. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. A saved profile is meant for new orders. Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. Wait until preparation finishes, even if the order is already marked completed. Documents whose reading starts after the save use the new settings, and documents already read keep their earlier results. If a collection ends up with mixed results, prepare it again. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -2699,7 +2699,7 @@ Change the KB order settings: retrieval sources, callback targets and defaults (
 cavelon kb-order settings set [options]
 ```
 
-Changes only what is named and keeps the rest; sends the version the settings were read at, so a change made meanwhile is refused. A callback target's signing secret and a retrieval token are never taken: a person sets them in the Admin (Settings → KB Order). --default-answer names a chat solution by slug; a profile's managed step harness cannot answer. The sign-in gate changes with kb-order gate. Needs a recent instance (order_settings in its capabilities); an older one keeps these settings in the tenant's, which the kit does not change. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Changes only what is named and keeps the rest; sends the version the settings were read at, so a change made meanwhile is refused. A person sets a callback target's signing secret in the Admin and supplies retrieval.token in the source integration. --default-answer names a chat solution by slug; a profile's managed step harness cannot answer. The sign-in gate changes with kb-order gate. Needs a recent instance (order_settings in its capabilities); an older one keeps these settings in the tenant's, which the kit does not change. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Option | Description | MCP |
 |---|---|---|

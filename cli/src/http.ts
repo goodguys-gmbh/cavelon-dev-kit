@@ -6,7 +6,7 @@ import type { ErrorCatalog } from "./contracts.js";
 import { ceilingRefusal, LIMIT_ABOVE_CEILING } from "./limits.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import { blockerDetails, type BlockerDetail } from "./preview-report.js";
-import { cavelonCommand } from "./printed.js";
+import { cavelonCommand, fill } from "./printed.js";
 import { KIT_VERSION } from "./version.js";
 
 // The standalone executable runs on Bun, the npm package on Node.js.
@@ -520,6 +520,9 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     hint ??= "Check that the signed-in end user has the current grant for the selected corpus.";
   } else if (status === 409 && code === "conversation_knowledge_base_mismatch") {
     hint ??= "Start a new session for the selected corpus.";
+  } else if (status === 409 && /^Edit this (?:template|preparation step) in Settings → KB Order, profile /u.test(message ?? "")) {
+    // Managed objects currently report their owner in a plain 409 detail.
+    hint ??= `Read the named profile with \`${cavelonCommand("kb-order", "profile", fill("slug"))}\` and edit it through the profile.`;
   } else if (status === 403 && sent.credential) {
     const forbidden = forbiddenHint(message ?? "", sent.credential);
     if (forbidden.details.needs_a_person === true) {
