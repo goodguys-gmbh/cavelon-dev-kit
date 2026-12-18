@@ -258,9 +258,10 @@ lookups typically return HTTP 404. The document list for a hidden collection
 returns an empty list.
 
 A request with only an API key skips the reader assignment and keeps the
-route's key-only access. Per-user access in an app requires valid reader
-credentials on each read, such as a JWT in `X-End-User-Token`. Keep the key
-on the server and require readers to sign in before making those calls.
+route's key-only access. For per-user access, use a `knowledge_bases.read`
+key and send valid reader credentials on each read, such as a JWT in
+`X-End-User-Token`. Keep the key on the server and require readers to sign in
+before making those calls. Admin-scoped keys take the operator path.
 The KB order sign-in gate selects a collection from the signed claim. Tenant
 end-user sign-in enforcement is a separate setting.
 
