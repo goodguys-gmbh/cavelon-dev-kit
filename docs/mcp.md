@@ -54,14 +54,13 @@ With `cavelon` installed (the one-line install, Homebrew or `npm i -g`),
 `claude mcp add cavelon -- npx -y @cavelon/cli@0.3 mcp`. The plugin's entry
 starts the installed `cavelon` when there is one, and `npx` otherwise.
 
-The entry pins the kit's minor version (`@0.2`): while the kit is in 0.x, a new
-minor version may change behaviour, and it reaches your agent only when you
-update the plugin or run `cavelon setup` or `cavelon init --update`. The
-server's first result of a session says when either is due
-([Results and errors](#results-and-errors)). `setup` and `init --update` move
-an entry that is exactly the 0.1 form to 0.2, and keep an entry you
-customized as you wrote it;
-[Upgrading from 0.1 to 0.2](upgrading-to-0.2.md) covers the move.
+The entry pins the kit's minor version (`@0.3`). A new minor version may
+change behaviour. Update the plugin or run `cavelon setup` or
+`cavelon init --update` to move generated entries. The server's first result
+of a session says when an update is due ([Results and errors](#results-and-errors)).
+`setup` and `init --update` move entries that match the kit's 0.1 or 0.2
+forms to 0.3 and preserve customized entries. See
+[Moving to a new minor version](installation.md#moving-to-a-new-minor-version).
 
 ## Before the agent starts
 
