@@ -39,6 +39,7 @@ afterAll(() => server.close());
 beforeEach(async () => {
   server.state.kbOrders = kbOrderState();
   server.state.serveOpenapi = true;
+  server.state.interruptions = [];
   server.state.openapiEdit = null;
   tenant = server.addTenant(`kb-order-write-${++tenants}`);
   admin = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: PERMISSIONS });
@@ -88,6 +89,8 @@ async function snapshot(slug: string, edit: (doc: J) => void): Promise<string> {
 }
 
 describe("kb-order profile create", () => {
+  const copy = ["kb-order", "profile", "create", "manuals", "--access", "tenant", "--copy-of", "source"];
+
   it("previews with the instance's dry_run, then creates once with an Idempotency-Key", async () => {
     const preview = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
     expect(preview.code, preview.stderr).toBe(0);
@@ -109,10 +112,87 @@ describe("kb-order profile create", () => {
     expect(created.json<J>().profile.condensing.enabled).toBe(false);
   });
 
-  it("copies an ordinary profile and checks for upper summaries again on confirmation", async () => {
+  it("reads the source once and keeps the preview version and key through confirmation and replay", async () => {
+    const { version } = await profile("source");
+    server.state.requests.length = 0;
+    const preview = (await run(copy)).json<J>();
+    const key = preview.idempotency_key;
+    expect(preview).toMatchObject({ copy_of_version: version, idempotency_key: expect.any(String) });
+    expect(preview.confirm).toContain(`--copy-of source --copy-of-version ${version} --idempotency-key ${key} --confirm`);
+    const args = [...copy, "--copy-of-version", version, "--idempotency-key", key, "--confirm"];
+    expect((await run(args)).json()).toMatchObject({ created: true, copy_of_version: version, idempotency_key: key });
+    const source = [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
+    source.body.condensing = { levels: true };
+    expect((await run(args)).json()).toMatchObject({ changed: false, replayed: true, copy_of_version: version, idempotency_key: key });
+    expect(sent("GET", `${PROFILES}/source/document`)).toHaveLength(1);
+    const posts = sent("POST", PROFILES);
+    expect(posts.map((r) => r.query?.get("dry_run") === "true")).toEqual([true, true, false, true, false]);
+    for (const post of posts) {
+      expect(post.body).toMatchObject({ copy_of: "source", copy_of_version: version });
+      expect(post.headers["idempotency-key"]).toBe(key);
+    }
+  });
+
+  it("returns both retry arguments after a lost create response", async () => {
+    const { version } = await profile("source");
+    server.state.interruptions = [{ method: "POST", path: /\/order-profiles$/, mode: "cut", skip: 1 }];
+    const lost = await run([...copy, "--confirm"]);
+    expect(lost.code, lost.stderr).toBe(8);
+    const { hint, details } = lost.json<J>().error;
+    expect(details).toMatchObject({ copy_of_version: version, idempotency_key: expect.any(String) });
+    expect(hint).toContain(`--idempotency-key ${details.idempotency_key} --copy-of-version ${version}`);
+    server.state.interruptions = [];
+    const replay = await run([...copy, "--idempotency-key", details.idempotency_key, "--copy-of-version", version, "--confirm"]);
+    expect(replay.json()).toMatchObject({ changed: false, replayed: true });
+  });
+
+  it("rejects orphaned and blank versions locally and sends a requested version unchanged", async () => {
+    await profile("source");
+    server.state.requests.length = 0;
+    expect((await run([...copy.slice(0, -2), "--copy-of-version", "old", "--confirm"])).code).toBe(2);
+    expect((await run([...copy, "--copy-of-version", " "])).code).toBe(2);
+    expect(sent("POST", PROFILES)).toHaveLength(0);
+    for (const flags of [[], ["--confirm"]]) {
+      const stale = await run([...copy, "--copy-of-version", "old", ...flags]);
+      expect(stale.code).toBe(4);
+      expect(stale.json<J>().error).toMatchObject({
+        status: 409, code: "profile_conflict", details: { reason_code: "profile_copy_source_version_conflict" },
+        message: expect.stringContaining("source profile has changed"), hint: expect.stringContaining("new copy preview"),
+      });
+    }
+    expect(sent("GET", `${PROFILES}/source/document`)).toHaveLength(0);
+    expect(sent("POST", PROFILES)).toEqual(dryRuns());
+    expect(dryRuns().map((r) => r.body)).toEqual(Array(2).fill(expect.objectContaining({ copy_of_version: "old" })));
+    expect(server.state.kbOrders.profiles.size).toBe(1);
+  });
+
+  it("uses the profile schema's copy reason when OpenAPI is unavailable", async () => {
+    const { version } = await profile("source");
+    server.state.serveOpenapi = false;
+    expect((await run(copy)).json()).toMatchObject({ copy_of_version: version });
+    expect(sent("GET", `${PROFILES}/schema`)).toHaveLength(1);
+    expect(dryRuns()[0]!.body).toMatchObject({ copy_of_version: version });
+  });
+
+  it("warns on M4 and never downgrades an explicit version", async () => {
+    server.state.kbOrders.release = "m4";
+    const { version } = await profile("source");
+    server.state.requests.length = 0;
+    const refused = await run([...copy, "--copy-of-version", version, "--confirm"]);
+    expect(refused.json<J>().error).toMatchObject({ code: "operation_unavailable", details: { field: "copy_of_version", sent: false } });
+    expect(sent("POST", PROFILES)).toHaveLength(0);
+    const preview = await cli(sb, copy);
+    expect(preview.stderr).toContain("does not check the source profile version");
+    const created = (await run([...copy, "--confirm"])).json<J>();
+    expect(created).toMatchObject({ created: true, warnings: expect.arrayContaining([expect.stringContaining("does not check the source profile version")]) });
+    for (const post of sent("POST", PROFILES)) expect(post.body).not.toHaveProperty("copy_of_version");
+  });
+
+  it.each(["m4", "m5"] as const)("checks for upper summaries again on confirmation on %s", async (release) => {
+    server.state.kbOrders.release = release;
     await profile("source");
     const key = "0b0e8d8e-6b39-4d1c-9a4b-6c1f3a2f9e10";
-    const args = ["kb-order", "profile", "create", "manuals", "--access", "tenant", "--copy-of", "source", "--idempotency-key", key];
+    const args = [...copy, "--idempotency-key", key];
     const source = () => [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
     expect((await run(args)).json()).toMatchObject({ preview: "instance", changed: false });
 
@@ -131,7 +211,8 @@ describe("kb-order profile create", () => {
     expect(created.json()).toMatchObject({ created: true, profile: { condensing: { levels: false } } });
 
     source().body.condensing.levels = true;
-    const replay = await run([...args, "--confirm"]);
+    const version = created.json<J>().copy_of_version;
+    const replay = await run([...args, ...(version ? ["--copy-of-version", version] : []), "--confirm"]);
     expect(replay.code, replay.stderr).toBe(0);
     expect(replay.json()).toMatchObject({ changed: false, replayed: true });
   });
@@ -567,7 +648,7 @@ describe("kb-order preparation", () => {
 });
 
 describe("over MCP", () => {
-  it("needs the person's yes for every changing kb_order tool, in YOLO mode too", async () => {
+  async function connect() {
     const mcp = createMcpServer(
       {
         stdout: { write: () => true },
@@ -586,6 +667,61 @@ describe("over MCP", () => {
     const client = askingClient();
     await mcp.connect(serverSide);
     await client.connect(clientSide);
+    const body = async (name: string, args: Record<string, unknown>) =>
+      JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
+    return { client, body };
+  }
+
+  it("binds the source version and key to the person's confirmation even in YOLO mode", async () => {
+    const { version } = await profile("source");
+    const { client, body } = await connect();
+    try {
+      const create = (args: J) => body("kb_order_profile_create", { slug: "manuals", access: "tenant", copy_of: "source", ...args });
+      const preview = await create({});
+      expect(preview).toMatchObject({ copy_of_version: version, needs_person: "client", idempotency_key: expect.any(String) });
+      const args = { copy_of_version: version, idempotency_key: preview.idempotency_key, confirm: preview.confirm_token };
+      expect(preview.confirm).toContain(`"copy_of_version":"${version}"`);
+      expect(preview.confirm).toContain(args.idempotency_key);
+      expect(await create({ ...args, idempotency_key: "0b0e8d8e-6b39-4d1c-9a4b-6c1f3a2f9e10" })).toMatchObject({ token_mismatch: true });
+      const source = () => [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
+      source().body.metadata = { columns: [{ name: "court", type: "string" }] };
+      expect(await create({ idempotency_key: args.idempotency_key, confirm: args.confirm })).toMatchObject({ token_mismatch: true });
+      expect(client.asked).toHaveLength(0);
+      expect(await create(args)).toMatchObject({
+        error: { status: 409, details: { reason_code: "profile_copy_source_version_conflict" } },
+      });
+      expect(server.state.kbOrders.profiles.size).toBe(1);
+      const fresh = await create({});
+      expect(fresh.copy_of_version).not.toBe(version);
+      const approved = { copy_of_version: fresh.copy_of_version, idempotency_key: fresh.idempotency_key, confirm: fresh.confirm_token };
+      expect(await create(approved)).toMatchObject({ created: true, copy_of_version: fresh.copy_of_version });
+      expect(client.asked[0]).toContain(version);
+      expect(client.asked[1]).toContain(fresh.copy_of_version);
+      source().body.condensing = { levels: true };
+      expect(await create(approved)).toMatchObject({ replayed: true, changed: false });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("warns before copying on M4 and refuses a required version over MCP", async () => {
+    server.state.kbOrders.release = "m4";
+    const { version } = await profile("source");
+    const { client, body } = await connect();
+    try {
+      const args = { slug: "manuals", access: "tenant", copy_of: "source" };
+      expect(await body("kb_order_profile_create", { ...args, copy_of_version: version })).toMatchObject({ error: { code: "operation_unavailable" } });
+      const preview = await body("kb_order_profile_create", args);
+      expect(preview.warnings).toContainEqual(expect.stringContaining("does not check the source profile version"));
+      expect(await body("kb_order_profile_create", { ...args, confirm: preview.confirm_token })).toMatchObject({ created: true });
+      expect(client.asked[0]).toContain("source version unchecked");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("needs the person's yes for every changing kb_order tool, in YOLO mode too", async () => {
+    const { client, body } = await connect();
     try {
       const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && !t.annotations?.readOnlyHint);
       expect(tools.map((t) => t.name).sort()).toEqual([
@@ -600,8 +736,6 @@ describe("over MCP", () => {
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("collection.changed_steps (even [])");
       expect(tools.find((t) => t.name === "kb_order_profile_propagate_schema")?.description).toContain("Pinned collections are skipped.");
-      const body = async (name: string, args: Record<string, unknown>) =>
-        JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
       const preview = await body("kb_order_profile_create", { slug: "manuals", access: "tenant" });
       expect(preview).toMatchObject({ changed: false, needs_person: "client", confirm_token: expect.any(String) });
       expect(server.state.kbOrders.profiles.size).toBe(0);

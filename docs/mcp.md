@@ -304,8 +304,17 @@ approve, including in YOLO mode.
   editable. Edit custom step harnesses in **Solutions**.
 - `kb_order_profile_create` needs `access` (`source_system`, `tenant`, or
   `groups` with `groups`); `copy_of` copies a profile with group and collection
-  summaries off. A confirmed create sends an `Idempotency-Key` where the
-  instance offers it. Pass the key an error names as `idempotency_key` to retry.
+  summaries off. Where supported, the preview reads the source version or
+  checks the exact `copy_of_version` you supply. **Use the preview's
+  `confirm` call**. It includes `copy_of_version` and `idempotency_key`.
+  Keep both values on retries, even if the source has since changed. A
+  replay returns the original result. On `profile_copy_source_version_conflict`,
+  review a fresh preview without the stale version, key or token. The check
+  covers the source document. The instance decides which steps to clone
+  and which providers to use at creation time. Older instances warn that
+  the version is unchecked and refuse an explicit version with
+  `operation_unavailable`. For any create, reuse the `idempotency_key`
+  returned with a network error where the instance offers one.
 - `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
   with the version it was read at. It checks the file against the instance's
   profile schema first (`profile_schema_invalid`). Where published, the

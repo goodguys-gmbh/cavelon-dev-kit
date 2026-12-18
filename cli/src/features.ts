@@ -3,6 +3,7 @@ import { stringOption, type Context, type Input, type OptionSpec } from "./comma
 import { CavelonError, ExitCode, usageError } from "./errors.js";
 import { cavelonCommand } from "./printed.js";
 import { isUuid } from "./session.js";
+import { shellWord } from "./shell.js";
 
 /**
  * What an instance offers, from its published capabilities, and the
@@ -51,18 +52,19 @@ export function idempotencyKey(input: Input): string {
  * a cut connection, a 5xx), with the key a retry must send again: a new key
  * would start the work a second time.
  */
-export function withRetryKey(error: unknown, key: string): unknown {
+export function withRetryKey(error: unknown, key: string, copyVersion?: string): unknown {
   if (!(error instanceof CavelonError) || error.exitCode !== ExitCode.server) return error;
   // The network hints start with a bare "Retry"; this one says how.
   const rest = error.hint?.replace(/^Retry[;.]\s*/, "");
+  const version = copyVersion ? ` --copy-of-version ${shellWord(copyVersion)}` : "";
   const details = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {};
   return new CavelonError(error.exitCode, {
     code: error.code,
     message: error.message,
-    hint: [`Retry with --idempotency-key ${key}, so the instance does not do it twice.`, rest ? rest[0]!.toUpperCase() + rest.slice(1) : ""].filter(Boolean).join(" "),
+    hint: [`Retry with --idempotency-key ${key}${version}, so the instance does not do it twice.`, rest ? rest[0]!.toUpperCase() + rest.slice(1) : ""].filter(Boolean).join(" "),
     docs: error.docs,
     status: error.status,
-    details: { ...details, idempotency_key: key },
+    details: { ...details, idempotency_key: key, ...(copyVersion ? { copy_of_version: copyVersion } : {}) },
     blockers: error.blockers,
   });
 }
