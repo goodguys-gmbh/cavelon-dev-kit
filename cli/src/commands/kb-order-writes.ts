@@ -15,6 +15,7 @@ import {
   KB_ORDER_OPERATIONS,
   kbOrderSupport,
   kbOrderUnavailable,
+  offersCopySourceVersion,
   requireKbOrder,
   type KbOrderKeptHarness,
   type KbOrderOperation,
@@ -155,12 +156,36 @@ const accessText = (a: AccessChoice) => `${a.mode}${a.groups?.length ? ` (${a.gr
 
 const PROFILE_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 
+async function copySource(ctx: Context, support: KbOrderSupport, slug: string, requested?: string) {
+  const checked = support.fields.copy_of_version ||
+    (support.operations["profile.schema"] && offersCopySourceVersion(await callKbOrder(ctx, "profile.schema")));
+  if (!checked) {
+    if (requested !== undefined) throw kbOrderUnavailable("profile.create", "copy_of_version");
+    ctx.warn("This instance does not check the source profile version. The source can change between preview and creation.");
+  }
+  // An explicit version may identify an earlier successful request. Let the
+  // instance check for a replay before looking at today's source.
+  const source = (checked && requested === undefined) || !support.offers.preview_create
+    ? await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [slug] } })
+    : undefined;
+  const version = checked ? requested ?? text(source?.version) : undefined;
+  if (checked && !version?.trim()) {
+    throw new CavelonError(ExitCode.failure, {
+      code: "profile_version_missing",
+      message: `The instance returned no version for profile ${slug}. Cannot check the copy source.`,
+    });
+  }
+  return { source, version };
+}
+
 export const kbOrderProfileCreate: CommandSpec = {
   name: "kb-order profile create",
   summary: "Create a KB order profile, empty or as a copy, with its access mode (preview first; a person confirms).",
   description:
     "An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an\n" +
     "instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps.\n" +
+    "Where supported, the preview reads the source version. Keep --copy-of-version and --idempotency-key from the\n" +
+    "preview for confirmation and retries. If the source changes, review a fresh preview. Older instances warn instead.\n" +
     `${ACCESS_HELP}\n` +
     "With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile\n" +
     `is not created twice. Then edit it with kb-order profile <slug> --output <file> and kb-order profile save. ${PROFILE_SAVE_GUIDANCE}\n` +
@@ -168,13 +193,14 @@ export const kbOrderProfileCreate: CommandSpec = {
   readOnly: false,
   mcpTool: "kb_order_profile_create",
   operations: operationsOf("profile.create"),
-  operationModes: { "with --copy-of on an instance without dry run": operationsOf("profile.read") },
+  operationModes: { "with --copy-of": operationsOf("profile.read", "profile.schema") },
   positionals: [{ name: "slug", description: "The new profile's slug: letters, digits, - and _, starting with a letter or digit.", required: true }],
   options: {
     access: { type: "string", value: "<mode>", description: "Who reads its collections: source_system, tenant or groups (required)." },
     groups: { type: "string", value: "<a,b>", description: "The reader groups for --access groups, comma-separated." },
     name: { type: "string", value: "<name>", description: "The profile's name, which its template knowledge base takes (default: the slug)." },
     "copy-of": { type: "string", value: "<slug>", description: "Copy this profile instead of starting empty." },
+    "copy-of-version": { type: "string", value: "<v>", description: "Require this exact source version with --copy-of. Refused if the instance cannot check it." },
     "idempotency-key": UUID_KEY_OPTION,
     confirm: CONFIRM,
   },
@@ -190,22 +216,31 @@ export const kbOrderProfileCreate: CommandSpec = {
     const access = accessChoice(stringOption(input, "access"), stringOption(input, "groups"), "--access");
     const copyOf = stringOption(input, "copy-of")?.trim();
     if (copyOf !== undefined && !PROFILE_SLUG.test(copyOf)) throw usageError("--copy-of must name an existing profile slug.");
+    const requested = stringOption(input, "copy-of-version");
+    if (requested !== undefined && (!copyOf || !requested.trim())) throw usageError("--copy-of-version requires --copy-of and a non-empty source version.");
     const given = stringOption(input, "idempotency-key") === undefined ? undefined : idempotencyKey(input);
     const support = await requireKbOrder(ctx, "profile.create");
-    const body: J = { slug, name, access, ...(copyOf ? { copy_of: copyOf } : {}) };
+    const copy = copyOf ? await copySource(ctx, support, copyOf, requested) : undefined;
+    const version = copy?.version;
+    const pin = version ? { copy_of_version: version } : {};
+    const body: J = { slug, name, access, ...(copyOf ? { copy_of: copyOf } : {}), ...pin };
     const keyed = support.offers.idempotent_create;
+    const previewKey = given ?? (version && keyed ? randomUUID() : undefined);
     const words: Word[] = [
       "kb-order", "profile", "create", slug, "--access", access.mode,
       ...(access.groups ? ["--groups", access.groups.join(",")] : []),
       ...(name !== slug ? ["--name", name] : []),
       ...(copyOf ? ["--copy-of", copyOf] : []),
-      ...(given ? ["--idempotency-key", given] : []),
+      ...(version ? ["--copy-of-version", version] : []),
+      ...(previewKey ? ["--idempotency-key", previewKey] : []),
       "--confirm",
     ];
     const header = (key: string | undefined) => (key && keyed ? { headers: { "Idempotency-Key": key } } : {});
-    const what = `Create the KB order profile ${slug} (${name})${copyOf ? ` as a copy of ${copyOf}` : ""} with access ${accessText(access)}: source systems can order with it once it exists.`;
-    const gate = await confirmation(ctx, input, "kb_order_profile_create", { body }, { person: { what, words } });
-    const key = keyed ? (given ?? (gate.confirmed ? randomUUID() : undefined)) : undefined;
+    const from = copyOf ? ` as a copy of ${copyOf} (${version ? `version ${version}` : "source version unchecked"})` : "";
+    const what = `Create the KB order profile ${slug} (${name})${from} with access ${accessText(access)}: source systems can order with it once it exists.`;
+    const change = version && keyed ? { body, idempotency_key: previewKey } : { body };
+    const gate = await confirmation(ctx, input, "kb_order_profile_create", change, { person: { what, words } });
+    const key = keyed ? (previewKey ?? (gate.confirmed ? randomUUID() : undefined)) : undefined;
     let plan: J | undefined;
     let result: J | undefined;
     if (support.offers.preview_create && (!gate.confirmed || copyOf)) {
@@ -216,8 +251,8 @@ export const kbOrderProfileCreate: CommandSpec = {
     // A copy inherits the source settings. Inspect the projected copy where available,
     // including replay detection so a retry still works after the source changes.
     if (copyOf && plan?.replayed !== true) {
-      const source = result ?? await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [copyOf] } });
-      if (obj(obj(source.profile).condensing).levels === true) {
+      const source = result ?? copy?.source;
+      if (obj(obj(source?.profile).condensing).levels === true) {
         throw usageError(`Profile ${copyOf} has group and collection summaries enabled. Choose a source profile with summaries in levels off.`);
       }
     }
@@ -230,18 +265,25 @@ export const kbOrderProfileCreate: CommandSpec = {
         catchAll.length ? `It starts with the catch-all reading list ${catchAll.join(", ")} (reading is off until a step is switched on).` : undefined,
         MANAGED_HELP,
       ];
-      return previewResult({ slug, name, access, copy_of: copyOf ?? null, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null }, lines, gate, cavelonCommand(...words), "Create it");
+      if (version && gate.fields.needs_person === "client" && gate.fields.confirm_token) {
+        const command = cavelonCommand(...words, gate.fields.confirm_token);
+        gate.confirm = () => `Call ${command} to ask the person to approve this copy in the client dialog.`;
+      }
+      return previewResult({
+        slug, name, access, copy_of: copyOf ?? null, ...pin, ...(key ? { idempotency_key: key } : {}),
+        preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null,
+      }, lines, gate, cavelonCommand(...words), "Create it");
     }
     let answer;
     try {
       answer = await callKbOrderResult(ctx, "profile.create", { body, ...header(key) });
     } catch (error) {
-      throw key ? withRetryKey(error, key) : error;
+      throw key ? withRetryKey(error, key, version) : error;
     }
     const doc = answer.data as KbOrderProfileDocument;
     const replayed = answer.headers?.get("idempotent-replayed") === "true";
     return {
-      data: { slug, version: doc.version, profile: doc.profile, limits: doc.limits, created: !replayed, replayed, changed: !replayed, sent: true, ...(key ? { idempotency_key: key } : {}) },
+      data: { slug, version: doc.version, ...pin, profile: doc.profile, limits: doc.limits, created: !replayed, replayed, changed: !replayed, sent: true, ...(key ? { idempotency_key: key } : {}) },
       text: [
         replayed ? `Profile ${slug} was created by an earlier request with this Idempotency-Key; nothing was created again.` : `Created KB order profile ${slug} (${name}), access ${accessText(access)}.`,
         `Version: ${doc.version}`,

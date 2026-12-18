@@ -7,6 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- `kb-order profile create --copy-of` and `kb_order_profile_create` now
+  check the previewed source version where supported. Use
+  `--copy-of-version` (`copy_of_version` over MCP) to require a specific
+  version. Older instances warn and refuse an explicit version.
+
 ### Fixed
 
 - KB order errors now retain the preparation reason, affected document

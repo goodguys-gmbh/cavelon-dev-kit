@@ -60,6 +60,10 @@ guides published by the connected instance. Pass these page IDs to
    `source_system` (**Only the user the source system names at sign-in**).
    `--copy-of <slug>` copies a profile with group and collection summaries
    off and clones its managed steps. Custom step harnesses stay shared.
+   Use the preview's confirmation command. Keep its `--copy-of-version`
+   and `--idempotency-key` for retries. On `profile_copy_source_version_conflict`,
+   read the source again and review a new preview. Older instances warn
+   that the source version is unchecked and refuse an explicit version.
 2. Read the new profile with
    `cavelon kb-order profile <slug> --output kb-orders/<slug>.yaml`. Edit the
    settings under `profile` in that snapshot, preserving the version and

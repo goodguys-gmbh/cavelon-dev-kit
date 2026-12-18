@@ -114,6 +114,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "kb_order_managed_template", area: "cli", message: "A KB order profile manages this knowledge-base template.", hint: "Change the template through its owning profile. The refusal supplies the slug when the credential may read it." },
   // KB order profiles and settings: the reasons (`error.reason_code`) a person acts on.
   { code: "profile_copy_source_version_conflict", area: "cli", message: "The source profile changed before it could be copied.", hint: "Read the source profile again and review a new copy preview before creating the profile." },
+  { code: "profile_version_missing", area: "cli", message: "The source profile document has no version to check.", hint: "Read the source profile again. If its version is still missing, report the instance version to the operator." },
   { code: "ordered_metadata_extractor_in_use", area: "cli", message: "An ordered collection still uses this metadata extractor.", hint: "Check which collections depend on this solution and assign a replacement extractor before deleting it." },
   { code: "finding_changed", area: "cli", message: "A selected finding has changed.", hint: "Read the findings again and review their current versions before judging." },
   { code: "finding_closed", area: "cli", message: "A selected finding is closed.", hint: "Review the active findings and select only those that still apply." },
