@@ -15,6 +15,9 @@ through the Admin.
   `db test-run <slug> --draft`, manage saved queries with preview and personal
   approval, and configure public SSH/Kerberos/redirect settings. See
   [Connect a database](docs/connect-a-database.md) for supported instance contracts.
+- **KB orders and profiles (0.3.0)** – use `cavelon kb-order` to track
+  document preparation and preview [profile changes](docs/document-processing.md#configure-a-kb-order-profile)
+  before confirming them.
 - **The Cavelon plugin** adds four skills that teach the agent the development
   loop, and the `cavelon` MCP server. Claude Code and Codex install it from this
   repository, Gemini CLI as an extension, and each release carries it as a
@@ -30,14 +33,8 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Current release: 0.2.10.** Codex plugin and skill updates now work with
-> both Git and local marketplaces. Local sources no longer fail on a Git-only
-> upgrade command; update their checkout or offline files first. Git sources
-> update normally. See [Codex updates](docs/install/codex.md#update).
-> Solution publication still reviews blockers and warnings before your
-> personal approval, including in YOLO mode
-> ([publication guide](docs/solution-publication.md)).
-> See the [changelog](CHANGELOG.md) for all changes.
+> **Version 0.3.0** adds CLI commands and MCP tools for KB orders and their
+> profiles. See the [changelog](CHANGELOG.md#030---2026-12-18).
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -190,9 +187,9 @@ run `cavelon setup --update` after updating the CLI; it also offers the YOLO
 choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. A new minor version (0.1 to
-0.2) also moves the pin in plugin, `setup` and `init --agents` entries:
-follow [Upgrading from 0.1 to 0.2](docs/upgrading-to-0.2.md).
+need their own `cavelon init --update`. Version 0.3 moves the MCP pin used by
+the plugin and generated entries. See
+[Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 
 Unattended installer updates need `--update-agents` (PowerShell: `-UpdateAgents`,
 or `CAVELON_UPDATE_AGENTS=1` when piping to `iex`) to refresh agent files;
@@ -334,6 +331,7 @@ how to review and test its work.
 | [Security](docs/security.md) | where the token lives, what the agent sees, what is sent where |
 | [Connect a database](docs/connect-a-database.md) | public connection settings, SSH/Kerberos, Admin credentials and CA, saved and draft queries, tests and write approval paths |
 | [Document processing](docs/document-processing.md) | table workbooks, privacy and names-model settings, document files, held documents and human review |
+| [KB orders](docs/document-processing.md#configure-a-kb-order-profile) | configuring profiles, tracking orders and document preparation, and controlling access to collections |
 | [Offline bundle](docs/offline-bundle.md) | installing without internet access: the signed bundle each release carries, its format, verifying it with cosign |
 | [FAQ](docs/faq.md) | common questions |
 

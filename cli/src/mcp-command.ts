@@ -1,9 +1,9 @@
 // Keep the release-line pin in step with plugin/.mcp.json. When it moves, the
 // line it leaves goes into EARLIER_RELEASE_LINES.
-const RELEASE_LINE = "0.2";
+const RELEASE_LINE = "0.3";
 // Entries an earlier release line wrote stay the kit's own, so setup and
 // init --update move them to this line and setup --remove takes them out.
-export const EARLIER_RELEASE_LINES = ["0.1"];
+export const EARLIER_RELEASE_LINES = ["0.2", "0.1"];
 
 const npx = (line: string) => ({ command: "npx", args: ["-y", `@cavelon/cli@${line}`, "mcp"] });
 

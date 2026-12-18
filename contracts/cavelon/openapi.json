@@ -3676,6 +3676,14 @@
               "default": false,
               "title": "Include Upload Key Status"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3688,6 +3696,7 @@
               }
             }
           },
+          "401": {},
           "422": {
             "content": {
               "application/json": {
@@ -4935,6 +4944,14 @@
               "type": "string",
               "title": "Kb Id"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4947,6 +4964,7 @@
               }
             }
           },
+          "401": {},
           "422": {
             "content": {
               "application/json": {
@@ -5036,6 +5054,14 @@
               "default": false,
               "title": "Include Shards"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5052,6 +5078,7 @@
               }
             }
           },
+          "401": {},
           "422": {
             "content": {
               "application/json": {
@@ -5147,6 +5174,14 @@
             "schema": {
               "type": "string",
               "title": "Kb Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5296,6 +5331,14 @@
               "type": "string",
               "title": "Doc Id"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5308,6 +5351,7 @@
               }
             }
           },
+          "401": {},
           "422": {
             "content": {
               "application/json": {
@@ -5344,6 +5388,14 @@
             "schema": {
               "type": "string",
               "title": "Doc Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5396,6 +5448,14 @@
               "type": "string",
               "title": "Doc Id"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5408,6 +5468,7 @@
               }
             }
           },
+          "401": {},
           "422": {
             "content": {
               "application/json": {
@@ -5454,6 +5515,14 @@
               "type": "string",
               "title": "File Id"
             }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5464,6 +5533,7 @@
               }
             }
           },
+          "401": {},
           "404": {},
           "422": {
             "content": {

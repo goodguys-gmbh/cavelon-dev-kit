@@ -2,8 +2,8 @@
   "mcpServers": {
     "cavelon": {
       "command": "sh",
-      "args": ["-c", "if command -v cavelon >/dev/null 2>&1; then exec cavelon mcp; else exec npx -y @cavelon/cli@0.2 mcp; fi"],
-      "env": { "CAVELON_PLUGIN_VERSION": "0.2.22" }
+      "args": ["-c", "if command -v cavelon >/dev/null 2>&1; then exec cavelon mcp; else exec npx -y @cavelon/cli@0.3 mcp; fi"],
+      "env": { "CAVELON_PLUGIN_VERSION": "0.3.0" }
     }
   }
 }

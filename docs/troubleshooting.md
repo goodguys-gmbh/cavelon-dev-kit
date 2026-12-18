@@ -434,15 +434,15 @@ After updating, restart/reconnect the agent so its existing MCP process uses
 the new executable. Keep a single intended server entry instead of adding
 duplicate MCP servers to work around a failure.
 
-## After upgrading to 0.2, an agent still runs 0.1
+## After upgrading to 0.3, an agent still runs 0.2
 
 The session warns that the plugin or a solution's skills are behind, or
 `cavelon setup --check` shows an agent's tools starting
-`npx -y @cavelon/cli@0.1 mcp`. Something that starts the server still names
-the 0.1 release line:
+`npx -y @cavelon/cli@0.2 mcp`. Something that starts the server still names
+the 0.2 release line:
 
 - **The plugin**: update it with the client's own commands, then start a new
-  session ([Refresh your coding agents](upgrading-to-0.2.md#2-refresh-your-coding-agents)).
+  session. See the **Update** section of [your client's install guide](install/README.md).
 - **An entry `setup` wrote**: run `cavelon setup` again with the same
   environment you set it up with, then `cavelon setup --check`.
 - **A solution's committed files**: run `cavelon init --update` in that
@@ -451,12 +451,12 @@ the 0.1 release line:
   entry that is exactly a form the kit writes, in a file they manage. One
   with other options, another command or a `uvx` range, or one in a file they
   do not manage, stays as it is. Change it to `cavelon mcp` or
-  `@cavelon/cli@0.2` by hand.
+  `@cavelon/cli@0.3` by hand.
 
 A `cavelon` installed in more than one way can also hide the new one: the
 plugin starts the first `cavelon` on the `PATH`, and `cavelon --version` names
-which one that is. [Upgrading from 0.1 to 0.2](upgrading-to-0.2.md) has the
-whole sequence.
+which one that is. See
+[Moving to a new minor version](installation.md#moving-to-a-new-minor-version).
 
 ## Still stuck
 

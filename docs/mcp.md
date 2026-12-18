@@ -42,7 +42,7 @@ or receive project assets and references. See [Agents without a plugin](installa
 ```json
 {
   "mcpServers": {
-    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.2", "mcp"] }
+    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.3", "mcp"] }
   }
 }
 ```
@@ -51,17 +51,16 @@ With `cavelon` installed (the one-line install, Homebrew or `npm i -g`),
 `{ "command": "cavelon", "args": ["mcp"] }` works as well, without Node.js, and
 `cavelon init --update` keeps an entry changed to it. In Claude Code:
 `claude mcp add cavelon -- cavelon mcp`, or
-`claude mcp add cavelon -- npx -y @cavelon/cli@0.2 mcp`. The plugin's entry
+`claude mcp add cavelon -- npx -y @cavelon/cli@0.3 mcp`. The plugin's entry
 starts the installed `cavelon` when there is one, and `npx` otherwise.
 
-The entry pins the kit's minor version (`@0.2`): while the kit is in 0.x, a new
-minor version may change behaviour, and it reaches your agent only when you
-update the plugin or run `cavelon setup` or `cavelon init --update`. The
-server's first result of a session says when either is due
-([Results and errors](#results-and-errors)). `setup` and `init --update` move
-an entry that is exactly the 0.1 form to 0.2, and keep an entry you
-customized as you wrote it;
-[Upgrading from 0.1 to 0.2](upgrading-to-0.2.md) covers the move.
+The entry pins the kit's minor version (`@0.3`). A new minor version may
+change behaviour. Update the plugin or run `cavelon setup` or
+`cavelon init --update` to move generated entries. The server's first result
+of a session says when an update is due ([Results and errors](#results-and-errors)).
+`setup` and `init --update` move entries that match the kit's 0.1 or 0.2
+forms to 0.3 and preserve customized entries. See
+[Moving to a new minor version](installation.md#moving-to-a-new-minor-version).
 
 ## Before the agent starts
 
@@ -309,9 +308,11 @@ approve, including in YOLO mode.
   instance offers it. Pass the key an error names as `idempotency_key` to retry.
 - `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
   with the version it was read at. It checks the file against the instance's
-  profile schema first (`profile_schema_invalid`), names renamed columns,
-  lists and fields with `rename`, and refuses a profile that changed since
-  (`profile_conflict`: read it again). `use.chat.harness_id` may name the
+  profile schema first (`profile_schema_invalid`). Where published, the
+  instance's `dry_run` is the full pre-check and also validates rules such as
+  case-insensitive uniqueness of outline headings and document type keys.
+  Supply renamed columns, lists and fields with `rename`. Read the profile
+  again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
   A save queues no preparation. Existing collections keep copied conversion,
   redaction, chunking and ACL settings across later orders. **Read**,
@@ -544,9 +545,15 @@ repeat them:
   `retrieval.token` belongs in the source integration. Sending the retrieval
   descriptor without a token clears a previously bound credential.
 - **Signed corpus selection.** The host application's end-user sign-in
-  supplies `X-End-User-Token`. CLI arguments and MCP tools refuse this
-  parameter. To test a tenant that requires the signed selection, use
-  the host Chat flow. [Ordered corpus Chat](document-processing.md#chat-with-an-ordered-corpus)
+  supplies `X-End-User-Token` for Chat and reader-scoped KB requests. CLI
+  arguments and MCP tools refuse this parameter. API-key-only KB requests
+  keep their existing route access without the reader's assignment. Exercise
+  per-reader access in the signed-in host application.
+  [Reader access on KB routes](document-processing.md#reader-access-on-kb-routes)
+- **Prose and debug search.** On instances with reader-aware KB search, both
+  use the resolved reader's groups and signed order selection. Under enforced
+  sign-in, standalone search keeps key-only access within the key's scopes
+  when the request sends no reader credential.
 - **The same guards in the agent's shell.** When a coding agent runs
   `cavelon api` in its shell, the rules of the `api` tool hold there too: it
   refuses what the tool refuses, keeps its files in the solution folder, and

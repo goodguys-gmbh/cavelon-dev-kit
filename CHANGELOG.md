@@ -7,6 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Documentation
+
+- Document the `kb-order` commands in the CLI README and link both READMEs
+  to the guide for configuring profiles and tracking document preparation.
+
+## [0.3.0] - 2026-12-18
+
 ### Added
 
 - Read KB orders and their profiles with the new `kb-order` commands and their
@@ -47,6 +54,15 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- The MCP fallback now starts `@cavelon/cli@0.3`. Refresh the plugin where
+  installed. Run `cavelon setup` for generated user entries and
+  `cavelon init --update` for generated solution entries pinned to 0.2.
+  Update manually pinned entries and CI ranges where they are configured.
+- KB order guidance explains reader assignment on KB reads and how host apps
+  can identify a reader credential refusal. Standalone prose and debug search
+  apply the resolved reader's groups and retain their key-only rules under
+  enforced sign-in. The guidance also describes the instance's dry run as the
+  full profile pre-check.
 - KB order profile commands explain that a save can change how unread
   documents in an open order are read. Save previews look for open orders
   using the profile and point to `kb-order preparation` to check collections

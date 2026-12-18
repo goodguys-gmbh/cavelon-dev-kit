@@ -9,13 +9,14 @@ import { startFakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
- * A person who set up an earlier release line keeps its `npx -y @cavelon/cli@0.1`
+ * A person who set up an earlier release line keeps its pinned MCP
  * entries until the new kit moves them: setup, init --update and setup --remove
  * must still treat them as the kit's own, and leave everything else as it was.
  */
 
-const CURRENT = "@cavelon/cli@0.2";
-const EARLIER = "@cavelon/cli@0.1";
+const CURRENT = "@cavelon/cli@0.3";
+const EARLIER_LINE = "0.2";
+const EARLIER = `@cavelon/cli@${EARLIER_LINE}`;
 const read = (file: string) => readFileSync(file, "utf8");
 const earlier = (text: string) => text.split(CURRENT).join(EARLIER);
 
@@ -167,8 +168,8 @@ describe("a native client's settings from an earlier release line", () => {
       const codex = path.join(project, ".codex", "config.toml");
       const mine = '# my model\nmodel = "gpt-5"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n\n';
       writeFileSync(codex, mine + earlier(read(codex)));
-      writeFileSync(claude, `${JSON.stringify({ mcpServers: { other: { command: "other-mcp" }, cavelon: mcpCommand(process.platform, "0.1") } }, null, 2)}\n`);
-      writeFileSync(file, settings(mcpCommand("win32", "0.1")));
+      writeFileSync(claude, `${JSON.stringify({ mcpServers: { other: { command: "other-mcp" }, cavelon: mcpCommand(process.platform, EARLIER_LINE) } }, null, 2)}\n`);
+      writeFileSync(file, settings(mcpCommand("win32", EARLIER_LINE)));
       const update = await cli(sb, ["init", "--update", "--json"], { cwd: project, env });
       expect(update.code, update.stderr + update.stdout).toBe(0);
       expect(JSON.parse(read(claude))).toEqual({ mcpServers: { other: { command: "other-mcp" }, cavelon: mcpCommand() } });
