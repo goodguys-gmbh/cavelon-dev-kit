@@ -30,14 +30,8 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Current release: 0.2.10.** Codex plugin and skill updates now work with
-> both Git and local marketplaces. Local sources no longer fail on a Git-only
-> upgrade command; update their checkout or offline files first. Git sources
-> update normally. See [Codex updates](docs/install/codex.md#update).
-> Solution publication still reviews blockers and warnings before your
-> personal approval, including in YOLO mode
-> ([publication guide](docs/solution-publication.md)).
-> See the [changelog](CHANGELOG.md) for all changes.
+> **Version 0.3.0** adds CLI commands and MCP tools for KB orders and their
+> profiles. See the [changelog](CHANGELOG.md#030---2026-12-18).
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -190,9 +184,9 @@ run `cavelon setup --update` after updating the CLI; it also offers the YOLO
 choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. A new minor version (0.1 to
-0.2) also moves the pin in plugin, `setup` and `init --agents` entries:
-follow [Upgrading from 0.1 to 0.2](docs/upgrading-to-0.2.md).
+need their own `cavelon init --update`. Version 0.3 moves the MCP pin used by
+the plugin and generated entries. See
+[Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 
 Unattended installer updates need `--update-agents` (PowerShell: `-UpdateAgents`,
 or `CAVELON_UPDATE_AGENTS=1` when piping to `iex`) to refresh agent files;
