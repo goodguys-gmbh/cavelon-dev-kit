@@ -65,9 +65,11 @@ guides published by the connected instance. Pass these page IDs to
    settings under `profile` in that snapshot, preserving the version and
    read-only fields. Keep the file inside the solution folder.
 3. Preview with `cavelon kb-order profile save <slug> kb-orders/<slug>.yaml`.
-   The kit checks against the instance's profile schema when available.
-   Review step changes and effects on collections in the instance's
-   dry-run result. On older instances the preview describes the request.
+   The kit checks the document shape against the instance's profile schema
+   when available. Use the instance's dry run as the full pre-check. It also
+   checks rules such as case-insensitive outline heading and document type
+   key uniqueness. Review step changes and effects on collections in its
+   result. On older instances a local preview only describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
    Check collections that use the profile with
    `cavelon kb-order preparation <external_ref>` and wait for preparation to
@@ -134,6 +136,13 @@ external reference** for both options.
   for all chosen profiles in one write. New or replaced documents in existing
   collections use the collection's stored ACL groups. An emptied collection
   adopts the profile's current compatible chosen mode when refilled.
+- On instances with reader assignment on KB routes, inventory, content and
+  search apply the signed-in reader's assignment as well as Chat. Key-only
+  calls retain the route's key access without the reader assignment. Keep the
+  key on the server and require the host app to send valid reader credentials
+  on each reader-scoped call. Enforced tenant end-user sign-in blocks
+  key-only content requests. Inventory and standalone search retain key-only
+  access. See [Reader access on KB routes](../../../../docs/document-processing.md#reader-access-on-kb-routes).
 - A person sets the write-only callback signing secret in **Settings ›
   Memory & documents › KB Order** and supplies `retrieval.token` in the
   source integration. Keep both out of kit files, arguments and tool calls.

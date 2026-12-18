@@ -47,6 +47,8 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- KB order guidance explains reader assignment on KB reads, key-only access
+  and the full profile pre-check provided by the instance's dry run.
 - KB order profile commands explain that a save can change how unread
   documents in an open order are read. Save previews look for open orders
   using the profile and point to `kb-order preparation` to check collections
