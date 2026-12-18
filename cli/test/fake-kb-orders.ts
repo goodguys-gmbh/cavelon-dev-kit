@@ -50,7 +50,8 @@ export interface FakeCollection {
   /** The `type.column` names its metadata schema declares. */
   columns: string[];
   /** How the preparation read compares the evidence with the current profile (m3); current by default. */
-  profileComparison?: "older" | "unknown" | "current";
+  profileComparison?: "older" | "unknown" | "current" | "preparing" | "stopped";
+  changedSteps?: string[];
 }
 
 export interface FakeOrderItem {
@@ -799,7 +800,7 @@ function propagateSchema(rc: KbOrderRoute, state: KbOrderState, slug: string): J
   if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug, state);
   const declared = (profile.body.metadata.columns as J[]).map((c) => `${profile.body.metadata.document_type ?? "document"}.${c.name}`);
   const corpora = state.collections
-    .filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug)
+    .filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug && c.changedSteps === undefined)
     .map((c) => {
       const added = declared.filter((name) => !c.columns.includes(name));
       if (!dryRun && added.length) c.columns = [...declared];
@@ -1501,6 +1502,7 @@ function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
     collection: {
       documents: documents.length,
       profile_comparison: collection.profileComparison ?? (recorded ? "current" : "unknown"),
+      changed_steps: collection.changedSteps,
       current_fingerprints: { reading: "fp-reading", condensing: null, indexes: sha256("[]") },
       recorded_reading_fingerprints: recorded ? ["fp-reading"] : [],
       reading: { state: aggregate(reading), enabled: true, counts: reading },

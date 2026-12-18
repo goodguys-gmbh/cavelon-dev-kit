@@ -108,8 +108,8 @@ function planLines(plan: J): string[] {
   return [
     ...(text(plan.template) ? [`Template knowledge base: ${String(plan.template)}.`] : []),
     ...(steps.length ? [`Step harnesses: ${steps.join(", ")}.`] : []),
-    ...(affected ? [`${affected} active collection(s) of this profile have results prepared with inputs this changes.`] : []),
-    ...(older ? [`${older} collection(s) hold evidence prepared under an older profile.`] : []),
+    ...(affected ? [`The plan lists ${affected} active collection(s) using this profile.`] : []),
+    ...(older ? [`The instance reports ${older} collection(s) as older. This alone does not prove mixed results.`] : []),
   ];
 }
 
@@ -360,9 +360,24 @@ function staleFile(slug: string, raw: string, version: string, current: string):
   });
 }
 
-/** Take an example from the first page of each open state. Reading can continue after an order completes. */
-async function openOrdersWarning(ctx: Context, support: KbOrderSupport, slug: string): Promise<string | undefined> {
-  if (!support.operations["orders.list"]) return undefined;
+function preparationAdvice(collection: J, support: KbOrderSupport): string {
+  if (Array.isArray(collection.changed_steps)) {
+    const pinned = "Pinned. Saving leaves running and pending preparation unchanged.";
+    switch (collection.profile_comparison) {
+      case "older": return `${pinned} The pin differs from the current profile. Preview re-preparation in Admin.`;
+      case "stopped": return `${pinned} Check in Admin whether to resume the stopped preparation.`;
+      default: return pinned;
+    }
+  }
+  if (support.preparationPins && !Object.hasOwn(collection, "changed_steps") && typeof collection.profile_comparison === "string") {
+    return "Unpinned. Wait for reading to finish before saving, even after order completion. Re-preparation in place is unavailable.";
+  }
+  return "Pin unknown. Wait for reading to finish before saving.";
+}
+
+/** Sample one reference per open state. Completed orders can still be reading, so always include the general guidance. */
+async function openOrderRefs(ctx: Context, support: KbOrderSupport, slug: string): Promise<string[]> {
+  if (!support.operations["orders.list"]) return [];
   const refs = await Promise.all(["accepted", "in_progress"].map(async (state) => {
     try {
       const page = await callKbOrder<{ items: Array<Pick<OrderSummary, "profile_slug" | "external_ref">> }>(ctx, "orders.list", {
@@ -375,9 +390,24 @@ async function openOrdersWarning(ctx: Context, support: KbOrderSupport, slug: st
       return undefined;
     }
   }));
-  const checks = [...new Set(refs)].flatMap((ref) => ref ? [cavelonCommand("kb-order", "preparation", ref)] : []);
-  if (checks.length) return `Open orders use this profile. Check preparation with ${checks.join(" and ")}.`;
-  return undefined;
+  return [...new Set(refs)].filter((ref): ref is string => !!ref);
+}
+
+async function saveWarnings(ctx: Context, support: KbOrderSupport, slug: string): Promise<string[]> {
+  const refs = await openOrderRefs(ctx, support, slug);
+  const warnings = await Promise.all(refs.map(async (ref) => {
+    let collection: J = {};
+    if (support.operations.preparation) {
+      try {
+        const page = await callKbOrder<J>(ctx, "preparation", { params: { external_ref: [ref] }, query: { limit: 1 } });
+        if (page.profile_slug === slug) collection = obj(page.collection);
+      } catch (error) {
+        if (!(error instanceof CavelonError)) throw error;
+      }
+    }
+    return `Open order (${cavelonCommand("kb-order", "preparation", ref)}). ${preparationAdvice(collection, support)}`;
+  }));
+  return [...warnings, PROFILE_SAVE_GUIDANCE];
 }
 
 export const kbOrderProfileSave: CommandSpec = {
@@ -392,7 +422,7 @@ export const kbOrderProfileSave: CommandSpec = {
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
     "solution by its slug. After the save a snapshot file the kit wrote takes the new version.\n" +
-    "When the order list is readable, the preview looks for open orders using the profile.\n" +
+    "Where readable, the preview checks preparation for one example per open order state. This sample can miss collections.\n" +
     `${PROFILE_SAVE_GUIDANCE} ${MANAGED_HELP}\n` +
     `${TENANT_WIDE}`,
   readOnly: false,
@@ -461,7 +491,7 @@ export const kbOrderProfileSave: CommandSpec = {
         plan = obj(preview.plan);
         impact = obj(obj(preview.result).impact);
       }
-      const warnings = [await openOrdersWarning(ctx, support, slug), PROFILE_SAVE_GUIDANCE].filter((line) => line !== undefined);
+      const warnings = await saveWarnings(ctx, support, slug);
       const lines = [
         what,
         ...(impact ? impactLines(impact) : [LOCAL_PREVIEW]),
@@ -522,8 +552,8 @@ function impactLines(impact: J): string[] {
   const documents = Number(impact.documents ?? 0);
   const access = Number(impact.collections_with_different_access ?? 0);
   return [
-    steps.length ? `Preparation steps changed: ${steps.join(", ")}.` : "No preparation step changes.",
-    ...(collections ? [`${collections} collection(s) with ${documents} document(s) have results prepared with inputs this changes.`] : []),
+    steps.length ? `Preparation steps changed: ${steps.join(", ")}.` : "No differences in the steps compared by the save. Collection pins can still differ.",
+    ...(collections ? [`The save impact counts ${collections} collection(s) with ${documents} document(s).`] : []),
     ...(access ? [`${access} collection(s) have other reader groups than the profile now names; they keep theirs.`] : []),
   ];
 }
@@ -581,8 +611,9 @@ export const kbOrderProfileRemove: CommandSpec = {
         plan = obj(preview.plan);
         result = obj(preview.result) as Partial<KbOrderProfileRemoval>;
       }
+      const checks = plan ? [] : (await openOrderRefs(ctx, support, slug)).map((ref) => cavelonCommand("kb-order", "preparation", ref));
       const warnings = plan ? [] : [
-        await openOrdersWarning(ctx, support, slug),
+        checks.length ? `Open orders use this profile. Check preparation with ${checks.join(" and ")}.` : undefined,
         "Check collections that use this profile with kb-order preparation <external_ref> before removing it.",
       ].filter((line) => line !== undefined);
       const owned = Object.entries(obj(doc.limits.step_ownership)).filter(([, mine]) => mine === true).map(([step]) => step);
@@ -624,12 +655,11 @@ interface Propagation {
 
 export const kbOrderProfilePropagateSchema: CommandSpec = {
   name: "kb-order profile propagate-schema",
-  summary: "Copy a profile's metadata schema onto the collections ordered with it, so the extractor fills new columns (preview first; a person confirms).",
+  summary: "Copy a profile's metadata schema to unpinned collections (preview first, a person confirms).",
   description:
-    "A collection copies its profile once, when its first order arrives; a column added later reaches only new collections.\n" +
-    "This applies the template's metadata schema (columns, document types, extractor) to every collection of the profile\n" +
-    "and lets the extractor read their documents again, which uses the tenant's model budget. Chunking, retrieval and\n" +
-    "reading are not touched. Needs settings.manage and knowledge_bases.manage.\n" +
+    "Only legacy collections without a preparation snapshot are eligible. Pinned collections are skipped.\n" +
+    "Only metadata settings (columns, document types, extractor) are copied. Extraction runs again using the tenant's\n" +
+    "model budget and can trigger another read. Needs settings.manage and knowledge_bases.manage.\n" +
     `${TENANT_WIDE}`,
   readOnly: false,
   mcpTool: "kb_order_profile_propagate_schema",
@@ -646,10 +676,10 @@ export const kbOrderProfilePropagateSchema: CommandSpec = {
     if (!changed.length) {
       return {
         data: { slug, corpora: plan.corpora, changed: false, sent: false },
-        text: `Every collection of profile ${slug} has its metadata schema already (${plan.corpora.length} collection(s)); nothing to change.`,
+        text: `No metadata schema changes for profile ${slug} among ${plan.corpora.length} unpinned collection(s). Pinned collections are excluded.`,
       };
     }
-    const what = `Copy the metadata schema of profile ${slug} onto ${changed.length} collection(s); the extractor reads their ${plan.documents} document(s) again.`;
+    const what = `Copy only the metadata schema of profile ${slug} to ${changed.length} unpinned collection(s). The extractor reads their ${plan.documents} document(s) again.`;
     const words: Word[] = ["kb-order", "profile", "propagate-schema", slug, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_profile_propagate_schema", { slug, corpora: changed.map((c) => [c.knowledge_base_id, c.new_columns]) }, { person: { what, words } });
     if (!gate.confirmed) {
@@ -658,7 +688,7 @@ export const kbOrderProfilePropagateSchema: CommandSpec = {
     const done = await callKbOrder<Propagation>(ctx, "profile.propagate-schema", { params, body: { dry_run: false } });
     return {
       data: { ...done, changed: done.applied > 0, sent: true },
-      text: `Copied the metadata schema of profile ${slug} onto ${done.applied} collection(s); the extractor reads ${done.documents} document(s) again.`,
+      text: `Copied the metadata schema of profile ${slug} to ${done.applied} unpinned collection(s). The extractor reads ${done.documents} document(s) again.`,
     };
   },
 };
@@ -1041,9 +1071,11 @@ export const kbOrderGateOff: CommandSpec = {
 type Stage = { state?: string; reason?: string | null };
 
 const COMPARISON: Record<string, string> = {
-  current: "prepared with the profile as it is now",
-  older: "the collection has preparation results from an older profile",
-  unknown: "the instance has no record to compare with the profile",
+  current: "matches the current profile",
+  older: "differs from the current profile. This alone does not prove mixed results",
+  unknown: "the comparison is unavailable",
+  preparing: "re-preparation is in progress",
+  stopped: "re-preparation stopped",
 };
 
 const counts = (stage: J) =>
@@ -1056,7 +1088,7 @@ export const kbOrderPreparation: CommandSpec = {
   summary: "Read preparation evidence: reading and condensing per document, and indexes for the collection.",
   description:
     "One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons\n" +
-    "where recorded. The collection summary includes index state and compares recorded fingerprints with the current profile.\n" +
+    "where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile.\n" +
     "With --include documents, request document progress and reading evidence for this page. With --include indexes, request\n" +
     "entry counts and register coverage for the collection. Repeat --include for both. Detailed evidence is in --json.\n" +
     "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope\n" +
@@ -1076,7 +1108,8 @@ export const kbOrderPreparation: CommandSpec = {
     const ref = positional(input, "external-ref")!;
     const limit = intOption(input, "limit", { min: 1, max: 500, fallback: 100 })!;
     const include = [...new Set(listOption(input, "include"))];
-    if (include.length && !(await requireKbOrder(ctx, "preparation")).preparationDetails) {
+    const support = await requireKbOrder(ctx, "preparation");
+    if (include.length && !support.preparationDetails) {
       throw new CavelonError(ExitCode.failure, {
         code: "operation_unavailable",
         message: "This instance's preparation route does not publish an include option for detailed evidence.",
@@ -1095,6 +1128,7 @@ export const kbOrderPreparation: CommandSpec = {
       ["Profile", page.profile_slug ?? null],
       ["Documents", collection.documents],
       ["Compared with the profile", `${comparison}: ${COMPARISON[comparison] ?? ""}`],
+      ["Profile save", preparationAdvice(collection, support)],
       ["Reading", `${text(obj(collection.reading).state) ?? "?"}${counts(obj(collection.reading)) ? ` (${counts(obj(collection.reading))})` : ""}`],
       ["Condensing", obj(collection.condensing).enabled === false ? "off" : `${text(obj(collection.condensing).state) ?? "?"} (${counts(obj(collection.condensing))})`],
       [

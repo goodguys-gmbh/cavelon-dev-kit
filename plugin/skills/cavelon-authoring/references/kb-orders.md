@@ -71,10 +71,9 @@ guides published by the connected instance. Pass these page IDs to
    key uniqueness. Review step changes and effects on collections in its
    result. On older instances a local preview only describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
-   Check collections that use the profile with
-   `cavelon kb-order preparation <external_ref>` and wait for preparation to
-   finish before confirming. Reading can continue after an order is marked
-   completed.
+   The preview samples open orders. Before confirming, check each collection
+   with `cavelon kb-order preparation <external_ref> --json` and follow
+   [Access and existing collections](#access-and-existing-collections).
 4. Have a person confirm the save. Every profile, settings and gate change
    needs a person, including in YOLO mode. Use the MCP client's approval
    or give the person the CLI confirmation command from the preview.
@@ -115,16 +114,22 @@ external reference** for both options.
 
 ## Access and existing collections
 
-- A profile save queues no preparation. Existing collections keep their
-  copied conversion, redaction, chunking and ACL settings across later
-  orders. **Read**, **Condense**, **Indexes** and answering-solution
-  resolution use current profile bindings for existing collections too.
-  Reading that starts after the save can use the new settings. Previously
-  completed reading keeps its results. Use `kb-order preparation <external_ref>`
-  to compare recorded preparation fingerprints with the current profile.
-
+- Saving starts no preparation. The answering solution still resolves from
+  current settings. Check each reference separately, including completed orders.
+- A list in `collection.changed_steps`, even `[]`, marks a pin. Running and
+  pending preparation and later deliveries keep the pinned settings.
+  If `collection.profile_comparison` is `older`, preview re-preparation in
+  Admin. For `stopped`, check whether to resume. Never infer mixed results
+  from `older` alone or matching pins from an empty save `impact`. The save
+  compares only some steps.
+- For legacy collections without a pin, wait until reading finishes even
+  after order completion. New reads can use changed settings while earlier
+  results remain. These collections cannot be re-prepared in place. If
+  results are mixed, consider a new reference with the current profile.
+  If read access or the contract leaves the pin unclear, wait for reading
+  to finish before saving.
 - `kb-order profile propagate-schema <slug>` previews **Apply schema to
-  existing corpora**. Confirming copies the metadata schema to existing
+  existing corpora**. Confirming copies only the metadata schema to unpinned
   collections and runs **Metadata** again from cached text, using the
   tenant's model budget. When that finishes, it queues a reading sweep
   that can re-read documents if the reading fingerprint changed.

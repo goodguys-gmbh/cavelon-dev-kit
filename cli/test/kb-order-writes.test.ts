@@ -39,6 +39,7 @@ afterAll(() => server.close());
 beforeEach(async () => {
   server.state.kbOrders = kbOrderState();
   server.state.serveOpenapi = true;
+  server.state.openapiEdit = null;
   tenant = server.addTenant(`kb-order-write-${++tenants}`);
   admin = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: PERMISSIONS });
   sb?.cleanup();
@@ -186,21 +187,30 @@ describe("kb-order profile save", () => {
     const out = saved.json<J>();
     expect(out).toMatchObject({ previous_version: before.version, changed: true, file_updated: true });
     expect(sent("PUT", PROFILES).at(-1)!.body).toMatchObject({ version: before.version, renames: { columns: { court: "court_name" } } });
-    const rewritten = parse(readFileSync(path.join(sb.home, file), "utf8")) as J;
+    const snapshotText = readFileSync(path.join(sb.home, file), "utf8");
+    const header = snapshotText.split("\n")[0];
+    expect(header).toContain("collection.changed_steps (even [])");
+    expect(header).toContain("Unpinned collections cannot be re-prepared in place");
+    const rewritten = parse(snapshotText) as J;
     expect(rewritten.version).toBe(out.version);
     expect(rewritten.profile.metadata.columns[0].name).toBe("court_name");
   });
 
-  it("warns about matching open orders in a bounded preview and ignores other profiles and finished orders", async () => {
+  it("checks pins per sampled open order, including an empty changed_steps list, and ignores other profiles and finished orders", async () => {
     await profile("court");
     const file = await snapshot("court", () => {});
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    server.state.openapiEdit = (doc) => {
+      doc.components.schemas.PreparedCollection.properties.changed_steps = { type: "array", items: { type: "string" } };
+    };
     for (const [externalRef, profileSlug, state] of [
       ["AZ-accepted", "court", "accepted"],
       ["AZ-running", "court", "in_progress"],
       ["AZ-finished", "court", "completed"],
       ["other-running", "other", "in_progress"],
     ] as const) {
-      seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef, profileSlug, state });
+      const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef, profileSlug, state });
+      if (state === "accepted") collection.changedSteps = [];
     }
 
     const preview = await run(["kb-order", "profile", "save", "court", file]);
@@ -208,12 +218,41 @@ describe("kb-order profile save", () => {
     expect(preview.json()).toMatchObject({
       sent: false,
       warnings: [
-        "Open orders use this profile. Check preparation with cavelon kb-order preparation AZ-accepted and cavelon kb-order preparation AZ-running.",
+        expect.stringContaining("AZ-accepted). Pinned. Saving leaves running and pending preparation unchanged."),
+        expect.stringContaining("AZ-running). Unpinned. Wait for reading to finish"),
         expect.stringContaining("Reading that starts after the save can use the new settings"),
       ],
     });
     expect(sent("GET", ORDERS).map((r) => r.query.get("state")).sort()).toEqual(["accepted", "in_progress"]);
+    expect(sent("GET", "/api/v1/knowledge-bases/by-ref/").map((r) => r.query.get("limit"))).toEqual(["1", "1"]);
     expect(sent("PUT", PROFILES).every((r) => r.query.get("dry_run") === "true")).toBe(true);
+  });
+
+  it("suggests re-preparation for an older pin even when the save compares equal", async () => {
+    await profile("court");
+    const file = await snapshot("court", () => {});
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", state: "accepted" });
+    collection.changedSteps = ["convert"];
+    collection.profileComparison = "older";
+    const preview = await cli(sb, ["kb-order", "profile", "save", "court", file]);
+    expect(preview.stdout).toContain("The pin differs from the current profile. Preview re-preparation in Admin.");
+    expect(preview.stdout).toContain("No differences in the steps compared by the save. Collection pins can still differ.");
+    server.state.kbOrders.collections[0]!.profileComparison = "stopped";
+    const stopped = await run(["kb-order", "profile", "save", "court", file]);
+    expect(stopped.json<J>().warnings[0]).toContain("whether to resume");
+  });
+
+  it.each([true, false])("keeps both cases when the contract lacks pins or preparation is unavailable (enabled %s)", async (enabled) => {
+    await profile("court");
+    const file = await snapshot("court", () => {});
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", enabled]]));
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", state: "accepted" });
+    const preview = await run(["kb-order", "profile", "save", "court", file]);
+    const warnings = preview.json<J>().warnings;
+    expect(warnings[0]).toContain("Pin unknown. Wait for reading to finish");
+    expect(warnings[1]).toContain("collection.changed_steps (even [])");
+    expect(warnings[1]).toContain("new reference with the current profile");
   });
 
   it("keeps the preparation guidance when the credential cannot read orders", async () => {
@@ -226,7 +265,7 @@ describe("kb-order profile save", () => {
     expect(preview.code, preview.stderr).toBe(0);
     expect(preview.json()).toMatchObject({
       sent: false,
-      warnings: [expect.stringContaining("Previously completed reading keeps its results")],
+      warnings: [expect.stringContaining("If you cannot verify the pin, wait for reading to finish")],
     });
   });
 
@@ -353,6 +392,14 @@ describe("kb-order profile remove", () => {
 });
 
 describe("kb-order profile propagate-schema", () => {
+  it("excludes pinned collections without claiming that their schemas match", async () => {
+    await profile("court", { columns: true });
+    const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+    collection.changedSteps = ["metadata"];
+    const result = await cli(sb, ["kb-order", "profile", "propagate-schema", "court"]);
+    expect(result.stdout).toContain("0 unpinned collection(s). Pinned collections are excluded.");
+  });
+
   it("says when there is nothing to copy, and copies only when confirmed", async () => {
     await profile("court", { columns: true });
     expect((await run(["kb-order", "profile", "propagate-schema", "court"])).json()).toMatchObject({ changed: false, sent: false });
@@ -517,7 +564,7 @@ describe("kb-order preparation", () => {
 
     const result = await cli(sb, ["kb-order", "preparation", "AZ-1"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain("the collection has preparation results from an older profile");
+    expect(result.stdout).toContain("older: differs from the current profile. This alone does not prove mixed results");
   });
 });
 
@@ -553,7 +600,8 @@ describe("over MCP", () => {
         "kb_order_settings_set",
       ]);
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");
-      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("Reading that starts after the save can use the new settings");
+      expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("collection.changed_steps (even [])");
+      expect(tools.find((t) => t.name === "kb_order_profile_propagate_schema")?.description).toContain("Pinned collections are skipped.");
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
       const preview = await body("kb_order_profile_create", { slug: "manuals", access: "tenant" });
