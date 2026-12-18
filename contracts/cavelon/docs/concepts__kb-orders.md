@@ -227,7 +227,10 @@ Every profile declares who may open **new** collections created from it under
 - **Tenant sign-in gate scope, voice, and administration:** Enabling
   `chat_external_ref_claim` immediately enforces the signed-claim check on
   ordered browser chat turns and the bound history, file/attachment, resume,
-  and approval endpoints for existing collections too. Current voice entry
+  and approval endpoints for existing collections too. On general knowledge-base reads,
+  a resolved reader’s groups and signed order selection govern content, downloads,
+  entries, search and inventory. Without a file claim, the reader can still read
+  ordinary knowledge bases within their existing grants. Current voice entry
   points cannot carry an ordered collection selection. With the gate on,
   HTTP realtime endpoints return `403 chat_corpus_binding_required`. An
   already-upgraded voice WebSocket sends an end-user authentication error
@@ -346,8 +349,8 @@ Step 7 (**Verify quotes**) runs automatically on every entry produced by Step 6
    `ambiguous: true` and the known `candidate_pages`. Its single location and
    offsets are cleared. `unmapped_candidate` records a matching location with
    no page number. Repetitions confined to the same page can keep the original
-   location. The matcher can miss a further copy that crosses out of a page
-   where a complete copy already matches, or spans several page pieces.
+   location. The matcher also checks adjacent page pieces for a copy crossing their
+   boundary. A further copy spanning three or more page pieces can still be missed.
 3. When not found, the platform attempts **one** retry call per section for
    missed nonblank quotes from the ordinary section result when the reading
    budget permits. Blank quotes (`kein_zitat`) and entries carried over from a
@@ -583,17 +586,7 @@ governed by this ceiling.)
 
 ## What the platform does not do or guarantee
 
-- **Saving a profile queues no preparation, but some bindings are read live.**
-  Saving a profile does not queue re-conversion, re-chunking, re-extraction, or
-  re-reading. Existing collections keep settings copied onto the collection
-  (such as conversion, redaction, chunking, and stored ACLs) even across later
-  orders on the same collection. However, Step 6 (**Read**), Step 8
-  (**Condense**), Step 9 (**Indexes**), and answering-solution resolution read
-  the profile's current bindings for existing collections too. Running the
-  explicit **Apply schema to existing corpora** action copies the changed
-  metadata schema and re-runs Step 5 (**Metadata**) from cached text; when
-  Step 5 finishes, its completion hook queues a reading sweep, which can
-  re-read documents if the reading fingerprint changed.
+- **New orders pin their preparation settings.** Saving a profile applies to new collections. Existing pinned collections keep their settings and managed preparation steps until an administrator confirms **Prepare again**. An order that adds or replaces documents on an existing reference uses the collection's pin. Collections created before pinning retain their previous behaviour, including live reading settings and the **Apply schema to existing corpora** action. Answering-solution selection continues to use the current profile.
 - **Document reading is not a completeness guarantee.** Step 6 traverses
   available stored extracted text without sampling, but documents without
   stored text are skipped, order publication can finish before reading,
@@ -651,7 +644,7 @@ governed by this ceiling.)
   the value recorded when the callback event was created.
 - **Propagate metadata schema changes explicitly.** Use **Apply schema to
   existing corpora** (or `POST /order-profiles/{slug}/propagate-schema`) to
-  preview and copy a changed metadata schema onto existing collections of that
+  preview and copy a changed metadata schema onto legacy, unpinned collections of that
   profile (note that completing metadata re-extraction queues a reading sweep,
   which can re-read documents if the reading fingerprint changed).
 - **Retiring items vs withdrawing a whole collection.** Removing documents from
@@ -674,3 +667,19 @@ governed by this ceiling.)
 - [Built-in tools reference](/docs/reference/builtin-tools#collection_overview-and-lookup_index) — `collection_overview`, `lookup_index`, and their second names
 - [Keep a knowledge base in step with a source system](/docs/tutorials/keep-a-knowledge-base-in-step-with-a-source-system) — end-to-end walkthrough
 - [Ordered corpus integration examples](/docs/tutorials/ordered-corpus-integration-examples) — source jobs, signed identity, host-backend, and widget code
+
+## Prepare a collection again
+
+In **Admin › Settings › KB Order**, select the profile, then choose **Preview preparation** for a collection or **Preview all stale collections**. You need the same permission as for editing the profile. Saving a profile alone leaves existing preparations in place.
+
+The preview shows the first step, the steps that follow, the document count, and how many documents have a recorded page count. Time and tokens come from the collection's previous preparation where measurements exist. Call durations can overlap. They measure processing effort and do not predict when the collection will finish. Missing measurements appear as **not recorded**.
+
+Choose **Confirm preparation** to start. Existing conversations keep their collection. The platform uses the stored originals or, for later steps, its stored text and entries. Until preparation finishes, indexes and summaries can be incomplete. The page and preparation report show progress, and answers that use the collection carry a notice. A stopped preparation keeps that notice. Choose **Preview resume** after correcting the cause.
+
+In **Collections and findings**, choose **Prepare collection again** on one or more findings to request preparation of that collection. The same permission and input checks apply. The audit log records the judgement when preparation is accepted. Findings stay open until the underlying gaps are resolved. Reconciliation waits for preparation to finish, including when a run is stopped partway through cleanup.
+
+A batch prepares one collection at a time. A stopped or refused collection leaves the others free to proceed. **Cancel queued collections** affects only those still waiting. If the profile changes after confirmation, queued collections keep their previous preparation and show a refusal. Preview them again to see what the newer profile would require.
+
+An open source order or ongoing document work prevents a new preparation. A source order arriving later takes priority. Resume the stopped preparation after the order and its workers finish. Source order history and callbacks continue as usual. If reconversion needs a missing original, the preview lists the first 25 affected documents and lets you page through the rest. Changing the privacy mode requires switching through a new collection. An anonymizing target also requires a new collection when mappings to original names would otherwise remain.
+
+While a preparation runs or is stopped, source-order polling, status requests and the order list and detail keep the last reported preparation outcome of completed orders. A document withdrawal or deletion makes those reports live. A redaction releases the saved outcome once it verifies the document version, before it writes the change. The reports stay live if that write later fails. A redaction declined because the document version changed leaves the saved outcome in place. After completion the reports describe the new preparation. Permissions, the privacy register and the explicit preparation view remain live throughout.

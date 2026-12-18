@@ -507,6 +507,15 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
           "422": {}
         }
       }
@@ -572,6 +581,15 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
               }
             }
           },
@@ -3014,6 +3032,47 @@
           }
         }
       },
+      "delete": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Delete Harness",
+        "operationId": "delete_harness_api_v1_harnesses__harness_id__delete",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "harnesses"
@@ -3121,6 +3180,15 @@
             }
           },
           "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3234,6 +3302,15 @@
             }
           },
           "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3279,6 +3356,15 @@
             }
           },
           "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3329,6 +3415,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
                 }
               }
             }
@@ -3441,6 +3536,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
                 }
               }
             }
@@ -3574,6 +3678,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
                 }
               }
             }
@@ -3737,6 +3850,243 @@
           "400": {},
           "409": {},
           "422": {}
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/findings": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Order Findings",
+        "operationId": "list_order_findings_api_v1_knowledge_bases_by_ref__external_ref__findings_get",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "document",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Document"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4096
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionFindingsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Judge Order Findings",
+        "operationId": "judge_order_findings_api_v1_knowledge_bases_by_ref__external_ref__findings_judge_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JudgeCollectionFindingsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeCollectionFindingsOut"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeCollectionFindingsOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparationRefusal"
+                    }
+                  ],
+                  "title": "Response 404 Judge Order Findings Api V1 Knowledge Bases By Ref  External Ref  Findings Judge Post"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderProfileRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparationRefusal"
+                    }
+                  ],
+                  "title": "Response 409 Judge Order Findings Api V1 Knowledge Bases By Ref  External Ref  Findings Judge Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4088,7 +4438,8 @@
                   "items": {
                     "enum": [
                       "documents",
-                      "indexes"
+                      "indexes",
+                      "findings"
                     ],
                     "type": "string"
                   }
@@ -4111,6 +4462,15 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
+                }
+              }
+            }
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4124,7 +4484,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -4394,6 +4754,55 @@
         }
       }
     },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/collections": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Order Profile Collections",
+        "operationId": "list_order_profile_collections_api_v1_knowledge_bases_order_profiles__slug__collections_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileCollectionsPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/knowledge-bases/order-profiles/{slug}/document": {
       "get": {
         "tags": [
@@ -4520,6 +4929,314 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Collection Preparations",
+        "operationId": "list_collection_preparations_api_v1_knowledge_bases_order_profiles__slug__preparations_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionItem"
+                  },
+                  "title": "Response List Collection Preparations Api V1 Knowledge Bases Order Profiles  Slug  Preparations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Prepare Order Collections",
+        "operationId": "prepare_order_collections_api_v1_knowledge_bases_order_profiles__slug__preparations_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPreparation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PreparationPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AcceptedPreparation"
+                    }
+                  ],
+                  "title": "Response Prepare Order Collections Api V1 Knowledge Bases Order Profiles  Slug  Preparations Post"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedPreparation"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Cancel Queued Preparations",
+        "operationId": "cancel_queued_preparations_api_v1_knowledge_bases_order_profiles__slug__preparations__batch_id__cancel_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelledPreparations"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Affected Preparation Documents",
+        "operationId": "list_affected_preparation_documents_api_v1_knowledge_bases_order_profiles__slug__preparations__knowledge_base_id__affected_documents_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "knowledge_base_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Knowledge Base Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedDocuments"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -7856,7 +8573,16 @@
           "403": {},
           "404": {},
           "409": {},
-          "422": {}
+          "422": {
+            "x-reason-codes": {
+              "order_settings_secret_conflict": {
+                "code": "order_settings_invalid",
+                "http_status": [
+                  422
+                ]
+              }
+            }
+          }
         }
       }
     },
@@ -9732,6 +10458,20 @@
         ],
         "title": "APIKeyListResponse"
       },
+      "AcceptedPreparation": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "AcceptedPreparation"
+      },
       "AccessContextResponse": {
         "properties": {
           "mode": {
@@ -9838,6 +10578,59 @@
         },
         "type": "object",
         "title": "ActivationOverrideResponse"
+      },
+      "AffectedDocument": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AffectedDocument"
+      },
+      "AffectedDocuments": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "count",
+          "next_cursor"
+        ],
+        "title": "AffectedDocuments"
       },
       "AgentDefaultsChange": {
         "properties": {
@@ -12466,6 +13259,44 @@
         ],
         "title": "BatchDocumentActiveResponse"
       },
+      "BatchItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "refused",
+              "stopped",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparationReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "reason"
+        ],
+        "title": "BatchItem"
+      },
       "Body_upload_documents_api_v1_knowledge_bases__kb_id__documents_upload_post": {
         "properties": {
           "files": {
@@ -13139,6 +13970,19 @@
           "target"
         ],
         "title": "CallbackDescriptorIn"
+      },
+      "CancelledPreparations": {
+        "properties": {
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cancelled"
+        ],
+        "title": "CancelledPreparations"
       },
       "CertificateList": {
         "properties": {
@@ -13834,7 +14678,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^(playground|api|widget|test)$"
+                "pattern": "^(playground|api|widget|test|use)$"
               },
               {
                 "type": "null"
@@ -13975,6 +14819,13 @@
       },
       "ChatResponse": {
         "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreparationNotice"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
           "response": {
             "type": "string",
             "title": "Response"
@@ -14332,6 +15183,362 @@
           "content"
         ],
         "title": "ChunkResponse"
+      },
+      "CollectionFindingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "finding_key": {
+            "type": "string",
+            "title": "Finding Key"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item_unavailable",
+              "empty_pages",
+              "unread_image_pages",
+              "redaction_held",
+              "search_chunks_lost",
+              "metadata_list_cut",
+              "metadata_value_dropped",
+              "table_content_missing",
+              "reading_incomplete",
+              "reading_list_unavailable",
+              "summary_incomplete",
+              "structured_value_missing",
+              "missing_declared_pages",
+              "tables_not_converted",
+              "pictures_not_converted",
+              "conversion_steps_failed",
+              "metadata_incomplete",
+              "metadata_list_limit",
+              "reading_list_cut",
+              "page_map_missing",
+              "image_provenance_unchecked",
+              "metadata_facets_missing",
+              "search_prefix_missing"
+            ],
+            "title": "Kind"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "confirmed_loss",
+              "possible_loss",
+              "evidence_check"
+            ],
+            "title": "Category"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unjudged",
+              "acknowledged",
+              "harmless",
+              "closed"
+            ],
+            "title": "State"
+          },
+          "lifecycle": {
+            "type": "string",
+            "enum": [
+              "active",
+              "closed"
+            ],
+            "title": "Lifecycle"
+          },
+          "judgement": {
+            "type": "string",
+            "enum": [
+              "unjudged",
+              "acknowledged",
+              "harmless"
+            ],
+            "title": "Judgement"
+          },
+          "counts_as_open": {
+            "type": "boolean",
+            "title": "Counts As Open"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "stored_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Document Id"
+          },
+          "document_label": {
+            "type": "string",
+            "title": "Document Label"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "short_place": {
+            "type": "string",
+            "title": "Short Place"
+          },
+          "place": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Place"
+          },
+          "counts": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Counts"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "judged_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judged By Id"
+          },
+          "judged_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judged By Name"
+          },
+          "judged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judged At"
+          },
+          "judgement_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judgement Note"
+          },
+          "previous_judgement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Judgement"
+          },
+          "detected_at": {
+            "type": "string",
+            "title": "Detected At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "finding_key",
+          "kind",
+          "category",
+          "state",
+          "lifecycle",
+          "judgement",
+          "counts_as_open",
+          "document_id",
+          "document_label",
+          "title",
+          "summary",
+          "short_place",
+          "detected_at",
+          "updated_at"
+        ],
+        "title": "CollectionFindingOut"
+      },
+      "CollectionFindingsPage": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FindingCountsSummary"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionFindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "external_ref",
+          "knowledge_base_id",
+          "counts",
+          "total",
+          "findings"
+        ],
+        "title": "CollectionFindingsPage"
+      },
+      "CollectionItem": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Knowledge Base Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "changed_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Steps"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Progress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id",
+          "name",
+          "external_ref",
+          "changed_steps",
+          "progress",
+          "batch"
+        ],
+        "title": "CollectionItem"
+      },
+      "CollectionPreparationNotice": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "collection_preparation_incomplete",
+              "collection_preparation_status_unknown"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "CollectionPreparationNotice"
       },
       "CompletenessCounts": {
         "properties": {
@@ -21385,6 +22592,52 @@
         ],
         "title": "FetchAttemptOut"
       },
+      "FindingCountsSummary": {
+        "properties": {
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "default": 0
+          },
+          "unjudged": {
+            "type": "integer",
+            "title": "Unjudged",
+            "default": 0
+          },
+          "acknowledged": {
+            "type": "integer",
+            "title": "Acknowledged",
+            "default": 0
+          },
+          "harmless": {
+            "type": "integer",
+            "title": "Harmless",
+            "default": 0
+          },
+          "closed": {
+            "type": "integer",
+            "title": "Closed",
+            "default": 0
+          },
+          "confirmed_loss": {
+            "type": "integer",
+            "title": "Confirmed Loss",
+            "default": 0
+          },
+          "possible_loss": {
+            "type": "integer",
+            "title": "Possible Loss",
+            "default": 0
+          },
+          "evidence_check": {
+            "type": "integer",
+            "title": "Evidence Check",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "FindingCountsSummary"
+      },
       "GraphPackageImportPreviewResponse": {
         "properties": {
           "changed_order_profiles": {
@@ -22693,6 +23946,13 @@
       },
       "HistoryMessage": {
         "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreparationNotice"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -23229,6 +24489,91 @@
           "state"
         ],
         "title": "ItemReadingReport"
+      },
+      "JudgeCollectionFindingsIn": {
+        "properties": {
+          "finding_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Finding Ids"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object",
+                "maxProperties": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Action"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "JudgeCollectionFindingsIn"
+      },
+      "JudgeCollectionFindingsOut": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FindingCountsSummary"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionFindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "external_ref",
+          "knowledge_base_id",
+          "counts",
+          "findings"
+        ],
+        "title": "JudgeCollectionFindingsOut"
       },
       "KBCreateRequest": {
         "properties": {
@@ -25835,6 +27180,13 @@
       },
       "MessageResponse": {
         "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreparationNotice"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
           "citations": {
             "anyOf": [
               {
@@ -26603,6 +27955,11 @@
             ],
             "title": "Max Concurrent Requests"
           },
+          "always_stream": {
+            "type": "boolean",
+            "title": "Always Stream",
+            "default": false
+          },
           "display_order": {
             "type": "integer",
             "maximum": 1000000,
@@ -26841,6 +28198,11 @@
             ],
             "title": "Max Concurrent Requests"
           },
+          "always_stream": {
+            "type": "boolean",
+            "title": "Always Stream",
+            "default": false
+          },
           "is_active": {
             "type": "boolean",
             "title": "Is Active",
@@ -27068,6 +28430,17 @@
               }
             ],
             "title": "Max Concurrent Requests"
+          },
+          "always_stream": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Stream"
           },
           "is_active": {
             "anyOf": [
@@ -27892,6 +29265,42 @@
         ],
         "title": "OrderManifestOut"
       },
+      "OrderProfileCollectionsPage": {
+        "properties": {
+          "profile_slug": {
+            "type": "string",
+            "title": "Profile Slug"
+          },
+          "collection_count": {
+            "type": "integer",
+            "title": "Collection Count"
+          },
+          "documents_total": {
+            "type": "integer",
+            "title": "Documents Total"
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings"
+          },
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileCollectionSummary"
+            },
+            "type": "array",
+            "title": "Collections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_slug",
+          "collection_count",
+          "documents_total",
+          "open_findings",
+          "collections"
+        ],
+        "title": "OrderProfileCollectionsPage"
+      },
       "OrderProfileCreateIn": {
         "properties": {
           "slug": {
@@ -27917,6 +29326,17 @@
               }
             ],
             "title": "Copy Of"
+          },
+          "copy_of_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Of Version"
           }
         },
         "additionalProperties": false,
@@ -28064,6 +29484,68 @@
         ],
         "title": "OrderProfileErrorBody"
       },
+      "OrderProfileHttpRefusal": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderProfileErrorBody"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "docs": {
+            "type": "string",
+            "title": "Docs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "detail",
+          "code",
+          "message",
+          "hint",
+          "docs"
+        ],
+        "title": "OrderProfileHttpRefusal"
+      },
       "OrderProfileOut": {
         "properties": {
           "slug": {
@@ -28077,6 +29559,18 @@
           "usable": {
             "type": "boolean",
             "title": "Usable"
+          },
+          "earlier_profile_collections": {
+            "type": "integer",
+            "title": "Earlier Profile Collections",
+            "default": 0
+          },
+          "first_changed_steps": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "First Changed Steps"
           },
           "knowledge_base_id": {
             "anyOf": [
@@ -28189,6 +29683,11 @@
           "collection_count": {
             "type": "integer",
             "title": "Collection Count"
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -29611,6 +31110,74 @@
         ],
         "title": "PreparationPage"
       },
+      "PreparationPreview": {
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "title": "Confirmation"
+          },
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewItem"
+            },
+            "type": "array",
+            "title": "Collections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confirmation",
+          "collections"
+        ],
+        "title": "PreparationPreview"
+      },
+      "PreparationReason": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "count",
+          "documents"
+        ],
+        "title": "PreparationReason"
+      },
+      "PreparationRefusal": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/OrderProfileErrorBody"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PreparationReason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "reason"
+        ],
+        "title": "PreparationRefusal"
+      },
       "PreparationRegisterIndex": {
         "properties": {
           "name": {
@@ -29685,16 +31252,46 @@
       },
       "PreparedCollection": {
         "properties": {
+          "preparation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Progress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "documents": {
             "type": "integer",
             "title": "Documents"
+          },
+          "changed_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Steps"
+          },
+          "first_changed_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Changed Step"
           },
           "profile_comparison": {
             "type": "string",
             "enum": [
               "older",
               "unknown",
-              "current"
+              "current",
+              "preparing",
+              "stopped"
             ],
             "title": "Profile Comparison"
           },
@@ -29712,6 +31309,27 @@
             "type": "integer",
             "title": "Image Provenance Unchecked",
             "default": 0
+          },
+          "open_findings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Findings"
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FindingCountsSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reading": {
             "$ref": "#/components/schemas/StageCounts"
@@ -29762,6 +31380,17 @@
               }
             ],
             "title": "Stored Document Id"
+          },
+          "open_findings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Findings"
           },
           "reading": {
             "$ref": "#/components/schemas/ReadingEvidence"
@@ -30112,6 +31741,177 @@
           "role_defaults"
         ],
         "title": "PresetResponse"
+      },
+      "PreviewItem": {
+        "properties": {
+          "knowledge_base_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Knowledge Base Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "changed_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Steps"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Progress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost": {
+            "$ref": "#/components/schemas/PreviousCost"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "first_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Step"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparationReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "knowledge_base_id",
+          "name",
+          "external_ref",
+          "changed_steps",
+          "progress",
+          "batch",
+          "cost",
+          "target",
+          "first_step",
+          "steps",
+          "refusal"
+        ],
+        "title": "PreviewItem"
+      },
+      "PreviousCost": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "documents_with_pages": {
+            "type": "integer",
+            "title": "Documents With Pages"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "token_basis": {
+            "type": "string",
+            "title": "Token Basis"
+          },
+          "duration_basis": {
+            "type": "string",
+            "title": "Duration Basis"
+          },
+          "recorded_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "pages",
+          "documents_with_pages",
+          "tokens",
+          "duration_ms",
+          "token_basis",
+          "duration_basis",
+          "recorded_since"
+        ],
+        "title": "PreviousCost"
       },
       "PrincipalActingTenant": {
         "properties": {
@@ -30634,6 +32434,68 @@
         ],
         "title": "ProfileActionPlan"
       },
+      "ProfileCollectionSummary": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "case_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Reference"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "profile_comparison": {
+            "type": "string",
+            "enum": [
+              "older",
+              "unknown",
+              "current"
+            ],
+            "title": "Profile Comparison"
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings",
+            "default": 0
+          },
+          "findings": {
+            "$ref": "#/components/schemas/FindingCountsSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "external_ref",
+          "name",
+          "knowledge_base_id",
+          "documents",
+          "pages",
+          "profile_comparison"
+        ],
+        "title": "ProfileCollectionSummary"
+      },
       "ProfilePreview": {
         "properties": {
           "dry_run": {
@@ -30720,6 +32582,79 @@
         },
         "type": "object",
         "title": "ProfileReport"
+      },
+      "Progress": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "stopping",
+              "stopped",
+              "completed"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparationReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "first_step": {
+            "type": "string",
+            "title": "First Step"
+          },
+          "target_steps": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Target Steps"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "completed_documents_by_step": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Completed Documents By Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "started_at",
+          "step",
+          "first_step",
+          "target_steps",
+          "documents",
+          "completed_documents_by_step"
+        ],
+        "title": "Progress"
       },
       "ProgressReport": {
         "properties": {
@@ -32073,6 +34008,37 @@
           "kb_orders_version"
         ],
         "title": "RemovedOrderProfileOut"
+      },
+      "RequestPreparation": {
+        "properties": {
+          "knowledge_base_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Id"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RequestPreparation"
       },
       "RetrievalDescriptorIn": {
         "properties": {

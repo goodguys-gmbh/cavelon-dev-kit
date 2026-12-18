@@ -6,6 +6,32 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-18 the M5 snapshot was generated offline from ChatFlow
+[`71f504ea2`](https://github.com/goodguys-gmbh/ChatFlow/tree/71f504ea2).
+The checked-in `docs/openapi.json` was trimmed to the kit operations.
+The profile publisher supplied `document_schema()` and its version in
+capabilities. The offer still lists the same operations. The
+`instance_meta` publishers supplied the error catalog, v3 package schema
+and capabilities with the existing development version, phase, tenant flag
+and limits. The package ceiling is now 10 and a knowledge base can report
+`extractor_omission: "retired"`. The docs corpus renderer supplied the
+snapshot pages and tenant index with the connector and billing pages
+visible. The results were scrubbed as below.
+
+The preparation POST previews with HTTP 200 and accepts with 202. Its
+published 200 schema also permits an acceptance. Idempotency and validation
+errors can carry only the profile error envelope without a preparation
+reason. The judge route returns the findings on 202 and records the run ID
+only in the audit. The fake follows those handlers while the snapshot
+preserves the published schemas.
+
+`cavelon-m4/` keeps the previous profile and meta contracts, docs index
+and KB order pages from kit commit `91857cc`. Its `openapi-changes.json`
+contains the previous values of changed paths and component schemas, with
+null for each addition to remove. Apply those replacements to the trimmed
+M5 document before simulating older releases. This keeps the M4
+`include` choices, refusal shapes and profile schema independent of M5.
+
 On 2026-12-18 the OpenAPI snapshot took the reader header and 401 updates
 for the selected KB reads from ChatFlow main (`1487ceffe`), using the
 trimmed OpenAPI before and after the reader search fix. The error-catalog

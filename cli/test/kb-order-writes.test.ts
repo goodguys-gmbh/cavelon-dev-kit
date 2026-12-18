@@ -200,9 +200,6 @@ describe("kb-order profile save", () => {
     await profile("court");
     const file = await snapshot("court", () => {});
     server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
-    server.state.openapiEdit = (doc) => {
-      doc.components.schemas.PreparedCollection.properties.changed_steps = { type: "array", items: { type: "string" } };
-    };
     for (const [externalRef, profileSlug, state] of [
       ["AZ-accepted", "court", "accepted"],
       ["AZ-running", "court", "in_progress"],
@@ -244,6 +241,7 @@ describe("kb-order profile save", () => {
   });
 
   it.each([true, false])("keeps both cases when the contract lacks pins or preparation is unavailable (enabled %s)", async (enabled) => {
+    if (enabled) server.state.kbOrders.release = "m4";
     await profile("court");
     const file = await snapshot("court", () => {});
     server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", enabled]]));

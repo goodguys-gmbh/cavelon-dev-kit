@@ -1,6 +1,6 @@
 {
   "kb_order_profiles": {
-    "schema_version": "2c7c2994da5b44b283e3a4b7b2262f334c7cff4c183b2afd5dfff73c361ab0fd",
+    "schema_version": "63b785c5a3a6ad1f957e172a27f33e8221575190dfa7b0979ad682fcb9a9b39e",
     "schema_path": "/api/v1/knowledge-bases/order-profiles/schema",
     "operations": [
       "document_schema",
@@ -28,7 +28,7 @@
         "v2",
         "v3"
       ],
-      "format_level": 8
+      "format_level": 10
     }
   },
   "features": {
@@ -37,8 +37,8 @@
     "sandbox_isolated_container_enabled": false,
     "masterloop_enabled": false,
     "database_connector_enabled": false,
-    "personal_access_tokens_enabled": false,
-    "operations_api_enabled": false
+    "personal_access_tokens_enabled": true,
+    "operations_api_enabled": true
   },
   "database_connector": {
     "setting": "DATABASE_CONNECTOR_ENABLED",

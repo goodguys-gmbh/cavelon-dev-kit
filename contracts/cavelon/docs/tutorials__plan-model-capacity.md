@@ -79,7 +79,7 @@ What you should see:
 - **Model Endpoints** shows the server at or near `16 / 16 in use`, with a **waiting** count that rises during the burst and falls back to zero.
 - **Run Concurrency** stays at or below 24, and the back-office tenant never has more than six runs executing.
 - **Run Concurrency** shows the back-office runs waiting for a slot while the batch drains.
-- In **Workflow runs**, the back-office runs move from **Waiting for capacity** to **Running** to **Completed** in waves of six. None fails.
+- In **All runs**, the back-office runs move from **Waiting for capacity** to **Running** to **Completed** in waves of six. None fails.
 - The website chat answers, a little more slowly at the peak.
 
 ## 6. Read the signals and tune
