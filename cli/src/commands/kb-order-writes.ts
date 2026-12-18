@@ -236,11 +236,12 @@ export const kbOrderProfileCreate: CommandSpec = {
       "--confirm",
     ];
     const header = (key: string | undefined) => (key && keyed ? { headers: { "Idempotency-Key": key } } : {});
-    const from = copyOf ? ` as a copy of ${copyOf} (${version ? `version ${version}` : "source version unchecked"})` : "";
+    const sourceVersion = version ? `version ${version}` : "source version unchecked";
+    const from = copyOf ? ` as a copy of ${copyOf} (${sourceVersion})` : "";
     const what = `Create the KB order profile ${slug} (${name})${from} with access ${accessText(access)}: source systems can order with it once it exists.`;
     const change = version && keyed ? { body, idempotency_key: previewKey } : { body };
     const gate = await confirmation(ctx, input, "kb_order_profile_create", change, { person: { what, words } });
-    const key = keyed ? (previewKey ?? (gate.confirmed ? randomUUID() : undefined)) : undefined;
+    const key = keyed && (previewKey || gate.confirmed) ? previewKey ?? randomUUID() : undefined;
     let plan: J | undefined;
     let result: J | undefined;
     if (support.offers.preview_create && (!gate.confirmed || copyOf)) {
