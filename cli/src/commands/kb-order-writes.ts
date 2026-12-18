@@ -72,9 +72,9 @@ const CONFIRM: OptionSpec = { type: "boolean", mcpToken: true, description: "Mak
 const TENANT_WIDE = "The change is tenant-wide and live, so a person confirms it, in YOLO mode too.\n" + PERSON_CONFIRMS_HELP;
 
 const ACCESS_HELP =
-  "Who reads a profile's collections is chosen, not inherited: source_system (the source system signs each chat in; only\n" +
-  "with the tenant's sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). It applies to new\n" +
-  "collections; changing reader groups does not rewrite collections that exist.";
+  "Choose access for new collections: source_system (the source system's signed claim, with the KB order sign-in\n" +
+  "gate), tenant (everyone in the tenant) or groups (named reader groups). Existing collections keep their stored\n" +
+  "groups. On instances with reader assignment on KB routes, key-only reads retain the route's key access.";
 
 const MANAGED_HELP = "A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions.";
 
@@ -385,8 +385,9 @@ export const kbOrderProfileSave: CommandSpec = {
   summary: "Save a KB order profile from a file, with the version it was read at (preview first; a person confirms).",
   description:
     "The file is what kb-order profile <slug> --output wrote, edited: the whole document under profile, with its version\n" +
-    "(or --version). The kit checks it against the instance's profile schema before anything is sent, then previews the\n" +
-    "save: the steps it changes, the harnesses it creates or retires, and the collections prepared with what it changes.\n" +
+    "(or --version). When available, the kit checks the document shape against the instance's profile schema. The\n" +
+    "instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On\n" +
+    "older instances, a local preview only shows what would be sent.\n" +
     "A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one\n" +
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
@@ -465,7 +466,8 @@ export const kbOrderProfileSave: CommandSpec = {
         what,
         ...(impact ? impactLines(impact) : [LOCAL_PREVIEW]),
         ...(plan ? planLines(plan) : []),
-        checked === "schema" ? "The file matches the instance's profile schema." : "The instance publishes no profile schema; it checks the file when it saves.",
+        ...(checked === "schema" ? ["The file matches the instance's profile schema."] : []),
+        plan ? "The instance completed the full save validation in its dry run." : "The instance runs full save validation on confirmation.",
         ...warnings,
       ];
       return previewResult(
@@ -976,17 +978,17 @@ async function gateSwitch(ctx: Context, input: Input, claim: string | null, word
   const accessLine = Object.entries(access).map(([slug, a]) => `${slug} → ${accessText(a)}`);
   const what =
     `Switch the KB order sign-in gate ${claim ? `on with claim ${claim}` : "off"}${before && claim ? ` (was ${before})` : ""}: ` +
-    (claim ? "every ordered collection is read only in chats the source system signs in." : "ordered collections follow their profile's reader groups again.") +
+    (claim ? "signed readers need the matching source-system claim for the ordered collection." : "reader access follows the collection's stored groups again.") +
     (accessLine.length ? ` Profile access: ${accessLine.join(", ")}.` : "");
   const body = { kb_orders_version: current.kb_orders_version, settings: { chat_external_ref_claim: claim }, ...(Object.keys(access).length ? { profile_access: access } : {}) };
   return settingsChange(ctx, input, support, tool, body, what, words, extra);
 }
 
 const GATE_HELP =
-  "The gate is tenant-wide: with a claim, every chat about an ordered collection needs the source system's signed sign-in\n" +
-  "and every profile uses source_system access; without one, each profile's own access applies. The kit sends the gate\n" +
-  "and the access of every profile whose access was chosen in one write, so no profile is left with an access the gate\n" +
-  "refuses. The preview says how many ordered collections switch.\n" +
+  "The tenant-wide gate selects the ordered collection from the source system's signed claim. It applies to Chat and,\n" +
+  "on instances with reader assignment on KB routes, to signed readers of those routes. Key-only reads retain the\n" +
+  "route's key access. Tenant end-user sign-in enforcement is a separate setting. The kit sends the gate and compatible\n" +
+  "access modes for chosen profiles in one write. The preview says how many ordered collections switch.\n" +
   `${TENANT_WIDE}`;
 
 export const kbOrderGateSet: CommandSpec = {

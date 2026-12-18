@@ -144,7 +144,11 @@ cavelon kb-order profile manuals --output kb-orders/manuals.yaml
 Confirm the create in the client or in your terminal before exporting.
 Edit the snapshot's `profile` fields and preserve its version.
 `cavelon kb-order profile save manuals kb-orders/manuals.yaml` previews
-your edit. Specify `--rename old=new` for renamed
+your edit. Where available, the instance's `dry_run` runs the full save
+validation and rolls back. The schema covers the document shape. The dry run
+also checks outline headings and document type keys for duplicates after
+normalizing whitespace and case. On older instances a local preview only
+shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
@@ -156,8 +160,7 @@ check the collections that use the profile with
 `cavelon kb-order preparation <external_ref>` and wait for preparation to
 finish. Reading can continue after an order is marked completed. Documents
 whose reading starts after the save use the new settings.
-Documents already read keep their earlier results. If a collection ends up
-with mixed results, prepare it again.
+Documents already read keep their earlier results.
 
 Use `cavelon kb-order profile propagate-schema manuals` to preview **Apply
 schema to existing corpora**. Confirming copies the metadata schema and
@@ -245,6 +248,34 @@ summary-call evidence, and `include=indexes` for list counts and register
 build evidence across the collection. Read
 `cavelon docs get reference/kb-management-api` under **Preparation state by
 external reference** for the request and response fields.
+
+## Reader access on KB routes
+
+On instances that apply reader assignments to KB reads, `groups` and
+`source_system` govern inventory, content and search as well as Chat.
+The inventory omits collections outside the reader's assignment. Direct
+lookups typically return HTTP 404. The document list for a hidden collection
+returns an empty list.
+
+> Prose search and debug search currently drop the signed-in reader's groups
+> on API-key requests. Those searches omit KBs and passages restricted to
+> those groups. Assigned collections without group restrictions remain
+> searchable. The reader can still see their group-granted material in
+> content, downloads and inventory. A platform fix is in progress.
+
+A request with only an API key skips the reader assignment and keeps the
+route's key-only access. For per-user access, use a `knowledge_bases.read`
+key and send valid reader credentials on each read, such as a JWT in
+`X-End-User-Token`. Keep the key on the server and require readers to sign in
+before making those calls. Admin-scoped keys take the operator path.
+The KB order sign-in gate selects a collection from the signed claim. Tenant
+end-user sign-in enforcement is a separate setting.
+
+With enforced sign-in, content routes require a reader and return HTTP 401
+for a read key alone. Inventory and standalone KB search still admit key-only
+requests. With optional or disabled sign-in, an expired reader session or an
+empty token header alone behaves like a key-only request. A non-empty JWT
+rejected by a configured verifier returns HTTP 401, including in optional mode.
 
 ## Chat with an ordered corpus
 

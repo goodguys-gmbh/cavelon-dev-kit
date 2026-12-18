@@ -6,6 +6,11 @@ profile version, document shape and harness bindings. The profile appears
 under **Settings › Memory & documents › KB Order** with **Everyone in this
 tenant** access.
 
+For reader-scoped inventory, content and search, have the signed-in host
+application send valid reader credentials on each request. A call with only
+an API key keeps its route's key access without a reader assignment.
+See [Reader access on KB routes](../../docs/document-processing.md#reader-access-on-kb-routes).
+
 ```sh
 cavelon kb-order profile create manuals --name "Product manuals" --access tenant
 # Confirm the create before reading the snapshot.
@@ -69,12 +74,14 @@ temperature.
 cavelon kb-order profile save manuals kb-orders/manuals.yaml
 ```
 
-Review the preview. If you've used the profile before, check each
+Review the instance's dry run for the full pre-check, including rules beyond
+the profile schema. A local preview on an older instance shows the proposed
+request. If you've used the profile before, check each
 collection with `cavelon kb-order preparation <external_ref>` and wait for
 preparation to finish before confirming. A profile save queues no
 preparation. Documents whose reading starts after the save use its new
-settings even in an order that was already open. If a collection ends up
-with mixed reading results, prepare it again.
+settings even in an order that was already open. Previously completed reading
+keeps its results.
 
 Submit a
 [test order](../../docs/document-processing.md#ordering-document-revisions)

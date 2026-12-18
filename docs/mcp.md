@@ -309,9 +309,11 @@ approve, including in YOLO mode.
   instance offers it. Pass the key an error names as `idempotency_key` to retry.
 - `kb_order_profile_save` sends a file that `kb_order_profile` wrote, edited,
   with the version it was read at. It checks the file against the instance's
-  profile schema first (`profile_schema_invalid`), names renamed columns,
-  lists and fields with `rename`, and refuses a profile that changed since
-  (`profile_conflict`: read it again). `use.chat.harness_id` may name the
+  profile schema first (`profile_schema_invalid`). Where published, the
+  instance's `dry_run` is the full pre-check and also validates rules such as
+  case-insensitive uniqueness of outline headings and document type keys.
+  Supply renamed columns, lists and fields with `rename`. Read the profile
+  again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
   A save queues no preparation. Existing collections keep copied conversion,
   redaction, chunking and ACL settings across later orders. **Read**,
@@ -544,9 +546,16 @@ repeat them:
   `retrieval.token` belongs in the source integration. Sending the retrieval
   descriptor without a token clears a previously bound credential.
 - **Signed corpus selection.** The host application's end-user sign-in
-  supplies `X-End-User-Token`. CLI arguments and MCP tools refuse this
-  parameter. To test a tenant that requires the signed selection, use
-  the host Chat flow. [Ordered corpus Chat](document-processing.md#chat-with-an-ordered-corpus)
+  supplies `X-End-User-Token` for Chat and reader-scoped KB requests. CLI
+  arguments and MCP tools refuse this parameter. API-key-only KB requests
+  keep their existing route access without the reader's assignment. Exercise
+  per-reader access in the signed-in host application.
+  [Reader access on KB routes](document-processing.md#reader-access-on-kb-routes)
+- **Prose and debug search.** The platform currently drops the reader's groups
+  when the host sends an API key with reader credentials. These searches omit
+  group-restricted KBs and passages. Assigned collections without group
+  restrictions remain searchable. Content, downloads and inventory honor group
+  grants. A platform fix is in progress.
 - **The same guards in the agent's shell.** When a coding agent runs
   `cavelon api` in its shell, the rules of the `api` tool hold there too: it
   refuses what the tool refuses, keeps its files in the solution folder, and
