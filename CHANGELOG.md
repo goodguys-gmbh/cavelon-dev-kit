@@ -7,6 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Fixed
+
+- `kb-order profile save` now distinguishes pinned preparation from legacy
+  collections where saving during reading can mix results. The preview
+  checks a sample of open orders and advises waiting when a pin is unclear.
+  `propagate-schema` describes its scope as metadata for unpinned collections.
+
 ### Documentation
 
 - Document the `kb-order` commands in the CLI README and link both READMEs

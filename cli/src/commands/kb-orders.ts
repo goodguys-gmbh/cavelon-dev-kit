@@ -34,8 +34,14 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
 
 export const PROFILE_SAVE_GUIDANCE =
-  "Before saving, use `cavelon kb-order preparation` with the external reference of each collection that uses the profile. " +
-  "Wait for preparation to finish, even if the order is already marked completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results, so a collection can contain results from different settings.";
+  "Before saving, check each collection with `cavelon kb-order preparation` and its external reference. Saving starts no preparation. " +
+  "collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. " +
+  "For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. " +
+  "An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. " +
+  "For legacy collections without a pin, wait until reading finishes even if the order is completed. " +
+  "Reading that starts after the save can use the new settings. Previously completed reading keeps its results. " +
+  "If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. " +
+  "If you cannot verify the pin, wait for reading to finish.";
 
 const MANAGED_OBJECTS =
   "A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.";

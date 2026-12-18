@@ -177,7 +177,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order profile create <slug> --access <mode> [--groups <a,b>] [--name <name>] [--copy-of <slug>] [--idempotency-key <uuid>] [--confirm [<token>]]` | changing | Create an empty profile or copy one, choosing who can read new collections. |
 | `kb-order profile save <slug> <file> [--version <version>] [--rename old=new] [--confirm [<token>]]` | changing | Save an edited snapshot if the profile still matches the version you read. |
 | `kb-order profile remove <slug> [--confirm [<token>]]` | changing (destructive) | Remove a profile and its own template knowledge base when no collection or open order uses the profile. |
-| `kb-order profile propagate-schema <slug> [--confirm [<token>]]` | changing | Copy the profile's metadata schema to existing collections and run metadata extraction using the tenant's model budget. |
+| `kb-order profile propagate-schema <slug> [--confirm [<token>]]` | changing | Copy only the metadata schema to unpinned collections and run extraction using the tenant's model budget. |
 | `kb-order orders [--state <state>] [--ref <external-ref>] [--ref-contains <text>] [--limit <n>] [--cursor <cursor>]` | read-only | List orders with their state and progress, newest first. |
 | `kb-order order <order> [--manifest]` | read-only | Show an order's report, items, fetch attempts and callbacks by order id, optionally including the submitted manifest. |
 | `kb-order status <external-ref>` | read-only | Show a collection's latest order report, including reading state where available. |
@@ -495,9 +495,11 @@ A [KB order profile](https://github.com/goodguys-gmbh/cavelon-dev-kit/blob/main/
 controls how Cavelon prepares a collection's documents and who can read them.
 Edit the snapshot from `kb-order profile <slug> --output <file>` and preview
 it with `kb-order profile save <slug> <file>`. A solution's `apply` skips
-profile snapshots. Before saving, check `kb-order preparation <external-ref>` for each
-collection using the profile. Wait for preparation to finish even if the
-order already shows as completed.
+profile snapshots. Before saving, check `kb-order preparation <external-ref>`
+for each collection. Saving starts no preparation. Pinned collections keep
+their settings for running and pending work. If the pin differs from the
+profile, preview re-preparation in Admin. For unpinned or unverified
+collections, wait until reading finishes even after order completion.
 
 All `kb-order` changes are live across the tenant. Preview each change without
 `--confirm` first. A person must confirm it, even in YOLO mode. Only a person

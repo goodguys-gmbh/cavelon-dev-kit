@@ -314,18 +314,21 @@ approve, including in YOLO mode.
   Supply renamed columns, lists and fields with `rename`. Read the profile
   again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
-  A save queues no preparation. Existing collections keep copied conversion,
-  redaction, chunking and ACL settings across later orders. **Read**,
-  **Condense**, **Indexes** and answering-solution resolution use current
-  profile bindings for existing collections too. Check collections using it
-  with `kb_order_preparation` and wait for preparation to finish before confirming.
-  Reading can continue after an order is marked completed. Documents whose
-  reading starts after the save can use the new settings. Previously completed
-  reading keeps its results.
+  Saving starts no preparation. The preview samples open orders. Check each
+  reference with `kb_order_preparation` before confirming.
+  - `collection.changed_steps` (even `[]`) marks a pin. Running and pending
+    preparation keep those settings. For `profile_comparison: older`, preview
+    re-preparation in Admin. For `stopped`, check whether to resume.
+  - For legacy collections without a pin or when the pin cannot be verified,
+    wait until reading finishes, even after order completion. Unpinned
+    collections can mix earlier results with new settings and cannot be
+    re-prepared in place. If mixed, consider a new reference with the current profile.
+  - `older` alone does not prove mixed results. An empty save `impact` means
+    only that the compared steps are unchanged. Pins can still differ.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
 - `kb_order_profile_propagate_schema` previews **Apply schema to existing
-  corpora**. Confirming copies the metadata schema to existing collections,
+  corpora**. Confirming copies only the metadata schema to unpinned collections,
   reruns **Metadata** from cached text and queues a reading sweep after
   extraction completes. The sweep can re-read documents if the reading
   fingerprint changed.

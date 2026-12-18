@@ -40,7 +40,7 @@ export const KB_ORDER_OPERATIONS = {
   "profile.propagate-schema": {
     method: "POST",
     path: "/api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema",
-    what: "copying a profile's metadata schema onto its collections",
+    what: "copying a profile's metadata schema to unpinned collections",
   },
   "orders.list": { method: "GET", path: "/api/v1/knowledge-bases/orders", what: "listing KB orders" },
   "order.read": { method: "GET", path: "/api/v1/knowledge-bases/orders/{order_id}", what: "reading a KB order" },
@@ -116,6 +116,7 @@ export interface KbOrderSupport {
   fields: Record<KbOrderField, boolean>;
   profileListVersion: boolean;
   preparationDetails: boolean;
+  preparationPins: boolean;
   /** Each capability: whether the instance offers it. */
   offers: Record<KbOrderCapability, boolean>;
   /** The profile schema's route and version, from the offer. */
@@ -163,6 +164,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     fields,
     profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     preparationDetails: route("preparation")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
+    preparationPins: !!doc && publishesPreparationPins(doc),
     offers,
     ...(offer && offers.document_schema
       ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
@@ -171,6 +173,14 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
         : {}),
     ...(offer && "preparation_enabled_for_tenant" in offer ? { ordersEnabled: offer.preparation_enabled_for_tenant ?? null } : {}),
   };
+}
+
+/** Only a contract that publishes the optional pin field gives its omission meaning. */
+function publishesPreparationPins(doc: OpenApiDoc): boolean {
+  const { method, path } = KB_ORDER_OPERATIONS.preparation;
+  const schema = operationAt(doc, method, path)?.responses["200"]?.content?.["application/json"]?.schema;
+  const properties = (value: unknown) => (deref(doc, value) as { properties?: Record<string, unknown> } | undefined)?.properties;
+  return Object.hasOwn(properties(properties(schema)?.collection) ?? {}, "changed_steps");
 }
 
 function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {

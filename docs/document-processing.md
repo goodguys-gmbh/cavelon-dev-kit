@@ -152,18 +152,32 @@ shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
-A save queues no preparation. Existing collections keep copied conversion,
-redaction, chunking and ACL settings across later orders. **Read**,
-**Condense**, **Indexes** and answering-solution resolution use current
-profile bindings for existing collections too. Before confirming the save,
-check the collections that use the profile with
-`cavelon kb-order preparation <external_ref>` and wait for preparation to
-finish. Reading can continue after an order is marked completed. Documents
-whose reading starts after the save use the new settings.
-Documents already read keep their earlier results.
+Saving starts no preparation. The answering solution still resolves from
+current settings. A profile can serve both pinned and unpinned collections.
+The preview samples at most one reference per open order state. Before
+confirming, check each collection with
+`cavelon kb-order preparation <external_ref> --json`.
+
+- **Pinned.** A list in `collection.changed_steps`, even `[]`, means that
+  running and pending preparation and later deliveries to that reference
+  keep the pinned settings. If `collection.profile_comparison` is `older`,
+  preview re-preparation in Admin to adopt the current profile. For
+  `stopped`, check whether to resume the run.
+- **Legacy collection without a pin.** An instance that publishes the pin
+  field omits it for these collections. Wait until reading finishes, even
+  after the order completes. Later reads can use the new settings while
+  earlier results remain. If results are mixed, consider a new reference
+  with the current profile. In-place re-preparation requires a pin.
+- **Unknown.** If the read fails or the contract does not establish what
+  a missing field means, wait for reading to finish before saving.
+
+`older` alone does not prove that results are mixed. An empty save `impact`
+means the compared steps did not change. A pin can still differ, for
+example in conversion settings. Check the comparison again after saving.
 
 Use `cavelon kb-order profile propagate-schema manuals` to preview **Apply
-schema to existing corpora**. Confirming copies the metadata schema and
+schema to existing corpora**. Only legacy collections without a preparation
+snapshot are eligible. Confirming copies only the metadata schema and
 reruns **Metadata** from cached text, using the tenant's model budget.
 When extraction completes, the platform queues a reading sweep that can
 re-read documents if the reading fingerprint changed. Use `profile remove`
