@@ -2756,6 +2756,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "reader_authentication_required",
+      "area": "auth",
+      "message": "The reader could not be authenticated.",
+      "hint": "Sign the reader in again and send their current reader credential.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "request_invalid",
       "area": "request",
       "message": "The request is malformed or fails validation.",

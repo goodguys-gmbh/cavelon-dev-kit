@@ -551,11 +551,10 @@ repeat them:
   keep their existing route access without the reader's assignment. Exercise
   per-reader access in the signed-in host application.
   [Reader access on KB routes](document-processing.md#reader-access-on-kb-routes)
-- **Prose and debug search.** The platform currently drops the reader's groups
-  when the host sends an API key with reader credentials. These searches omit
-  group-restricted KBs and passages. Assigned collections without group
-  restrictions remain searchable. Content, downloads and inventory honor group
-  grants. A platform fix is in progress.
+- **Prose and debug search.** On instances with reader-aware KB search, both
+  use the resolved reader's groups and signed order selection. Under enforced
+  sign-in, standalone search keeps key-only access within the key's scopes
+  when the request sends no reader credential.
 - **The same guards in the agent's shell.** When a coding agent runs
   `cavelon api` in its shell, the rules of the `api` tool hold there too: it
   refuses what the tool refuses, keeps its files in the solution folder, and

@@ -6,6 +6,13 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-18 the OpenAPI snapshot took the reader header and 401 updates
+for the selected KB reads from ChatFlow main (`1487ceffe`), using the
+trimmed OpenAPI before and after the reader search fix. The error-catalog
+snapshot takes `reader_authentication_required` from the catalog publisher
+at the same revision. The KB routes currently return reader 401s with a
+`detail` field only.
+
 On 2026-12-16 the checked-in OpenAPI from ChatFlow main
 (`19ae22053`, including M4 at `961f4f8af`) matched the OpenAPI generator and
 was trimmed and scrubbed as below. The selection includes the profile list's

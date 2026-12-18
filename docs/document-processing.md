@@ -252,30 +252,41 @@ external reference** for the request and response fields.
 ## Reader access on KB routes
 
 On instances that apply reader assignments to KB reads, `groups` and
-`source_system` govern inventory, content and search as well as Chat.
-The inventory omits collections outside the reader's assignment. Direct
-lookups typically return HTTP 404. The document list for a hidden collection
-returns an empty list.
+`source_system` govern inventory and content as well as Chat. The inventory
+omits collections outside the reader's assignment. Direct lookups typically
+return HTTP 404. The document list for a hidden collection returns an empty
+list.
 
-> Prose search and debug search currently drop the signed-in reader's groups
-> on API-key requests. Those searches omit KBs and passages restricted to
-> those groups. Assigned collections without group restrictions remain
-> searchable. The reader can still see their group-granted material in
-> content, downloads and inventory. A platform fix is in progress.
+On current instances, standalone prose and debug search also use the resolved
+reader's groups and signed order selection. A search can return group-restricted
+knowledge bases and passages the reader has access to. Searching an unassigned
+collection returns HTTP 404.
 
 A request with only an API key skips the reader assignment and keeps the
 route's key-only access. For per-user access, use a `knowledge_bases.read`
-key and send valid reader credentials on each read, such as a JWT in
-`X-End-User-Token`. Keep the key on the server and require readers to sign in
-before making those calls. Admin-scoped keys take the operator path.
+key for content, inventory and prose search. Debug search requires a
+`knowledge_base` key for reader-scoped calls. Send valid reader credentials
+on each read, such as a JWT in `X-End-User-Token`. Keep the key on the server
+and require readers to sign in before making those calls. Admin-scoped keys
+skip reader assignment. Dashboard operators retain their search access.
 The KB order sign-in gate selects a collection from the signed claim. Tenant
 end-user sign-in enforcement is a separate setting.
 
 With enforced sign-in, content routes require a reader and return HTTP 401
-for a read key alone. Inventory and standalone KB search still admit key-only
-requests. With optional or disabled sign-in, an expired reader session or an
+for a read key alone. Inventory and standalone prose and debug search still
+admit key-only requests within the key's scopes. Without reader groups, those
+searches can return unrestricted passages from active KBs without group
+restrictions, including ordered collections whose profile does not use groups.
+With optional or disabled sign-in, an expired reader session or an
 empty token header alone behaves like a key-only request. A non-empty JWT
 rejected by a configured verifier returns HTTP 401, including in optional mode.
+
+In the host app, distinguish reader credential refusals from an invalid API
+key using HTTP 401 and the response's `detail`. The platform uses messages
+such as `Reader authentication required` and `Invalid end-user token.` for
+reader refusals, and `Invalid API key` for an invalid key. The instance's error
+catalog lists `reader_authentication_required`. KB routes currently send the
+reader refusal as detail text only.
 
 ## Chat with an ordered corpus
 

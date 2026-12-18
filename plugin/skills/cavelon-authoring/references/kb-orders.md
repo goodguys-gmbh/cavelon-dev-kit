@@ -136,18 +136,16 @@ external reference** for both options.
   for all chosen profiles in one write. New or replaced documents in existing
   collections use the collection's stored ACL groups. An emptied collection
   adopts the profile's current compatible chosen mode when refilled.
-- On instances with reader assignment on KB routes, inventory, content and
-  search apply the signed-in reader's assignment as well as Chat. Key-only
-  calls retain the route's key access without the reader assignment. Keep the
-  key on the server and require the host app to send valid reader credentials
-  on each reader-scoped call. Enforced tenant end-user sign-in blocks
-  key-only content requests. Inventory and standalone search retain key-only
-  access. See [Reader access on KB routes](../../../../docs/document-processing.md#reader-access-on-kb-routes).
-- Prose search and debug search currently drop the reader's groups on API-key
-  requests. Expect group-restricted KBs and passages to be absent in those
-  searches. Assigned collections without group restrictions remain searchable.
-  Content, downloads and inventory honor group grants. A platform fix is in
-  progress.
+- On instances with reader assignment on KB routes, inventory and content
+  apply the signed-in reader's assignment as well as Chat. Reader-aware prose
+  and debug search use the resolved reader's groups and signed order selection.
+  Keep the key on the server and require valid reader credentials on each
+  reader-scoped call. Enforced tenant end-user sign-in requires a reader for
+  content on read keys. Inventory and standalone prose and debug search retain
+  key-only access within the key's scopes when no reader credential is sent.
+  Use HTTP 401 and the response's `detail` in the host app to distinguish a
+  reader credential refusal from an invalid key.
+  [Reader access on KB routes](../../../../docs/document-processing.md#reader-access-on-kb-routes)
 - A person sets the write-only callback signing secret in **Settings ›
   Memory & documents › KB Order** and supplies `retrieval.token` in the
   source integration. Keep both out of kit files, arguments and tool calls.
