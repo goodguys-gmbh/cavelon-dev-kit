@@ -143,6 +143,11 @@ external reference** for both options.
   on each reader-scoped call. Enforced tenant end-user sign-in blocks
   key-only content requests. Inventory and standalone search retain key-only
   access. See [Reader access on KB routes](../../../../docs/document-processing.md#reader-access-on-kb-routes).
+- Prose search and debug search currently drop the reader's groups on API-key
+  requests. Expect group-restricted KBs and passages to be absent in those
+  searches. Assigned collections without group restrictions remain searchable.
+  Content, downloads and inventory honor group grants. A platform fix is in
+  progress.
 - A person sets the write-only callback signing secret in **Settings ›
   Memory & documents › KB Order** and supplies `retrieval.token` in the
   source integration. Keep both out of kit files, arguments and tool calls.

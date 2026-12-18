@@ -257,6 +257,12 @@ The inventory omits collections outside the reader's assignment. Direct
 lookups typically return HTTP 404. The document list for a hidden collection
 returns an empty list.
 
+> Prose search and debug search currently drop the signed-in reader's groups
+> on API-key requests. Those searches omit KBs and passages restricted to
+> those groups. Assigned collections without group restrictions remain
+> searchable. The reader can still see their group-granted material in
+> content, downloads and inventory. A platform fix is in progress.
+
 A request with only an API key skips the reader assignment and keeps the
 route's key-only access. For per-user access, use a `knowledge_bases.read`
 key and send valid reader credentials on each read, such as a JWT in
