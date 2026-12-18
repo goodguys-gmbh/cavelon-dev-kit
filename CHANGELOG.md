@@ -7,6 +7,11 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Documentation
+
+- Document the `kb-order` commands in the CLI README and link both READMEs
+  to the guide for configuring profiles and tracking document preparation.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

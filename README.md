@@ -15,6 +15,9 @@ through the Admin.
   `db test-run <slug> --draft`, manage saved queries with preview and personal
   approval, and configure public SSH/Kerberos/redirect settings. See
   [Connect a database](docs/connect-a-database.md) for supported instance contracts.
+- **KB orders and profiles (0.3.0)** – use `cavelon kb-order` to track
+  document preparation and preview [profile changes](docs/document-processing.md#configure-a-kb-order-profile)
+  before confirming them.
 - **The Cavelon plugin** adds four skills that teach the agent the development
   loop, and the `cavelon` MCP server. Claude Code and Codex install it from this
   repository, Gemini CLI as an extension, and each release carries it as a
@@ -328,6 +331,7 @@ how to review and test its work.
 | [Security](docs/security.md) | where the token lives, what the agent sees, what is sent where |
 | [Connect a database](docs/connect-a-database.md) | public connection settings, SSH/Kerberos, Admin credentials and CA, saved and draft queries, tests and write approval paths |
 | [Document processing](docs/document-processing.md) | table workbooks, privacy and names-model settings, document files, held documents and human review |
+| [KB orders](docs/document-processing.md#configure-a-kb-order-profile) | configuring profiles, tracking orders and document preparation, and controlling access to collections |
 | [Offline bundle](docs/offline-bundle.md) | installing without internet access: the signed bundle each release carries, its format, verifying it with cosign |
 | [FAQ](docs/faq.md) | common questions |
 
