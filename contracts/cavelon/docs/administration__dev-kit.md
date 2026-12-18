@@ -83,6 +83,8 @@ cavelon pull
 
 `setup` or `login` is needed once per instance. Run `init` and `pull` in an empty folder: `init` records the instance, tenant and solution in `cavelon.yaml`, and `pull` writes the solution's package into the folder. The tenant goes by its slug, which the kit resolves for every kind of token; the panel shows the tenant's ID beside it, to copy for an older kit.
 
+The import preview counts canvas-note additions, edits and removals, including a change that touches only `package/canvas_notes.yaml`. Notes are replaced within the target solution or the solutions declared by the package, in both import modes. An explicit `canvas_notes: []` removes notes in that scope; omitting the section keeps them. An empty graph fragment that names no solution does not clear the tenant's notes. An explicitly empty section in a full-configuration restore does. Reordering unchanged notes produces no changes.
+
 ## Changes you confirm
 
 A change that reaches live traffic or the whole tenant waits for your yes, also when your coding agent runs the kit: making a solution the default route, activating one that a channel or trigger reaches, deactivating one, an import with `--include-tenant-wide`, deleting a variable, binding or changing a trigger's execution identity, and creating, changing or deleting a database query, an import that creates or changes one included. The kit shows you what would change and asks you, in your coding agent's dialog or in your own terminal; the kit does not let your agent answer for you. The instance binds the confirmation as well: such a change from a personal access token carries a confirmation that names exactly this change and lasts 10 minutes. The instance does not see your answer, so the kit is what asks you ([how it works](/docs/reference/api-endpoints#changes-a-person-confirms)). If a change is refused with `confirmation_required`, update the kit, or make the change yourself in the Admin. Working on a draft that nothing reaches needs no confirmation.
@@ -91,7 +93,17 @@ A change that reaches live traffic or the whole tenant waits for your yes, also 
 
 An agent's `llm_model` must be an active model in the target tenant's model registry. A package written elsewhere, an example package included, can name a model this instance's tenants don't have, and its import preview then blocks with `model_not_in_registry`. `cavelon models list` shows the models the tenant has; put one of those in `llm_model`, or add the model under **Settings › Models** ([Model Registry](/docs/administration/model-registry#registered-models)).
 
-`temperature` is optional. A reasoning model on OpenAI, Azure or Anthropic receives no temperature at all. Set the reasoning level instead: `model_settings_extra.reasoning_effort`, `low`, `medium` or `high` (or another level the model's registry entry declares). It is the agent's **Reasoning effort** in the editor. The package schema describes `reasoning_effort` under `model_settings_extra`, which also passes a provider's own settings through.
+If a Chat Completions provider drops long answers in workflow agent steps, enable **Always stream** on the target tenant's model under **Advanced request settings**, or set `always_stream: true` through the Model Registry API. The step waits for the full answer, and its timeout includes the wait for response headers and the full stream. Solution packages reference the tenant's model by ID. Full-configuration packages carry `always_stream` in `model_registry`, and an older package that omits it keeps the destination setting. [Model Registry guidance](/docs/administration/model-registry#long-answers-that-the-provider-drops)
+
+In the Harness Architect's system tenant, `cavelon models list` still shows the
+installed models. Registry writes return HTTP 409 with
+`architect_model_follows_owner_choice`, including before the first platform model
+choice. A package preview reports that code if the import would write its
+`model_registry` or `model_role_defaults` sections. Omit those sections to
+apply other changes. A Platform Owner can select the Architect's model under
+[Configure › Defaults](/docs/administration/platform-defaults#harness-architect-model).
+
+`temperature` is optional. A reasoning model on OpenAI, Azure or Anthropic receives no temperature at all. Set the reasoning level instead: `model_settings_extra.reasoning_effort`, `low`, `medium` or `high` (or another level the model's registry entry declares). It is the agent's **Reasoning effort** in the editor. The package schema describes `reasoning_effort` under `model_settings_extra`, which also passes a provider's own settings through. A level the model's registry entry does not declare blocks the import preview with `reasoning_level_not_declared`, which names the levels the model declares.
 
 ## How the kit picks the tenant
 
@@ -117,3 +129,7 @@ The kit and the API name a tenant by its ID or slug and a solution by its slug o
 | A solution's slug and ID | **Solutions**: on the selected solution's card, in each row of **All solutions**, and the slug in the solution's **Edit** panel |
 
 A solution's slug is what `cavelon pull --harness <slug>` takes; it also appears in the address bar as `/solutions/<slug>/…`.
+
+### When publication reports unknown setup
+
+Review the draft's [solution setup check](/docs/concepts/harnesses#solution-setup-check) and look for the package or catalog version that supplied it. Installing a library solution creates a separate solution with its own setup check. The Dev Kit uses a personal access token, so publication through the kit requires resolving blockers. If a reviewed legacy solution still has an unknown source, a Platform Owner or tenant owner with override permission can use **Publish despite unmet checks** in the Admin and record a reason for that release.

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { errorFromResponse } from "../src/http.js";
+import { kbOrderRefusal } from "../src/kb-order-support.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { OpenApiDoc } from "../src/contracts.js";
 import { operationAt, schemaErrors } from "../src/openapi.js";
@@ -36,10 +39,10 @@ beforeEach(() => {
   token = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: PERMISSIONS });
 });
 
-async function call(method: string, p: string, body?: unknown): Promise<{ status: number; data: J }> {
+async function call(method: string, p: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: J }> {
   const response = await fetch(`${server.url}${p}`, {
     method,
-    headers: { Authorization: `Bearer ${token}`, "X-Tenant-Id": tenant, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: { Authorization: `Bearer ${token}`, "X-Tenant-Id": tenant, ...headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   return { status: response.status, data: (await response.json()) as J };
@@ -442,5 +445,233 @@ describe("older releases", () => {
     const listed = await call("GET", PROFILES);
     check("GET", PROFILES, 200, listed.data, m0);
     expect(listed.data.map((p: J) => p.slug)).toEqual(["p"]);
+  });
+});
+
+describe("M5 contracts", () => {
+  const profile = PROFILES + "/p";
+  const plans = profile + "/preparations";
+  const template = PROFILES + "/{slug}/preparations";
+  const reference = "/api/v1/knowledge-bases/by-ref/A";
+  const byRef = "/api/v1/knowledge-bases/by-ref/{external_ref}";
+  const findings = reference + "/findings";
+  const judge = findings + "/judge";
+  const collection = (externalRef = "A") => seedOrder({ externalRef, profileSlug: "p" }).collection;
+  const key = { "Idempotency-Key": "repeat" };
+
+  beforeEach(async () => {
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    await create("p");
+  });
+
+  it("binds both preview and create to the source version and includes it in replay matching", async () => {
+    const source = (await read("p")).version;
+    const body = { slug: "copy", name: "Copy", access: { mode: "tenant" }, copy_of: "p", copy_of_version: source };
+    for (const path of [PROFILES, PROFILES + "?dry_run=true"]) {
+      const bad = await call("POST", path, { ...body, copy_of: undefined });
+      expect(bad).toMatchObject({ status: 422, data: { error: { code: "profile_invalid", reason_code: "profile_invalid" } } });
+      const stale = await call("POST", path, { ...body, copy_of_version: "old" });
+      check("POST", PROFILES, 409, stale.data);
+      const error = kbOrderRefusal("profile.create", errorFromResponse(stale.status, stale.data, "copying"));
+      expect(error).toMatchObject({ status: 409, code: "profile_conflict", details: { reason_code: "profile_copy_source_version_conflict" }, hint: expect.stringContaining("source profile") });
+    }
+    const preview = await ok("POST", PROFILES + "?dry_run=true", PROFILES, body);
+    expect(preview).toMatchObject({ dry_run: true, plan: { template: "created" }, result: { profile: { slug: "copy" } } });
+    const created = await call("POST", PROFILES, body, key);
+    expect(created.status).toBe(201);
+    await save("p", withReading(await read("p")));
+    expect(await call("POST", PROFILES, body, key)).toEqual(created);
+    expect(await call("POST", PROFILES, { ...body, copy_of_version: "other" }, key)).toMatchObject({ status: 409, data: { error: { code: "idempotency_conflict" } } });
+  });
+
+  it("distinguishes a current pin, an earlier pin and a legacy collection in the three reads", async () => {
+    collection().changedSteps = [];
+    collection("B").changedSteps = ["privacy", "reading"];
+    collection("C");
+    const profiles = await ok("GET", PROFILES, PROFILES);
+    expect(profiles[0]).toMatchObject({ collection_count: 3, earlier_profile_collections: 1, first_changed_steps: { privacy: 1 } });
+    expect(profiles[0]).not.toHaveProperty("open_findings");
+    const page = await ok("GET", profile + "/collections", PROFILES + "/{slug}/collections");
+    expect(page).toMatchObject({ collection_count: 3, documents_total: 6, open_findings: 0 });
+    for (const [ref, steps] of [["A", []], ["B", ["privacy", "reading"]], ["C", undefined]] as const) {
+      const evidence = await ok("GET", reference.replace("/A", "/" + ref) + "/preparation", byRef + "/preparation");
+      expect(evidence.collection.changed_steps).toEqual(steps);
+      expect(evidence.collection.first_changed_step).toBe(steps ? steps[0] ?? null : undefined);
+      expect(evidence.collection).not.toHaveProperty("findings");
+    }
+    expect(await ok("GET", plans, template)).toMatchObject([{ external_ref: "B", progress: null, batch: null }]);
+  });
+
+  it("compares pins after saving and rejects an obsolete preview without starting work", async () => {
+    collection().changedSteps = [];
+    const source = await read("p");
+    const body = withReading(source);
+    expect((await save("p", body)).status).toBe(200);
+    const plan = await ok("POST", plans, template, {});
+    expect(plan.collections).toMatchObject([{ changed_steps: ["reading"] }]);
+    const updated = await read("p");
+    updated.profile.reading.instruction = "Read the last page.";
+    expect((await save("p", updated)).status).toBe(200);
+    expect(await call("POST", plans, { confirmation: plan.confirmation })).toMatchObject({ status: 409, data: { reason: { code: "preparation_profile_changed" } } });
+    expect(await ok("GET", plans, template)).toMatchObject([{ progress: null, batch: null }]);
+  });
+
+  it("previews without starting, checks confirmation, replays a 202 and reports interruption and resumption", async () => {
+    const c = collection();
+    c.changedSteps = ["privacy"];
+    const body = { knowledge_base_id: c.knowledgeBaseId };
+    const plan = await ok("POST", plans, template, body);
+    expect(plan.collections[0]).toMatchObject({ first_step: "convert", refusal: null, cost: { tokens: null, documents: 2 } });
+    expect(c.progress).toBeUndefined();
+    const wrong = await call("POST", plans, { ...body, confirmation: "a".repeat(64) });
+    expect(wrong).toMatchObject({ status: 409, data: { reason: { code: "preparation_profile_changed" } } });
+    check("POST", template, 409, wrong.data);
+    const start = { ...body, confirmation: plan.confirmation };
+    const accepted = await call("POST", plans, start, key);
+    expect(accepted.status).toBe(202);
+    check("POST", template, 202, accepted.data);
+    expect(await call("POST", plans, start, key)).toEqual(accepted);
+    expect(await call("POST", plans, { confirmation: plan.confirmation }, key)).toMatchObject({ status: 409, data: { error: { reason_code: "idempotency_conflict" } } });
+    expect(await ok("GET", plans, template)).toMatchObject([{ progress: { id: accepted.data.id, status: "running" } }]);
+    expect((await ok("GET", reference + "/preparation", byRef + "/preparation")).collection).toMatchObject({ profile_comparison: "preparing", preparation: { id: accepted.data.id } });
+    collection();
+    expect(c.progress).toMatchObject({ status: "stopped", reason: { code: "superseded_by_source_order" } });
+    const resumed = await ok("POST", plans, template, start, 202);
+    expect(resumed.id).not.toBe(accepted.data.id);
+    expect(c.progress).toMatchObject({ id: resumed.id, status: "running", reason: null });
+  });
+
+  it("pages all affected originals while keeping only 25 examples in refusals, and cancels only queued members", async () => {
+    const c = collection();
+    c.changedSteps = ["fetch"];
+    const documents = Array.from({ length: 26 }, () => ({ id: randomUUID(), name: "Missing" })).sort((a, b) => a.id < b.id ? -1 : 1);
+    c.blocker = { code: "preparation_original_unavailable", documents };
+    collection("B").changedSteps = ["reading"];
+    const body = { knowledge_base_id: c.knowledgeBaseId };
+    const plan = await ok("POST", plans, template, body);
+    const blocked = await call("POST", plans, { ...body, confirmation: plan.confirmation });
+    check("POST", template, 409, blocked.data);
+    expect(blocked.data.reason).toMatchObject({ count: 26, documents: documents.slice(0, 25) });
+    expect(blocked.data.reason).toEqual(plan.collections[0].refusal);
+    const path = plans + "/" + c.knowledgeBaseId + "/affected-documents";
+    const route = template + "/{knowledge_base_id}/affected-documents";
+    const page = await ok("GET", path, route);
+    expect(page.documents).toEqual(documents.slice(0, 25));
+    expect(await ok("GET", path + "?after=" + page.next_cursor, route)).toEqual({ count: 26, documents: documents.slice(25), next_cursor: null });
+    expect(await call("GET", path + "?limit=101")).toMatchObject({ status: 422, data: { error: { reason_code: "request_invalid" } } });
+    const batch = await ok("POST", plans, template, {});
+    const { id } = await ok("POST", plans, template, { confirmation: batch.confirmation }, 202);
+    expect(await ok("GET", plans, template)).toMatchObject([{ batch: { status: "refused" } }, { batch: { status: "queued" } }]);
+    for (const cancelled of [1, 0]) {
+      expect(await ok("POST", plans + "/" + id + "/cancel", template + "/{batch_id}/cancel")).toEqual({ cancelled });
+    }
+    expect(await call("POST", plans + "/" + randomUUID() + "/cancel")).toMatchObject({ status: 404, data: { reason: { code: "preparation_batch_not_found" } } });
+  });
+
+  function finding(kind = "reading_incomplete", category = "confirmed_loss", document_id = "doc-1"): J {
+    const now = "2026-12-17T10:00:00Z";
+    return { id: randomUUID(), finding_key: kind, kind, category, document_id, document_label: document_id, lifecycle: "active", judgement: "unjudged",
+      title: "Check reading", summary: "Check pages", short_place: "Page 1", detected_at: now, updated_at: now };
+  }
+
+  it("counts disclosed gaps separately and filters and pages findings without changing the summary", async () => {
+    const c = collection();
+    c.findings = [finding(), finding("page_map_missing", "evidence_check"), finding("empty_pages", "possible_loss", "doc-2")];
+    const page = await ok("GET", findings + "?limit=1", byRef + "/findings");
+    expect(page).toMatchObject({ total: 3, counts: { open: 3, confirmed_loss: 1, possible_loss: 1, evidence_check: 1 } });
+    const rest = await ok("GET", findings + "?after=" + page.next_cursor, byRef + "/findings");
+    expect(rest.next_cursor).toBeNull();
+    expect(rest.findings).toHaveLength(2);
+    expect(await ok("GET", findings + "?state=open&kind=empty_pages&document=doc-2", byRef + "/findings")).toMatchObject({ total: 1, counts: { open: 3 } });
+    const evidence = await ok("GET", reference + "/preparation?include=findings", byRef + "/preparation");
+    expect(evidence).toMatchObject({ collection: { open_findings: 2, findings: { open: 3 } }, documents: [{ open_findings: 1 }, { open_findings: 1 }] });
+    expect((await ok("GET", PROFILES, PROFILES))[0].open_findings).toBe(2);
+    for (const [query, status, code] of [["state=bad", 422, "finding_filter_invalid"], ["after=bad", 400, "finding_cursor_invalid"]] as const) {
+      expect(await call("GET", findings + "?" + query)).toMatchObject({ status, data: { error: { reason_code: code } } });
+    }
+  });
+
+  it("applies delegated document visibility before counting and keeps administration separate from reading", async () => {
+    const c = collection();
+    const id = randomUUID();
+    c.findings = [{ ...finding(), stored_document_id: id }, { ...finding("page_map_missing", "evidence_check"), stored_document_id: id },
+      { ...finding("empty_pages", "possible_loss", "doc-2"), stored_document_id: randomUUID() }];
+    const reader = server.addToken({ kind: "pat", tenantIds: [tenant], permissions: ["knowledge_bases.view"], visibleFindingDocuments: [id] });
+    const headers = { Authorization: "Bearer " + reader };
+    expect((await call("GET", findings, undefined, headers)).data).toMatchObject({ total: 1, counts: { open: 1, evidence_check: 0 } });
+    expect((await call("GET", reference + "/preparation?include=findings", undefined, headers)).data.collection.open_findings).toBe(1);
+    expect((await call("POST", judge, { action: "harmless", finding_ids: [c.findings[0]!.id] }, headers)).status).toBe(403);
+    const orderKey = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] });
+    const service = { Authorization: "Bearer " + orderKey };
+    expect((await call("GET", findings, undefined, service)).data.total).toBe(3);
+    expect((await call("GET", plans, undefined, service)).status).toBe(403);
+    server.state.tenantFlags.set(tenant, new Map());
+    expect(await call("GET", findings)).toMatchObject({ status: 404, data: { error: { reason_code: "order_resource_disabled" } } });
+    expect(await call("POST", judge, { action: "prepare_again", finding_ids: [c.findings[0]!.id] })).toMatchObject({
+      status: 404, data: { reason: { code: "ordered_collection_not_found" } },
+    });
+  });
+
+  it("checks all selections before judging and returns the findings without a run ID on prepare_again", async () => {
+    const c = collection();
+    c.changedSteps = ["reading"];
+    const f = finding();
+    c.findings = [f, { ...finding(), lifecycle: "closed" }];
+    const body = { action: "acknowledged", finding_ids: [f.id], expected_updated_at: { [f.id]: f.updated_at }, note: "  Seen  " };
+    const route = byRef + "/findings/judge";
+    for (const [ids, status, reason] of [[[], 422, "finding_judgement_invalid"], [[randomUUID()], 404, "finding_not_found"], [[f.id, c.findings[1]!.id], 409, "finding_closed"]] as const) {
+      expect(await call("POST", judge, { ...body, finding_ids: ids })).toMatchObject({ status, data: { error: { reason_code: reason } } });
+    }
+    expect(f.judgement).toBe("unjudged");
+    expect(await ok("POST", judge, route, body)).toMatchObject({ counts: { open: 1, acknowledged: 1 }, findings: [{ judgement_note: "Seen" }] });
+    expect(await call("POST", judge, body)).toMatchObject({ status: 409, data: { error: { code: "conflict", reason_code: "finding_changed" } } });
+    for (const action of ["harmless", "unjudged", "prepare_again"]) {
+      const result = await ok("POST", judge, route, { action, finding_ids: [f.id] }, action === "prepare_again" ? 202 : 200);
+      expect(result.counts.open).toBe(action === "harmless" ? 0 : 1);
+      expect(result).not.toHaveProperty("id");
+      expect(result).not.toHaveProperty("operation_id");
+    }
+    expect(c.progress?.status).toBe("running");
+    expect(f.judgement).toBe("unjudged");
+  });
+
+  it("reports graph ownership only within scope and keeps extractor and tenant conflicts distinct", async () => {
+    const step = (await save("p", withReading(await read("p")))).data.profile.reading.harness_id;
+    const agents = "/api/v1/agents";
+    const owner = { reason_code: "kb_order_managed_harness", profile_slug: "p" };
+    const graph = await call("POST", agents, { harness_id: step });
+    expect(graph).toMatchObject({ status: 409, data: owner });
+    check("POST", agents, 409, graph.data);
+    const id = randomUUID();
+    server.state.kbOrders.graphAgentHarness.set(id, step);
+    expect(await call("PATCH", agents + "/" + id, {})).toMatchObject({ status: 409, data: owner });
+    const scoped = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["admin"], allowedHarnessIds: [randomUUID()] });
+    const hidden = await call("POST", agents, { harness_id: step }, { Authorization: "Bearer " + scoped });
+    expect(hidden).toEqual({ status: 409, data: { detail: expect.any(String) } });
+    const h = (await call("POST", "/api/v1/harnesses", { slug: "extractor", name: "Extractor" })).data;
+    collection().extractorHarnessId = h.id;
+    expect(await call("DELETE", "/api/v1/harnesses/" + h.id)).toMatchObject({ status: 409, data: { code: "ordered_metadata_extractor_in_use" } });
+    const conflict = await patchTenant({ secret_replacements: { "kb_order_callback:test": "" }, remove_secret_keys: ["kb_order_callback:test"] });
+    expect(conflict.status).toBe(422);
+    const error = kbOrderRefusal("tenant-settings.write", errorFromResponse(422, conflict.data, "changing settings"));
+    expect(error).toMatchObject({ code: "order_settings_invalid", details: { reason_code: "order_settings_secret_conflict" }, hint: expect.stringContaining("one change") });
+  });
+
+  it("keeps M4 free of M5 routes, parameters, fields, notices and reasons", async () => {
+    const h = (await call("POST", "/api/v1/harnesses", { slug: "chat", name: "Chat" })).data;
+    const turn = { harness_id: h.id, message: "Ready?" };
+    server.state.chatNotices = [{ code: "collection_preparation_incomplete", message: "The collection is being prepared again." }];
+    expect((await ok("POST", "/api/v1/chat", "/api/v1/chat", turn)).notices).toEqual(server.state.chatNotices);
+    collection().changedSteps = ["convert"];
+    server.state.kbOrders.release = "m4";
+    expect((await call("POST", "/api/v1/chat", turn)).data).not.toHaveProperty("notices");
+    expect((await call("GET", PROFILES)).data[0]).not.toHaveProperty("earlier_profile_collections");
+    expect((await call("GET", reference + "/preparation")).data.collection).not.toHaveProperty("changed_steps");
+    expect((await call("GET", reference + "/preparation?include=findings")).status).toBe(422);
+    for (const path of [profile + "/collections", plans, findings]) expect((await call("GET", path)).status).toBe(404);
+    const schema = (await call("GET", PROFILES + "/schema")).data;
+    expect(schema["x-reason-codes"]).not.toHaveProperty("profile_copy_source_version_conflict");
+    expect((await call("GET", "/api/v1/meta/capabilities")).data.kb_order_profiles.schema_version).toBe(schema["x-schema-version"]);
+    expect((await call("POST", PROFILES, { slug: "test", name: "Copy", access: {}, copy_of: "p", copy_of_version: "old" })).status).toBe(422);
   });
 });

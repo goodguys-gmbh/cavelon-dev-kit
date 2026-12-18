@@ -52,6 +52,7 @@ afterAll(async () => {
   await server.close();
 });
 beforeEach(() => {
+  server.state.kbOrders.release = "m5";
   server.state.configs.clear();
   server.state.previewExtras = {};
   server.state.packageSchemaEdit = null;
@@ -86,6 +87,9 @@ describe("validate and fmt read the rules from the package schema", () => {
     const valid = await cli(sb, ["validate", "--json"], { cwd: dir });
     expect(valid.code, valid.stdout).toBe(0);
 
+    // M4 publishes a flat union. Newer cross-field constraints also produce
+    // errors on the union itself, outside this diagnostic's scope.
+    server.state.kbOrders.release = "m4";
     writePersona(dir, { engagement_rules: [{ ...BANNER, colour: "red" }, { ...DECORATION, kind: "decoratoin" }] });
     const invalid = await cli(sb, ["validate", "--json"], { cwd: dir });
     expect(invalid.code).toBe(3);

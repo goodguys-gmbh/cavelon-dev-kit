@@ -314,6 +314,45 @@
     },
     "CondenseOutline": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "collection": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "collection"
+          ]
+        },
+        {
+          "properties": {
+            "default": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "default"
+          ]
+        },
+        {
+          "properties": {
+            "document_types": {
+              "minProperties": 1,
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "document_types"
+          ]
+        }
+      ],
       "properties": {
         "collection": {
           "anyOf": [
@@ -480,7 +519,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional fixed heading lists for structured summaries at collection/group and document levels, or null to let the model choose headings. At least one heading list must be declared when non-null. Requires condensing.enabled."
+          "description": "Optional fixed heading lists for structured summaries at collection/group and document levels, or null to let the model choose headings. At least one heading list must be declared when non-null. Requires condensing.enabled. PUT with dry_run=true is the complete pre-check, including heading and document type uniqueness after whitespace normalization and case folding."
         }
       },
       "required": [
@@ -2621,6 +2660,66 @@
         429
       ]
     },
+    "collection_has_no_preparation_pin": {
+      "code": "collection_has_no_preparation_pin",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_busy": {
+      "code": "collection_preparation_busy",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_running": {
+      "code": "collection_preparation_running",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_profile_current": {
+      "code": "collection_profile_current",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_changed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_closed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_cursor_invalid": {
+      "code": "malformed_request",
+      "http_status": [
+        400
+      ]
+    },
+    "finding_filter_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_judgement_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_not_found": {
+      "code": "not_found",
+      "http_status": [
+        404
+      ]
+    },
     "forbidden": {
       "code": "forbidden",
       "http_status": [
@@ -2813,12 +2912,6 @@
         422
       ]
     },
-    "order_settings_secret_conflict": {
-      "code": "order_settings_invalid",
-      "http_status": [
-        422
-      ]
-    },
     "order_settings_secret_is_ciphertext": {
       "code": "order_settings_invalid",
       "http_status": [
@@ -2861,10 +2954,82 @@
         409
       ]
     },
+    "ordered_collection_not_found": {
+      "code": "ordered_collection_not_found",
+      "http_status": [
+        404
+      ]
+    },
     "password_change_required": {
       "code": "password_change_required",
       "http_status": [
         403
+      ]
+    },
+    "preparation_batch_active": {
+      "code": "preparation_batch_active",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_batch_not_found": {
+      "code": "preparation_batch_not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "preparation_collection_changed": {
+      "code": "preparation_collection_changed",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_collection_queued": {
+      "code": "preparation_collection_queued",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_incompatible": {
+      "code": "preparation_incompatible",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_outside_profile": {
+      "code": "preparation_original_outside_profile",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unavailable": {
+      "code": "preparation_original_unavailable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unverifiable": {
+      "code": "preparation_original_unverifiable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mappings_would_remain": {
+      "code": "preparation_privacy_mappings_would_remain",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mode_switch_required": {
+      "code": "preparation_privacy_mode_switch_required",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_profile_changed": {
+      "code": "preparation_profile_changed",
+      "http_status": [
+        409
       ]
     },
     "profile_access_choice_required": {
@@ -2982,6 +3147,12 @@
       ]
     },
     "profile_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_copy_source_version_conflict": {
       "code": "profile_conflict",
       "http_status": [
         409
@@ -3306,6 +3477,24 @@
         422
       ]
     },
+    "restored_work_held": {
+      "code": "restored_work_held",
+      "http_status": [
+        409
+      ]
+    },
+    "restored_work_review_required": {
+      "code": "restored_work_review_required",
+      "http_status": [
+        409
+      ]
+    },
+    "source_order_running": {
+      "code": "source_order_running",
+      "http_status": [
+        409
+      ]
+    },
     "sso_mfa_required": {
       "code": "sso_mfa_required",
       "http_status": [
@@ -3361,5 +3550,5 @@
       ]
     }
   },
-  "x-schema-version": "2c7c2994da5b44b283e3a4b7b2262f334c7cff4c183b2afd5dfff73c361ab0fd"
+  "x-schema-version": "63b785c5a3a6ad1f957e172a27f33e8221575190dfa7b0979ad682fcb9a9b39e"
 }

@@ -3,6 +3,7 @@ import { capacityCodeIn, capacityHint } from "./capacity.js";
 import { certificateRefusalBody, isCertificateMetadataPath } from "./client-certificate-routes.js";
 import { CONFIRMATION_REQUIRED, confirmationRefused } from "./change-confirmation.js";
 import type { ErrorCatalog } from "./contracts.js";
+import { kitErrorEntry } from "./kit-codes.js";
 import { ceilingRefusal, LIMIT_ABOVE_CEILING } from "./limits.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import { blockerDetails, type BlockerDetail } from "./preview-report.js";
@@ -430,6 +431,19 @@ export const TENANT_ID_HINT =
   "not even which tenants it reaches: pass --tenant <tenant-id> there; an operator copies the id in Platform › Tenants. " +
   "A token limited to one tenant needs none.";
 
+/** Preparation refusals keep the total even when the server samples affected documents. */
+function preparationReason(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { code, message, count, documents } = value as Record<string, unknown>;
+  if (typeof code !== "string" || typeof message !== "string" || typeof count !== "number" ||
+    !Number.isSafeInteger(count) || count < 0 || !Array.isArray(documents)) return undefined;
+  const examples = documents.slice(0, 25).flatMap((doc: unknown) => {
+    const { id, name } = (doc ?? {}) as Record<string, unknown>;
+    return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
+  });
+  return { code, message, count, documents: examples };
+}
+
 export function errorFromResponse(status: number, body: unknown, what: string, headers?: Headers, sent: RefusalContext = {}): CavelonError {
   let code: string | undefined;
   let message: string | undefined;
@@ -473,6 +487,11 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
         ...(fields?.request_id && typeof request_id === "string" ? { request_id } : {}),
         ...(fields?.retry_after_seconds && typeof retry_after_seconds === "number" ? { retry_after_seconds } : {}),
       };
+      const reason = preparationReason(map.reason);
+      if (reason) {
+        orderDetails.reason = reason;
+        orderDetails.reason_code ??= reason.code;
+      }
     }
     // Managed-resource refusals also occur on routes whose OpenAPI omits the 409 body.
     if (status === 409 && typeof map.reason_code === "string" &&
@@ -534,7 +553,11 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   if (status === 400 && !hint && message && /select a tenant|tenant context|X-Tenant-Id/i.test(message)) {
     hint = `Choose a tenant with \`${cavelonCommand("use")}\` (it lists your tenants), --tenant or CAVELON_TENANT.`;
   }
-  if (status === 403 && code === "chat_corpus_binding_required") {
+  if (status === 409 && code === "ordered_metadata_extractor_in_use") {
+    hint ??= kitErrorEntry(code)?.hint ?? undefined;
+  } else if (orderDetails?.reason_code === "order_settings_secret_conflict" || orderDetails?.reason_code === "profile_copy_source_version_conflict") {
+    hint ??= kitErrorEntry(orderDetails.reason_code)?.hint ?? undefined;
+  } else if (status === 403 && code === "chat_corpus_binding_required") {
     hint = "Use the signed-in host application. Each Chat turn needs one external_refs entry matching the verified end-user claim. History and continuations require current corpus access.";
   } else if (status === 403 && code === "akt_forbidden") {
     hint ??= "Check that the signed-in end user has the current grant for the selected corpus.";

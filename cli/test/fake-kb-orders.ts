@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4"];
+export type KbOrderRelease = "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -51,7 +51,15 @@ export interface FakeCollection {
   columns: string[];
   /** How the preparation read compares the evidence with the current profile (m3); current by default. */
   profileComparison?: "older" | "unknown" | "current" | "preparing" | "stopped";
+  /** Absent on legacy collections. An empty array is a current pin. */
   changedSteps?: string[];
+  pin?: Record<string, string>;
+  pages?: number;
+  findings?: J[];
+  progress?: J;
+  batch?: J;
+  blocker?: { code: string; documents: Array<{ id: string; name: string }> };
+  extractorHarnessId?: string;
 }
 
 export interface FakeOrderItem {
@@ -92,24 +100,26 @@ export interface KbOrderState {
   agents: Map<string, { model: string | null; instruction: string | null }>;
   /** Step harnesses a profile built and keeps: hidden from the lists and locked (m2). */
   managed: Map<string, { tenantId: string; slug: string; step: ProfileStep }>;
+  graphAgentHarness: Map<string, string>;
   collections: FakeCollection[];
   orders: FakeOrder[];
   /** Unfinished work on a step harness, by harness id: "a run (<id>)" and the like. */
   busy: Map<string, string>;
   /** Live uses outside the profile that keep a removed step's harness, by harness id. */
   retained: Map<string, string[]>;
-  /** A successful profile create by `<tenant>/<Idempotency-Key>`: its request's digest and answer (m3). */
+  /** Results scoped to the tenant, operation and Idempotency-Key. */
   idempotency: Map<string, { digest: string; status: number; body: J }>;
 }
 
 export function kbOrderState(): KbOrderState {
   return {
-    release: "m4",
+    release: "m5",
     settings: new Map(),
     callbackSecrets: new Map(),
     profiles: new Map(),
     agents: new Map(),
     managed: new Map(),
+    graphAgentHarness: new Map(),
     collections: [],
     orders: [],
     busy: new Map(),
@@ -132,6 +142,8 @@ export interface KbOrderRoute {
   permissions: string[];
   /** An API key's scopes; undefined for a personal access token. */
   keyScopes?: string[];
+  allowedHarnessIds?: string[];
+  visibleFindingDocuments?: string[];
   harnesses: FakeHarness[];
   kbs: FakeKb[];
   /** How many documents a knowledge base holds, uploaded or ordered. */
@@ -149,13 +161,11 @@ export interface KbOrderRoute {
 // --- shapes ---------------------------------------------------------------
 
 const CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts/cavelon/meta-error-catalog.json");
-let conflictEntry: { hint: string | null; docs: string } | undefined;
-function conflictCoded(message: string): J {
-  conflictEntry ??= (JSON.parse(readFileSync(CATALOG, "utf8")) as { api_error_codes: Array<J> }).api_error_codes.find((e) => e.code === "conflict") as {
-    hint: string | null;
-    docs: string;
-  };
-  return { detail: message, code: "conflict", message, hint: conflictEntry.hint, docs: conflictEntry.docs };
+const catalog = (JSON.parse(readFileSync(CATALOG, "utf8")).api_error_codes as J[]);
+function codedBody(code: string, detail?: unknown): J {
+  const entry = catalog.find((e) => e.code === code);
+  const message = typeof detail === "string" ? detail : entry?.message ?? "The request failed.";
+  return { detail: detail ?? message, code, message, hint: entry?.hint ?? null, docs: entry?.docs ?? "/docs/reference/api-endpoints#errors-and-retries" };
 }
 
 /** The order routes' refusal body; `reason` is the `reason_code` an m3 instance adds (handleKbOrders fills in the default). */
@@ -485,9 +495,11 @@ function retire(rc: KbOrderRoute, state: KbOrderState, slug: string, unbound: Ma
 
 function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
   const body = (rc.json ?? {}) as J;
-  const refused = missingFields(body, ["slug", "name", "access"]) ?? extraFields(body, ["slug", "name", "access", "copy_of"]);
+  const refused = missingFields(body, ["slug", "name", "access"]) ?? extraFields(body, ["slug", "name", "access", "copy_of", ...(since(state, "m5") ? ["copy_of_version"] : [])]);
   if (refused) throw refused;
-  const { slug, name, access, copy_of: copyOf } = body;
+  const { slug, name, access, copy_of: copyOf, copy_of_version: version } = body;
+  if (version != null && typeof version !== "string") throw validationRefusal("copy_of_version", "Input should be a valid string");
+  if (version != null && copyOf == null) throw invalid("copy_of_version requires copy_of");
   if (typeof slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(slug)) {
     throw invalid("slug must be 1 to 120 letters, digits, hyphens or underscores, starting with a letter or digit");
   }
@@ -510,6 +522,9 @@ function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
     if (!source) throw invalid("copy_of must name an existing profile slug");
     const from = state.profiles.get(key(rc.tenantId, source));
     if (!from || !(source in entries(state, rc.tenantId))) throw unknownProfile(source);
+    if (version != null && version !== document(rc, state, from).version) {
+      throw profileError("profile_conflict", "The source profile has changed. Reload it before copying.", 409, "profile_copy_source_version_conflict");
+    }
     profile.body = clone(from.body);
     entry = { ...clone(entries(state, rc.tenantId)[source]!), template: template.id, access: stored };
     // Only the steps the source owns are cloned; a shared or custom step keeps pointing at the same harness.
@@ -652,6 +667,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   const profile = state.profiles.get(key(rc.tenantId, slug));
   if (!profile || !(slug in entries(state, rc.tenantId))) throw unknownProfile(slug, state);
   const original = document(rc, state, profile);
+  const priorSteps = since(state, "m5") ? targetSteps(state, profile) : undefined;
   if (body.version !== original.version) throw profileError("profile_conflict", "The stored profile has changed. Reload it.", 409);
   if ("limits" in body && body.limits === null) throw invalid("limits is read-only", "profile_readonly_field");
   if (body.limits !== undefined && !same(body.limits, original.limits)) throw invalid("limits is read-only", "profile_readonly_field");
@@ -780,6 +796,15 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   const after = fingerprints(state, saved.profile);
   const changed = Object.keys(before).filter((k) => before[k] !== after[k]);
   const live = state.collections.filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug);
+  // An editable profile changes the comparison, never a run's accepted target.
+  if (priorSteps) {
+    const current = targetSteps(state, profile);
+    for (const c of live) {
+      if (!c.changedSteps) continue;
+      c.pin ??= { ...priorSteps, ...Object.fromEntries(c.changedSteps.map((step) => [step, "earlier"])) };
+      c.changedSteps = PREPARATION_STEPS.filter((step) => c.pin![step] !== current[step]);
+    }
+  }
   const active = live.filter((c) => c.status === "active");
   const impact: J = {
     changed_steps: changed,
@@ -824,6 +849,7 @@ function profileList(rc: KbOrderRoute, state: KbOrderState): J[] {
     const kb = rc.kbs.find((k) => k.id === entry.template);
     const doc = profile && kb ? document(rc, state, profile) : undefined;
     const access = since(state, "m4") ? {
+      ...(since(state, "m5") ? profileCounts(collectionsOf(rc, state, slug)) : {}),
       access_mode: entry.access?.mode ?? doc?.profile.use.access.mode ?? null,
       access_mode_chosen: entry.access?.mode != null,
       version: rc.url.searchParams.get("include") === "version" ? doc?.version ?? null : null,
@@ -869,6 +895,13 @@ function patchTenant(rc: KbOrderRoute, state: KbOrderState, target: string): J {
   // An instance before kb_orders_version ignores the field, as Pydantic ignores any unknown one there.
   if (since(state, "m2") && typeof body.kb_orders_version === "string" && body.kb_orders_version !== kbOrdersVersion(state, rc.tenantId)) {
     throw detailRefusal(409, "The tenant's KB Order settings were changed by another administrator. Reload and review the current settings before saving.");
+  }
+  if (since(state, "m5") && Array.isArray(body.remove_secret_keys)) {
+    const overlap = Object.keys(body.secret_replacements ?? {}).filter((name) => body.remove_secret_keys.includes(name)).sort();
+    if (overlap.length) {
+      const message = "A secret key cannot be both replaced and removed in the same write: " + overlap.join(", ");
+      throw new Refusal(422, { ...codedBody("order_settings_invalid", message), ...orderError("order_settings_invalid", message, undefined, "order_settings_secret_conflict") });
+    }
   }
   if (typeof body.name === "string") rc.renameTenant(body.name);
   let switched = false;
@@ -1186,6 +1219,11 @@ export function seedKbOrder(
     };
     state.collections.push(collection);
   }
+  if (since(state, "m5") && collection.progress && ["running", "stopping"].includes(collection.progress.status)) {
+    collection.progress.status = "stopped";
+    collection.progress.reason = reasonFor("superseded_by_source_order");
+    if (collection.batch?.status === "running") collection.batch.status = "stopped";
+  }
   const finished = (init.state ?? "completed") === "completed";
   const items: FakeOrderItem[] = Array.from({ length: init.items ?? 2 }, (_, i) => ({
     document_id: `doc-${i + 1}`,
@@ -1290,7 +1328,7 @@ function previewSave(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
         template: "kept",
         steps,
         affected_collections: result.impact.changed_steps.length ? mine.map((c) => c.knowledgeBaseId) : [],
-        older_collections: mine.filter((c) => c.profileComparison === "older").map((c) => c.knowledgeBaseId),
+        older_collections: mine.filter((c) => c.profileComparison === "older" || (since(state, "m5") && c.changedSteps?.length)).map((c) => c.knowledgeBaseId),
       },
       result,
     );
@@ -1326,11 +1364,17 @@ const header = (rc: KbOrderRoute, name: string) => {
 function createWithKey(rc: KbOrderRoute, state: KbOrderState, dryRun: boolean): [number, unknown, Record<string, string>?] {
   const given = since(state, "m3") ? header(rc, "idempotency-key") : undefined;
   if (given === undefined) return dryRun ? [200, previewCreate(rc, state)] : [201, createProfile(rc, state)];
-  if (!/^[\x21-\x7e]{1,255}$/.test(given)) throw new Refusal(400, orderError("idempotency_key_invalid", "Idempotency-Key must be 1 to 255 visible ASCII characters."));
-  const at = `${rc.tenantId}/${given}`;
-  const digest = sha256(pyJson(rc.json ?? null));
+  if (since(state, "m5")) validateKey(given);
+  else if (!/^[\x21-\x7e]{1,255}$/.test(given)) throw new Refusal(400, orderError("idempotency_key_invalid", "Idempotency-Key must be 1 to 255 visible ASCII characters."));
+  const at = `${rc.tenantId}/create/${given}`;
+  const fingerprint: J = { copy_of: null, ...(rc.json as J) };
+  if (fingerprint.copy_of_version == null) delete fingerprint.copy_of_version;
+  const digest = sha256(pyJson(fingerprint));
   const stored = state.idempotency.get(at);
-  if (stored && stored.digest !== digest) throw new Refusal(409, orderError("idempotency_conflict", "This Idempotency-Key was already used for a different request."));
+  if (stored && stored.digest !== digest) {
+    if (since(state, "m5")) throw httpRefusal(409, "idempotency_conflict", "Idempotency-Key was already used for a different request to this operation.");
+    throw new Refusal(409, orderError("idempotency_conflict", "This Idempotency-Key was already used for a different request."));
+  }
   if (stored) {
     // A preview reads the record without reserving the key.
     if (dryRun) return [200, previewOf({ replayed: true, template: "kept" }, clone(stored.body))];
@@ -1444,17 +1488,23 @@ const uuidOf = (seed: string) => {
 };
 
 /** GET by-ref/{external_ref}/preparation: the accepted manifest's items, one page, with what reading and condensing recorded (m3). */
-function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
+function byReference(rc: KbOrderRoute, state: KbOrderState, ref: string): FakeCollection {
   if (!rc.ordersEnabled) {
     throw new Refusal(404, orderError("unknown_knowledge_base", "The knowledge-base order resource is not enabled for this tenant.", undefined, "order_resource_disabled"));
   }
   const collection = state.collections.find((c) => c.tenantId === rc.tenantId && c.externalRef === ref);
   if (!collection) throw new Refusal(404, orderError("unknown_knowledge_base", "No collection with this external reference."));
+  return collection;
+}
+
+function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
+  const collection = byReference(rc, state, ref);
+  const m5 = since(state, "m5");
   const q = rc.url.searchParams;
   const include = since(state, "m4") ? q.getAll("include") : [];
-  const invalidInclude = include.findIndex((part) => part !== "documents" && part !== "indexes");
+  const invalidInclude = include.findIndex((part) => part !== "documents" && part !== "indexes" && !(m5 && part === "findings"));
   if (invalidInclude !== -1) {
-    const message = "Input should be 'documents' or 'indexes'";
+    const message = m5 ? "Input should be 'documents', 'indexes' or 'findings'" : "Input should be 'documents' or 'indexes'";
     throw new Refusal(422, {
       detail: [{ type: "literal_error", loc: ["query", "include", invalidInclude], msg: message }],
       ...orderError("request_invalid", message, undefined, "request_invalid"),
@@ -1468,12 +1518,14 @@ function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
   const latest = state.orders.filter((o) => o.tenantId === rc.tenantId && o.externalRef === ref).sort(newestFirst)[0];
   const items = [...(latest?.items ?? [])].sort((a, b) => (a.document_id < b.document_id ? -1 : 1));
   const reading: J = {};
+  const findings = include.includes("findings") ? visibleFindings(rc, collection) : undefined;
   const documents = items.map((item) => {
     const ready = item.outcome === "ready";
     const stage = ready ? "done" : "not_started";
     reading[stage] = (reading[stage] ?? 0) + 1;
     return {
       document_id: item.document_id,
+      ...(findings && { open_findings: disclosed(findings.filter((f) => f.document_id === item.document_id)) }),
       stored_document_id: ready ? uuidOf(`${ref}/${item.document_id}`) : null,
       reading: { state: stage, reason: null, fingerprint: ready ? "fp-reading" : null, gaps: [], sections_read: ready ? 3 : null, sections_total: ready ? 3 : null,
         ...(since(state, "m4") ? { image_provenance_unchecked: false } : {}) },
@@ -1501,8 +1553,10 @@ function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
     target_fingerprint: latest?.fingerprint ?? null,
     collection: {
       documents: documents.length,
-      profile_comparison: collection.profileComparison ?? (recorded ? "current" : "unknown"),
-      changed_steps: collection.changedSteps,
+      profile_comparison: m5 ? comparison(collection, recorded) : collection.profileComparison ?? (recorded ? "current" : "unknown"),
+      ...(m5 && collection.changedSteps && { changed_steps: collection.changedSteps, first_changed_step: collection.changedSteps[0] ?? null }),
+      ...(m5 && collection.progress && { preparation: collection.progress }),
+      ...(findings && { open_findings: disclosed(findings), findings: findingCounts(findings) }),
       current_fingerprints: { reading: "fp-reading", condensing: null, indexes: sha256("[]") },
       recorded_reading_fingerprints: recorded ? ["fp-reading"] : [],
       reading: { state: aggregate(reading), enabled: true, counts: reading },
@@ -1545,12 +1599,18 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
   if (!since(state, "m2") || rc.method === "GET") return undefined;
   const coded = KIT_OPERATION_WRITES.exec(rc.path);
   const plain = coded ? undefined : PLAIN_WRITES.exec(rc.path);
-  const harnessId = coded?.[1] ?? plain?.[1];
+  const graph = since(state, "m5") ? graphHarness(rc, state) : undefined;
+  const harnessId = coded?.[1] ?? plain?.[1] ?? graph;
   const owner = harnessId ? state.managed.get(harnessId) : undefined;
   if (owner && owner.tenantId === rc.tenantId) {
     const message = `Edit this preparation step in Settings → KB Order, profile ${owner.slug}.`;
-    const fields = since(state, "m4") && mayReadProfiles(rc) ? { reason_code: "kb_order_managed_harness", profile_slug: owner.slug } : {};
-    return new Refusal(409, { ...(coded ? conflictCoded(message) : { detail: message }), ...fields });
+    const visible = !graph || !rc.allowedHarnessIds?.length || rc.allowedHarnessIds.includes(graph);
+    const fields = visible && since(state, "m4") && mayReadProfiles(rc) ? { reason_code: "kb_order_managed_harness", profile_slug: owner.slug } : {};
+    return new Refusal(409, { ...(coded ? codedBody("conflict", message) : { detail: message }), ...fields });
+  }
+  if (since(state, "m5") && plain && rc.method === "DELETE" &&
+    state.collections.some((c) => c.tenantId === rc.tenantId && c.extractorHarnessId === harnessId && !c.changedSteps)) {
+    return new Refusal(409, codedBody("ordered_metadata_extractor_in_use"));
   }
   const kb = KB_WRITES.exec(rc.path);
   if (kb) {
@@ -1558,7 +1618,7 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
     if (slugs.length && hiddenKnowledgeBase(state, rc.tenantId, kb[1]!, rc.documentCount(kb[1]!))) {
       const message = `Edit this template in Settings → KB Order, profile ${slugs.join(", ")}.`;
       const fields = since(state, "m4") && mayReadProfiles(rc) ? { reason_code: "kb_order_managed_template", profile_slug: [...slugs].sort()[0] } : {};
-      return new Refusal(409, { ...(kb[2] === "/documents/upload" ? conflictCoded(message) : { detail: message }), ...fields });
+      return new Refusal(409, { ...(kb[2] === "/documents/upload" ? codedBody("conflict", message) : { detail: message }), ...fields });
     }
   }
   return undefined;
@@ -1568,6 +1628,14 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
+  if (release === "m5") return;
+  const previous = JSON.parse(readFileSync(new URL("../../contracts/cavelon-m4/openapi-changes.json", import.meta.url), "utf8"));
+  for (const [target, changes] of [[doc.paths, previous.paths], [doc.components.schemas, previous.schemas]]) {
+    for (const [name, shape] of Object.entries(changes)) {
+      if (shape === null) delete target[name];
+      else target[name] = shape;
+    }
+  }
   if (release === "m4") return;
   const profiles = "/api/v1/knowledge-bases/order-profiles";
   const preparation = "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation";
@@ -1626,7 +1694,7 @@ const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
 const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
-  const contract = release === "m4" ? "cavelon" : "cavelon-m3";
+  const contract = release === "m5" ? "cavelon" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   return JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
 }
 
@@ -1678,6 +1746,24 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
     needAdminKey(rc);
     if (method === "GET") return [200, settingsView(state, rc.tenantId)];
     if (method === "PATCH") return [200, patchOrderSettings(rc, state, dryRun)];
+    return [405, { detail: "Method Not Allowed" }];
+  }
+  const administration = ADMINISTRATION.exec(rc.path);
+  const findings = FINDINGS.exec(rc.path);
+  if (administration || findings) {
+    if (!since(state, "m5")) return [404, { detail: "Not Found" }];
+    try {
+      if (findings && !findings[2]) need(rc, "knowledge_bases.view", "knowledge_bases.order");
+      else need(rc, "settings.manage", "admin");
+    } catch (error) {
+      if (error instanceof Refusal && error.status === 403) throw httpRefusal(403, "forbidden", error.body.detail);
+      throw error;
+    }
+    if (administration) return administer(rc, state, administration);
+    if (findings && method === (findings[2] ? "POST" : "GET")) {
+      const ref = decodeURIComponent(findings[1]!);
+      return findings[2] ? judge(rc, state, ref) : [200, listFindings(rc, byReference(rc, state, ref))];
+    }
     return [405, { detail: "Method Not Allowed" }];
   }
   const profiles = PROFILES.exec(rc.path);
@@ -1747,4 +1833,364 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
     return [200, binding(rc, state, decodeURIComponent(bindingRoute[1]!))];
   }
   return undefined;
+}
+
+// --- ordered collection administration (m5) -------------------------------
+
+const ADMINISTRATION = /^\/api\/v1\/knowledge-bases\/order-profiles\/([^/]+)\/(collections|preparations)(?:\/([^/]+)\/(affected-documents|cancel))?$/;
+const FINDINGS = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/findings(\/judge)?$/;
+const PREPARATION_STEPS = ["fetch", "convert", "privacy", "search", "metadata", "reading", "verify_quotes", "condensing", "indexes"];
+const uuid = (id: unknown): id is string => typeof id === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
+
+function graphHarness(rc: KbOrderRoute, state: KbOrderState): string | undefined {
+  if (rc.method === "POST" && rc.path === "/api/v1/agents") {
+    const body = (rc.json as J)?.harness_id;
+    const query = rc.url.searchParams.get("harness_id");
+    if (body && query && body !== query) throw detailRefusal(422, "harness_id in the query and body must match.");
+    return body ?? rc.harnesses.find((h) => h.tenant_id === rc.tenantId && h.is_default)?.id;
+  }
+  const agent = /^\/api\/v1\/agents\/([^/]+)$/.exec(rc.path);
+  return agent && ["PATCH", "DELETE"].includes(rc.method) ? state.graphAgentHarness.get(agent[1]!) : undefined;
+}
+
+function httpRefusal(status: number, code: string, detail: unknown): Refusal {
+  const body = codedBody(code, detail);
+  return new Refusal(status, { ...body, ...orderError(code, body.message) });
+}
+
+function validationRefusal(field: string, msg: string, location = "body"): Refusal {
+  return httpRefusal(422, "request_invalid", [{ loc: [location, field], msg, type: "value_error" }]);
+}
+
+function validateKey(key: string) {
+  const code = "idempotency_key_invalid";
+  if (!key || key !== key.trim()) throw httpRefusal(400, code, "Idempotency-Key must not be empty or padded.");
+  if (key.length > 200) throw httpRefusal(400, code, "Idempotency-Key must contain at most 200 characters.");
+  if (/[^\x21-\x7e]/.test(key)) throw httpRefusal(400, code, "Idempotency-Key must contain printable ASCII characters only.");
+}
+
+function requestBody(rc: KbOrderRoute, allowed: string[]): J {
+  if (!rc.json || typeof rc.json !== "object" || Array.isArray(rc.json)) throw validationRefusal("body", "A request body is required.");
+  const extra = extraFields(rc.json, allowed);
+  if (extra) throw httpRefusal(422, "request_invalid", extra.body.detail);
+  return rc.json;
+}
+
+function pageLimit(rc: KbOrderRoute, fallback: number, max: number): number {
+  const limit = Number(rc.url.searchParams.get("limit") ?? fallback);
+  if (!Number.isInteger(limit) || limit < 1 || limit > max) throw validationRefusal("limit", `Input should be between 1 and ${max}`, "query");
+  return limit;
+}
+
+function collectionsOf(rc: KbOrderRoute, state: KbOrderState, slug: string): FakeCollection[] {
+  const mine = state.collections.filter((c) => c.tenantId === rc.tenantId && c.profileSlug === slug);
+  return [...new Map(mine.map((c) => [c.knowledgeBaseId, c])).values()];
+}
+
+function comparison(c: FakeCollection, recorded: boolean, progress = true): string {
+  if (progress && c.progress?.status === "stopped") return "stopped";
+  if (progress && ["running", "stopping"].includes(c.progress?.status)) return "preparing";
+  if (c.profileComparison && (progress || !["stopped", "preparing"].includes(c.profileComparison))) return c.profileComparison;
+  if (c.changedSteps) return c.changedSteps.length ? "older" : "current";
+  return recorded ? "current" : "unknown";
+}
+
+function profileCounts(rows: FakeCollection[]) {
+  const first: Record<string, number> = {};
+  let earlier = 0;
+  let open = 0;
+  for (const c of rows) {
+    const step = c.changedSteps?.[0];
+    if (step) {
+      first[step] = (first[step] ?? 0) + 1;
+      earlier++;
+    }
+    open += disclosed(c.findings ?? []);
+  }
+  return { earlier_profile_collections: earlier, first_changed_steps: first, ...(open && { open_findings: open }) };
+}
+
+function identity(rc: KbOrderRoute, c: FakeCollection) {
+  return { external_ref: c.externalRef, knowledge_base_id: c.knowledgeBaseId, name: rc.kbs.find((k) => k.id === c.knowledgeBaseId)?.name ?? c.caseReference };
+}
+
+function collectionsPage(rc: KbOrderRoute, slug: string, rows: FakeCollection[]) {
+  const collections = rows.toReversed().map((c) => ({
+    ...identity(rc, c), case_reference: c.caseReference, documents: c.documents, pages: c.pages ?? 0,
+    profile_comparison: comparison(c, c.documents > 0, false), open_findings: disclosed(c.findings ?? []), findings: findingCounts(c.findings ?? []),
+  }));
+  return {
+    profile_slug: slug, collection_count: rows.length, documents_total: rows.reduce((n, c) => n + c.documents, 0),
+    open_findings: collections.reduce((n, c) => n + c.open_findings, 0), collections,
+  };
+}
+
+function sortedDocuments(documents: Array<{ id: string; name: string }>) {
+  return documents.toSorted((a, b) => a.id < b.id ? -1 : 1);
+}
+
+function reasonFor(code: string, documents: Array<{ id: string; name: string }> = []) {
+  const entry = catalog.find((e) => e.code === code) ?? catalog.find((e) => e.code === "preparation_failed")!;
+  return { code: entry.code as string, message: [entry.message, entry.hint].filter(Boolean).join(" "), count: documents.length, documents: sortedDocuments(documents).slice(0, 25) };
+}
+
+function refused(reason: ReturnType<typeof reasonFor>): never {
+  const status = ["ordered_collection_not_found", "preparation_batch_not_found"].includes(reason.code) ? 404 : 409;
+  throw new Refusal(status, { ...orderError(reason.code, reason.message), reason });
+}
+
+function blocked(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection) {
+  if (!rc.ordersEnabled) return reasonFor("ordered_collection_not_found");
+  if (["running", "stopping"].includes(c.progress?.status)) return reasonFor("collection_preparation_running");
+  if (["queued", "running"].includes(c.batch?.status)) return reasonFor("preparation_collection_queued");
+  if (state.orders.some((o) => o.tenantId === c.tenantId && o.externalRef === c.externalRef && ["accepted", "in_progress"].includes(o.state))) {
+    return reasonFor("source_order_running");
+  }
+  if (c.blocker) return reasonFor(c.blocker.code, c.blocker.documents);
+  if (c.progress?.status === "stopped") return null;
+  if (!c.changedSteps) return reasonFor("collection_has_no_preparation_pin");
+  if (!state.profiles.has(key(c.tenantId, c.profileSlug))) return reasonFor("preparation_incompatible");
+  return c.changedSteps.length ? null : reasonFor("collection_profile_current");
+}
+
+function item(rc: KbOrderRoute, c: FakeCollection) {
+  return { ...identity(rc, c), changed_steps: c.changedSteps ?? [], progress: c.progress ?? null, batch: c.batch ?? null };
+}
+
+// Model the published target as opaque per-step hashes. No preparation worker runs in the fake.
+function targetSteps(state: KbOrderState, profile: FakeProfile): Record<string, string> {
+  const b = profile.body;
+  const bound = bindings(state, profile);
+  const binding = (step: ProfileStep) => {
+    const id = bound[step];
+    return id ? [state.managed.has(id) ? "managed" : id, state.agents.get(id)] : null;
+  };
+  const values = {
+    fetch: b.fetch, convert: [b.convert, b.tables, b.images], privacy: b.privacy, search: b.search,
+    metadata: [b.metadata, binding("metadata")], reading: [b.reading, binding("reading")], verify_quotes: null,
+    condensing: [b.condensing, binding("condensing")], indexes: [b.indexes, b.merging, binding("merging")],
+  };
+  return Object.fromEntries(Object.entries(values).map(([step, value]) => [step, sha256(pyJson(value))]));
+}
+
+function targetOf(state: KbOrderState, c: FakeCollection) {
+  const profile = state.profiles.get(key(c.tenantId, c.profileSlug));
+  return profile ? targetSteps(state, profile) : null;
+}
+
+function planItem(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection, batch: boolean) {
+  const current = targetOf(state, c);
+  const stopped = c.progress?.status === "stopped" ? c.progress : undefined;
+  const target = stopped?.target_steps ?? current;
+  const refusal = batch && !same(target, current) ? reasonFor("preparation_profile_changed") : blocked(rc, state, c);
+  const step = stopped?.step ?? c.changedSteps?.[0];
+  const first = refusal ? null : step === "privacy" ? "convert" : step === "verify_quotes" ? "reading" : step;
+  return {
+    ...item(rc, c), target: sha256(pyJson(target)), first_step: first, steps: first ? PREPARATION_STEPS.slice(PREPARATION_STEPS.indexOf(first)) : [], refusal,
+    cost: { documents: c.documents, pages: c.pages ?? null, documents_with_pages: c.pages == null ? 0 : c.documents, tokens: null, duration_ms: null,
+      token_basis: "Recorded reading and summary calls", duration_basis: "No duration recorded.", recorded_since: null },
+  };
+}
+
+function startRun(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection) {
+  const plan = planItem(rc, state, c, false);
+  if (plan.refusal) refused(plan.refusal);
+  const id = randomUUID();
+  const first = plan.first_step;
+  c.progress = c.progress?.status === "stopped" ? { ...c.progress, id, status: "running", reason: null } : {
+    id, status: "running", reason: null, started_at: new Date().toISOString(), step: first, first_step: first, target_steps: targetOf(state, c),
+    documents: c.documents, completed_documents_by_step: Object.fromEntries(PREPARATION_STEPS.map((step) => [step, plan.steps.includes(step) ? 0 : c.documents])),
+  };
+  return id;
+}
+
+type Answer = [number, unknown, Record<string, string>?];
+
+function prepare(rc: KbOrderRoute, state: KbOrderState, slug: string, rows: FakeCollection[]): Answer {
+  const { knowledge_base_id: kid = null, confirmation = null } = requestBody(rc, ["knowledge_base_id", "confirmation"]);
+  if (kid !== null && !uuid(kid)) throw validationRefusal("knowledge_base_id", "Input should be a valid UUID");
+  if (confirmation !== null && (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation))) throw validationRefusal("confirmation", "Invalid confirmation");
+  const given = header(rc, "idempotency-key");
+  if (given !== undefined) validateKey(given);
+  const at = given && confirmation ? `${rc.tenantId}/preparation/${given}` : undefined;
+  const digest = sha256(pyJson([slug, kid, confirmation]));
+  const stored = at && state.idempotency.get(at);
+  if (stored) {
+    if (stored.digest !== digest) throw httpRefusal(409, "idempotency_conflict", "Idempotency-Key was already used for a different request to this operation.");
+    return [stored.status, clone(stored.body), { "Idempotent-Replayed": "true" }];
+  }
+  const selected = rows.filter((c) => kid ? c.knowledgeBaseId === kid : c.changedSteps?.length);
+  if (kid && !selected.length) refused(reasonFor("ordered_collection_not_found"));
+  const collections = selected.map((c) => planItem(rc, state, c, !kid));
+  const signature = collections.map((p) => [p.knowledge_base_id, p.target, p.first_step, p.refusal?.code ?? null]);
+  const expected = sha256(pyJson([rc.tenantId, slug, kid, signature]));
+  if (!confirmation) return [200, { confirmation: expected, collections }];
+  if (kid && collections[0]?.refusal) refused(collections[0].refusal);
+  if (confirmation !== expected) refused(reasonFor("preparation_profile_changed"));
+  if (!selected.length) refused(reasonFor("collection_profile_current"));
+  const id = kid ? startRun(rc, state, selected[0]!) : randomUUID();
+  if (!kid) {
+    if (rows.some((c) => ["queued", "running"].includes(c.batch?.status))) refused(reasonFor("preparation_batch_active"));
+    selected.forEach((c, i) => {
+      const reason = collections[i]!.refusal;
+      c.batch = { id, status: reason ? "refused" : "queued", reason };
+    });
+  }
+  if (at) state.idempotency.set(at, { digest, body: { id }, status: 202 });
+  return [202, { id }];
+}
+
+function administer(rc: KbOrderRoute, state: KbOrderState, match: RegExpExecArray): Answer {
+  const slug = decodeURIComponent(match[1]!);
+  const [, , route, id, action] = match;
+  const rows = collectionsOf(rc, state, slug);
+  const methodNotAllowed: Answer = [405, { detail: "Method Not Allowed" }];
+  if (route === "collections") {
+    if (action) return [404, { detail: "Not Found" }];
+    if (rc.method !== "GET") return methodNotAllowed;
+    if (!(slug in entries(state, rc.tenantId))) throw unknownProfile(slug, state);
+    return [200, collectionsPage(rc, slug, rows)];
+  }
+  rows.sort((a, b) => a.externalRef < b.externalRef ? -1 : 1);
+  if (action === "cancel") {
+    if (rc.method !== "POST") return methodNotAllowed;
+    if (!uuid(id)) throw validationRefusal("batch_id", "Invalid UUID", "path");
+    const members = rows.filter((c) => c.batch?.id === id);
+    if (!members.length) refused(reasonFor("preparation_batch_not_found"));
+    const queued = members.filter((c) => c.batch?.status === "queued");
+    for (const c of queued) c.batch!.status = "cancelled";
+    return [200, { cancelled: queued.length }];
+  }
+  if (action === "affected-documents") {
+    if (rc.method !== "GET") return methodNotAllowed;
+    if (!uuid(id)) throw validationRefusal("knowledge_base_id", "Invalid UUID", "path");
+    const limit = pageLimit(rc, 25, 100);
+    const after = rc.url.searchParams.get("after");
+    if (after !== null && !uuid(after)) throw validationRefusal("after", "Invalid UUID", "query");
+    const c = rows.find((row) => row.knowledgeBaseId === id);
+    if (!c) refused(reasonFor("ordered_collection_not_found"));
+    const reason = blocked(rc, state, c);
+    if (reason && !reason.count) refused(reason);
+    const remaining = sortedDocuments(c.blocker?.documents ?? []).filter((doc) => !after || doc.id > after);
+    const documents = remaining.slice(0, limit);
+    return [200, { documents, count: reason?.count ?? 0, next_cursor: remaining.length > limit ? documents.at(-1)!.id : null }];
+  }
+  if (rc.method === "GET") return [200, rows.filter((c) => c.changedSteps?.length || c.progress || c.batch).map((c) => item(rc, c))];
+  return rc.method === "POST" ? prepare(rc, state, slug, rows) : methodNotAllowed;
+}
+
+// --- findings (m5) -------------------------------------------------------
+
+const findingKinds = JSON.parse(readFileSync(new URL("../../contracts/cavelon/openapi.json", import.meta.url), "utf8"))
+  .components.schemas.CollectionFindingOut.properties.kind.enum as string[];
+
+const openFinding = (f: J) => f.lifecycle === "active" && f.judgement !== "harmless";
+const disclosed = (findings: J[]) => findings.filter((f) => openFinding(f) && f.category !== "evidence_check").length;
+
+function findingCounts(findings: J[]) {
+  const counts: Record<string, number> = { open: 0, unjudged: 0, acknowledged: 0, harmless: 0, closed: 0, confirmed_loss: 0, possible_loss: 0, evidence_check: 0 };
+  for (const f of findings) {
+    const status = f.lifecycle === "closed" ? "closed" : f.judgement;
+    counts[status]!++;
+    if (openFinding(f)) {
+      counts.open!++;
+      counts[f.category]!++;
+    }
+  }
+  return counts;
+}
+
+/** Delegated readers see disclosed categories on their documents only, even in totals. */
+function visibleFindings(rc: KbOrderRoute, c: FakeCollection): J[] {
+  const all = c.findings ?? [];
+  if (rc.keyScopes?.some((scope) => scope === "admin" || scope === "knowledge_bases.order") || rc.permissions.includes("settings.manage")) return all;
+  return all.filter((f) => f.category !== "evidence_check" && (!rc.visibleFindingDocuments || rc.visibleFindingDocuments.includes(f.stored_document_id)));
+}
+
+function findingResult(c: FakeCollection, findings: J[], visible = c.findings ?? []) {
+  return {
+    external_ref: c.externalRef, knowledge_base_id: c.knowledgeBaseId, counts: findingCounts(visible),
+    findings: findings.map((f) => ({ ...f, state: f.lifecycle === "closed" ? "closed" : f.judgement, counts_as_open: openFinding(f) })),
+  };
+}
+
+function findingError(reason: string, message: string): never {
+  const entry = kbOrderProfileSchema("m5")["x-reason-codes"][reason];
+  throw profileError(entry.code, message, entry.http_status[0], reason);
+}
+
+const cursorKey = (f: J): string[] => [f.document_id, f.kind, f.id];
+function compareKeys(a: string[], b: string[]): number {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
+  return 0;
+}
+
+function decodeCursor(cursor: string): string[] {
+  try {
+    const fields = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (Array.isArray(fields) && fields.length === 3 && fields.every((f) => typeof f === "string") && uuid(fields[2])) return fields;
+  } catch {
+    // All malformed cursors give the same refusal.
+  }
+  findingError("finding_cursor_invalid", "The pagination cursor is invalid.");
+}
+
+function listFindings(rc: KbOrderRoute, c: FakeCollection) {
+  const q = rc.url.searchParams;
+  const state = (q.get("state") || "active").trim().toLowerCase();
+  const kind = q.get("kind");
+  const document = q.get("document")?.trim();
+  const limit = pageLimit(rc, 100, 500);
+  for (const [field, max] of Object.entries({ state: 40, kind: 64, document: 200, after: 4096 })) {
+    if ([...(q.get(field) ?? "")].length > max) throw validationRefusal(field, "Filter is too long", "query");
+  }
+  if (!["open", "unjudged", "acknowledged", "harmless", "closed", "active", "all"].includes(state)) findingError("finding_filter_invalid", `Unknown state filter '${state}'.`);
+  if (kind !== null && !findingKinds.includes(kind)) findingError("finding_filter_invalid", `Unknown finding kind '${kind}'.`);
+  const visible = visibleFindings(rc, c);
+  const matches = visible.filter((f) => {
+    if (kind !== null && kind !== f.kind) return false;
+    if (document && document !== f.document_id && document !== f.stored_document_id) return false;
+    if (state === "all" || state === f.lifecycle) return true;
+    return state === "open" ? openFinding(f) : f.lifecycle === "active" && f.judgement === state;
+  }).sort((a, b) => compareKeys(cursorKey(a), cursorKey(b)));
+  const after = q.has("after") ? decodeCursor(q.get("after")!) : null;
+  const rest = after ? matches.filter((f) => compareKeys(cursorKey(f), after) > 0) : matches;
+  const page = rest.slice(0, limit);
+  const next = rest.length > limit ? Buffer.from(JSON.stringify(cursorKey(page.at(-1)!))).toString("base64url") : null;
+  return { ...findingResult(c, page, visible), total: matches.length, next_cursor: next };
+}
+
+function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {
+  const body = requestBody(rc, ["action", "finding_ids", "expected_updated_at", "note"]);
+  const { finding_ids: ids = [], expected_updated_at: expected } = body;
+  if (typeof body.action !== "string" || !body.action.length || body.action.length > 40) throw validationRefusal("action", "Invalid action");
+  if (!Array.isArray(ids) || ids.length > 500 || !ids.every(uuid)) throw validationRefusal("finding_ids", "Expected up to 500 UUIDs");
+  if (expected != null && (typeof expected !== "object" || Array.isArray(expected) || Object.keys(expected).length > 500 ||
+    Object.entries(expected).some(([id, value]) => !uuid(id) || typeof value !== "string"))) throw validationRefusal("expected_updated_at", "Invalid versions");
+  if (body.note != null && typeof body.note !== "string") throw validationRefusal("note", "Expected a string");
+  const action = body.action.trim().toLowerCase();
+  const start = action === "prepare_again";
+  const c = start ? state.collections.find((row) => row.tenantId === rc.tenantId && row.externalRef === ref) : byReference(rc, state, ref);
+  if (!c) refused(reasonFor("ordered_collection_not_found"));
+  if (!start && !["acknowledged", "harmless", "unjudged"].includes(action)) findingError("finding_judgement_invalid", `Unknown judgement action '${action}'.`);
+  if (!ids.length) findingError("finding_judgement_invalid", "At least one finding_id is required.");
+  const note = body.note?.trim() || null;
+  if (note && [...note].length > 1000) findingError("finding_judgement_invalid", "Judgement note must be at most 1,000 characters.");
+  const selected = [...new Set(ids)].map((id) => c.findings?.find((f) => f.id === id) ?? findingError("finding_not_found", `No finding with id ${id} exists in this collection.`));
+  if (selected.some((f) => f.lifecycle === "closed")) findingError("finding_closed", "Closed findings represent losses that no longer exist and cannot be judged.");
+  if (expected && selected.some((f) => expected[f.id] !== f.updated_at)) findingError("finding_changed", "A selected finding has changed.");
+  if (start) {
+    startRun(rc, state, c);
+    return [202, findingResult(c, selected)];
+  }
+  const now = new Date().toISOString();
+  for (const f of selected) {
+    if (f.judgement !== "unjudged") {
+      f.previous_judgement = { judgement: f.judgement, judged_by_id: f.judged_by_id, judged_by_name: f.judged_by_name, judged_at: f.judged_at, note: f.judgement_note };
+    }
+    const reset = action === "unjudged";
+    Object.assign(f, { judgement: action, judged_at: reset ? null : now, judgement_note: reset ? null : note,
+      judged_by_id: reset ? null : uuidOf(rc.tenantId), judged_by_name: reset ? null : "Administrator", updated_at: now });
+  }
+  return [200, findingResult(c, selected)];
 }

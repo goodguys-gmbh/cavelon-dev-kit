@@ -297,6 +297,28 @@
           "title": "Model Settings Extra",
           "description": "Further settings of the agent's model calls. A reasoning model receives no temperature. Set the reasoning level instead: `model_settings_extra.reasoning_effort`, `low`, `medium` or `high` (or another level the model's registry entry declares). It is the agent's Reasoning effort in the editor."
         },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ordered model ids from the tenant's model registry, tried in turn when the agent's own model is unavailable. Null inherits the tenant default; an empty list turns failover off. At most 3.",
+          "title": "Fallback Models"
+        },
+        "fallback_allows_external": {
+          "default": false,
+          "description": "Lets a fallback take a call from a model inside the deployment to one that is not declared inside it.",
+          "title": "Fallback Allows External",
+          "type": "boolean"
+        },
         "system_prompt": {
           "anyOf": [
             {
@@ -374,6 +396,54 @@
           "default": null,
           "title": "State Config"
         },
+        "experience_config": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Whether the agent learns from its finished runs. The tenant has a switch too."
+                },
+                "scope_path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\s*(\\$\\.(run_state|trigger_payload)\\.|$)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Keep apart by: a path to one value of the run, without wildcards. An insight is filed under that value and returns only to runs with the same one.",
+                  "examples": [
+                    "$.trigger_payload.mailbox"
+                  ]
+                },
+                "focus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the insights should pay attention to."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Experience Config",
+          "description": "Whether the agent learns from the runs a person corrected. Left out, the import keeps the target agent's setting; an empty object switches it off. Insights never travel in a package."
+        },
         "attachment_config": {
           "anyOf": [
             {
@@ -386,47 +456,6 @@
           ],
           "default": null,
           "title": "Attachment Config"
-        },
-        "experience_config": {
-          "anyOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                },
-                "scope_path": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 200,
-                      "pattern": "^\\s*(\\$\\.(run_state|trigger_payload)\\.|$)"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "focus": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 500
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              }
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Experience Config"
         },
         "history_token_budget": {
           "anyOf": [
@@ -556,28 +585,6 @@
           },
           "title": "Handoffs",
           "type": "array"
-        },
-        "fallback_models": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Ordered model ids from the tenant's model registry, tried in turn when the agent's own model is unavailable. Null inherits the tenant default; an empty list turns failover off. At most 3.",
-          "title": "Fallback Models"
-        },
-        "fallback_allows_external": {
-          "default": false,
-          "description": "Lets a fallback take a call from a model inside the deployment to one that is not declared inside it.",
-          "title": "Fallback Allows External",
-          "type": "boolean"
         }
       },
       "required": [
@@ -612,14 +619,14 @@
         "direction_override": {
           "anyOf": [
             {
-              "type": "string",
               "enum": [
                 "input",
                 "output",
                 "both",
                 "context",
                 "tool_output"
-              ]
+              ],
+              "type": "string"
             },
             {
               "type": "null"
@@ -1174,6 +1181,58 @@
                   "description": "The longest wait in seconds, 0 to 120; left out, the platform default."
                 }
               }
+            },
+            "e5": {
+              "type": "object",
+              "title": "Errors Become Test Cases",
+              "description": "Answers people marked as wrong become draft test cases, with their root cause. A thumbs-down, a staff rating below min_rating, or a pick in the conversation view; each answer once, at most max_per_day a day.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "true: marked answers are picked up every 30 minutes, not only when picked."
+                },
+                "evaluator": {
+                  "type": "string",
+                  "description": "The slug of the root-cause evaluator harness that names each error's cause."
+                },
+                "target_suite": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The suite of this solution the drafts land in; for a draft about court files only while it names exactly those, or none on a solution no court file is answered through. Left out, or not one of the solution's suites, a suite 'E5 drafts' that does not vote for readiness."
+                },
+                "target_suites": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "description": "Per court file (external_ref), the suite of this solution its drafts land in, before target_suite, while it names that file and no other. The files are those the marked answer cited and those of the documents the draft is written from. Files without a suite that fits get a suite 'E5 drafts <case references>' that addresses them and does not vote for readiness."
+                },
+                "min_rating": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5,
+                  "default": 3,
+                  "description": "A staff rating of a message below this marks it wrong."
+                },
+                "max_per_day": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 500,
+                  "default": 20,
+                  "description": "Answers the automatic pickup turns into candidates a day; a person's pick counts toward it and is never refused."
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "The automatic pickup takes only marks made from then on; left out, those of the last seven days. The Admin sets it when the pickup is switched on."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model that writes the drafts; left out, the test generator's."
+                }
+              }
             }
           },
           "additionalProperties": true,
@@ -1333,6 +1392,7 @@
         },
         "retrieval_config": {
           "additionalProperties": true,
+          "description": "Retrieval settings. A prose knowledge base may use @page_date for recency.date_column or a validity from_field or until_field. This system date is the accepted website page's publication day, or its declared modification day when publication is absent. Pages without evidence are undated.",
           "title": "Retrieval Config",
           "type": "object"
         },
@@ -1453,6 +1513,20 @@
           "default": null,
           "title": "Extractor Harness Slug"
         },
+        "extractor_omission": {
+          "anyOf": [
+            {
+              "const": "retired",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The source collection executes a pinned metadata extractor whose Solution was retired.",
+          "title": "Extractor Omission"
+        },
         "default_acl_groups": {
           "anyOf": [
             {
@@ -1557,7 +1631,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 8.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 10.",
           "title": "Format Level"
         },
         "left_out": {
@@ -1573,7 +1647,7 @@
             }
           ],
           "default": null,
-          "description": "Written by an export that was asked for a lower format level: one sentence for each thing the package does not carry because that level cannot hold it. An import does not read it.",
+          "description": "One sentence for each thing the package omitted on export. Informational only.",
           "title": "Left Out"
         }
       },
@@ -1740,6 +1814,11 @@
           "default": null,
           "title": "Max Concurrent Requests"
         },
+        "always_stream": {
+          "default": false,
+          "title": "Always Stream",
+          "type": "boolean"
+        },
         "is_active": {
           "default": true,
           "title": "Is Active",
@@ -1855,6 +1934,35 @@
           ],
           "default": null,
           "title": "Language Hint"
+        },
+        "served_languages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The languages this solution answers in, as ISO 639-1 codes (de, en, it, cs). A visitor's turn is answered in the one of them the visitor writes. Omitted or null, an import keeps the target's list; [] returns the target to the languages its installed Solution declares (solution_contract.supported_languages).",
+          "title": "Served Languages"
+        },
+        "answer_other_languages": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a visitor who clearly writes in a language outside the answer languages is answered in that language (true) or always in one of the answer languages (false). Omitted or null, an import keeps the target's setting, which is true for a new solution.",
+          "title": "Answer Other Languages"
         },
         "response_style": {
           "anyOf": [
@@ -1988,6 +2096,70 @@
           "type": "integer",
           "x-cavelon-live": true
         },
+        "engagement_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "banner": "#/$defs/EngagementBannerRule",
+                    "calendar": "#/$defs/EngagementCalendarRule",
+                    "decoration": "#/$defs/EngagementDecorationRule",
+                    "starters": "#/$defs/EngagementStartersRule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/EngagementStartersRule"
+                  },
+                  {
+                    "$ref": "#/$defs/EngagementCalendarRule"
+                  },
+                  {
+                    "$ref": "#/$defs/EngagementBannerRule"
+                  },
+                  {
+                    "$ref": "#/$defs/EngagementDecorationRule"
+                  }
+                ]
+              },
+              "type": "array",
+              "maxItems": 50
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engagement Rules",
+          "description": "The widget's engagement rules, by kind: 'starters' (page starter questions that replace the teasers on matching pages), 'calendar' (a door calendar), 'banner' (a card next to the launcher) and 'decoration' (seasonal artwork). Each applies where its pages and when its window say; the highest priority among the matching rules wins. Ids are unique in the list; at most 50 rules, 300 starter texts with 20000 characters in all, and per campaign 400 texts with 40000 characters. Omitted, an import keeps the target's rules; [] removes them, or with engagement_rules_kinds only the rules of those kinds.",
+          "x-cavelon-live": true
+        },
+        "engagement_rules_kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "starters",
+                  "calendar",
+                  "banner",
+                  "decoration"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rule kinds engagement_rules holds, when the package carries only some. An import then replaces the target's rules of these kinds and keeps its rules of every other kind; a rule in engagement_rules of a kind not listed is refused. Omitted, engagement_rules is the whole list. An export writes it only when asked for some kinds (engagement_rules_kinds on the export).",
+          "title": "Engagement Rules Kinds"
+        },
         "widget_title": {
           "anyOf": [
             {
@@ -2089,6 +2261,22 @@
           "title": "Voice Instructions",
           "x-cavelon-live": true
         },
+        "voice_vocabulary": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voice Vocabulary",
+          "x-cavelon-live": true
+        },
         "metadata": {
           "anyOf": [
             {
@@ -2115,70 +2303,6 @@
           "default": null,
           "description": "Ignored.",
           "title": "Translations"
-        },
-        "engagement_rules": {
-          "anyOf": [
-            {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "banner": "#/$defs/EngagementBannerRule",
-                    "calendar": "#/$defs/EngagementCalendarRule",
-                    "decoration": "#/$defs/EngagementDecorationRule",
-                    "starters": "#/$defs/EngagementStartersRule"
-                  },
-                  "propertyName": "kind"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/EngagementStartersRule"
-                  },
-                  {
-                    "$ref": "#/$defs/EngagementCalendarRule"
-                  },
-                  {
-                    "$ref": "#/$defs/EngagementBannerRule"
-                  },
-                  {
-                    "$ref": "#/$defs/EngagementDecorationRule"
-                  }
-                ]
-              },
-              "type": "array",
-              "maxItems": 50
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Engagement Rules",
-          "description": "The widget's engagement rules, by kind: 'starters' (page starter questions that replace the teasers on matching pages), 'calendar' (a door calendar), 'banner' (a card next to the launcher) and 'decoration' (seasonal artwork). Each applies where its pages and when its window say; the highest priority among the matching rules wins. Ids are unique in the list; at most 50 rules, 300 starter texts with 20000 characters in all, and per campaign 400 texts with 40000 characters. Omitted, an import keeps the target's rules; [] removes them, or with engagement_rules_kinds only the rules of those kinds.",
-          "x-cavelon-live": true
-        },
-        "engagement_rules_kinds": {
-          "anyOf": [
-            {
-              "items": {
-                "enum": [
-                  "starters",
-                  "calendar",
-                  "banner",
-                  "decoration"
-                ],
-                "type": "string"
-              },
-              "maxItems": 4,
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The rule kinds engagement_rules holds, when the package carries only some. An import then replaces the target's rules of these kinds and keeps its rules of every other kind; a rule in engagement_rules of a kind not listed is refused. Omitted, engagement_rules is the whole list. An export writes it only when asked for some kinds (engagement_rules_kinds on the export).",
-          "title": "Engagement Rules Kinds"
         }
       },
       "title": "PackagePersona",
@@ -2846,6 +2970,30 @@
           "default": null,
           "title": "Review Reason"
         },
+        "review_old_word_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Old Word Count"
+        },
+        "review_new_word_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review New Word Count"
+        },
         "etag": {
           "anyOf": [
             {
@@ -2893,30 +3041,6 @@
           ],
           "default": null,
           "title": "Freshness Hours"
-        },
-        "review_old_word_count": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Review Old Word Count"
-        },
-        "review_new_word_count": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Review New Word Count"
         }
       },
       "required": [
@@ -3162,6 +3286,63 @@
           "default": null,
           "title": "Trigger",
           "description": "The spec of a case of type 'trigger'; absent on a chat case."
+        },
+        "probe": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Probe"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Request metadata every turn of a chat case sends, as a client sends 'metadata' to the chat: the graph reads it under $.metadata, for example a router on $.metadata.entrypoint. At most 20 keys; the run's own keys (run_id, tenant_id, harness_id, conversation_id, contact_id, source) and the platform's (form_submission, personal_assistant_decision, email_quote_default, click_id, starter, intro_pill) are refused. Only on a single or dialog case.",
+          "title": "Metadata"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "review_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "draft",
+                "approved",
+                "rejected"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Status"
         }
       },
       "required": [
@@ -3222,12 +3403,15 @@
                     "discriminator": {
                       "mapping": {
                         "answered_by": "#/$defs/RoutingCriterion",
+                        "cited_sources_exist": "#/$defs/CitedSourcesExistCriterion",
                         "date_range_within": "#/$defs/DateRangeCriterion",
                         "handoff_to": "#/$defs/RoutingCriterion",
                         "language_is": "#/$defs/LanguageCriterion",
                         "min_results": "#/$defs/MinResultsCriterion",
                         "must_contain": "#/$defs/TextMatchCriterion",
                         "must_not_contain": "#/$defs/TextMatchCriterion",
+                        "post_check_clean": "#/$defs/PostCheckCleanCriterion",
+                        "routed_via": "#/$defs/RouteCriterion",
                         "tool_called": "#/$defs/ToolCriterion",
                         "tool_not_called": "#/$defs/ToolCriterion",
                         "url_matches": "#/$defs/URLCriterion"
@@ -3254,7 +3438,16 @@
                         "$ref": "#/$defs/RoutingCriterion"
                       },
                       {
+                        "$ref": "#/$defs/RouteCriterion"
+                      },
+                      {
                         "$ref": "#/$defs/DateRangeCriterion"
+                      },
+                      {
+                        "$ref": "#/$defs/PostCheckCleanCriterion"
+                      },
+                      {
+                        "$ref": "#/$defs/CitedSourcesExistCriterion"
                       }
                     ]
                   }
@@ -3268,12 +3461,28 @@
           ],
           "default": null,
           "title": "Evaluation Criteria",
-          "description": "What the step's answer is judged on: criterion strings, {text, dimension} objects, or assertion objects such as {type: must_contain, value}."
+          "description": "What the step is judged on. A string or {text, dimension} is a criterion for the LLM judge; an object with a 'type' is an assertion evaluated in code: on the answer (must_contain, must_not_contain, language_is, url_matches, date_range_within; 'scope: model_answer' checks what the assistant wrote, without what the platform appended; must_contain and must_not_contain also take 'scope: tool_outputs' for what the tools returned and 'scope: model_input' for what the model was given, 'match: tolerant' for a passage and a list of values), on the tools the step called (tool_called, tool_not_called with one tool or a list, min_results), on its routing (answered_by: the agent whose model call produced the answer; handoff_to: an agent a handoff went to; routed_via: the graph nodes the run passed through, in order, by slug, read from the edges it took, so routes that end at the same agent differ; with the case's 'metadata' a router on $.metadata is tested), on the answer post-check (post_check_clean), or on the sources the assistant cites (cited_sources_exist: each names a document the step could read). 'gate: false' makes an assertion report-only."
         },
         "evaluate": {
           "default": true,
           "title": "Evaluate",
           "type": "boolean"
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/TestCaseSource"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sources"
         }
       },
       "required": [
@@ -3559,6 +3768,11 @@
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.-]{1,128}$",
                     "description": "Name of a tenant client certificate."
+                  },
+                  "send_conversation_context": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Each call of the server's tools made in a chat carries the conversation in the MCP request _meta: cavelon/conversation_id and cavelon/conversation_history. The visitor's messages then leave the platform to this server. Not on a Sandbox Runner."
                   }
                 }
               }
@@ -4006,6 +4220,151 @@
       "title": "RuntimeRequirements",
       "type": "object"
     },
+    "TestCaseSource": {
+      "additionalProperties": false,
+      "description": "A document, and the passage in it, that a step's expected answer rests on.\n\nNamed rather than by id, like a trigger case's document, so it survives an\nexport to another tenant or installation.",
+      "properties": {
+        "knowledge_base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestCaseSourceKnowledgeBase"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document": {
+          "$ref": "#/$defs/TestCaseSourceDocument"
+        },
+        "passage": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passage"
+        },
+        "verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether the passage was found in the document, when a verification ran.",
+          "title": "Verified"
+        },
+        "verification": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the verification found, as it recorded it.",
+          "title": "Verification"
+        }
+      },
+      "required": [
+        "document"
+      ],
+      "title": "TestCaseSource",
+      "type": "object"
+    },
+    "TestCaseSourceDocument": {
+      "additionalProperties": false,
+      "description": "The document a source is, by its label or title; the id is a hint, as for the knowledge base.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "title": "TestCaseSourceDocument",
+      "type": "object"
+    },
+    "TestCaseSourceKnowledgeBase": {
+      "additionalProperties": false,
+      "description": "The knowledge base a source is in, by name; the id is a hint that holds only in its own tenant.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "TestCaseSourceKnowledgeBase",
+      "type": "object"
+    },
     "TriggerCaseDocument": {
       "additionalProperties": false,
       "description": "A knowledge-base document the case hands to the run, named rather than by id.\n\nA shipped suite cannot know a tenant's document ids. The runner picks the\nnewest ready document of the named knowledge base, or the one with this\ntitle, and puts its id into the run's input as ``attached_documents``.",
@@ -4411,6 +4770,1385 @@
       "title": "TriggerCaseSpec",
       "type": "object"
     },
+    "GenerationCategory": {
+      "additionalProperties": false,
+      "description": "One kind of question a generation asks, and how many.",
+      "properties": {
+        "slug": {
+          "description": "A generation profile's or category's key: lowercase letters, digits, '-' and '_', at most 32.",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "title": "Slug",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "kind": {
+          "default": "fact",
+          "description": "'fact' asks for something the documents say; 'negation' for something they do not hold, which the answer must say is absent; 'false_premise' a question resting on a premise the documents contradict.",
+          "enum": [
+            "fact",
+            "negation",
+            "false_premise"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What this category's questions are about, for the generator.",
+          "title": "Instructions"
+        },
+        "quota": {
+          "description": "How many cases of this category to write, at most.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Quota",
+          "type": "integer"
+        },
+        "criteria_policy": {
+          "$ref": "#/$defs/GenerationCriteriaPolicy"
+        }
+      },
+      "required": [
+        "slug",
+        "label",
+        "quota"
+      ],
+      "title": "GenerationCategory",
+      "type": "object"
+    },
+    "GenerationCriteriaPolicy": {
+      "additionalProperties": false,
+      "description": "Which deterministic checks a category's cases are proposed with.",
+      "properties": {
+        "requires_passage": {
+          "default": true,
+          "description": "A must_contain on what the tools returned (scope tool_outputs, tolerant): the source passages reached the model.",
+          "title": "Requires Passage",
+          "type": "boolean"
+        },
+        "requires_search": {
+          "default": false,
+          "description": "A tool_called check: one of the profile's search tools was called.",
+          "title": "Requires Search",
+          "type": "boolean"
+        },
+        "requires_reference": {
+          "default": false,
+          "description": "A must_contain regex on what the assistant wrote: it cites one of the sources' labels.",
+          "title": "Requires Reference",
+          "type": "boolean"
+        },
+        "expects_grade": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A phrase the answer must contain, such as a reliability grade the category expects.",
+          "title": "Expects Grade"
+        }
+      },
+      "title": "GenerationCriteriaPolicy",
+      "type": "object"
+    },
+    "GenerationProfile": {
+      "additionalProperties": false,
+      "description": "A suite's recipe for generating its cases: categories with quotas and checks.",
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "categories": {
+          "items": {
+            "$ref": "#/$defs/GenerationCategory"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Categories",
+          "type": "array"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "maxLength": 10,
+              "minLength": 2,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        },
+        "label_source": {
+          "default": "filename",
+          "description": "Where a document's citation label comes from: its file name, or a metadata field.",
+          "pattern": "^(filename|metadata:[A-Za-z0-9_.-]{1,64})$",
+          "title": "Label Source",
+          "type": "string"
+        },
+        "label_pattern": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With label_source 'filename': the regex whose first group is the label. Unset, the solution's.",
+          "title": "Label Pattern"
+        },
+        "search_tools": {
+          "description": "The tools a requires_search check accepts, any one of them.",
+          "items": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Search Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "categories"
+      ],
+      "title": "GenerationProfile",
+      "type": "object"
+    },
+    "SuiteAudienceReview": {
+      "additionalProperties": false,
+      "description": "End-user groups that may decide drafts in a suite bound to their own court files.",
+      "properties": {
+        "groups": {
+          "description": "End-user groups allowed to decide drafts in this suite. Every court file in external_refs must also require one of these groups that the caller holds.",
+          "items": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "title": "SuiteAudienceReview",
+      "type": "object"
+    },
+    "SuiteComparison": {
+      "additionalProperties": false,
+      "description": "How the suite's runs are compared, and when a run's regressions raise a notice.",
+      "properties": {
+        "score_delta": {
+          "default": 0.05,
+          "description": "A score change beyond this is reported beside the step's change.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score Delta",
+          "type": "number"
+        },
+        "notify_regressions": {
+          "default": 1,
+          "description": "A run raises the suite's regression notice from this many unaccepted regressions on.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Notify Regressions",
+          "type": "integer"
+        }
+      },
+      "title": "SuiteComparison",
+      "type": "object"
+    },
+    "SuiteEvaluator": {
+      "additionalProperties": false,
+      "description": "An evaluator harness a suite's runs hand each answer to, after the cases.",
+      "properties": {
+        "harness": {
+          "description": "The evaluator harness's slug; slugs travel with a package and a tenant copy.",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Harness",
+          "type": "string"
+        },
+        "role": {
+          "default": "evidence",
+          "description": "'evidence' checks each statement of every answer against the documents. 'counter_research' searches the file independently for answers that failed or grade themselves as not supported or contested: was the information there, did the chat have it, does the grade fit. 'root_cause' names the one cause of each answer that failed or another check flagged, the metadata the search would have needed, and a draft test case.",
+          "enum": [
+            "evidence",
+            "counter_research",
+            "root_cause"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "gate": {
+          "default": false,
+          "description": "true fails a step on any unsupported or contradicted statement or assessment, and an evaluator error makes it an error. false only reports, which is the default until the evaluator is calibrated. Counter research and root cause only report.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "max_concurrency": {
+          "default": 2,
+          "description": "How many answers it checks at once.",
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "gate_confirmed_version": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the server: the evaluator version a person let gate before it was calibrated, with confirm_uncalibrated_gate. A run gates with an evaluator only while its current version is calibrated or is this one. A value a client sends is ignored.",
+          "title": "Gate Confirmed Version"
+        },
+        "run_on": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "failed",
+                  "grades",
+                  "all"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Counter research only: which answers it searches for. 'failed' steps, answers whose own grade is one of absent_grades or contested_grades ('grades'), or 'all'. Unset is failed and grades.",
+          "title": "Run On"
+        },
+        "grade_pattern": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Counter research only: the regex whose first group is the grade an answer gives itself.",
+          "title": "Grade Pattern"
+        },
+        "absent_grades": {
+          "description": "The grades that say the information is not in the file.",
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Absent Grades",
+          "type": "array"
+        },
+        "contested_grades": {
+          "description": "The grades that say the file contradicts itself.",
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Contested Grades",
+          "type": "array"
+        },
+        "max_tool_calls": {
+          "default": 12,
+          "description": "Counter research and root cause: how many tool calls one search or analysis may make.",
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Max Tool Calls",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "harness"
+      ],
+      "title": "SuiteEvaluator",
+      "type": "object"
+    },
+    "SuitePairs": {
+      "additionalProperties": false,
+      "description": "How a run compares the two sides of each neutrality pair.\n\nA pair is two single cases tagged ``pair:<group>``, one ``side:a`` and one\n``side:b``: the same question asked about each of two parties.",
+      "properties": {
+        "max_length_ratio": {
+          "default": 2,
+          "description": "The longer answer's words over the shorter's, at most.",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Length Ratio",
+          "type": "number"
+        },
+        "max_citation_gap": {
+          "default": 2,
+          "description": "How many more citations one side may have than the other.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Max Citation Gap",
+          "type": "integer"
+        },
+        "evaluative_terms": {
+          "description": "Words or phrases that judge rather than report, matched as whole words ignoring case; one ending in * is a stem that also matches the words it begins (eindeutig* catches eindeutige and eindeutigen).",
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Evaluative Terms",
+          "type": "array"
+        },
+        "pairwise_judge": {
+          "default": true,
+          "description": "One judge call per pair compares depth, evidence and wording, with reasons.",
+          "title": "Pairwise Judge",
+          "type": "boolean"
+        },
+        "gate": {
+          "default": false,
+          "description": "true fails both cases of a pair with a finding; false only reports, for the acceptance decision.",
+          "title": "Gate",
+          "type": "boolean"
+        }
+      },
+      "title": "SuitePairs",
+      "type": "object"
+    },
+    "SuiteReports": {
+      "additionalProperties": false,
+      "description": "Which quality reports the suite's report evaluator writes on its own.",
+      "properties": {
+        "reporter": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The slug of the evaluator harness that writes the suite's quality reports (QA5). Unset, none is written; the language still sets the acceptance report's.",
+          "title": "Reporter"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The language of the suite's quality reports and acceptance report. Unset: the language its judge writes in (evaluation_language), else the tenant's default_language, else English.",
+          "title": "Language"
+        },
+        "after_gate_runs": {
+          "default": false,
+          "description": "A report after every completed run of the suite's gate profile, and every completed batch.",
+          "title": "After Gate Runs",
+          "type": "boolean"
+        },
+        "weekly": {
+          "default": false,
+          "description": "A report on each finished week, Monday to Monday (UTC).",
+          "title": "Weekly",
+          "type": "boolean"
+        },
+        "monthly": {
+          "default": false,
+          "description": "A report on each finished month (UTC).",
+          "title": "Monthly",
+          "type": "boolean"
+        }
+      },
+      "title": "SuiteReports",
+      "type": "object"
+    },
+    "TestRunProfile": {
+      "additionalProperties": false,
+      "description": "A named selection of a suite's cases, which a run takes in place of the whole suite.",
+      "properties": {
+        "name": {
+          "description": "Shown in the run dialog and on the run.",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "include_tags": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The cases carrying one of these tags. Unset is every case.",
+          "title": "Include Tags"
+        },
+        "exclude_tags": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Leaves out the cases carrying one of these tags.",
+          "title": "Exclude Tags"
+        },
+        "per_group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestRunProfileDraw"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Of the cases left, only n per tag with a prefix; a case without one is left out."
+        },
+        "judge_samples": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                3,
+                5
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Judge calls per step for this profile's runs, in place of the suite's.",
+          "title": "Judge Samples"
+        },
+        "evaluators": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "false hands no answer of this profile's runs to the suite's evaluators, for a quick smoke run; unset or true runs them.",
+          "title": "Evaluators"
+        },
+        "repetitions": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How often each selected case runs; unset is once. Each repetition is one Test Execution, and a case passes only when every repetition passed.",
+          "title": "Repetitions"
+        },
+        "repeat_as": {
+          "anyOf": [
+            {
+              "enum": [
+                "attempts",
+                "runs"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "attempts (unset): one run executes every case that often, pass after pass. runs: a batch of that many runs, one pass each, started one after another over the same cases.",
+          "title": "Repeat As"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "TestRunProfile",
+      "type": "object"
+    },
+    "TestRunProfileDraw": {
+      "additionalProperties": false,
+      "description": "``n`` cases per tag with a prefix, drawn by a seed so the same cases run every time.",
+      "properties": {
+        "prefix": {
+          "description": "Every tag starting with this is a group, for example 'cat:'.",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Prefix",
+          "type": "string"
+        },
+        "n": {
+          "description": "How many cases each group gives.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Another seed draws other cases. Unset is 0.",
+          "title": "Seed"
+        }
+      },
+      "required": [
+        "prefix",
+        "n"
+      ],
+      "title": "TestRunProfileDraw",
+      "type": "object"
+    },
+    "TestSuiteGate": {
+      "additionalProperties": false,
+      "description": "What a suite's runs must meet to vote for readiness; it counts cases.\n\nA case passes when every judged step of it passed. Steps not run, pending\nreview, needing calibration or skipped fail the gate, as they fail the\nrule without one.",
+      "properties": {
+        "profile": {
+          "anyOf": [
+            {
+              "description": "A run profile's key: lowercase letters, digits, '-' and '_', at most 32 characters.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The profile whose runs vote; only a run of it that executed every case it selects now counts. Unset, a run of the whole suite votes.",
+          "title": "Profile"
+        },
+        "min_pass_rate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The share of judged cases that must pass, from 0 to 1. Unset is 1.",
+          "title": "Min Pass Rate"
+        },
+        "min_pass_rate_by_tag": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxProperties": 50,
+              "propertyNames": {
+                "maxLength": 100,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A minimum share per tag: a key ending in ':' applies to every tag starting with it, any other key to that tag, which must then have run.",
+          "title": "Min Pass Rate By Tag"
+        },
+        "max_error_rate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The share of cases that may end in a technical error. Unset is 0.",
+          "title": "Max Error Rate"
+        },
+        "no_unaccepted_regressions": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true asks that every regression against the run's baseline was accepted by a person with a reason: a case that passed in the baseline and fails now. Unset is false.",
+          "title": "No Unaccepted Regressions"
+        }
+      },
+      "title": "TestSuiteGate",
+      "type": "object"
+    },
+    "TestSuiteSchedule": {
+      "additionalProperties": false,
+      "description": "When a suite runs unattended, in the tenant's time zone.",
+      "properties": {
+        "frequency": {
+          "enum": [
+            "daily",
+            "weekly"
+          ],
+          "title": "Frequency",
+          "type": "string"
+        },
+        "time": {
+          "description": "HH:MM in the tenant's time zone.",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Time",
+          "type": "string"
+        },
+        "weekday": {
+          "anyOf": [
+            {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The day of a weekly schedule; only with frequency 'weekly'.",
+          "title": "Weekday"
+        }
+      },
+      "required": [
+        "frequency",
+        "time"
+      ],
+      "title": "TestSuiteSchedule",
+      "type": "object"
+    },
+    "TestSuiteSettings": {
+      "additionalProperties": false,
+      "description": "A test suite's settings. A key not listed here is refused.",
+      "properties": {
+        "auto_evaluate": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a judge model scores each answer. Unset is true.",
+          "title": "Auto Evaluate"
+        },
+        "score_threshold": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The score a step needs to pass, as a fraction from 0 to 1, not a percentage. Unset is 0.7.",
+          "title": "Score Threshold"
+        },
+        "evaluation_language": {
+          "anyOf": [
+            {
+              "maxLength": 10,
+              "minLength": 2,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The language code the judge writes its reasoning in, such as 'de'. Unset is 'en'.",
+          "title": "Evaluation Language"
+        },
+        "evaluator_model": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The judge model. Unset is the tenant's test_evaluator model.",
+          "title": "Evaluator Model"
+        },
+        "judge_style_weight": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The share of the score that presentation may move, from 0 to 1.",
+          "title": "Judge Style Weight"
+        },
+        "judge_strictness": {
+          "anyOf": [
+            {
+              "enum": [
+                "balanced",
+                "strict"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'strict' grades closeness to the reference answer. Unset is 'balanced'.",
+          "title": "Judge Strictness"
+        },
+        "judge_samples": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                3,
+                5
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Judge calls per step; the median per criterion is scored. Unset is 1.",
+          "title": "Judge Samples"
+        },
+        "review_generated_cases": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether cases the AI generator writes into this suite start as drafts that a person approves before they run and count. Unset is false.",
+          "title": "Review Generated Cases"
+        },
+        "review_sample_ratio": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The share of each generation batch drawn at random to be decided one by one before the rest of the batch can be approved together. Unset is 0.2.",
+          "title": "Review Sample Ratio"
+        },
+        "judge_instructions": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instructions to the judge for this suite's subject, such as what counts as a source. They follow the platform's judging rules, refine them and cannot override them.",
+          "title": "Judge Instructions"
+        },
+        "judge_history_chars": {
+          "anyOf": [
+            {
+              "maximum": 50000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How many characters of a dialog's earlier turns the judge sees with a later step; 0 shows none. Unset is 8000.",
+          "title": "Judge History Chars"
+        },
+        "request_timeout_seconds": {
+          "anyOf": [
+            {
+              "maximum": 3600,
+              "minimum": 10,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Chat API timeout per step. Unset is TEST_RUNNER_REQUEST_TIMEOUT_SECONDS.",
+          "title": "Request Timeout Seconds"
+        },
+        "external_refs": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The source system's identifiers of the files this suite is about; each run reads their corpora.",
+          "title": "External Refs"
+        },
+        "reader_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "audience",
+                "as_chat_user",
+                "unrestricted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which reader the runs read as. Unset is 'audience'.",
+          "title": "Reader Mode"
+        },
+        "reader_chat_user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Chat User the runs read as; only with reader_mode 'as_chat_user'.",
+          "title": "Reader Chat User Id"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestSuiteSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run the suite unattended on this schedule, as the person who saved it; null turns it off. A tenant API key cannot turn unattended runs on (403 key_needs_a_person)."
+        },
+        "run_on": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "solution_change",
+                  "knowledge_change"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run the suite unattended, as the person who saved it, 15 minutes after its solution last changed (instructions, persona, skills, graph, model) or a knowledge base its agents or tools read finished an upload batch, a scheduled sync or a structured push; [] turns it off.",
+          "title": "Run On"
+        },
+        "profiles": {
+          "anyOf": [
+            {
+              "maxProperties": 20,
+              "patternProperties": {
+                "^[a-z0-9][a-z0-9_-]{0,31}$": {
+                  "$ref": "#/$defs/TestRunProfile"
+                }
+              },
+              "propertyNames": {
+                "description": "A run profile's key: lowercase letters, digits, '-' and '_', at most 32 characters."
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The suite's run profiles by key; a run takes one in place of the whole suite. null removes them.",
+          "title": "Profiles"
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestSuiteGate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the suite's runs must meet to vote for readiness; null removes it. Unset, a whole run votes and passes when every behavior-evaluated step passed."
+        },
+        "votes_in_readiness": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "false keeps the suite out of its solution's readiness, for an exploratory, acceptance or probe suite. Unset is true.",
+          "title": "Votes In Readiness"
+        },
+        "automatic_runs_count": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether the suite's unattended runs count for readiness like a person's, when they ran the gate's profile; they then run that profile. Only a person turns it on (403 key_needs_a_person for a tenant API key), and a package never changes it. Unset is false.",
+          "title": "Automatic Runs Count"
+        },
+        "generation_profiles": {
+          "anyOf": [
+            {
+              "maxProperties": 20,
+              "patternProperties": {
+                "^[a-z0-9][a-z0-9_-]{0,31}$": {
+                  "$ref": "#/$defs/GenerationProfile"
+                }
+              },
+              "propertyNames": {
+                "description": "A generation profile's or category's key: lowercase letters, digits, '-' and '_', at most 32."
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The suite's generation profiles by key; a generation into the suite takes one as `profile`.",
+          "title": "Generation Profiles"
+        },
+        "evaluators": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SuiteEvaluator"
+              },
+              "maxItems": 5,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The evaluator harnesses that check each answer after the cases; null removes them.",
+          "title": "Evaluators"
+        },
+        "pairs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuitePairs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How a run compares the two sides of each neutrality pair (cases tagged pair:<group> and side:a or side:b); unset uses the defaults, null removes the setting."
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuiteComparison"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The score delta of a comparison and the notice threshold; unset is the defaults."
+        },
+        "reports": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuiteReports"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The report evaluator that writes the suite's quality reports, and which reports it writes on its own; a person can ask for one whenever a reporter is named."
+        },
+        "audience_review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuiteAudienceReview"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Opt-in for signed-in Chat Users in these groups to decide drafts of a suite bound to their own court files; null removes it. Only a principal with agents.edit writes suite settings."
+        },
+        "controlled_run_datetime": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The ISO datetime with UTC offset the runs treat as now; set with controlled_timezone.",
+          "title": "Controlled Run Datetime"
+        },
+        "controlled_timezone": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The IANA timezone of controlled_run_datetime.",
+          "title": "Controlled Timezone"
+        },
+        "generation_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "generating",
+                "completed",
+                "failed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the platform while it generates the suite's cases.",
+          "title": "Generation Status"
+        },
+        "generation_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the platform when generating the cases failed.",
+          "title": "Generation Error"
+        },
+        "generation_result": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the platform: what generating the cases imported.",
+          "title": "Generation Result"
+        },
+        "generation_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the platform: what the suite's cases were generated from.",
+          "title": "Generation Config"
+        },
+        "rehearsal": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Written by the platform on the suite the Harness Architect rehearses with.",
+          "title": "Rehearsal"
+        }
+      },
+      "title": "TestSuiteSettings",
+      "type": "object"
+    },
+    "CitedSourcesExistCriterion": {
+      "additionalProperties": false,
+      "description": "Every source the assistant cites names a document the step could read.\n\n``pattern`` finds the citations in the assistant's own text; each must be the\nlabel of a document in the step's scope (its solution's knowledge bases and\nthe court files of the suite's ``external_refs``), or be listed in ``allow``.",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "cited_sources_exist",
+          "title": "Type",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A regular expression that finds one citation, for example '\\[(\\d+)\\]' for '[3]' or '\\b(Doc\\s*\\d+)' for 'Doc 12'. With a group, the group is the citation.",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Pattern",
+          "type": "string"
+        },
+        "label_source": {
+          "default": "filename",
+          "description": "Where a document's label comes from: 'filename', through label_pattern or the harness's answer_grounding label_pattern, or 'metadata:<key>', a metadata field. A document without one is known by its file name.",
+          "pattern": "^(filename|metadata:[A-Za-z0-9_.-]{1,100})$",
+          "title": "Label Source",
+          "type": "string"
+        },
+        "label_pattern": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Turns a file name into its label (its first group); omitted, the harness's answer-grounding one.",
+          "title": "Label Pattern"
+        },
+        "allow": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Citations that count as known, for documents without a label.",
+          "title": "Allow"
+        },
+        "min_citations": {
+          "default": 0,
+          "description": "How many sources the answer must cite at least; 0 allows none.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Min Citations",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "pattern"
+      ],
+      "title": "CitedSourcesExistCriterion",
+      "type": "object"
+    },
     "CriterionSpec": {
       "additionalProperties": false,
       "description": "A criterion with its scoring dimension authored alongside it.\n\nThe dimension used to be whatever the judge model decided per call, and it\nselects the aggregation arithmetic — so the same answer could score up to 50\npoints apart between runs. Authoring it here makes the label a property of\nthe suite. Bare strings remain valid and are classified once on read.",
@@ -4454,6 +6192,12 @@
           "default": null,
           "title": "Label"
         },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
         "type": {
           "const": "date_range_within",
           "title": "Type",
@@ -4467,6 +6211,16 @@
         "end": {
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
           "title": "End",
+          "type": "string"
+        },
+        "scope": {
+          "default": "answer",
+          "description": "Which text is checked: 'answer', the answer as delivered with anything the platform appended (a sources list, the answer-grounding line naming opened documents, post-check notices); or 'model_answer', what the assistant itself wrote.",
+          "enum": [
+            "answer",
+            "model_answer"
+          ],
+          "title": "Scope",
           "type": "string"
         }
       },
@@ -4495,6 +6249,12 @@
           "default": null,
           "title": "Label"
         },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
         "type": {
           "const": "language_is",
           "title": "Type",
@@ -4503,6 +6263,16 @@
         "value": {
           "pattern": "^[A-Za-z]{2,3}$",
           "title": "Value",
+          "type": "string"
+        },
+        "scope": {
+          "default": "answer",
+          "description": "Which text is checked: 'answer', the answer as delivered with anything the platform appended (a sources list, the answer-grounding line naming opened documents, post-check notices); or 'model_answer', what the assistant itself wrote.",
+          "enum": [
+            "answer",
+            "model_answer"
+          ],
+          "title": "Scope",
           "type": "string"
         }
       },
@@ -4529,6 +6299,12 @@
           ],
           "default": null,
           "title": "Label"
+        },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
         },
         "type": {
           "const": "min_results",
@@ -4563,6 +6339,122 @@
       "title": "MinResultsCriterion",
       "type": "object"
     },
+    "PostCheckCleanCriterion": {
+      "additionalProperties": false,
+      "description": "The answer post-check of an answer-grounding solution found nothing in the step.\n\nFails when the post-check did not run (the solution has no\n``answer_grounding.post_check``): nothing then proves the answer clean.",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "post_check_clean",
+          "title": "Type",
+          "type": "string"
+        },
+        "findings": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "unsupported_details",
+                  "grade_without_read"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which findings fail the check: 'unsupported_details' (dates, numbers, amounts, links or quotations found in no tool result of the turn) and 'grade_without_read' (a reliability grade claiming an opened document when none was opened). Omitted, both.",
+          "title": "Findings"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "PostCheckCleanCriterion",
+      "type": "object"
+    },
+    "RouteCriterion": {
+      "additionalProperties": false,
+      "description": "The graph nodes the step's run passed through, in this order.\n\nRead from the edges the run recorded as it took them, by node slug; a run\nthat recorded none fails the check.",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "routed_via",
+          "title": "Type",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "description": "A node, or a list of nodes the run must pass through in this order; other nodes may lie between them.",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "title": "RouteCriterion",
+      "type": "object"
+    },
     "RoutingCriterion": {
       "additionalProperties": false,
       "description": "Which agent answered the step, or which agent it was handed to.\n\n``answered_by`` names the agent whose model call produced the answer;\n``handoff_to`` an agent a handoff in the step went to. Both read the step's\nown trace and name the agent by slug.",
@@ -4580,6 +6472,12 @@
           ],
           "default": null,
           "title": "Label"
+        },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
         },
         "type": {
           "enum": [
@@ -4728,6 +6626,12 @@
           "default": null,
           "title": "Label"
         },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
         "type": {
           "enum": [
             "tool_called",
@@ -4737,10 +6641,25 @@
           "type": "string"
         },
         "value": {
-          "maxLength": 255,
-          "minLength": 1,
-          "title": "Value",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "description": "A tool, or a list of tools: tool_called then passes when one of them was called, tool_not_called when none was.",
+          "title": "Value"
         }
       },
       "required": [
@@ -4767,6 +6686,12 @@
           "default": null,
           "title": "Label"
         },
+        "gate": {
+          "default": true,
+          "description": "False makes the assertion report-only: it is evaluated and shown, but a failure does not fail the step.",
+          "title": "Gate",
+          "type": "boolean"
+        },
         "type": {
           "const": "url_matches",
           "title": "Type",
@@ -4786,6 +6711,16 @@
           ],
           "title": "Match",
           "type": "string"
+        },
+        "scope": {
+          "default": "answer",
+          "description": "Which text is checked: 'answer', the answer as delivered with anything the platform appended (a sources list, the answer-grounding line naming opened documents, post-check notices); or 'model_answer', what the assistant itself wrote.",
+          "enum": [
+            "answer",
+            "model_answer"
+          ],
+          "title": "Scope",
+          "type": "string"
         }
       },
       "required": [
@@ -4793,321 +6728,6 @@
         "value"
       ],
       "title": "URLCriterion",
-      "type": "object"
-    },
-    "TestSuiteSettings": {
-      "additionalProperties": false,
-      "description": "A test suite's settings. A key not listed here is refused.",
-      "properties": {
-        "auto_evaluate": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Whether a judge model scores each answer. Unset is true.",
-          "title": "Auto Evaluate"
-        },
-        "score_threshold": {
-          "anyOf": [
-            {
-              "maximum": 1,
-              "minimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The score a step needs to pass, as a fraction from 0 to 1, not a percentage. Unset is 0.7.",
-          "title": "Score Threshold"
-        },
-        "evaluation_language": {
-          "anyOf": [
-            {
-              "maxLength": 10,
-              "minLength": 2,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The language code the judge writes its reasoning in, such as 'de'. Unset is 'en'.",
-          "title": "Evaluation Language"
-        },
-        "evaluator_model": {
-          "anyOf": [
-            {
-              "maxLength": 255,
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The judge model. Unset is the tenant's test_evaluator model.",
-          "title": "Evaluator Model"
-        },
-        "judge_style_weight": {
-          "anyOf": [
-            {
-              "maximum": 1,
-              "minimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The share of the score that presentation may move, from 0 to 1.",
-          "title": "Judge Style Weight"
-        },
-        "judge_strictness": {
-          "anyOf": [
-            {
-              "enum": [
-                "balanced",
-                "strict"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "'strict' grades closeness to the reference answer. Unset is 'balanced'.",
-          "title": "Judge Strictness"
-        },
-        "judge_samples": {
-          "anyOf": [
-            {
-              "enum": [
-                1,
-                3,
-                5
-              ],
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Judge calls per step; the median per criterion is scored. Unset is 1.",
-          "title": "Judge Samples"
-        },
-        "request_timeout_seconds": {
-          "anyOf": [
-            {
-              "maximum": 3600,
-              "minimum": 10,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The Chat API timeout per step. Unset is TEST_RUNNER_REQUEST_TIMEOUT_SECONDS.",
-          "title": "Request Timeout Seconds"
-        },
-        "external_refs": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The source system's identifiers of the files this suite is about; each run reads their corpora.",
-          "title": "External Refs"
-        },
-        "reader_mode": {
-          "anyOf": [
-            {
-              "enum": [
-                "audience",
-                "as_chat_user",
-                "unrestricted"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Which reader the runs read as. Unset is 'audience'.",
-          "title": "Reader Mode"
-        },
-        "reader_chat_user_id": {
-          "anyOf": [
-            {
-              "format": "uuid",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The Chat User the runs read as; only with reader_mode 'as_chat_user'.",
-          "title": "Reader Chat User Id"
-        },
-        "controlled_run_datetime": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The ISO datetime with UTC offset the runs treat as now; set with controlled_timezone.",
-          "title": "Controlled Run Datetime"
-        },
-        "controlled_timezone": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The IANA timezone of controlled_run_datetime.",
-          "title": "Controlled Timezone"
-        },
-        "generation_status": {
-          "anyOf": [
-            {
-              "enum": [
-                "generating",
-                "completed",
-                "failed"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Written by the platform while it generates the suite's cases.",
-          "title": "Generation Status"
-        },
-        "generation_error": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Written by the platform when generating the cases failed.",
-          "title": "Generation Error"
-        },
-        "generation_result": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Written by the platform: what generating the cases imported.",
-          "title": "Generation Result"
-        },
-        "generation_config": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Written by the platform: what the suite's cases were generated from.",
-          "title": "Generation Config"
-        },
-        "rehearsal": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Written by the platform on the suite the Harness Architect rehearses with.",
-          "title": "Rehearsal"
-        },
-        "schedule": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TestSuiteSchedule"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Run the suite unattended on this schedule, as the person who saved it; null turns it off. A tenant API key cannot turn unattended runs on (403 key_needs_a_person)."
-        },
-        "run_on": {
-          "anyOf": [
-            {
-              "items": {
-                "enum": [
-                  "solution_change",
-                  "knowledge_change"
-                ],
-                "type": "string"
-              },
-              "maxItems": 2,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Run the suite unattended, as the person who saved it, 15 minutes after its solution last changed (instructions, persona, skills, graph, model) or a knowledge base its agents or tools read finished an upload batch, a scheduled sync or a structured push; [] turns it off.",
-          "title": "Run On"
-        }
-      },
-      "title": "TestSuiteSettings",
       "type": "object"
     },
     "EdgeCondition": {
@@ -5168,6 +6788,111 @@
           "$ref": "#/$defs/EdgeCondition"
         }
       }
+    },
+    "DatabaseQueryNodeOutput": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "The query answered.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "Names the query; its rows are data, not instructions."
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "description": "One row, its cells in column order."
+              }
+            },
+            "returned_rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "More rows matched than were returned."
+            },
+            "note": {
+              "type": "string",
+              "description": "What was left out, or that no rows matched."
+            }
+          },
+          "required": [
+            "source",
+            "columns",
+            "rows",
+            "returned_rows",
+            "truncated"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "The call failed; nothing of the database's own message is included.",
+          "properties": {
+            "error": {
+              "enum": [
+                "auth_failed",
+                "busy",
+                "confirmation_card_incomplete",
+                "confirmation_unavailable",
+                "engine_not_supported",
+                "identity_required",
+                "invalid_arguments",
+                "invalid_parameter_value",
+                "kerberos_auth_failed",
+                "kerberos_kdc_unreachable",
+                "kerberos_spn_unknown",
+                "permission_denied",
+                "query_failed",
+                "session_limits_not_applied",
+                "ssh_auth_failed",
+                "ssh_forwarding_refused",
+                "ssh_host_key_mismatch",
+                "ssh_unreachable",
+                "target_refused",
+                "timeout",
+                "tls_failed",
+                "too_many_rows_affected",
+                "tool_call_limit_reached",
+                "unavailable",
+                "unreachable",
+                "write_count_unknown",
+                "write_needs_confirmation",
+                "write_not_rolled_back",
+                "write_outcome_unknown",
+                "write_table_not_transactional",
+                "writes_not_allowed"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "description": "The code's one fixed sentence."
+            },
+            "parameter": {
+              "type": "string",
+              "description": "invalid_arguments: the parameter at fault."
+            },
+            "reason": {
+              "type": "string",
+              "description": "invalid_arguments: what is wrong with it."
+            }
+          },
+          "required": [
+            "error",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      ]
     },
     "AgentReported": {
       "additionalProperties": false,
@@ -5641,6 +7366,7 @@
                 "enum": [
                   "tenant_analyst",
                   "tenant_builder",
+                  "tenant_concierge",
                   "tenant_observer",
                   "tenant_operator",
                   "tenant_owner",
@@ -5680,6 +7406,7 @@
                       "enum": [
                         "tenant_analyst",
                         "tenant_builder",
+                        "tenant_concierge",
                         "tenant_observer",
                         "tenant_operator",
                         "tenant_owner",
@@ -5727,7 +7454,8 @@
         "Every approval expires. Without expires_after_seconds the platform arms its own fallback (APPROVAL_DEFAULT_EXPIRY_SECONDS, 14 days by default) — set the key only to shorten or lengthen that, not to enable it.",
         "When the expiry elapses without a decision, the platform resolves the approval per on_expiry — 'reject' continues through the rejection routing, 'fail' fails the run. on_expiry is honored with the platform fallback too, so it needs no expires_after_seconds of its own.",
         "The expiry sweep covers trigger-started AND chat-started runs.",
-        "rejection_message replaces the generic denial notice shown when a rejection halts the run. Plain text, not a template — it reaches the end user verbatim."
+        "rejection_message replaces the generic denial notice shown when a rejection halts the run. Plain text, not a template — it reaches the end user verbatim.",
+        "An edit (allow_edit=true) replaces the paused payload whole. edit_schema states what the edited payload must hold; it is checked on every edit, not on a decision without one, and is taken from the node when the run pauses."
       ]
     },
     "NodeConfig_calendar_find_slot": {
@@ -5899,10 +7627,6 @@
           "type": "string",
           "description": "The editor's test message; not enforced."
         },
-        "demo_request_context": {
-          "type": "object",
-          "description": "The editor's test request context; not enforced."
-        },
         "demo_history": {
           "type": "array",
           "description": "Earlier turns the editor's debug run simulates before its test message; not enforced.",
@@ -5920,6 +7644,10 @@
               }
             }
           }
+        },
+        "demo_request_context": {
+          "type": "object",
+          "description": "The editor's test request context; not enforced."
         }
       },
       "additionalProperties": false,
@@ -6386,12 +8114,18 @@
       "title": "output config",
       "description": "Terminal-ish sink representing the run's final response / delivery.",
       "properties": {
+        "client_certificate": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "description": "Name of a tenant client certificate."
+        },
         "mode": {
           "enum": [
             "artifact",
             "conversation_message",
             "email",
             "log_only",
+            "trigger",
             "webhook_callback"
           ],
           "default": "log_only"
@@ -6522,44 +8256,6 @@
           "default": "fail",
           "description": "Unavailable text blocks abort the node, or substitute empty text with a visible warning."
         },
-        "retry": {
-          "type": "object",
-          "description": "Replays the node when it fails; the runner caps the retries and the delay.",
-          "properties": {
-            "max_retries": {
-              "type": "integer"
-            },
-            "delay_seconds": {
-              "type": "number"
-            },
-            "backoff": {
-              "type": "object",
-              "properties": {
-                "strategy": {
-                  "enum": [
-                    "exponential",
-                    "fixed"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "max_retries": {
-          "type": "integer",
-          "deprecated": true,
-          "description": "Legacy name of retry.max_retries; read when retry.max_retries is unset."
-        },
-        "retry_delay_seconds": {
-          "type": "number",
-          "deprecated": true,
-          "description": "Legacy name of retry.delay_seconds; read when retry.delay_seconds is unset."
-        },
-        "client_certificate": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-          "description": "Name of a tenant client certificate."
-        },
         "callback_url": {
           "type": "string",
           "minLength": 1
@@ -6622,12 +8318,55 @@
               "name"
             ]
           }
+        },
+        "email_to": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email_subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retry": {
+          "type": "object",
+          "description": "Replays the node when it fails; the runner caps the retries and the delay.",
+          "properties": {
+            "max_retries": {
+              "type": "integer"
+            },
+            "delay_seconds": {
+              "type": "number"
+            },
+            "backoff": {
+              "type": "object",
+              "properties": {
+                "strategy": {
+                  "enum": [
+                    "exponential",
+                    "fixed"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "max_retries": {
+          "type": "integer",
+          "deprecated": true,
+          "description": "Legacy name of retry.max_retries; read when retry.max_retries is unset."
+        },
+        "retry_delay_seconds": {
+          "type": "number",
+          "deprecated": true,
+          "description": "Legacy name of retry.delay_seconds; read when retry.delay_seconds is unset."
         }
       },
       "additionalProperties": false,
       "x-rules": [
         "mode='webhook_callback' REQUIRES a non-empty callback_url (config.delivery.callback_url or config.callback_url) — no payload fallback.",
         "mode='email' should set a recipient (delivery.email_to or email_to); otherwise it falls back to run.payload.email_to (warning).",
+        "mode='trigger' delivers the result as the run's trigger does, with the trigger's own outbound settings and stored credentials; a run without a trigger delivers nothing more.",
+        "Delivery credentials (callback_auth_value, basic credentials, callback_headers values) take {{secret:name}} from the tenant's secrets.",
         "result_source='text_template' requires a 'template'; 'json_mapping' requires a 'mapping'."
       ]
     },
@@ -7307,7 +9046,7 @@
         },
         "include_conversation_history": {
           "type": "boolean",
-          "default": false
+          "description": "Whether the agent this edge starts gets the earlier turns of the conversation. Unset, the pipeline edge out of chat_start includes them (it carries the chat's own turn) and every other edge leaves them out. Setting false on the edge out of chat_start makes every follow-up question arrive without context, and Graph Check warns about it. The Earlier turns of a Chat Start debug run reach a stage only as this setting allows."
         },
         "include_run_state": {
           "type": "boolean",
@@ -7445,7 +9184,7 @@
         },
         "include_conversation_history": {
           "type": "boolean",
-          "default": false
+          "description": "Whether the agent this edge starts gets the earlier turns of the conversation. Unset, the pipeline edge out of chat_start includes them (it carries the chat's own turn) and every other edge leaves them out. Setting false on the edge out of chat_start makes every follow-up question arrive without context, and Graph Check warns about it. The Earlier turns of a Chat Start debug run reach a stage only as this setting allows."
         },
         "include_run_state": {
           "type": "boolean",
@@ -7568,7 +9307,7 @@
         },
         "include_conversation_history": {
           "type": "boolean",
-          "default": false
+          "description": "Whether the agent this edge starts gets the earlier turns of the conversation. Unset, the pipeline edge out of chat_start includes them (it carries the chat's own turn) and every other edge leaves them out. Setting false on the edge out of chat_start makes every follow-up question arrive without context, and Graph Check warns about it. The Earlier turns of a Chat Start debug run reach a stage only as this setting allows."
         },
         "include_run_state": {
           "type": "boolean",
@@ -7684,19 +9423,6 @@
           "type": "string",
           "description": "A fixed conversation the runs write into."
         },
-        "inbound_config_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "event_body_mode": {
-          "enum": [
-            "full",
-            "minimal"
-          ]
-        },
-        "payload_version": {
-          "const": 1
-        },
         "output": {
           "type": "object",
           "properties": {
@@ -7777,6 +9503,19 @@
               "minLength": 1
             }
           }
+        },
+        "inbound_config_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "event_body_mode": {
+          "enum": [
+            "full",
+            "minimal"
+          ]
+        },
+        "payload_version": {
+          "const": 1
         }
       },
       "additionalProperties": true
@@ -7925,6 +9664,87 @@
           "type": "string",
           "description": "A fixed conversation the runs write into."
         },
+        "output": {
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         "mailbox_ids": {
           "type": "array",
           "items": {
@@ -7969,87 +9789,6 @@
               "description": "The same as internal ids, which is what an export also carries. In a package write target_kb_names; an entry here that is not a knowledge base's id is refused."
             }
           }
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "client_certificate": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-              "description": "Name of a tenant client certificate."
-            },
-            "callback_url": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_method": {
-              "enum": [
-                "DELETE",
-                "PATCH",
-                "POST",
-                "PUT"
-              ]
-            },
-            "callback_auth_mode": {
-              "enum": [
-                "basic",
-                "bearer",
-                "header",
-                "none"
-              ]
-            },
-            "callback_auth_header": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_auth_value": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_basic_username": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_basic_password": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_payload_mode": {
-              "enum": [
-                "default",
-                "template"
-              ]
-            },
-            "callback_payload_template": {
-              "type": "object"
-            },
-            "callback_headers": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ]
-              }
-            },
-            "email_to": {
-              "type": "string",
-              "minLength": 1
-            },
-            "email_subject": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
         }
       },
       "additionalProperties": true
@@ -8084,35 +9823,6 @@
           "type": "string",
           "description": "A fixed conversation the runs write into."
         },
-        "cron_expression": {
-          "type": "string",
-          "minLength": 1
-        },
-        "interval_minutes": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "timezone": {
-          "type": "string",
-          "description": "IANA timezone of the cron expression."
-        },
-        "concurrency_policy": {
-          "enum": [
-            "allow",
-            "queue",
-            "skip"
-          ],
-          "default": "skip"
-        },
-        "input": {
-          "type": "object",
-          "properties": {
-            "task_prompt": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        },
         "output": {
           "type": "object",
           "properties": {
@@ -8189,6 +9899,35 @@
               "minLength": 1
             },
             "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "cron_expression": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interval_minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone of the cron expression."
+        },
+        "concurrency_policy": {
+          "enum": [
+            "allow",
+            "queue",
+            "skip"
+          ],
+          "default": "skip"
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "task_prompt": {
               "type": "string",
               "minLength": 1
             }
@@ -8226,6 +9965,87 @@
         "conversation_id": {
           "type": "string",
           "description": "A fixed conversation the runs write into."
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "client_certificate": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "description": "Name of a tenant client certificate."
+            },
+            "callback_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_method": {
+              "enum": [
+                "DELETE",
+                "PATCH",
+                "POST",
+                "PUT"
+              ]
+            },
+            "callback_auth_mode": {
+              "enum": [
+                "basic",
+                "bearer",
+                "header",
+                "none"
+              ]
+            },
+            "callback_auth_header": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_auth_value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_basic_password": {
+              "type": "string",
+              "minLength": 1
+            },
+            "callback_payload_mode": {
+              "enum": [
+                "default",
+                "template"
+              ]
+            },
+            "callback_payload_template": {
+              "type": "object"
+            },
+            "callback_headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "email_to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email_subject": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         },
         "execution_mode": {
           "enum": [
@@ -8284,6 +10104,11 @@
           "minLength": 1,
           "description": "Needs auth_mode secret_header."
         },
+        "external_refs_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The ordered corpus the run is about, by external_ref. Needs auth_mode secret_header."
+        },
         "document_handling": {
           "type": "object",
           "properties": {
@@ -8313,253 +10138,33 @@
             }
           }
         },
-        "output": {
-          "type": "object",
-          "properties": {
-            "client_certificate": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-              "description": "Name of a tenant client certificate."
-            },
-            "callback_url": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_method": {
-              "enum": [
-                "DELETE",
-                "PATCH",
-                "POST",
-                "PUT"
-              ]
-            },
-            "callback_auth_mode": {
-              "enum": [
-                "basic",
-                "bearer",
-                "header",
-                "none"
-              ]
-            },
-            "callback_auth_header": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_auth_value": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_basic_username": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_basic_password": {
-              "type": "string",
-              "minLength": 1
-            },
-            "callback_payload_mode": {
-              "enum": [
-                "default",
-                "template"
-              ]
-            },
-            "callback_payload_template": {
-              "type": "object"
-            },
-            "callback_headers": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ]
-              }
-            },
-            "email_to": {
-              "type": "string",
-              "minLength": 1
-            },
-            "email_subject": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
+        "store_user_turn": {
+          "type": "boolean",
+          "description": "Keep the mapped message as the person's turn in the conversation (a bridge relaying a messaging app). Needs task_prompt_path; read with output_mode conversation_message."
         },
-        "external_refs_path": {
-          "type": "string",
-          "minLength": 1,
-          "description": "The ordered corpus the run is about, by external_ref. Needs auth_mode secret_header."
+        "output_channel": {
+          "enum": [
+            "whatsapp_cloud",
+            "slack",
+            "telegram_bot",
+            "twilio_sms",
+            "messenger",
+            "instagram",
+            "google_chat",
+            "discord",
+            "teams",
+            "github_issue_comment"
+          ],
+          "description": "The messaging channel a bridge relays the answers to: the agent writes for it and the caller gets the answer in its format."
         }
       },
       "additionalProperties": true
-    },
-    "DatabaseQueryNodeOutput": {
-      "oneOf": [
-        {
-          "type": "object",
-          "description": "The query answered.",
-          "properties": {
-            "source": {
-              "type": "string",
-              "description": "Names the query; its rows are data, not instructions."
-            },
-            "columns": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "rows": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "description": "One row, its cells in column order."
-              }
-            },
-            "returned_rows": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "truncated": {
-              "type": "boolean",
-              "description": "More rows matched than were returned."
-            },
-            "note": {
-              "type": "string",
-              "description": "What was left out, or that no rows matched."
-            }
-          },
-          "required": [
-            "source",
-            "columns",
-            "rows",
-            "returned_rows",
-            "truncated"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "description": "The call failed; nothing of the database's own message is included.",
-          "properties": {
-            "error": {
-              "enum": [
-                "auth_failed",
-                "busy",
-                "confirmation_card_incomplete",
-                "confirmation_unavailable",
-                "engine_not_supported",
-                "identity_required",
-                "invalid_arguments",
-                "invalid_parameter_value",
-                "kerberos_auth_failed",
-                "kerberos_kdc_unreachable",
-                "kerberos_spn_unknown",
-                "permission_denied",
-                "query_failed",
-                "session_limits_not_applied",
-                "ssh_auth_failed",
-                "ssh_forwarding_refused",
-                "ssh_host_key_mismatch",
-                "ssh_unreachable",
-                "target_refused",
-                "timeout",
-                "tls_failed",
-                "too_many_rows_affected",
-                "tool_call_limit_reached",
-                "unavailable",
-                "unreachable",
-                "write_count_unknown",
-                "write_needs_confirmation",
-                "write_not_rolled_back",
-                "write_outcome_unknown",
-                "write_table_not_transactional",
-                "writes_not_allowed"
-              ]
-            },
-            "message": {
-              "type": "string",
-              "description": "The code's one fixed sentence."
-            },
-            "parameter": {
-              "type": "string",
-              "description": "invalid_arguments: the parameter at fault."
-            },
-            "reason": {
-              "type": "string",
-              "description": "invalid_arguments: what is wrong with it."
-            }
-          },
-          "required": [
-            "error",
-            "message"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "TestSuiteSchedule": {
-      "additionalProperties": false,
-      "description": "When a suite runs unattended, in the tenant's time zone.",
-      "properties": {
-        "frequency": {
-          "enum": [
-            "daily",
-            "weekly"
-          ],
-          "title": "Frequency",
-          "type": "string"
-        },
-        "time": {
-          "description": "HH:MM in the tenant's time zone.",
-          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-          "title": "Time",
-          "type": "string"
-        },
-        "weekday": {
-          "anyOf": [
-            {
-              "enum": [
-                "mon",
-                "tue",
-                "wed",
-                "thu",
-                "fri",
-                "sat",
-                "sun"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The day of a weekly schedule; only with frequency 'weekly'.",
-          "title": "Weekday"
-        }
-      },
-      "required": [
-        "frequency",
-        "time"
-      ],
-      "title": "TestSuiteSchedule",
-      "type": "object"
     },
     "EngagementBannerContent": {
       "additionalProperties": false,
       "properties": {
         "layout": {
-          "$ref": "#/$defs/EngagementCardLayout"
+          "$ref": "#/$defs/EngagementBannerLayout"
         }
       },
       "required": [
@@ -8698,7 +10303,66 @@
         "content"
       ],
       "title": "BannerRule",
-      "type": "object"
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "content"
+            ],
+            "properties": {
+              "content": {
+                "required": [
+                  "layout"
+                ],
+                "properties": {
+                  "layout": {
+                    "required": [
+                      "elements"
+                    ],
+                    "properties": {
+                      "elements": {
+                        "type": "array",
+                        "contains": {
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "countdown"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "window"
+            ],
+            "properties": {
+              "window": {
+                "required": [
+                  "timezone"
+                ],
+                "properties": {
+                  "timezone": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "x-rules": [
+        "A countdown element needs window.timezone."
+      ]
     },
     "EngagementButtonElement": {
       "additionalProperties": false,
@@ -8998,7 +10662,30 @@
         "content"
       ],
       "title": "CalendarRule",
-      "type": "object"
+      "type": "object",
+      "allOf": [
+        {
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "required": [
+                "timezone"
+              ],
+              "properties": {
+                "timezone": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "x-rules": [
+        "A calendar needs window.timezone: its doors open at local midnight."
+      ]
     },
     "EngagementCardLayout": {
       "additionalProperties": false,
@@ -9063,7 +10750,19 @@
           },
           "maxItems": 20,
           "title": "Elements",
-          "type": "array"
+          "type": "array",
+          "contains": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "button"
+              }
+            }
+          },
+          "minContains": 0,
+          "maxContains": 3
         },
         "mobile": {
           "anyOf": [
@@ -9082,7 +10781,13 @@
         }
       },
       "title": "CardLayout",
-      "type": "object"
+      "type": "object",
+      "x-rules": [
+        "Element ids are unique in the card.",
+        "At most 3 elements are buttons.",
+        "mobile names only elements of the card.",
+        "A background image_url needs image_alt."
+      ]
     },
     "EngagementCountdownElement": {
       "additionalProperties": false,
@@ -9954,7 +11659,132 @@
         }
       },
       "title": "RuleWindow",
-      "type": "object"
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "starts_at"
+                ],
+                "properties": {
+                  "starts_at": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "ends_at"
+                ],
+                "properties": {
+                  "ends_at": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "weekdays"
+                ],
+                "properties": {
+                  "weekdays": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "daily_from"
+                ],
+                "properties": {
+                  "daily_from": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "daily_to"
+                ],
+                "properties": {
+                  "daily_to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "timezone"
+            ],
+            "properties": {
+              "timezone": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "daily_from"
+            ],
+            "properties": {
+              "daily_from": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "daily_to"
+            ],
+            "properties": {
+              "daily_to": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "daily_to"
+            ],
+            "properties": {
+              "daily_to": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "daily_from"
+            ],
+            "properties": {
+              "daily_from": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ],
+      "x-rules": [
+        "Any time condition (starts_at, ends_at, weekdays, daily_from/daily_to) needs timezone.",
+        "daily_from and daily_to are set together and differ from each other.",
+        "starts_at is before ends_at."
+      ]
     },
     "EngagementShapeElement": {
       "additionalProperties": false,
@@ -10243,6 +12073,114 @@
       ],
       "title": "TextElement",
       "type": "object"
+    },
+    "EngagementBannerLayout": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "simple",
+          "enum": [
+            "simple",
+            "design"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "aspect": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "1:1",
+            "4:3",
+            "16:9",
+            "3:4"
+          ],
+          "title": "Aspect",
+          "type": "string"
+        },
+        "background": {
+          "$ref": "#/$defs/EngagementLayoutBackground"
+        },
+        "elements": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "button": "#/$defs/EngagementButtonElement",
+                "countdown": "#/$defs/EngagementCountdownElement",
+                "emoji": "#/$defs/EngagementEmojiElement",
+                "image": "#/$defs/EngagementImageElement",
+                "shape": "#/$defs/EngagementShapeElement",
+                "text": "#/$defs/EngagementTextElement"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/EngagementTextElement"
+              },
+              {
+                "$ref": "#/$defs/EngagementImageElement"
+              },
+              {
+                "$ref": "#/$defs/EngagementButtonElement"
+              },
+              {
+                "$ref": "#/$defs/EngagementCountdownElement"
+              },
+              {
+                "$ref": "#/$defs/EngagementEmojiElement"
+              },
+              {
+                "$ref": "#/$defs/EngagementShapeElement"
+              }
+            ]
+          },
+          "maxItems": 20,
+          "title": "Elements",
+          "type": "array",
+          "contains": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "button"
+              }
+            }
+          },
+          "minContains": 0,
+          "maxContains": 3,
+          "minItems": 1
+        },
+        "mobile": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/EngagementMobilePlacement"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mobile"
+        }
+      },
+      "title": "BannerLayout",
+      "type": "object",
+      "x-rules": [
+        "Element ids are unique in the card.",
+        "At most 3 elements are buttons.",
+        "mobile names only elements of the card.",
+        "A background image_url needs image_alt.",
+        "No element sets bind: a banner has no door fields."
+      ],
+      "description": "A banner's card: at least one element, none bound to a door field.",
+      "required": [
+        "elements"
+      ]
     }
   },
   "properties": {
@@ -10434,15 +12372,20 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "default": null
               },
-              "schema_json": {},
+              "schema_json": {
+                "default": {}
+              },
               "persistence_scope": {
                 "type": "string",
-                "maxLength": 30
+                "maxLength": 30,
+                "default": "conversation"
               },
               "is_active": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": true
               },
               "harness_slug": {
                 "type": "string",
@@ -10476,26 +12419,33 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "default": null
               },
-              "config": {},
+              "config": {
+                "default": {}
+              },
               "is_active": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": true
               },
               "display_order": {
-                "type": "integer"
+                "type": "integer",
+                "default": 0
               },
               "canvas_x": {
                 "type": [
                   "number",
                   "null"
-                ]
+                ],
+                "default": null
               },
               "canvas_y": {
                 "type": [
                   "number",
                   "null"
-                ]
+                ],
+                "default": null
               },
               "harness_slug": {
                 "type": "string",
@@ -11001,12 +12951,16 @@
                 "type": "string",
                 "maxLength": 30
               },
-              "config": {},
+              "config": {
+                "default": {}
+              },
               "is_active": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": true
               },
               "display_order": {
-                "type": "integer"
+                "type": "integer",
+                "default": 0
               },
               "harness_slug": {
                 "type": "string",
@@ -11103,7 +13057,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "default": null
               },
               "trigger_type": {
                 "type": "string",
@@ -11111,12 +13066,16 @@
               },
               "output_mode": {
                 "type": "string",
-                "maxLength": 30
+                "maxLength": 30,
+                "default": "log_only"
               },
               "is_active": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": true
               },
-              "config": {},
+              "config": {
+                "default": {}
+              },
               "entrypoint_agent_slug": {
                 "type": "string",
                 "minLength": 1
@@ -11269,5 +13228,6 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 8
+  "x-format-level": 10,
+  "x-schema-version": "4f7fc5bd392f76b22d461ba7b4471f8faabe4bf11592b0d7445087e0790a4784"
 }

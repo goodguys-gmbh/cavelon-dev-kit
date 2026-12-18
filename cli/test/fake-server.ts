@@ -35,9 +35,9 @@ export function openapiSnapshot(): string {
  * and the body fields `secrets` names (component schema → its properties)
  * marked as an instance marks a secret value, or without any marked (null).
  */
-function withMarkers(marks: Record<string, string | false> | null, secrets: Record<string, string[]> | null): string {
-  if (marks && !Object.keys(marks).length && secrets && !Object.keys(secrets).length) return openapiSnapshot();
-  const doc = JSON.parse(openapiSnapshot()) as {
+function withMarkers(snapshot: string, marks: Record<string, string | false> | null, secrets: Record<string, string[]> | null): string {
+  if (marks && !Object.keys(marks).length && secrets && !Object.keys(secrets).length) return snapshot;
+  const doc = JSON.parse(snapshot) as {
     paths: Record<string, Record<string, Record<string, unknown>>>;
     components: { schemas: Record<string, { properties?: Record<string, Record<string, unknown>> }> };
   };
@@ -233,6 +233,8 @@ export interface TokenInfo {
   mayActivate?: boolean;
   /** An API key's scopes, as /meta/principal lists them; ["admin"] by default. */
   scopes?: string[];
+  allowedHarnessIds?: string[];
+  visibleFindingDocuments?: string[];
   /**
    * A person's permissions in the tenant; every permission by default. /meta/principal
    * publishes them unless `servePermissions` is off.
@@ -455,6 +457,7 @@ export interface FakeState {
    * turn. An older instance (chatTurnFields false) leaves it out.
    */
   chatStatus: string | null;
+  chatNotices?: Array<{ code: string; message: string }>;
   /** False serves the OpenAPI without chat's preview_draft and status, as an instance older than them. */
   chatTurnFields: boolean;
   /** False serves both contracts and package imports/exports without the response-rule fields. */
@@ -854,6 +857,11 @@ function operationView(op: FakeOperation, advance: boolean) {
 }
 
 export async function startFakeServer(): Promise<FakeServer> {
+  function releaseContract(name: string): string {
+    const previous = path.join(CONTRACTS, "../cavelon-m4", name);
+    return state.kbOrders.release !== "m5" && existsSync(previous) ? readFileSync(previous, "utf8") : readContract(name);
+  }
+
   const state: FakeState = {
     tokens: new Map(),
     tenants: [],
@@ -1011,9 +1019,15 @@ export async function startFakeServer(): Promise<FakeServer> {
     }
     if (p === "/openapi.json" || (p === "/api/v1/openapi.json" && !state.rootPathsReachApi)) {
       res.writeHead(200, { "content-type": "application/json" });
-      const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
+      let snapshot = openapiSnapshot();
+      if (state.kbOrders.release !== "m5") {
+        const previous = JSON.parse(snapshot);
+        withKbOrderRelease(previous, state.kbOrders.release);
+        snapshot = JSON.stringify(previous);
+      }
+      const marked = withActivationRoute(withChatReaders(withConfirmations(withMarkers(snapshot, state.personOnly, state.secretFields), state.confirmations !== null && state.confirmationMarks !== false), state.readerOverrides, state.chatUserEmailVerified), state.activationRouteFields !== false);
       const served = withResponseRules(withChatTurnFields(withOracleDialect(withoutOperations(withTenantWideFlag(withUploadReplace(marked, state.uploadReplace), state.tenantWideFlag), state.openapiWithout), state.oracleDialect), state.chatTurnFields), state.responseRules);
-      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit && state.kbOrders.release === "m4") return res.end(served);
+      if (state.runBatchContract && state.lr.publishStepErrors && !state.openapiEdit) return res.end(served);
       const edited = JSON.parse(served) as Record<string, any>;
       if (!state.runBatchContract) {
         delete edited.paths["/api/v1/test-suites/{suite_id}/batches/{batch_id}"];
@@ -1023,7 +1037,6 @@ export async function startFakeServer(): Promise<FakeServer> {
         run.required = run.required.filter((key: string) => key !== "batch_operation_id");
       }
       if (!state.lr.publishStepErrors) delete edited.components.schemas.AgentRunResponse.properties.steps_with_error;
-      withKbOrderRelease(edited, state.kbOrders.release);
       state.openapiEdit?.(edited);
       return res.end(JSON.stringify(edited));
     }
@@ -1072,7 +1085,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (isDocs) {
       if (p === "/llms.txt" || p === "/api/v1/docs/llms.txt") {
         const host = `http://${req.headers.host}`;
-        const index = readContract("docs/llms.txt").replaceAll("https://cavelon.example.com", host);
+        const index = releaseContract("docs/llms.txt").replaceAll("https://cavelon.example.com", host);
         // The index lists only the pages the caller may read: a platform
         // operator in Platform mode also gets the platform pages.
         // A recent instance lists them to anyone whose owner has a platform role, marked by audience.
@@ -1088,7 +1101,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       }
       // The pages the snapshot holds are served as the instance renders them.
       if (m && existsSync(path.join(CONTRACTS, "docs", `${m[1]}__${m[2]}.md`))) {
-        return send(res, 200, readContract(`docs/${m[1]}__${m[2]}.md`), "text/markdown; charset=utf-8");
+        return send(res, 200, releaseContract(`docs/${m[1]}__${m[2]}.md`), "text/markdown; charset=utf-8");
       }
       if (m) return send(res, 200, `# ${m[2]}\n\n> A page.\n\nBody of ${m[1]}/${m[2]}.\n`, "text/markdown; charset=utf-8");
       return send(res, 404, { detail: "Not Found" });
@@ -1100,7 +1113,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     }
     if (p === "/api/v1/meta/error-catalog") {
       if (!needTenant()) return;
-      const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { rule_codes: { code: string }[]; api_error_codes: { code: string }[] };
+      const catalog = JSON.parse(releaseContract("meta-error-catalog.json")) as { rule_codes: { code: string }[]; api_error_codes: { code: string }[] };
       const published = (entry: { code: string }) => !state.catalogWithout.includes(entry.code);
       return send(res, 200, {
         ...catalog,
@@ -1370,6 +1383,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         conversation_id: conversation.id,
         agent_run_id: null,
         ui_directives: null,
+        ...(since(state.kbOrders, "m5") && !!state.chatNotices?.length && { notices: state.chatNotices }),
         ...(state.chatTurnFields ? { status: state.chatStatus } : {}),
         ...(refused
           ? { limit_error: { code: "RATE_LIMIT_EXCEEDED", error: "rate_limit_exceeded", message: "Too many messages.", scope: "tenant", group: "chat", limit: 10, remaining: 0, reset_at: 0, retry_after_seconds: 60 } }
@@ -1742,7 +1756,7 @@ export async function startFakeServer(): Promise<FakeServer> {
         include_tenant_wide?: boolean;
       };
       const config = configFor(tid);
-      const schema = JSON.parse(readContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+      const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
       const request = {
         package: b.package,
         mode: b.mode ?? "overwrite",
@@ -1785,7 +1799,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       }
       // The query gate: what a credential that may not write queries cannot import, coded as the instance codes it.
       const catalogHint = (code: string) =>
-        (JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint: string }> }).api_error_codes.find((e) => e.code === code)?.hint ?? "";
+        (JSON.parse(releaseContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint: string }> }).api_error_codes.find((e) => e.code === code)?.hint ?? "";
       const queryBlocked = queryBlockers(state.db, tid, b.package, mayWriteQueries(info, tid), catalogHint);
       const writes = queryWrites(state.db, tid, b.package);
       const blockers = [...state.previewBlockers, ...queryBlocked.map((q) => q.message)];
@@ -1815,7 +1829,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       };
       if (p.endsWith("/preview")) return send(res, 200, { ...preview, preview_id: previewId });
       if (info.kind === "key") {
-        const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint: string; docs: string }> };
+        const catalog = JSON.parse(releaseContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint: string; docs: string }> };
         const entry = catalog.api_error_codes.find((e) => e.code === "forbidden")!;
         return send(res, 403, { ...entry, detail: "Agent graph import requires admin authentication (JWT), not API key" });
       }
@@ -1841,7 +1855,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       }
       if (state.importRequirementsChanged) {
         // The published body: `blockers` beside the unchanged detail, code, message and hint.
-        const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; message: string; hint: string; docs: string }> };
+        const catalog = JSON.parse(releaseContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; message: string; hint: string; docs: string }> };
         const entry = catalog.api_error_codes.find((e) => e.code === "package_requirements_changed")!;
         const said = "Import requirements changed. Preview again; no changes were saved.";
         const { blockers, blocker_details } = state.importRequirementsChanged;
@@ -2010,7 +2024,7 @@ export async function startFakeServer(): Promise<FakeServer> {
 
   /** A coded refusal as the instance sends one: the fields beside its code, message, catalog hint and docs link. */
   function coded(code: string, detail: string, fields: Record<string, unknown> = {}): Record<string, unknown> {
-    const catalog = JSON.parse(readContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint?: string; docs?: string }> };
+    const catalog = JSON.parse(releaseContract("meta-error-catalog.json")) as { api_error_codes: Array<{ code: string; hint?: string; docs?: string }> };
     const entry = catalog.api_error_codes.find((e) => e.code === code);
     return { ...fields, detail, code, message: detail, hint: entry?.hint ?? null, docs: entry?.docs ?? null };
   }
@@ -2109,7 +2123,7 @@ export async function startFakeServer(): Promise<FakeServer> {
 
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
-    const caps = JSON.parse(readContract("meta-capabilities.json"));
+    const caps = JSON.parse(releaseContract("meta-capabilities.json"));
     caps.features = { ...caps.features, ...state.features };
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
     if (state.confirmations) caps.confirmations = { ...caps.confirmations, enforced: state.confirmations.enforced };
@@ -2435,6 +2449,8 @@ export async function startFakeServer(): Promise<FakeServer> {
       method, path: p, url, json, headers: req.headers, tenantId: tid,
       permissions: permissionsOf(info, tid, true),
       keyScopes: info.kind === "key" ? (info.scopes ?? ["admin"]) : undefined,
+      visibleFindingDocuments: info.visibleFindingDocuments,
+      allowedHarnessIds: info.kind === "key" ? info.allowedHarnessIds : undefined,
       harnesses: state.harnesses,
       kbs: state.kbs,
       documentCount,
@@ -2663,7 +2679,7 @@ export async function startFakeServer(): Promise<FakeServer> {
 
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
-    const schema = JSON.parse(readContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+    const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
     if (!since(state.kbOrders, "m4")) delete (schema.properties.kb_orders as Record<string, unknown>)["x-cavelon-requires-no-target-solution"];
     if (!state.responseRules) {
       const defs = (schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> }).$defs;

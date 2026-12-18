@@ -130,6 +130,7 @@ Only a step with nothing to judge, meaning assertions alone with no reference an
 | `min_results` | count, optional `tool` | the step's tools returned at least that many results |
 | `answered_by` | agent slug | that agent produced the answer: it made the step's last model call |
 | `handoff_to` | agent slug | the step handed the turn to that agent |
+| `routed_via` | node slug, or a list of slugs in route order (comma-separated in the editor) | the step's graph run passed through those nodes in that order; other nodes may lie between them. See [Testing a route on request metadata](#testing-a-route-on-request-metadata) |
 | `post_check_clean` | optional `findings`: `unsupported_details`, `grade_without_read` | the [answer post-check](#the-answer-post-check-as-an-assertion) of the step found nothing |
 | `cited_sources_exist` | `pattern`, optional `label_source`, `label_pattern`, `allow`, `min_citations` | every source the assistant cites names a [document the step could read](#cited-sources-exist) |
 
@@ -198,6 +199,35 @@ The routing assertions answer what the text cannot: an answer can sound right an
 
 `answered_by` with the entry agent's slug checks the opposite, that a question stays where it is. A consulted agent works for the agent that consulted it, which still answers, so a consultation is a tool call (`tool_called` with the consult tool's name), not a handoff. Assertions travel with the case: export, import and solution packages carry them unchanged.
 
+### Testing a route on request metadata
+
+A graph can route on what the client sends beside the message: a widget's `metadata`, read by a router as `$.metadata.<key>`. A chat case (single or dialog) sends such metadata under **Request metadata** in the case editor, or as `metadata` in the API, an import or a solution package. It is sent as the chat request's `metadata` on every turn of the case, exactly as a client sends it; each case is a conversation of its own. A case without metadata sends none, as before.
+
+`routed_via` then checks the route itself. It reads the edges the step's graph run recorded taking, by node slug, so two routes that end at the same answering agent still differ, where `answered_by` sees only the last agent. For a graph whose router `entry-router` routes on `$.metadata.entrypoint`:
+
+```json
+[
+  {"name": "From the Help Center", "metadata": {"entrypoint": "help_center"},
+   "steps": [{"user_message": "Where can I get help?",
+              "evaluation_criteria": [{"type": "routed_via", "value": ["entry-router", "help-center"]}]}]},
+  {"name": "From the Account Portal", "metadata": {"entrypoint": "account_portal"},
+   "steps": [{"user_message": "Where can I get help?",
+              "evaluation_criteria": [{"type": "routed_via", "value": ["entry-router", "account-portal"]}]}]},
+  {"name": "Without an entry point",
+   "steps": [{"user_message": "Where can I get help?",
+              "evaluation_criteria": [{"type": "routed_via", "value": ["entry-router", "general"]}]}]}
+]
+```
+
+How it works:
+
+- **A wrong route fails the step**, with score 0 and the route the run took, however good the answer and the judge's score.
+- **No recorded route, no pass.** The check reads only the run the step's own answer came from. A step whose run recorded no graph edge, for example a solution without a graph or a run that stopped at its first node, fails it, and so does a step with a fixed response, which sends no chat request.
+- **The metadata changes nothing else.** The session, the solution, the source and the run's other settings stay the test runner's. Metadata may not use the keys the run itself sets under `$.metadata` (`run_id`, `tenant_id`, `harness_id`, `conversation_id`, `contact_id`, `source`) or the ones the platform acts on (`form_submission`, `personal_assistant_decision`, `email_quote_default`, `click_id`, `starter`, `intro_pill`); a case that sets one is refused. A case holds at most 20 keys and 4,000 characters of JSON.
+- **The run details show the test context:** each result names the metadata its step sent and the graph route its run took.
+
+Metadata, like assertions, travels with the case through export, import, re-runs, clones and solution packages.
+
 ### Cited sources exist
 
 `cited_sources_exist` (**Cited sources exist** in the editor) checks that every source the assistant cites names a document the step could read. A citation of a document that does not exist, or of one the step does not read, fails the step and is named in the result. Whether the cited document says what the answer claims is not part of this check.
@@ -261,8 +291,8 @@ Choose **Trigger** as the case type, then fill in:
 |-------|-------------|
 | Trigger | One of the solution's triggers. Without permission to read triggers, type its slug |
 | Input | The payload, as a JSON object (`{}` when the trigger takes none) |
-| Timeout | How long the runner waits for the run, a Masterloop included: 10 to 2,400 seconds, default 600. A run still open at the timeout is stopped and the case reports an error |
-| Run must end | `completed` (default) or `failed`, for a case that proves a bad input is refused |
+| Timeout | 10 to 2,400 seconds, default 600, including any Masterloop and webhook callback delivery needed to determine the outcome. At the timeout the case reports an error and stops the run if it is still open |
+| Run must end | `completed` by default, or `failed` to check a failure such as a refused input or a rejected webhook callback. The case checks the final outcome after callback delivery |
 | Output checks | Each check reads the run's output, or with a JSON path such as `$.continuation.outcome` one value inside a structured output, and compares it: **equals** takes a JSON value, so `3`, `"3"` and `true` differ, and `null` asserts a null; **contains** takes text; **matches** takes a regular expression. A JSON path with no comparison checks that the value exists |
 | The run starts a Masterloop | How every loop the run started must end (`completed`, `failed`, `stopped`, `cancelled`, or any state) and what it may spend: minimum and maximum iterations, and at most so many model requests, input tokens, output tokens and seconds. An empty limit is not checked |
 | The run works in a Sandbox | The Sandbox the case needs, described by profile and the validation profiles it must allow rather than named, so the suite runs against each target's own test Sandbox. Before starting anything the case checks that a ready Sandbox the solution may use meets it |
@@ -406,6 +436,7 @@ Notes on the format:
 - `type` is optional — it defaults to `single` for one-step cases and `dialog` for multi-step.
 - `name` is optional; if omitted, it is derived from the first step's message.
 - `evaluate` defaults to `true` for steps without a `fixed_response`.
+- `metadata` optionally gives a single or dialog case the [request metadata](#testing-a-route-on-request-metadata) every turn sends.
 - `required_skill_slugs` optionally pins the knowledge-bearing skills a case needs. Omit it to keep legacy text inference, use `[]` for a guardrail or behavior case that needs no knowledge base, or list the exact skill slugs whose bound knowledge bases must be ready.
 
 > [!TIP]
@@ -586,7 +617,7 @@ An answer cut off by the output budget is also recorded as an **Error**, not as 
 
 An agent run that fails internally is recorded as an **Error** with the underlying cause, not as a low-scoring answer. This matters when comparing models: the Chat API answers such a run with a generic apology, and grading that apology would file an infrastructure failure as a model-quality result. The same applies to a step that comes back empty. A run's buckets therefore add up to its step count, and any step that produced no result at all is reported separately as **not run** rather than folded into the skipped count.
 
-Expand any row for the full detail: the user question, the generated answer (rendered as markdown), the reference answer side by side, the judge's percentage score with its Content and Style badges, its reasoning, the per-criterion breakdown, badges for the tools that were called (for example `search_documents`, `web_search`; a handoff appears as `transfer_to_<agent>`), triggered guardrail activity with direction/action/refusal, and the error message if the step failed. Guardrails that evaluated safely are omitted from this compact result view; their complete evaluations remain in the conversation trace.
+Expand any row for the full detail: the user question, the request metadata the step sent and the graph route its run took (when there are any), the generated answer (rendered as markdown), the reference answer side by side, the judge's percentage score with its Content and Style badges, its reasoning, the per-criterion breakdown, badges for the tools that were called (for example `search_documents`, `web_search`; a handoff appears as `transfer_to_<agent>`), triggered guardrail activity with direction/action/refusal, and the error message if the step failed. Guardrails that evaluated safely are omitted from this compact result view; their complete evaluations remain in the conversation trace.
 
 A knowledge search's badge also names the agent's verdict on what it found, for example `search_documents · usable evidence`. An agent that can search a knowledge base calls `platform_record_knowledge_outcome` after each search, and that call is bookkeeping, not a tool call of its own: it adds `knowledge_outcome` (`usable_evidence`, `content_gap`, `unusable_hits`, `retrieval_fault` or `deliberately_unanswerable`) to the search's retrieval span and leaves no span, no tool-call count and no badge. In the trace, look for it on the retrieval span under the search; a search without it is one the agent did not classify. The span's `sources` are the hits the search ranked: `score` is that ranking score, comparable only within the one search, and `citation_state` says whether the answer could cite a hit: `citable` when it has a source link the answer may show. When the outcome is anything but `usable_evidence`, the answer used none of the hits and shows no sources, so every hit carries `cited: false` and `citation_state: not_citable`, however high it ranked and whatever link it has. The OpenAPI document declares these fields on the trace span's `attributes_json`.
 

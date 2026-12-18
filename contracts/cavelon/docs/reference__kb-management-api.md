@@ -37,6 +37,11 @@ The same endpoints are also reachable from an admin dashboard session (JWT cooki
 
 For an API key these permission distinctions collapse: a single `knowledge_base` scope authorizes the whole surface. A key that should only read holds `knowledge_bases.read` instead: every endpoint on this page that creates, changes or deletes refuses it with `403` ([what it reaches](/docs/administration/api-keys-and-auth#a-key-that-only-reads-knowledge-bases)). Tenant isolation applies to every route. Resource lookups return `404` for another tenant’s KB. Some list endpoints return an empty result.
 
+When a request also authenticates a reader, their groups and signed order selection govern content, downloads, entries, search, and inventory (list, detail, metadata schema, unreadable statistics and cleanup status). An unassigned collection is absent from the list and unavailable by ID. With source-system selection enabled, a reader without a file claim can still read ordinary knowledge bases within their existing grants. API-key-only search and inventory keep their existing key scopes. Internal profile templates are hidden from inventory. Source inventories, scrape jobs and structured configuration follow the same assignment. Reader assignment applies when the platform resolves a reader. Under optional or disabled sign-in, a request with no resolved reader keeps the key's access. An expired, signed-out or cross-site session cookie, or an empty token header alone, has the same effect as sending no reader credential. A non-empty token rejected by a configured verifier returns HTTP 401. When the tenant ignores a token header, a valid session can still identify the reader.
+
+For calls using a `knowledge_base` or `knowledge_bases.read` key, enforced sign-in requires a reader for content, and debug search requires the `knowledge_base` scope with or without a signed-in reader. Missing or invalid reader credentials return HTTP 401. When no reader credential is sent, inventory keeps its key-only response and standalone prose and debug search use the key’s own scopes with an empty reader group set. These searches can return unrestricted chunks from active knowledge bases without group restrictions, including ordered collections whose profile does not use groups. Presenting an invalid or empty credential without a valid reader on these routes returns HTTP 401. Tenants that bind readers through the source system and need to enforce that binding against the calling application for content must use enforced sign-in and account for the key-only inventory and standalone search exceptions.
+
+
 > [!WARNING]
 > A `knowledge_base` key can read and mutate all of a tenant's KB content. Keep it server-side; never ship it to a browser. See [API keys and authentication](/docs/administration/api-keys-and-auth) for scopes, rotation, and origins.
 
@@ -725,7 +730,9 @@ GET /knowledge-bases/{kb_id}/urls
 
 Use `?skip_reason=shared_text` to page through URLs that have no stored version and returned text also seen at other URLs. Each row carries its URL and `skip_reason`. Dashboard operators with unrestricted document access also receive `shared_text_excerpt` (up to 160 characters) when document privacy is off. Other readers receive `null` for the excerpt. The next regular sync fetches these pages again. In the scrape job’s `stats`, `skip_shared_text` counts them separately from `skip_site_outage`. Both counts contribute to `urls_skipped`.
 
-Lists discovered/registered URLs, paginated and filterable via query params: `status`, `document_status`, `active` (boolean), `search`, `page` (default 1), and `per_page` (default 50, max 10000). Returns `{ items, total, page, per_page }`.
+Lists discovered/registered URLs, paginated and filterable via query params: `status` (including `gone` for URLs retired automatically after HTTP `404`/`410`), `document_status`, `active` (boolean), `unlisted` (boolean — pages absent from their source's latest complete listing, which bypass stale sitemap `lastmod` on scheduled sync while still honouring conditional `304`), `search`, `page` (default 1), and `per_page` (default 50, max 10000). Returns `{ items, total, page, per_page }`.
+
+Pages retired as `status: "gone"` leave retrieval immediately without setting `excluded_at`, so they recover automatically when listed again or when a subsequent fetch answers `200`. Pages switched off manually keep `excluded_at` and stay off; transient failures (`5xx`, timeouts, bot challenges, consent pages) and incomplete listings never retire a document.
 
 ```bash
 curl "https://your-instance.com/api/v1/knowledge-bases/{kb_id}/urls?active=true&per_page=200" \
@@ -1143,7 +1150,7 @@ own permissions as shown in the table below.
 | `GET /api/v1/meta/capabilities` | Announces `kb_order_profiles` (`schema_version`, `schema_path`, `operations`, `preparation_enabled_for_tenant`) | — | any authenticated user / `knowledge_base` or `admin` |
 | `GET /api/v1/knowledge-bases/order-profiles/schema` | Published JSON Schema of the profile PUT body (`x-schema-version`) plus the `x-reason-codes` discovery catalog | — | `settings.manage` / `admin` |
 | `GET /api/v1/knowledge-bases/order-profiles` | List configured profiles with usability, extraction, answering, access, and collection information. Add `?include=version` for document versions | — | `settings.manage` / `knowledge_base` |
-| `POST /api/v1/knowledge-bases/order-profiles` | Create a new empty profile (with preset `key_statements` catch-all list) or copy an existing profile (`copy_of`). Supports `Idempotency-Key` | `?dry_run=true` | `settings.manage` / `admin` |
+| `POST /api/v1/knowledge-bases/order-profiles` | Create an empty profile or copy an existing profile using `copy_of` and an optional `copy_of_version`. Supports `Idempotency-Key` | `?dry_run=true` | `settings.manage` / `admin` |
 | `GET /api/v1/knowledge-bases/order-profiles/{slug}/document` | Read the whole profile (`profile`, `version`, read-only `limits`) as one JSON document | — | `settings.manage` / `admin` |
 | `PUT /api/v1/knowledge-bases/order-profiles/{slug}/document` | Atomically validate and save the whole profile and its managed step harnesses. Queues no preparation | `?dry_run=true` | `settings.manage` / `admin` |
 | `DELETE /api/v1/knowledge-bases/order-profiles/{slug}` | Remove a profile entry, delete its unreferenced sole dedicated template and unreferenced managed step harnesses, or release harnesses with live consumers to Solutions | `?dry_run=true` | `settings.manage` / `admin` |
@@ -1162,12 +1169,24 @@ for each resolvable profile. An unresolvable profile still returns null. This
 option performs document-version work per profile. `collection_count` counts
 distinct collection IDs linked to that slug by this tenant's order references.
 
+A new collection pins its preparation profile when its first order is accepted.
+Saving a profile leaves that collection and its running preparation on the pinned version.
+Subsequent orders for the same external reference also use that pin.
+The profile list reports `earlier_profile_collections` and groups that count by
+`first_changed_steps`. On `GET /api/v1/knowledge-bases/by-ref/{external_ref}/preparation`,
+`collection.changed_steps` lists the changed steps in preparation order and
+`collection.first_changed_step` gives the first one. Older collections created before pinning
+omit those two snapshot fields and report the comparison supported by their recorded preparation evidence.
+
 Direct harness or template write guards return HTTP 409 for managed resources.
+The harness PATCH, activation, deactivation, set-default, deletion, publication,
+discard-draft, and rollback operations declare this conflict in OpenAPI.
 For callers authorized to read the profile list, the top-level `reason_code`
 is `kb_order_managed_harness` or `kb_order_managed_template`, and
 `profile_slug` identifies the managing profile. Where there are multiple
 owners, it gives the first slug in sorted order. The early graph-authoring
-guard keeps its existing error body.
+guard returns the same fields for callers who can read profiles and whose API
+key, if restricted to specific harnesses, includes the target harness.
 
 Harness detail at `GET /api/v1/harnesses/{id}` or
 `GET /api/v1/harnesses/by-slug/{slug}` first applies its usual access checks.
@@ -1188,7 +1207,7 @@ for the resolved tenant (`true`, `false`, or `null` in Platform mode):
 ```json
 {
   "kb_order_profiles": {
-    "schema_version": "2c7c2994da5b44b283e3a4b7b2262f334c7cff4c183b2afd5dfff73c361ab0fd",
+    "schema_version": "e9cc0f2d7a6ab0c1f40224894d3075604d651581b1649edfc0c3793e06f40e02",
     "schema_path": "/api/v1/knowledge-bases/order-profiles/schema",
     "operations": [
       "document_schema",
@@ -1312,16 +1331,21 @@ categories include:
   `order_settings_default_unknown`, and the shared access/claim checks prefixed
   with `order_settings_`. The catalog also publishes
   `order_settings_step_in_sandbox` (a harness on a sandbox allowlist would
-  become a managed preparation step) and `order_settings_secret_conflict`
-  (the same secret is replaced and removed in a shared settings write).
+  become a managed preparation step).
   The scoped settings PATCH represents a secret edit with one value per
   name and only edits existing profiles' access fields.
+- **Tenant settings secret conflict (`422`, wire code `order_settings_invalid`):**
+  `PATCH /api/v1/tenants/{tenant_id}` returns
+  `error.reason_code: order_settings_secret_conflict` when the same secret name
+  appears in `secret_replacements` and `remove_secret_keys`. The response also
+  carries the original top-level `detail`.
 - **Bad request, auth, not found, and rate-limit (`400` / `401` / `403` / `404` / `429`):**
   `idempotency_key_invalid` (`400`), `request_invalid` (`400` / `422`),
   `unauthenticated` (`401`), `forbidden` (`403`),
   `not_found` (`404`), `order_resource_disabled` (`404`, wire code
   `unknown_knowledge_base`), and `RATE_LIMIT_EXCEEDED` (`429`).
-- **Conflicts (`409`):** `profile_conflict`, `order_settings_version_conflict`,
+- **Conflicts (`409`):** `profile_conflict`, `profile_copy_source_version_conflict`
+  (wire code `profile_conflict`), `order_settings_version_conflict`,
   `profile_template_binding_changed`, `profile_no_longer_resolves`,
   `profile_template_in_use`, `profile_in_use`, `profile_step_busy`,
   `profile_exists`, `knowledge_base_exists`, `tenant_capacity_exhausted`,
@@ -1359,14 +1383,35 @@ Request body (`OrderProfileCreateIn`):
   template settings and lists are copied, each profile-owned step (`metadata`,
   `reading`, `condensing`, `merging`) is cloned into its own managed harness,
   and any `custom` or unmanaged step keeps pointing at the same harness.
+- Optional `copy_of_version` takes the opaque `version` from
+  `GET /order-profiles/{copy_of}/document` or the matching row of
+  `GET /order-profiles?include=version`. This is the same document version
+  used by PUT. Use it in both the dry run and the live create. For a readable
+  source, the server compares the version before checking whether the profile
+  can be copied. A mismatch returns HTTP 409 with `error.code: profile_conflict`
+  and `error.reason_code: profile_copy_source_version_conflict`. A matching
+  version proceeds to the usual copy validation. Reload and review the source
+  after a mismatch. Supplying a version without `copy_of` returns HTTP 422
+  with `error.code` and `error.reason_code` both `profile_invalid`.
+  The published `x-reason-codes` entry for `profile_copy_source_version_conflict`
+  indicates that the instance supports the source version guard.
+- Which bound steps are cloned or kept, and which provider a clone receives,
+  are outside the document version check. Copying evaluates the current
+  profile bindings, including bindings from other profiles, and assigns the
+  provider from the current model registry entry.
 - A live create returns `201 Created` with `OrderProfileDocumentOut`
-  (`profile`, `version`, `limits`).
+  (`profile`, `version`, `limits`). To review step decisions, compare a second
+  dry run just before creating. Compare `plan.steps` and the projected step
+  settings in `result.profile`, treating newly allocated harness IDs as
+  provisional. The dry run shows the model ID. Check the current model
+  registry entry if its provider matters for the copy.
 - **`Idempotency-Key`:** optional header of 1–200 printable ASCII characters
   (no leading/trailing whitespace). Repeating the identical create body with
   the same key within **24 hours** returns the stored `201` response with
   `Idempotent-Replayed: true`. Reusing the key with a different body returns
-  `409 idempotency_conflict`. A concurrent request while the first is still
-  running returns `409 idempotency_request_in_progress` with `Retry-After: 1`
+  `409 idempotency_conflict`. A completed copy replays its recorded result
+  even if the source version has since changed. A concurrent request while
+  the first is still running returns `409 idempotency_request_in_progress` with `Retry-After: 1`
   (pending lease: 15 minutes). A failed create releases its key immediately.
 - **Dry run (`?dry_run=true`):** validates and executes inside a transaction
   that rolls back before returning `200 OK` with `ProfilePreview`
@@ -1376,6 +1421,11 @@ Request body (`OrderProfileCreateIn`):
   and the recorded result without consuming a new key.
 
 ### Reading and updating a profile document
+
+The published schema requires a non-null outline to contain at least one heading list.
+A PUT with `?dry_run=true` is the complete pre-check. It also checks heading lists and
+document type keys for duplicates after whitespace normalization and Unicode case folding.
+
 
 ```http
 GET /api/v1/knowledge-bases/order-profiles/{slug}/document
@@ -1710,7 +1760,9 @@ How to interpret preparation evidence:
   `older` (recorded evidence differs from the profile's current fingerprints —
   this signals a mismatch, not proof of when the profile was edited), or
   `unknown` (no documents yet, missing fingerprint evidence, or the profile was
-  removed).
+  removed). An administrative replay reports `preparing` or `stopped` until
+  it completes. Its progress, target and latest stop reason are available in
+  the preparation response.
 - `documents[].reading.image_provenance_unchecked` flags a stored reading
   section whose recorded runs include a read without a source map.
   `collection.image_provenance_unchecked` counts flagged manifest items across

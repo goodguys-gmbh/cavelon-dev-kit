@@ -9,6 +9,11 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- KB order errors now retain the preparation reason, affected document
+  count and up to 25 examples. Profile copy conflicts explain how to
+  review the changed source. Extractor and signing secret conflicts give
+  specific guidance when the instance omits a hint.
+
 - `kb-order profile save` now distinguishes pinned preparation from legacy
   collections where saving during reading can mix results. The preview
   checks a sample of open orders and advises waiting when a pin is unclear.

@@ -6,9 +6,9 @@ import type { OpenApiDoc } from "../src/contracts.js";
 import type { CavelonError } from "../src/errors.js";
 import { errorFromResponse } from "../src/http.js";
 import type { Io, InStream } from "../src/io.js";
-import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderRefusal, kbOrderSupport, kbOrderSupportFrom, requireKbOrder, type KbOrderOffer, type KbOrderOperation } from "../src/kb-order-support.js";
+import { callKbOrder, KB_ORDER_OPERATIONS, kbOrderRefusal, kbOrderSupport, kbOrderSupportFrom, offersCopySourceVersion, requireKbOrder, type KbOrderOffer, type KbOrderOperation } from "../src/kb-order-support.js";
 import { kitErrorEntry } from "../src/kit-codes.js";
-import { withKbOrderRelease, type KbOrderRelease } from "./fake-kb-orders.js";
+import { kbOrderProfileSchema, withKbOrderRelease, type KbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -69,7 +69,7 @@ describe("what an instance offers", () => {
     expect(support.source).toBe("capabilities");
     expect(Object.values(support.operations).every(Boolean)).toBe(true);
     expect(Object.values(support.offers).every(Boolean)).toBe(true);
-    expect(support.fields).toEqual({ renames: true, kb_orders_version: true });
+    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: true });
     expect(support.schema).toEqual({ path: "/api/v1/knowledge-bases/order-profiles/schema", version: OFFER.schema_version });
     // An offer without an operation takes it away, whatever the OpenAPI publishes.
     const narrow = kbOrderSupportFrom(snapshot(), { ...OFFER, operations: ["document_schema", "preview_update"] });
@@ -91,7 +91,7 @@ describe("what an instance offers", () => {
     expect(m2.operations).toMatchObject({ "profile.create": true, "profile.remove": true, "profile.schema": false, preparation: false, "settings.write": false });
     const m1 = kbOrderSupportFrom(released("m1"));
     expect(m1.operations).toMatchObject({ "profile.create": false, "profile.remove": false, "profile.read": true, "profile.save": true, "tenant-settings.write": true });
-    expect(m1.fields).toEqual({ renames: false, kb_orders_version: false });
+    expect(m1.fields).toEqual({ renames: false, kb_orders_version: false, copy_of_version: false });
     const m0 = kbOrderSupportFrom(released("m0"));
     expect(m0.operations).toMatchObject({ "profile.read": false, "profile.save": false, "profiles.list": true, "orders.list": true });
   });
@@ -101,7 +101,25 @@ describe("what an instance offers", () => {
     expect(support.source).toBe("unpublished");
     expect(support.operations).toMatchObject({ "profile.save": true, "profile.create": true, "settings.write": false });
     expect(Object.values(support.offers).some(Boolean)).toBe(false);
-    expect(Object.values(support.fields).every(Boolean)).toBe(true);
+    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: false });
+  });
+
+  it("requires published M5 routes and fields, even with the preparation_state offer", () => {
+    const current = kbOrderSupportFrom(snapshot(), OFFER);
+    expect(current).toMatchObject({ preparationPins: true, preparationFindings: true });
+    expect(offersCopySourceVersion(kbOrderProfileSchema("m5"))).toBe(true);
+    expect(offersCopySourceVersion(kbOrderProfileSchema("m4"))).toBe(false);
+    expect(offersCopySourceVersion(undefined)).toBe(false);
+    for (const doc of [released("m4"), undefined]) {
+      const earlier = kbOrderSupportFrom(doc, OFFER);
+      expect(earlier).toMatchObject({ preparationPins: false, preparationFindings: false, fields: { copy_of_version: false } });
+      for (const [name, spec] of Object.entries(KB_ORDER_OPERATIONS)) {
+        if ("requiresOpenApi" in spec) expect(earlier.operations[name as KbOrderOperation], name).toBe(false);
+      }
+    }
+    const partial = snapshot();
+    delete partial.paths[KB_ORDER_OPERATIONS["findings.judge"].path];
+    expect(kbOrderSupportFrom(partial, OFFER).operations).toMatchObject({ "findings.judge": false, "findings.list": true });
   });
 
   it("names each operation by a route the snapshot publishes", () => {
@@ -184,8 +202,8 @@ describe("the profile routes' error body", () => {
       "x-reason-codes": Record<string, { code: string; http_status: number[] }>;
     };
     for (const [reason, { code, http_status }] of Object.entries(schema["x-reason-codes"])) {
-      if (!/^(?:profile_|order_settings_)/.test(reason)) continue;
-      const operation: KbOrderOperation = reason.startsWith("order_settings_") ? "settings.write" : "profile.save";
+      if (!/^(?:profile_|order_settings_|finding_)/.test(reason)) continue;
+      const operation: KbOrderOperation = reason.startsWith("finding_") ? "findings.judge" : reason.startsWith("order_settings_") ? "settings.write" : "profile.save";
       const error = errorFromResponse(http_status[0]!, { error: { code, message: "Instance detail", reason_code: reason } }, "previewing");
       const entry = kitErrorEntry(reason);
       expect(entry?.hint, reason).toBeTruthy();
@@ -196,6 +214,21 @@ describe("the profile routes' error body", () => {
         details: { reason_code: reason },
       });
     }
+  });
+
+  it("keeps a bounded preparation reason beside the error and tolerates older envelopes", () => {
+    const code = "preparation_original_unavailable";
+    const documents = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: "Original", ignored: true }));
+    const reason = { code, message: "Missing originals", count: 40, documents };
+    const error = errorFromResponse(409, { error: { code, message: "Refused" }, reason }, "preparing");
+    expect(error.details).toEqual({ reason_code: code, reason: { ...reason, documents: documents.slice(0, 25).map(({ id, name }) => ({ id, name })) } });
+    expect(error.message).toBe("preparing: Refused");
+    const plain = errorFromResponse(409, { error: { code, message: "Refused" }, reason: { documents: null } }, "preparing");
+    expect(plain.details).toBeUndefined();
+    const owner = errorFromResponse(409, { detail: "Managed", reason_code: "kb_order_managed_harness" }, "writing");
+    expect(owner.details).toEqual({ reason_code: "kb_order_managed_harness" });
+    expect(owner.hint).toContain("Change it only through the profile");
+    expect(errorFromResponse(409, { detail: "Conflict" }, "writing").hint).toBeUndefined();
   });
 
   it("uses the primary reason on older instances and identifies the profile to edit on a managed-object lock", () => {

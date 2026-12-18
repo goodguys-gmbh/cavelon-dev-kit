@@ -56,7 +56,7 @@ A run cap counts **agent runs**, not requests. One run holds one slot from its s
 - **Set in the Admin.** A platform operator changes the three values under **Platform › Operations › Rate limits › Run caps**: runs per tenant, runs on the platform, and how long a chat waits for a slot. Every process applies a change within a minute, without a restart. A value set there wins over the environment variable, which stays the installation's baseline: clearing the field returns to it. Each value shows where it comes from — set here, the environment, or the code default.
 - **Per tenant.** A tenant can get its own cap — larger or smaller — in its **Limits** section (**Concurrent Agent Runs**). Only a platform operator can set it; the platform cap still binds on top.
 - **Chat waits briefly.** A chat request waits up to 30 seconds (`AGENT_RUN_SEMAPHORE_TIMEOUT`) and then answers with a friendly, translated "I'm helping several people at once" message instead of an error.
-- **Background work waits in line.** A run the worker executes — started by a trigger, a schedule or a channel message, or continued after an approval expired or a wait ended — never gives up for capacity. It stays pending — shown as **Waiting for capacity** in **Workflow runs** and on its run page — and asks again every 5 to 20 seconds until a slot frees, so a burst of triggers drains at the pace the caps allow. If a run is still refused on a path nobody watches, it ends **failed** with `run_capacity_busy` — never as a completed run whose answer is the busy message.
+- **Background work waits in line.** A run the worker executes — started by a trigger, a schedule or a channel message, or continued after an approval expired or a wait ended — never gives up for capacity. It stays pending — shown as **Waiting for capacity** in **All runs** and on its run page — and asks again every 5 to 20 seconds until a slot frees, so a burst of triggers drains at the pace the caps allow. If a run is still refused on a path nobody watches, it ends **failed** with `run_capacity_busy` — never as a completed run whose answer is the busy message.
 
 ## Branch concurrency
 
@@ -93,7 +93,7 @@ A run cap alone cannot protect a model server: it counts runs, ingestion is not 
 - **Model Endpoints** — one entry per server with a limit, listing the models that share its count: requests in use against the largest limit, and how many are waiting. A warning names a server whose models have different limits. A waiting count that stays above zero means the server is the bottleneck.
 - **Run caps** — the caps in force and where each comes from.
 
-In a solution's **Workflow runs**, a run held back for a slot shows **Waiting for capacity** instead of Pending, and its run page says why. The runs API reports the same as `waiting_for_capacity`. Per run, the conversation or run trace names `model_endpoint_busy` or `run_capacity_busy` when one of the limits refused it. Both codes are in the API's error catalog (`GET /api/v1/meta/error-catalog`).
+In a solution's **All runs**, a run held back for a slot shows **Waiting for capacity** instead of Pending, and its run page says why. The runs API reports the same as `waiting_for_capacity`. Per run, the conversation or run trace names `model_endpoint_busy` or `run_capacity_busy` when one of the limits refused it. Both codes are in the API's error catalog (`GET /api/v1/meta/error-catalog`).
 
 ## For developers and agents
 
@@ -104,14 +104,9 @@ In a solution's **Workflow runs**, a run held back for a slot shows **Waiting fo
 - `model_endpoint_slot_wait_seconds` — how long a request waits for an endpoint slot.
 - `orchestration_max_branch_concurrency` — the width per node. A node's `max_concurrency` above it is capped.
 - `orchestration_process_max_branch_inflight` — the branch slots one process shares, with `scope: instance`.
-- `orchestration_parallel_branches` — `true` when this workspace's branches run concurrently. Its `switches` list the platform switch `ORCHESTRATION_PARALLEL_FANOUT_ENABLED` and the workspace's feature flag (`feature_flags.ORCHESTRATION_PARALLEL_FANOUT_ENABLED`), each with `enabled`. With branches off, `setting` names the switch that turned them off. Both switches are `changeable_by: operator`, because only a platform operator reaches Feature Flags. Its `change` sets the workspace's flag (`PUT /api/v1/admin/feature-flags/{tenant_id}/ORCHESTRATION_PARALLEL_FANOUT_ENABLED`, field `enabled`) as a platform admin or superadmin, in Platform mode; the platform switch is configuration and has none.
+- `orchestration_parallel_branches` — `true` when this workspace's branches run concurrently. Its `switches` list the platform switch `ORCHESTRATION_PARALLEL_FANOUT_ENABLED` and the workspace's feature flag (`feature_flags.ORCHESTRATION_PARALLEL_FANOUT_ENABLED`), each with `enabled`. With branches off, `setting` names the switch that turned them off. Both switches are `changeable_by: operator`, because only a platform operator reaches Feature Flags. Its `change` names the operation a platform operator uses to set the workspace's flag.
 
-Each run cap also carries a `change`: the operation that changes it, the body `field`, its `minimum` and `maximum`, the global roles in `requires_role` and `mode: platform`. An operator changes a run cap from the dev-kit or a script with a personal access token in Platform mode (no `X-Tenant-Id`), validated and audited as the Admin's save:
-
-- the three platform caps through `PATCH /api/v1/platform-settings/runs/capacity` (fields `per_tenant`, `global`, `wait_seconds`), as a superadmin, as in the Admin. A field left out keeps its value; `null` clears it back to the baseline.
-- one tenant's own cap through `PATCH /api/v1/tenants/{tenant_id}/limits` (field `max_concurrent_agent_runs`), as a platform admin or superadmin. It is published as `tenant_change` on `max_concurrent_agent_runs_per_tenant`; `null` returns the tenant to the platform's cap.
-
-With the dev-kit that is `cavelon limits set max_concurrent_agent_runs_global 150 --confirm`, and `--tenant` for a tenant's own cap. A tenant's token, an operator's token in Tenant mode and an API key are refused. A limit only the environment sets, such as `model_endpoint_slot_wait_seconds`, has no `change` and cannot be changed at runtime.
+Each run cap also carries a `change`, and so does `orchestration_parallel_branches`. It names the global roles in `requires_role` and `mode: platform`: only a platform operator uses it, in Platform mode, and a workspace's token, an operator's token in Tenant mode and an API key are refused. To raise a cap for your workspace, ask your platform operator. A limit only the environment sets, such as `model_endpoint_slot_wait_seconds`, has no `change` and cannot be changed at runtime.
 
 A model's own limit is a field of the model registry API, `max_concurrent_requests`: a positive integer, accepted only on a model with a `base_url`, `null` for no limit. The dev-kit's `cavelon limits` shows the same values, and `cavelon explain` explains both refusal codes. A package whose node sets a `max_concurrency` above the published width still imports; the node runs at the width.
 
@@ -121,5 +116,5 @@ A model's own limit is a field of the model registry API, `max_concurrent_reques
 - [Model Registry](/docs/administration/model-registry#limiting-concurrent-requests-to-an-endpoint) — setting Max Concurrent Requests
 - [Limits and Quotas](/docs/reference/limits-and-quotas#concurrency-limits) — every concurrency limit and its default
 - [Operations](/docs/administration/operations#rate-limits) — the Rate limits page
-- [Scaling & Capacity](/docs/reference/scaling-and-capacity) — sizing the API and worker fleet
+- [Scaling & Capacity](/docs/reference/scaling-and-capacity) — for platform operators: sizing the API and worker fleet, and changing a run cap from a script
 - [Triggers](/docs/concepts/triggers#waiting-for-capacity) — how a triggered run waits for a slot

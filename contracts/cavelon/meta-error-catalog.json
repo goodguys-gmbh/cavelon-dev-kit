@@ -2231,6 +2231,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "activation_changed",
+      "area": "solution",
+      "message": "The solution changed while it was being activated; nothing was activated.",
+      "hint": "Read the solution's readiness again, then activate it; a change AI-GATE has not seen is reported first.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "approval_approver_rule_not_met",
       "area": "approval",
       "message": "This approval names who may decide it, and you are not among them.",
@@ -2336,6 +2343,55 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "collection_has_no_preparation_pin",
+      "area": "knowledge_base",
+      "message": "This collection predates saved preparation profiles.",
+      "hint": "Prepare a new collection using the current profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "collection_preparation_busy",
+      "area": "knowledge_base",
+      "message": "Document processing is still active.",
+      "hint": "Wait for it to finish, then preview again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "collection_preparation_running",
+      "area": "knowledge_base",
+      "message": "This collection is already being prepared again.",
+      "hint": "Check the progress of the current preparation.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "collection_profile_current",
+      "area": "knowledge_base",
+      "message": "The collection already uses this profile state.",
+      "hint": "Preview another collection marked as prepared with an earlier profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "collection_summary_incomplete",
+      "area": "knowledge_base",
+      "message": "The collection summary did not finish.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "collection_unavailable",
+      "area": "knowledge_base",
+      "message": "The collection is unavailable.",
+      "hint": "Check the collection status before resuming.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "condensing_incomplete",
+      "area": "knowledge_base",
+      "message": "The document summary did not finish.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "confirmation_invalid",
       "area": "confirmation",
       "message": "The confirmation id is unknown, expired, already used, or confirms another change, token or tenant. Nothing was changed.",
@@ -2427,6 +2483,20 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "document_family_changed",
+      "area": "knowledge_base",
+      "message": "The stored document parts changed during preparation.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "document_held",
+      "area": "knowledge_base",
+      "message": "A document is held for review.",
+      "hint": "Review the held document before resuming.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "document_limit_exceeded",
       "area": "knowledge_base",
       "message": "The upload exceeds the knowledge base's document limit.",
@@ -2438,6 +2508,20 @@
       "area": "knowledge_base",
       "message": "No active document of an active knowledge base of this tenant has this id.",
       "hint": "List the knowledge base's documents and use one of their ids.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "document_not_ready",
+      "area": "knowledge_base",
+      "message": "A document is still being processed.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "document_processing_failed",
+      "area": "knowledge_base",
+      "message": "A document could not be processed.",
+      "hint": "Check the step and resume the preparation when ready.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2602,10 +2686,38 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "matching_failed",
+      "area": "knowledge_base",
+      "message": "Index matching failed.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "message_not_found",
       "area": "testing",
       "message": "The conversation has no message with this id.",
       "hint": "Read the conversation's messages again and name one of them.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "metadata_extractor_busy",
+      "area": "knowledge_base",
+      "message": "Metadata extraction is already running.",
+      "hint": "Wait for the running extraction before resuming.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "metadata_facets_incomplete",
+      "area": "knowledge_base",
+      "message": "The document's search fields could not be updated.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "metadata_incomplete",
+      "area": "knowledge_base",
+      "message": "Metadata extraction did not finish.",
+      "hint": "Check the step and resume the preparation when ready.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2648,6 +2760,20 @@
       "area": "request",
       "message": "The addressed resource does not exist in this tenant.",
       "hint": "Check the id and the selected tenant (`cavelon use <tenant>`).",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "ordered_collection_not_found",
+      "area": "knowledge_base",
+      "message": "The ordered collection could not be found.",
+      "hint": "Select an existing collection from this profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "ordered_metadata_extractor_in_use",
+      "area": "solution",
+      "message": "An ordered collection still uses this solution for metadata extraction.",
+      "hint": "Assign another extractor to the named collections or delete those collections, then retry.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2697,6 +2823,104 @@
       "area": "testing",
       "message": "A test case made from a conversation is approved only once its reviewer confirms that no personal data beyond the case file is left.",
       "hint": "Read the case, replace what is left, and send personal_data_checked with its id.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_batch_active",
+      "area": "knowledge_base",
+      "message": "This profile already has a preparation batch in progress.",
+      "hint": "Check the running batch or cancel its queued collections.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_batch_not_found",
+      "area": "knowledge_base",
+      "message": "This preparation batch could not be found.",
+      "hint": "Refresh the profile to see its current batch.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_collection_changed",
+      "area": "knowledge_base",
+      "message": "The collection changed while its inputs were being checked.",
+      "hint": "Preview the collection again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_collection_queued",
+      "area": "knowledge_base",
+      "message": "This collection is queued in a profile batch.",
+      "hint": "Wait for its turn or cancel queued collections before starting individually.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_failed",
+      "area": "knowledge_base",
+      "message": "Preparation stopped before this step finished.",
+      "hint": "Check the step and resume when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_incompatible",
+      "area": "knowledge_base",
+      "message": "Preparation cannot use the current profile configuration.",
+      "hint": "Review the profile and preview the collection again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_original_checksum_changed",
+      "area": "knowledge_base",
+      "message": "The stored original differs from the accepted document.",
+      "hint": "Check the stored original against the source document.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_original_outside_profile",
+      "area": "knowledge_base",
+      "message": "The listed documents exceed the new profile's input limits.",
+      "hint": "Review the input limits for the affected documents.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_original_unavailable",
+      "area": "knowledge_base",
+      "message": "Preparation needs the stored original of each listed document.",
+      "hint": "Restore the missing originals before preparing the collection again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_original_unverifiable",
+      "area": "knowledge_base",
+      "message": "The stored original could not be checked.",
+      "hint": "Try again when storage is available.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_privacy_mappings_would_remain",
+      "area": "knowledge_base",
+      "message": "Mappings to original names from the earlier preparation would remain.",
+      "hint": "Switch through a new collection using the new profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_privacy_mode_switch_required",
+      "area": "knowledge_base",
+      "message": "Changing the collection's privacy mode requires switching through a new collection.",
+      "hint": "Place a new collection order using the new profile.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "preparation_profile_changed",
+      "area": "knowledge_base",
+      "message": "The confirmed preparation has changed.",
+      "hint": "Preview the collection again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "privacy_recheck_failed",
+      "area": "knowledge_base",
+      "message": "A privacy recheck failed.",
+      "hint": "Check the step and resume the preparation when ready.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2763,6 +2987,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "reading_incomplete",
+      "area": "knowledge_base",
+      "message": "Document reading did not finish.",
+      "hint": "Check the step and resume the preparation when ready.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "request_invalid",
       "area": "request",
       "message": "The request is malformed or fails validation.",
@@ -2770,10 +3001,31 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "restore_epoch_changed",
+      "area": "knowledge_base",
+      "message": "The system was restored.",
+      "hint": "Review the collection before resuming.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "restored_work_held",
+      "area": "knowledge_base",
+      "message": "New preparation work is on hold after a restore.",
+      "hint": "Review the restored work and preview again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "restored_work_review_required",
+      "area": "knowledge_base",
+      "message": "Preparation is on hold until restored work is reviewed.",
+      "hint": "Review the restored work and preview again.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "retrieval_provider_unavailable",
       "area": "retrieval",
       "message": "The knowledge-base search could not run: its embedding or reranker provider did not answer.",
-      "hint": "Retry after a short wait. If it persists, a platform administrator checks the provider named by `component` under Retrieval Models; a reranker policy can name a fallback profile.",
+      "hint": "Retry after a short wait. If it persists, a platform administrator checks the provider named by `component` under Retrieval Models, where each profile shows its search calls and last error of the last 10 minutes (Platform Health: Document search providers); a reranker policy can name a fallback profile.",
       "docs": "/docs/administration/retrieval-models#when-a-provider-does-not-answer"
     },
     {
@@ -2973,6 +3225,27 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "solution_use_not_asked",
+      "area": "solution",
+      "message": "This solution takes no new question in Usage dashboard.",
+      "hint": "Its page offers no asking: the solution works through its starts, or whoever manages it switched asking off. Start it from its page; a conversation you already have there goes on. Whoever manages the solution offers asking again in the page's settings.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "solution_use_refused",
+      "area": "auth",
+      "message": "Usage dashboard is only for a person who is a member of this workspace.",
+      "hint": "Sign in to the Admin with a role that holds `solutions.use` (Owner, Builder, Operator or Member) in this workspace, or as a superadmin. An API key, a personal access token and another platform operator's audited grant never use a solution for real; programs chat through a chat-scoped key.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "source_order_running",
+      "area": "knowledge_base",
+      "message": "A source order is open for this collection.",
+      "hint": "Wait for it to finish.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "storage_limit_exceeded",
       "area": "knowledge_base",
       "message": "The upload exceeds the tenant's storage allowance.",
@@ -2984,6 +3257,13 @@
       "area": "knowledge_base",
       "message": "The tenant's storage usage cannot be verified right now.",
       "hint": "Retry later; a retained source is still being measured.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "superseded_by_source_order",
+      "area": "knowledge_base",
+      "message": "A source order took priority.",
+      "hint": "Resume after it finishes.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {

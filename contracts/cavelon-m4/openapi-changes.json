@@ -1,0 +1,2479 @@
+{
+  "paths": {
+    "/api/v1/agents": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Agent Definitions",
+        "operationId": "list_agent_definitions_api_v1_agents_get",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create Agent Definition",
+        "operationId": "create_agent_definition_api_v1_agents_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentDefinitionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Agent Definition",
+        "operationId": "get_agent_definition_api_v1_agents__agent_id__get",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Agent Definition",
+        "operationId": "update_agent_definition_api_v1_agents__agent_id__patch",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentDefinitionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    },
+    "/api/v1/harnesses/{harness_id}": {
+      "get": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Get Harness",
+        "operationId": "get_harness_api_v1_harnesses__harness_id__get",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Update Harness",
+        "operationId": "update_harness_api_v1_harnesses__harness_id__patch",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/activate": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Activate Harness",
+        "operationId": "activate_harness_api_v1_harnesses__harness_id__activate_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HarnessActivate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessActivationResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "When a channel or an active trigger reaches the solution, or activation takes the default route (readiness.takes_default_route): activating it puts it live, including for the tenant's chat and widget. And always when the body sets keep_default_route: the request asserts which solution keeps the route. A draft nothing reaches that does not take the default route activates without one."
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/deactivate": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Deactivate Harness",
+        "operationId": "deactivate_harness_api_v1_harnesses__harness_id__deactivate_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "When the solution is active: deactivating it takes it out of live traffic."
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/default": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Set Default Harness",
+        "operationId": "set_default_harness_api_v1_harnesses__harness_id__default_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "When the solution is not the default route yet: the tenant's chat and widget answer with it."
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/discard-draft": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Discard Solution Draft",
+        "operationId": "discard_solution_draft_api_v1_harnesses__harness_id__discard_draft_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationExpected"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "Always: discarding removes the unpublished edits; the published graph keeps serving live traffic."
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/publish": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Publish Solution",
+        "operationId": "publish_solution_api_v1_harnesses__harness_id__publish_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "Always: publishing the reviewed draft changes the solution used by live channels, triggers and API traffic."
+      }
+    },
+    "/api/v1/harnesses/{harness_id}/rollback": {
+      "post": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Rollback Solution",
+        "operationId": "rollback_solution_api_v1_harnesses__harness_id__rollback_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessRollback"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessPublicationMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "428": {}
+        },
+        "x-cavelon-confirmation": "required",
+        "x-cavelon-confirmation-when": "Always: restoring a published version changes live traffic and preserves the current draft in a recovery snapshot."
+      }
+    },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/findings": null,
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge": null,
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order Preparation",
+        "operationId": "get_order_preparation_api_v1_knowledge_bases_by_ref__external_ref__preparation_get",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "documents",
+                      "indexes"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/collections": null,
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations": null,
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel": null,
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents": null,
+    "/api/v1/tenants/{tenant_id}": {
+      "get": {
+        "tags": [
+          "tenants"
+        ],
+        "summary": "Get Tenant Detail",
+        "operationId": "get_tenant_detail_api_v1_tenants__tenant_id__get",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tenant Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "tenants"
+        ],
+        "summary": "Update Tenant",
+        "operationId": "update_tenant_api_v1_tenants__tenant_id__patch",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tenant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "404": {},
+          "409": {},
+          "422": {}
+        }
+      }
+    }
+  },
+  "schemas": {
+    "AcceptedPreparation": null,
+    "AffectedDocument": null,
+    "AffectedDocuments": null,
+    "BatchItem": null,
+    "CancelledPreparations": null,
+    "ChatRequest": {
+      "properties": {
+        "message": {
+          "type": "string",
+          "maxLength": 32000,
+          "title": "Message"
+        },
+        "display_message": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Display Message"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Metadata"
+        },
+        "chat_payload": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chat Payload"
+        },
+        "images": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/ChatImage"
+              },
+              "type": "array",
+              "maxItems": 3
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Images"
+        },
+        "file_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "maxItems": 50
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File Ids"
+        },
+        "knowledge_base_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Knowledge Base Id"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Harness Id"
+        },
+        "output_channel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "whatsapp_cloud",
+                "slack",
+                "telegram_bot",
+                "twilio_sms",
+                "messenger",
+                "instagram",
+                "google_chat",
+                "discord",
+                "teams",
+                "github_issue_comment"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Channel"
+        },
+        "external_refs": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "External Refs"
+        },
+        "user_confirmed": {
+          "type": "boolean",
+          "title": "User Confirmed",
+          "default": false
+        },
+        "confirmed_harness_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmed Harness Id"
+        },
+        "confirmed_change_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmed Change Id"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Session Id"
+        },
+        "rollover_conversation": {
+          "type": "boolean",
+          "title": "Rollover Conversation",
+          "default": false
+        },
+        "contact_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Contact Id"
+        },
+        "contact_name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Contact Name"
+        },
+        "language_code": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 10,
+              "minLength": 2
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Language Code"
+        },
+        "stream": {
+          "type": "boolean",
+          "title": "Stream",
+          "default": false
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(playground|api|widget|test)$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "preview_draft": {
+          "type": "boolean",
+          "title": "Preview Draft",
+          "default": false
+        },
+        "render_document_refs": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Render Document Refs"
+        },
+        "page_context": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PageContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reader_mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "audience",
+                "as_chat_user",
+                "unrestricted"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reader Mode"
+        },
+        "reader_chat_user_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reader Chat User Id"
+        },
+        "reader_binds_identity": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reader Binds Identity"
+        },
+        "personal_assistant_overdrive": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PersonalAssistantOverdriveRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "context_messages": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Messages"
+        },
+        "controlled_datetime": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Controlled Datetime"
+        },
+        "without_experience": {
+          "type": "boolean",
+          "title": "Without Experience",
+          "default": false
+        },
+        "with_waiting_insights": {
+          "type": "boolean",
+          "title": "With Waiting Insights",
+          "default": false
+        },
+        "controlled_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Controlled Timezone"
+        }
+      },
+      "type": "object",
+      "required": [
+        "message"
+      ],
+      "title": "ChatRequest"
+    },
+    "ChatResponse": {
+      "properties": {
+        "response": {
+          "type": "string",
+          "title": "Response"
+        },
+        "greeting": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Greeting"
+        },
+        "session_id": {
+          "type": "string",
+          "title": "Session Id"
+        },
+        "conversation_id": {
+          "type": "string",
+          "title": "Conversation Id"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Harness Id"
+        },
+        "harness_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Harness Status"
+        },
+        "is_default": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Default"
+        },
+        "agent_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Run Id"
+        },
+        "ui_directives": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ui Directives"
+        },
+        "retrieval_warning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieval Warning"
+        },
+        "conversation_rollover": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ConversationRolloverResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rollover_recommendation": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ConversationRolloverRecommendationResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit_error": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ChatRateLimitError"
+            },
+            {
+              "$ref": "#/components/schemas/ChatProcessingStepCapError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limit Error"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "completed",
+                "cancelled",
+                "waiting",
+                "blocked"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "test_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ChatTestEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "response",
+        "session_id",
+        "conversation_id"
+      ],
+      "title": "ChatResponse"
+    },
+    "CollectionFindingOut": null,
+    "CollectionFindingsPage": null,
+    "CollectionItem": null,
+    "CollectionPreparationNotice": null,
+    "FindingCountsSummary": null,
+    "HistoryMessage": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "Id"
+        },
+        "role": {
+          "type": "string",
+          "title": "Role"
+        },
+        "content": {
+          "type": "string",
+          "title": "Content"
+        },
+        "retrieval_warning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieval Warning"
+        },
+        "agent_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Slug"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "title": "Created At"
+        },
+        "ratings": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object",
+          "title": "Ratings"
+        },
+        "ui_directives": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ui Directives"
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sources"
+        },
+        "link_ids": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Link Ids"
+        },
+        "passages": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passages"
+        },
+        "interrupted": {
+          "type": "boolean",
+          "title": "Interrupted",
+          "default": false
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "content",
+        "created_at"
+      ],
+      "title": "HistoryMessage"
+    },
+    "JudgeCollectionFindingsIn": null,
+    "JudgeCollectionFindingsOut": null,
+    "MessageResponse": {
+      "properties": {
+        "citations": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/MessageCitationResponse"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Citations"
+        },
+        "id": {
+          "type": "string",
+          "title": "Id"
+        },
+        "role": {
+          "type": "string",
+          "title": "Role"
+        },
+        "content": {
+          "type": "string",
+          "title": "Content"
+        },
+        "retrieval_warning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieval Warning"
+        },
+        "agent_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Slug"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "token_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Token Count"
+        },
+        "response_latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Latency Ms"
+        },
+        "time_to_first_token_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Time To First Token Ms"
+        },
+        "created_at": {
+          "type": "string",
+          "title": "Created At"
+        },
+        "attachments": {
+          "items": {
+            "$ref": "#/components/schemas/MessageAttachment"
+          },
+          "type": "array",
+          "title": "Attachments",
+          "default": []
+        },
+        "ui_directives": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ui Directives"
+        },
+        "form_submission": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Form Submission"
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sources"
+        },
+        "contact_request": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Contact Request"
+        },
+        "processing_steps": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/QuestionProcessingSteps"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "content",
+        "created_at"
+      ],
+      "title": "MessageResponse"
+    },
+    "ModelCreateRequest": {
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model Id"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Display Name"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Provider"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Api Key",
+          "writeOnly": true,
+          "x-cavelon-secret": true
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Capabilities"
+        },
+        "served_context_window": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Served Context Window"
+        },
+        "context_window": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Window"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReasoningConfigInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_defaults": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Defaults"
+        },
+        "request_omit": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Omit"
+        },
+        "max_concurrent_requests": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Concurrent Requests"
+        },
+        "display_order": {
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "Display Order",
+          "default": 0
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "model_id",
+        "display_name",
+        "provider"
+      ],
+      "title": "ModelCreateRequest"
+    },
+    "ModelResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "Id"
+        },
+        "model_id": {
+          "type": "string",
+          "title": "Model Id"
+        },
+        "display_name": {
+          "type": "string",
+          "title": "Display Name"
+        },
+        "provider": {
+          "type": "string",
+          "title": "Provider"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "has_api_key": {
+          "type": "boolean",
+          "title": "Has Api Key",
+          "default": false
+        },
+        "api_key_masked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Api Key Masked"
+        },
+        "api_key_type": {
+          "type": "string",
+          "title": "Api Key Type",
+          "default": "none"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Capabilities"
+        },
+        "context_window": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Window"
+        },
+        "served_context_window": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Served Context Window"
+        },
+        "context_budget": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Budget"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReasoningConfigResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reasoning_invalid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reasoning Invalid"
+        },
+        "request_defaults": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Defaults"
+        },
+        "request_omit": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Omit"
+        },
+        "endpoint_metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Endpoint Metadata"
+        },
+        "max_concurrent_requests": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Concurrent Requests"
+        },
+        "is_active": {
+          "type": "boolean",
+          "title": "Is Active",
+          "default": true
+        },
+        "display_order": {
+          "type": "integer",
+          "title": "Display Order",
+          "default": 0
+        },
+        "source": {
+          "type": "string",
+          "title": "Source",
+          "default": "preset"
+        },
+        "created_at": {
+          "type": "string",
+          "title": "Created At"
+        },
+        "updated_at": {
+          "type": "string",
+          "title": "Updated At"
+        },
+        "routes_via_litellm": {
+          "type": "boolean",
+          "title": "Routes Via Litellm",
+          "default": false
+        },
+        "missing_config": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Missing Config"
+        },
+        "temperature_with_reasoning": {
+          "type": "boolean",
+          "title": "Temperature With Reasoning",
+          "default": false
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "model_id",
+        "display_name",
+        "provider",
+        "capabilities",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "ModelResponse"
+    },
+    "ModelUpdateRequest": {
+      "properties": {
+        "model_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Id"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Display Name"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Provider"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Url"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Api Key",
+          "writeOnly": true,
+          "x-cavelon-secret": true
+        },
+        "capabilities": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "maxItems": 20,
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Capabilities"
+        },
+        "served_context_window": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Served Context Window"
+        },
+        "context_window": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Window"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReasoningConfigInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_defaults": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Defaults"
+        },
+        "request_omit": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Omit"
+        },
+        "max_concurrent_requests": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Concurrent Requests"
+        },
+        "is_active": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Active"
+        },
+        "display_order": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": -1000000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Display Order"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "title": "ModelUpdateRequest"
+    },
+    "OrderProfileCollectionsPage": null,
+    "OrderProfileCreateIn": {
+      "properties": {
+        "slug": {
+          "type": "string",
+          "title": "Slug"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "access": {
+          "additionalProperties": true,
+          "type": "object",
+          "title": "Access"
+        },
+        "copy_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Copy Of"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "slug",
+        "name",
+        "access"
+      ],
+      "title": "OrderProfileCreateIn"
+    },
+    "OrderProfileHttpRefusal": null,
+    "OrderProfileOut": {
+      "properties": {
+        "slug": {
+          "type": "string",
+          "title": "Slug"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "usable": {
+          "type": "boolean",
+          "title": "Usable"
+        },
+        "knowledge_base_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Knowledge Base Id"
+        },
+        "extractor_harness_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Extractor Harness Name"
+        },
+        "extraction_will_run": {
+          "type": "boolean",
+          "title": "Extraction Will Run",
+          "default": false
+        },
+        "extraction_skipped_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Extraction Skipped Reason"
+        },
+        "answer_harness_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer Harness Name"
+        },
+        "answer_harness_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer Harness Source"
+        },
+        "blocked_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked Code"
+        },
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked Reason"
+        },
+        "access_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Access Mode"
+        },
+        "access_mode_chosen": {
+          "type": "boolean",
+          "title": "Access Mode Chosen"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "collection_count": {
+          "type": "integer",
+          "title": "Collection Count"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "slug",
+        "name",
+        "usable",
+        "access_mode",
+        "access_mode_chosen",
+        "version",
+        "collection_count"
+      ],
+      "title": "OrderProfileOut"
+    },
+    "PreparationPreview": null,
+    "PreparationReason": null,
+    "PreparationRefusal": null,
+    "PreparedCollection": {
+      "properties": {
+        "documents": {
+          "type": "integer",
+          "title": "Documents"
+        },
+        "profile_comparison": {
+          "type": "string",
+          "enum": [
+            "older",
+            "unknown",
+            "current"
+          ],
+          "title": "Profile Comparison"
+        },
+        "current_fingerprints": {
+          "$ref": "#/components/schemas/CurrentFingerprints"
+        },
+        "recorded_reading_fingerprints": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Recorded Reading Fingerprints"
+        },
+        "image_provenance_unchecked": {
+          "type": "integer",
+          "title": "Image Provenance Unchecked",
+          "default": 0
+        },
+        "reading": {
+          "$ref": "#/components/schemas/StageCounts"
+        },
+        "condensing": {
+          "$ref": "#/components/schemas/StageCounts"
+        },
+        "indexes": {
+          "$ref": "#/components/schemas/IndexEvidence"
+        },
+        "index_details": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreparationIndexDetails"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "documents",
+        "profile_comparison",
+        "current_fingerprints",
+        "recorded_reading_fingerprints",
+        "reading",
+        "condensing",
+        "indexes"
+      ],
+      "title": "PreparedCollection"
+    },
+    "PreparedDocument": {
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "title": "Document Id"
+        },
+        "stored_document_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored Document Id"
+        },
+        "reading": {
+          "$ref": "#/components/schemas/ReadingEvidence"
+        },
+        "condensing": {
+          "$ref": "#/components/schemas/CondensingEvidence"
+        },
+        "indexes": {
+          "$ref": "#/components/schemas/DocumentIndexEvidence"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreparationDocumentDetails"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "document_id",
+        "stored_document_id",
+        "reading",
+        "condensing",
+        "indexes"
+      ],
+      "title": "PreparedDocument"
+    },
+    "PreviewItem": null,
+    "PreviousCost": null,
+    "ProfileCollectionSummary": null,
+    "Progress": null,
+    "RequestPreparation": null
+  }
+}

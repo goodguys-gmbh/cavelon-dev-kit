@@ -22,6 +22,8 @@ import { cavelonCommand } from "./printed.js";
  * (see `settings.write`). An instance without an OpenAPI is left to answer
  * for itself, but is never sent a `dry_run` it did not promise: an instance
  * that does not know the parameter ignores it and makes the change.
+ * Collection administration and findings have no capability flags. Only
+ * published operations and explicit request fields establish support.
  */
 
 /** Each operation, the route that carries it, what a person calls it, and the capability that offers it on a recent instance. */
@@ -42,6 +44,13 @@ export const KB_ORDER_OPERATIONS = {
     path: "/api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema",
     what: "copying a profile's metadata schema to unpinned collections",
   },
+  "profile.collections": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/collections", what: "listing collections of a KB order profile", requiresOpenApi: true },
+  "preparations.list": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations", what: "listing collection preparations", requiresOpenApi: true },
+  "preparations.start": { method: "POST", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations", what: "previewing or starting collection preparation", requiresOpenApi: true },
+  "preparations.affected": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents", what: "listing documents blocking preparation", requiresOpenApi: true },
+  "preparations.cancel": { method: "POST", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel", what: "cancelling queued preparations", requiresOpenApi: true },
+  "findings.list": { method: "GET", path: "/api/v1/knowledge-bases/by-ref/{external_ref}/findings", what: "listing collection findings", requiresOpenApi: true },
+  "findings.judge": { method: "POST", path: "/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge", what: "judging collection findings", requiresOpenApi: true },
   "orders.list": { method: "GET", path: "/api/v1/knowledge-bases/orders", what: "listing KB orders" },
   "order.read": { method: "GET", path: "/api/v1/knowledge-bases/orders/{order_id}", what: "reading a KB order" },
   "order.manifest": { method: "GET", path: "/api/v1/knowledge-bases/orders/{order_id}/manifest", what: "reading a KB order's manifest" },
@@ -58,7 +67,7 @@ export const KB_ORDER_OPERATIONS = {
   // An older instance keeps the connection, defaults and sign-in gate in the tenant's settings.
   "tenant-settings.read": { method: "GET", path: "/api/v1/tenants/{tenant_id}", what: "reading the tenant's KB order settings" },
   "tenant-settings.write": { method: "PATCH", path: "/api/v1/tenants/{tenant_id}", what: "changing the tenant's KB order settings" },
-} as const satisfies Record<string, { method: string; path: string; what: string; capability?: KbOrderCapability }>;
+} as const satisfies Record<string, { method: string; path: string; what: string; capability?: KbOrderCapability; requiresOpenApi?: true }>;
 
 export type KbOrderOperation = keyof typeof KB_ORDER_OPERATIONS;
 
@@ -92,6 +101,7 @@ const CALLING = {
  * `kb_orders_version` silently and then saves without the version check.
  */
 export const KB_ORDER_FIELDS = {
+  copy_of_version: { operation: "profile.create", what: "checking the source version of a profile copy" },
   renames: { operation: "profile.save", what: "explicit renames in a profile save" },
   kb_orders_version: { operation: "tenant-settings.write", what: "a version check on the tenant's KB order settings" },
 } as const satisfies Record<string, { operation: KbOrderOperation; what: string }>;
@@ -117,6 +127,7 @@ export interface KbOrderSupport {
   profileListVersion: boolean;
   preparationDetails: boolean;
   preparationPins: boolean;
+  preparationFindings: boolean;
   /** Each capability: whether the instance offers it. */
   offers: Record<KbOrderCapability, boolean>;
   /** The profile schema's route and version, from the offer. */
@@ -150,13 +161,14 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
   ) as Record<KbOrderCapability, boolean>;
   const operations = Object.fromEntries(
     (Object.keys(KB_ORDER_OPERATIONS) as KbOrderOperation[]).map((name) => {
+      if ("requiresOpenApi" in KB_ORDER_OPERATIONS[name]) return [name, Boolean(route(name))];
       const capability = capabilityOf(name);
       if (capability) return [name, offers[capability] && (doc ? route(name) !== undefined : true)];
       return [name, doc ? route(name) !== undefined : true];
     }),
   ) as Record<KbOrderOperation, boolean>;
   const fields = Object.fromEntries(
-    (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : true]),
+    (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : field !== "copy_of_version"]),
   ) as Record<KbOrderField, boolean>;
   return {
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
@@ -165,6 +177,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     preparationDetails: route("preparation")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     preparationPins: !!doc && publishesPreparationPins(doc),
+    preparationFindings: !!doc && publishesFindingsInclude(doc),
     offers,
     ...(offer && offers.document_schema
       ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
@@ -173,6 +186,24 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
         : {}),
     ...(offer && "preparation_enabled_for_tenant" in offer ? { ordersEnabled: offer.preparation_enabled_for_tenant ?? null } : {}),
   };
+}
+
+/** M4 already publishes include for documents and indexes. */
+function publishesFindingsInclude(doc: OpenApiDoc): boolean {
+  const { method, path } = KB_ORDER_OPERATIONS.preparation;
+  const include = operationAt(doc, method, path)?.parameters.find((p) => p.in === "query" && p.name === "include");
+  const schema = deref(doc, include?.schema) as { anyOf?: unknown[] } | undefined;
+  return (Array.isArray(schema?.anyOf) ? schema.anyOf : [schema]).some((option) => {
+    const array = deref(doc, option) as { items?: unknown } | undefined;
+    const items = deref(doc, array?.items) as { enum?: unknown[] } | undefined;
+    return Array.isArray(items?.enum) && items.enum.includes("findings");
+  });
+}
+
+/** The profile schema advertises the version check independently of the create body. */
+export function offersCopySourceVersion(schema: unknown): boolean {
+  const reasons = (schema as { "x-reason-codes"?: Record<string, { code?: string }> } | null)?.["x-reason-codes"];
+  return reasons?.profile_copy_source_version_conflict?.code === "profile_conflict";
 }
 
 /** Only a contract that publishes the optional pin field gives its omission meaning. */
@@ -251,7 +282,7 @@ export const KB_ORDER_PROFILE_UNKNOWN_REASON = "kb_order_profile_unknown";
 const KB_ORDER_PROFILE_NOT_FOUND = "kb_order_profile_not_found";
 
 /** The operations whose `profile_unknown` can only mean an order profile, where the instance gives no reason_code. */
-const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema"]);
+const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema", "profile.collections"]);
 
 /**
  * An instance's refusal of a KB order operation, said in its own terms. A
@@ -381,6 +412,9 @@ export interface KbOrderProfileListEntry {
   access_mode_chosen?: boolean | null;
   version?: string | null;
   collection_count?: number;
+  earlier_profile_collections?: number;
+  first_changed_steps?: Record<string, number>;
+  open_findings?: number;
 }
 
 /**

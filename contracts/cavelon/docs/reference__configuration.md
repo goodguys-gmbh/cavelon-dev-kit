@@ -45,6 +45,7 @@ Provider credentials and secrets are set the same way but are intentionally not 
 | `LITELLM_SERVICE_URL` | `http://127.0.0.1:4000` | LiteLLM proxy endpoint used for custom model providers |
 | `LITELLM_HEALTH_TIMEOUT` | `5.0` | LiteLLM proxy health-check timeout (seconds) |
 | `PUBLIC_API_URL` | `http://localhost:8000` | Public base URL of the API (used in generated links, e.g. document image URLs) |
+| `AI_GATE_OPERATION` | (empty) | How this installation is operated, reported to [AI-GATE](/docs/administration/ai-gate) with every reported solution: `eu-cloud`, `dediziert`, `eigenes-rz` or `offline`. Empty, or any other value, reports nothing. |
 | `INTERNAL_API_URL` | `http://localhost:8000` | Base URL background workers use to call the API internally |
 
 ## Database and connection pooling

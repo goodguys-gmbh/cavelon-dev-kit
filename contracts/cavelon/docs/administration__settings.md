@@ -29,6 +29,7 @@ Four groups, in page order, and the sections under them.
 | Security & access | Databases | Live database connections and the queries agents call as tools, read queries and, where the tenant allows them, write queries; set up by the tenant Owner, readable by the Builder and Observer roles. Only on instances where the database connector is switched on. See [Database Connectors](/docs/administration/database-connectors) |
 | Security & access | Support access | Time-boxed vendor access to this tenant — customer-managed deployments only |
 | Security & access | Tenant security | The selected tenant's MFA enforcement policy and enrollment coverage |
+| Security & access | Usage dashboards | Who sees which Usage dashboard, which opens first for each role, and the tabs someone with a role sees; for whoever arranges solutions' pages for everyone (Owner, Builder). See [Usage dashboard](/docs/concepts/usage-mode#who-sees-which-dashboard) |
 
 Each group states its scope once, above the open section, and these are the sentences the page prints:
 

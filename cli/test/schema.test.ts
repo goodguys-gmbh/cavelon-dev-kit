@@ -104,11 +104,14 @@ describe("schema", () => {
 
   it("calls a list of several shapes so, and never cuts a command in the nested fields' table", async () => {
     const steps = (await cli(sb, ["schema", "test_suites.test_cases.steps", "--json"])).json<{ fields: Array<{ name: string; type: string }>; nested: Array<{ type: string }> }>();
-    // A text, a judge criterion and seven assertion types: not "list of string".
-    expect(steps.fields.find((f) => f.name === "evaluation_criteria")!.type).toBe("list of 9 shapes");
-    expect(steps.nested).toEqual([{ field: "evaluation_criteria", path: "test_suites.test_cases.steps.evaluation_criteria", type: "list of 9 shapes" }]);
+    // A text, a judge criterion and ten assertion types: not "list of string".
+    expect(steps.fields.find((f) => f.name === "evaluation_criteria")!.type).toBe("list of 12 shapes");
+    expect(steps.nested).toEqual([
+      { field: "evaluation_criteria", path: "test_suites.test_cases.steps.evaluation_criteria", type: "list of 12 shapes" },
+      { field: "sources", path: "test_suites.test_cases.steps.sources", type: "list of TestCaseSource" },
+    ]);
     const text = (await cli(sb, ["schema", "test_suites.test_cases.steps"])).stdout;
-    expect(text).toMatch(/^cavelon schema test_suites\.test_cases\.steps\.evaluation_criteria\s+list of 9 shapes$/m);
+    expect(text).toMatch(/^cavelon schema test_suites\.test_cases\.steps\.evaluation_criteria\s+list of 12 shapes$/m);
   });
 
   it("lists the allowed values of a field whose type the schema names, as an edge type would be", async () => {

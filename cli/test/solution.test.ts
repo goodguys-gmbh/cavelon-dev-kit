@@ -1547,7 +1547,7 @@ describe("a test step's assertions, on an instance whose schema publishes them",
     "          - {type: tool_called, value: search_documents}\n" +
     "          - {type: tool_not_called, value: crm}\n";
 
-  it("validate accepts handoff_to, answered_by, tool_called and tool_not_called, and fmt leaves them as written", async () => {
+  it("validate accepts handoff_to, answered_by, tool_called and tool_not_called, and fmt fills the published gate default", async () => {
     const dir = await solution(routing);
     const valid = await cli(own, ["validate", "--json"], { cwd: dir });
     expect(valid.code, valid.stdout).toBe(0);
@@ -1556,10 +1556,10 @@ describe("a test step's assertions, on an instance whose schema publishes them",
     const step = (parse(readFileSync(path.join(dir, "tests", "routing.yaml"), "utf8")) as { test_cases: Array<{ steps: Array<{ evaluation_criteria: unknown[] }> }> }).test_cases[0]!.steps[0]!;
     expect(step.evaluation_criteria).toEqual([
       "States the price of the family ticket.",
-      { type: "handoff_to", value: "helper" },
-      { type: "answered_by", value: "helper" },
-      { type: "tool_called", value: "search_documents" },
-      { type: "tool_not_called", value: "crm" },
+      { gate: true, type: "handoff_to", value: "helper" },
+      { gate: true, type: "answered_by", value: "helper" },
+      { gate: true, type: "tool_called", value: "search_documents" },
+      { gate: true, type: "tool_not_called", value: "crm" },
     ]);
     expect((await cli(own, ["validate", "--json"], { cwd: dir })).code).toBe(0);
   });
