@@ -185,7 +185,8 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order order <order> [--manifest]` | read-only | Show an order's report, items, fetch attempts and callbacks by order id, optionally including the submitted manifest. |
 | `kb-order status <external-ref>` | read-only | Show a collection's latest order report, including reading state where available. |
 | `kb-order binding <kb>` | read-only | Check whether a knowledge base is an ordered collection or a profile's template. |
-| `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check the pin, run progress, document evidence and index state. |
+| `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check the pin, run progress, document evidence and index state. Use `--include findings` for counts where offered. |
+| `kb-order findings <external-ref> [--state <state>] [--kind <kind>] [--document <id>] [--limit <n>] [--cursor <cursor>]` | read-only | Read visible preparation findings and counts. Use Admin for judgement or re-preparation. |
 | `kb-order settings show` | read-only | Show retrieval sources, callback targets, defaults and the sign-in gate. |
 | `kb-order settings set [--retrieval-source <name>=<url>] [--remove-retrieval-source <name>] [--callback-target <name>=<url>] [--remove-callback-target <name>] [--default-profile <slug\|none>] [--default-answer <solution\|none>] [--confirm [<token>]]` | changing | Change retrieval sources, callback targets, the default profile or the default answering solution. |
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |

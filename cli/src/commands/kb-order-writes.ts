@@ -31,7 +31,7 @@ import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
 import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
-import { operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
+import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -1147,8 +1147,7 @@ export const kbOrderPreparation: CommandSpec = {
   },
   examples: ["cavelon kb-order preparation AZ-2026-17", "cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json"],
   async run(ctx, input) {
-    const ref = positional(input, "external-ref")!;
-    if (!/^[A-Za-z0-9_-]{1,120}$/.test(ref)) throw usageError("Use an external reference of 1 to 120 letters, digits, - or _.");
+    const ref = collectionRef(input);
     const after = stringOption(input, "cursor");
     if (after !== undefined && (!after || [...after].length > 120)) throw usageError("Use the previous page's next_cursor (up to 120 characters).");
     const limit = intOption(input, "limit", { min: 1, max: 500, fallback: 100 })!;
@@ -1173,6 +1172,8 @@ export const kbOrderPreparation: CommandSpec = {
       ["External ref", page.external_ref ?? ref],
       ["Profile", page.profile_slug ?? null],
       ["Documents", collection.documents],
+      ["Collection open_findings", collection.open_findings],
+      ["Collection findings", findingCounts(obj(collection.findings)) || undefined],
       ["Compared with the profile", `${comparison}: ${COMPARISON[comparison] ?? ""}`],
       ["Changed steps", Array.isArray(collection.changed_steps) ? collection.changed_steps.join(", ") || "none" : undefined],
       ["First changed step", collection.first_changed_step],
@@ -1196,6 +1197,7 @@ export const kbOrderPreparation: CommandSpec = {
       const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
       return {
         document_id: doc.document_id,
+        open_findings: doc.open_findings,
         reading: `${stage(reading)}${sections}`,
         condensing: stage(doc.condensing),
         indexes: stage(doc.indexes),
@@ -1206,6 +1208,7 @@ export const kbOrderPreparation: CommandSpec = {
       };
     });
     const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
+    if (rows.some((row) => row.open_findings !== undefined)) columns.push("open_findings");
     if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
     const coverage = obj(collection.index_details);
     const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
@@ -1214,7 +1217,8 @@ export const kbOrderPreparation: CommandSpec = {
     const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
     return {
       data: page,
-      text: [head, progress, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage].filter(Boolean).join("\n\n") +
+      text: [head, progress, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage,
+        include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
         (include.length ? "\nFull evidence is in --json." : rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
     };

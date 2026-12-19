@@ -9,6 +9,11 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Read and filter a collection's preparation findings with
+  `kb-order findings` or `kb_order_findings`. On supported instances,
+  `kb-order preparation --include findings` shows open losses per document
+  and collection alongside the collection's full finding counts.
+
 - Read a profile's collections, preparation runs and blockers with
   `kb-order collections`, `kb-order preparations` and
   `kb-order affected-documents` or their read-only MCP tools.

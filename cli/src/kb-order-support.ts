@@ -130,6 +130,7 @@ export interface KbOrderSupport {
   preparationIncludes: string[];
   preparationPins: boolean;
   preparationFindings: boolean;
+  findingFilters?: { state: string[]; kind: string[] };
   /** Each capability: whether the instance offers it. */
   offers: Record<KbOrderCapability, boolean>;
   /** The profile schema's route and version, from the offer. */
@@ -181,6 +182,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     preparationIncludes,
     preparationPins: !!doc && publishesPreparationPins(doc),
     preparationFindings: preparationIncludes.includes("findings"),
+    findingFilters: doc && operations["findings.list"] ? publishedFindingFilters(doc) : undefined,
     offers,
     ...(offer && offers.document_schema
       ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
@@ -189,6 +191,34 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
         : {}),
     ...(offer && "preparation_enabled_for_tenant" in offer ? { ordersEnabled: offer.preparation_enabled_for_tenant ?? null } : {}),
   };
+}
+
+/** M5 publishes the enums on the result. Prefer narrower query enums if provided. */
+function publishedFindingFilters(doc: OpenApiDoc) {
+  const { method, path } = KB_ORDER_OPERATIONS["findings.list"];
+  const op = operationAt(doc, method, path)!;
+  const properties = (value: unknown) => (deref(doc, value) as { properties?: Record<string, unknown> } | undefined)?.properties;
+  const page = properties(op.responses["200"]?.content?.["application/json"]?.schema);
+  const rows = deref(doc, page?.findings) as { items?: unknown } | undefined;
+  const finding = properties(rows?.items);
+  const values = (value: unknown) => {
+    const schema = deref(doc, value) as { anyOf?: unknown[] } | undefined;
+    return (Array.isArray(schema?.anyOf) ? schema.anyOf : [schema]).flatMap((option) => {
+      const choices = (deref(doc, option) as { enum?: unknown[] } | undefined)?.enum;
+      return Array.isArray(choices) ? choices.filter((v): v is string => typeof v === "string") : [];
+    });
+  };
+  const filter = (name: string, fallback: string[]) => {
+    const param = op.parameters.find((p) => p.in === "query" && p.name === name);
+    if (!param) return [];
+    const choices = values(param.schema);
+    return choices.length ? choices : fallback;
+  };
+  const states = values(finding?.state);
+  const lifecycle = values(finding?.lifecycle);
+  const state = filter("state", states.length && lifecycle.length ? [...new Set([...lifecycle, ...states, "open", "all"])] : []);
+  const kind = filter("kind", values(finding?.kind));
+  return state.length && kind.length ? { state, kind } : undefined;
 }
 
 /** M4 already publishes include for documents and indexes. */
@@ -249,7 +279,7 @@ export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderF
   return new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message,
-    hint: PROFILE_COLLECTION_READS.has(operation)
+    hint: PROFILE_COLLECTION_READS.has(operation) || operation === "findings.list"
       ? `For one external reference, try \`${cavelonCommand("kb-order", "preparation", fill("external-ref"))}\`.`
       : `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
     details: { operation, ...(field ? { field } : {}), ...(capability && !field ? { capability } : {}), sent: false },
@@ -305,8 +335,9 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];
-  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || operation === "preparation")) {
-    const access = operation === "preparation" ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
+  const byReference = operation === "preparation" || operation === "findings.list";
+  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || byReference)) {
+    const access = byReference ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
       hint: `This read requires ${access}. Check the credential in the selected tenant.`,
