@@ -9,6 +9,13 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Read a profile's collections, preparation runs and blockers with
+  `kb-order collections`, `kb-order preparations` and
+  `kb-order affected-documents` or their read-only MCP tools.
+  `kb-order profiles` shows earlier collections and open findings where
+  available. `kb-order preparation` shows pin differences and progress
+  and checks requested evidence against the instance's published options.
+
 - `kb-order profile create --copy-of` and `kb_order_profile_create` now
   check the previewed source version where supported. Use
   `--copy-of-version` (`copy_of_version` over MCP) to require a specific

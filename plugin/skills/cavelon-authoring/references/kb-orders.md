@@ -118,6 +118,25 @@ external reference** for both options.
 
 ## Access and existing collections
 
+Use `kb-order profiles` to spot earlier collections, the first changed
+steps and open findings. Where available, inspect the profile with these
+read-only commands (`settings.manage` or API key scope `admin`).
+
+- `kb-order collections <slug>` lists references, KB IDs, document and
+  page counts, comparison and findings. Totals cover the whole profile.
+  The instance may refresh and store derived findings during this read.
+- `kb-order preparations <slug>` shows differences, runs, step counts
+  and batch status. Check the reasons for any stops or refusals.
+- `kb-order affected-documents <slug> <knowledge-base-id>` rechecks which
+  documents block preparation. Other blockers may cause a refusal.
+
+Follow `next_cursor` with `--cursor` (25 rows by default, up to 100).
+The first two lists are paged locally. Restart if the list changes.
+On older instances use `kb-order preparation <external-ref>` where offered
+(`knowledge_bases.view` or API key scope `knowledge_bases.order`). Check
+`collection.first_changed_step` and `collection.preparation` for the first
+difference and progress. Follow a `preparing` run in Admin.
+
 - Saving starts no preparation. The answering solution still resolves from
   current settings. Check each reference separately, including completed orders.
 - A list in `collection.changed_steps`, even `[]`, marks a pin. Running and

@@ -31,7 +31,7 @@ type J = Record<string, unknown>;
 const obj = (value: unknown): J => (value && typeof value === "object" && !Array.isArray(value) ? (value as J) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
-const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
+export const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
 
 export const PROFILE_SAVE_GUIDANCE =
   "Before saving, check each collection with `cavelon kb-order preparation` and its external reference. Saving starts no preparation. " +
@@ -57,6 +57,7 @@ export const kbOrderProfiles: CommandSpec = {
   summary: "List the tenant's KB order profiles with access mode, version and whether each is usable.",
   description:
     "Shows access mode, whether it was chosen, the document version and the collection count when the list publishes them.\n" +
+    "Where available, includes earlier collections, counts by first changed step and open findings.\n" +
     "On older instances, reads up to 25 usable profile documents for access and version unless --brief is set. The list needs\n" +
     "settings.manage (API key scope knowledge_base). Reading older profile documents needs the admin key scope. " +
     MANAGED_OBJECTS,
@@ -89,6 +90,8 @@ export const kbOrderProfiles: CommandSpec = {
       ...item,
       access: item.access_mode ? `${item.access_mode}${item.access_mode_chosen === false ? " (not chosen)" : ""}` : "",
       answers: item.answer_harness_name ? `${item.answer_harness_name}${item.answer_harness_source ? ` (${item.answer_harness_source})` : ""}` : "",
+      earlier: item.earlier_profile_collections,
+      first_changed_steps: Object.entries(item.first_changed_steps ?? {}).map(([step, count]) => `${step} ${count}`).join(", "),
       extraction: item.extraction_will_run ? "runs" : (item.extraction_skipped_reason ?? ""),
       usable: item.usable ? "yes" : `no: ${item.blocked_reason ?? item.blocked_code ?? "blocked"}`,
       version: item.version ? item.version.slice(0, 12) : "",
@@ -96,12 +99,17 @@ export const kbOrderProfiles: CommandSpec = {
     const columns = [
       "slug", "name", "usable", ...(!brief || entries.some((entry) => "access_mode" in entry) ? ["access"] : []),
       ...(brief ? [] : ["version"]), ...(items.some((item) => item.collection_count !== undefined) ? ["collection_count"] : []),
+      ...(items.some((item) => item.earlier_profile_collections !== undefined) ? ["earlier"] : []),
+      ...(rows.some((row) => row.first_changed_steps) ? ["first_changed_steps"] : []),
+      ...(items.some((item) => item.open_findings !== undefined) ? ["open_findings"] : []),
       "answers", "extraction",
     ];
+    const review = items.some((item) => item.earlier_profile_collections)
+      ? "\nReview earlier collections in Admin before re-preparing them." : "";
     const next = items.length ? `\nRead one: ${cavelonCommand("kb-order", "profile", fill("slug"))}` : "";
     return {
       data: { items, documents_read: documents !== undefined && documents.size > 0 },
-      text: (table(rows, columns) || "No KB order profiles in this tenant.") + next,
+      text: (table(rows, columns) || "No KB order profiles in this tenant.") + next + review,
     };
   },
 };
