@@ -436,8 +436,17 @@ function closestBranchErrors(errors: ErrorObject[]): ErrorObject[] {
     );
     if (unclaimed.length) byBranch.set(-1, unclaimed);
     const ranked = [...byBranch.entries()].map(([branch, list]) => ({ branch, list, distance: distance(list) })).sort((a, b) => a.distance - b.distance);
-    // A tie says nothing about which branch was meant: all of them stay.
-    if (ranked.length < 2 || ranked[0]!.distance === ranked[1]!.distance) return;
+    if (ranked.length < 2) return;
+    // A tagged list can split its errors between the list and a referenced
+    // item. Even on a tie, a different JSON type cannot explain those errors.
+    if (ranked[0]!.distance === ranked[1]!.distance) {
+      for (const other of ranked) {
+        if (other.branch !== -1 && other.distance > ranked[0]!.distance && other.list.every(e => e.keyword === "type" && e.instancePath === here)) {
+          for (const error of other.list) dropped.add(error);
+        }
+      }
+      return;
+    }
     for (const other of ranked.slice(1)) if (other.branch !== -1) for (const error of other.list) dropped.add(error);
     for (const error of ranked[0]!.list) countedAt.set(error, pathOf(choice));
   });
@@ -622,8 +631,8 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
     }
     const unreadable = new Set(disk.unreadable ?? []);
     for (const error of closestBranchErrors(errors)) {
-      // anyOf reports each branch and then itself; the branches say more.
-      if (error.keyword === "anyOf" || error.keyword === "oneOf") continue;
+      // Ajv also reports the enclosing choice or condition after the specific failure.
+      if (error.keyword === "anyOf" || error.keyword === "oneOf" || error.keyword === "if") continue;
       if (misnamed.some((m) => within(error.instancePath, m.pointer))) continue;
       // The instance reads this setting leniently and never refuses it: checkAttachedDocuments says what it does with the value.
       if (inAttachedDocuments(options.schema, error.instancePath)) continue;

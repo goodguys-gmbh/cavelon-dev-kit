@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- `chat` shows collection preparation notices beside structured answers
+  and avoids repeating them in prose. Use `--sse` (`sse: true` over MCP)
+  to collect notices and the final answer from server-sent events.
+
 - Read and filter a collection's preparation findings with
   `kb-order findings` or `kb_order_findings`. On supported instances,
   `kb-order preparation --include findings` shows open losses per document
@@ -27,6 +31,9 @@ CLI, the skills and the plugin.
   version. Older instances warn and refuse an explicit version.
 
 ### Fixed
+
+- `validate` identifies invalid fields in engagement banners and recognizes
+  rule kinds with additional constraints in the v3 package schema.
 
 - KB order errors now retain the preparation reason, affected document
   count and up to 25 examples. Profile copy conflicts explain how to

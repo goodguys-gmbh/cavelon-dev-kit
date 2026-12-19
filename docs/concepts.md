@@ -257,7 +257,7 @@ default.
 ### Chat turns and the files they carry
 
 `cavelon chat` sends one turn and waits for the whole answer. The first turn
-carries a `session_id` the kit chose. A turn that is not answered within
+carries a `session_id` the kit chose. By default, a turn that is not answered within
 `--timeout` (45 s as the MCP tool, which then looks up the conversation within
 its 50 s) is not lost: the instance runs it to the end and stores its answer,
 so sending the message again would run it twice. The `chat_turn_timeout` error
@@ -269,6 +269,14 @@ status `null` as not completed (it failed or was refused, by a limit for
 example), with the instance's message and `limit_error`. A cancelled turn,
 stored without an answer, and a `null` one exit 1. An older instance sends no
 status at all, and then the turn was answered: a missing status is not `null`.
+
+Chat prints notices separately unless the answer already contains them.
+JSON and MCP preserve `notices` beside the original `response`. If a collection
+is being prepared again or its status is unclear, check
+`cavelon kb-order preparations <slug>` and `cavelon kb-order preparation <ref>`
+before relying on the answer. Use `--sse` (`sse: true` over MCP) to request
+server-sent events. Chat collects the notices and prints the final answer
+once. A timeout or disconnect can cancel a streamed turn.
 
 `cavelon chat --file <path>` uploads a file to the turn's conversation first
 and names it in the message, as the widget does. A solution sets how long a
@@ -1103,7 +1111,7 @@ published readiness policy: its gate profile when configured, otherwise the
 whole suite. Scheduled runs do not automatically replace that evidence. A
 lost permission can pause a schedule.
 A client-ended streamed chat is recorded as cancelled by recent instances;
-`cavelon chat` itself uses a non-streamed request, which the instance runs to
+`cavelon chat` defaults to a non-streamed request, which the instance runs to
 the end even when the kit stops waiting (see
 [Chat turns](#chat-turns-and-the-files-they-carry)). Failed or cancelled trigger
 runs retain their documents for diagnosis on instances with that behavior.

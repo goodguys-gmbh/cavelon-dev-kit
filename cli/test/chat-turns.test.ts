@@ -95,6 +95,104 @@ beforeEach(() => {
   server.state.requests.length = 0;
 });
 
+describe("chat notices", () => {
+  const notice = { code: "collection_preparation_incomplete", message: "A collection used for this answer is being prepared again." };
+  const unknown = { code: "collection_preparation_status_unknown", message: "The collection preparation status could not be checked." };
+  const structured = '{ "open": true }';
+  const args = ["chat", "Hi", "--harness", "support"];
+
+  afterAll(() => {
+    server.state.kbOrders.release = "m5";
+    delete server.state.chatNotices;
+    delete server.state.chatResponse;
+    delete server.state.chatRetrievalWarning;
+    delete server.state.chatStreamInterrupted;
+  });
+
+  beforeEach(() => {
+    server.state.kbOrders.release = "m5";
+    server.state.chatResponse = structured;
+    server.state.chatNotices = [notice];
+    delete server.state.chatRetrievalWarning;
+    delete server.state.chatStreamInterrupted;
+  });
+
+  it.each([false, true])("shows notices separately and preserves the answer and retrieval warning (sse %s)", async (sse) => {
+    const command = sse ? [...args, "--sse"] : args;
+    const future = { code: "future_notice", message: "Another notice." };
+    server.state.chatNotices = [unknown, future];
+    server.state.chatRetrievalWarning = "Search was incomplete.";
+    const printed = await cli(sb, command);
+    expect(printed.code, printed.stderr).toBe(0);
+    expect(printed.stdout).toContain(`\n${structured}\nNotice (${unknown.code}): ${unknown.message}\nNotice (future_notice): Another notice.\n`);
+    expect(printed.stderr).toContain(server.state.chatRetrievalWarning);
+    const json = await cli(sb, [...command, "--json"]);
+    expect(json.json()).toMatchObject({ response: structured, notices: [unknown, future], retrieval_warning: server.state.chatRetrievalWarning,
+      conversation_id: server.state.chatConversations.at(-1)!.id, session_id: server.state.chats.at(-1)!.session_id });
+    const mcp = mcpClient(sb.home);
+    try {
+      const result = await mcp.call("chat", { message: "Hi", harness: "support", sse });
+      expect(result.isError).toBe(false);
+      expect(result.body).toMatchObject({ response: structured, notices: [unknown, future], warnings: [server.state.chatRetrievalWarning] });
+    } finally {
+      await mcp.close();
+    }
+    expect(chatPosts().map(r => (r.body as { stream: boolean }).stream)).toEqual([sse, sse, sse]);
+  });
+
+  it("shows a notice in prose only once, even when also sent separately", async () => {
+    server.state.chatResponse = `Open.\n\n${notice.message}`;
+    for (const command of [args, [...args, "--sse"]]) {
+      const printed = await cli(sb, command);
+      expect(printed.stdout.split(notice.message)).toHaveLength(2);
+      expect(printed.stdout).not.toContain("Notice (");
+    }
+  });
+
+  it.each(["m4", "m5"] as const)("leaves answers without notices alone on %s", async (release) => {
+    server.state.kbOrders.release = release;
+    if (release === "m5") delete server.state.chatNotices;
+    const printed = await cli(sb, args);
+    expect(printed.stdout).toContain(`\n${structured}\n\nsession:`);
+    expect((await cli(sb, [...args, "--json"])).json()).not.toHaveProperty("notices");
+  });
+
+  it("does not mistake chunks and notices for a completed turn or resend the message", async () => {
+    server.state.chatStreamInterrupted = true;
+    const result = await cli(sb, [...args, "--sse", "--json"]);
+    expect(result.json()).toMatchObject({ error: { code: "chat_stream_incomplete", details: { sent: true } } });
+    expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("refuses --sse before sending where the instance does not publish stream", async () => {
+    server.state.openapiEdit = doc => { delete doc.components.schemas.ChatRequest.properties.stream; };
+    const box = await fresh();
+    try {
+      const result = await cli(box, [...args, "--sse", "--json"]);
+      expect(result.json()).toMatchObject({ error: { code: "operation_unavailable", details: { sent: false } } });
+      expect(chatPosts()).toHaveLength(0);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("warns that a streamed turn can be cancelled on timeout", async () => {
+    server.state.chatDelayMs = 2_500;
+    const result = await cli(sb, [...args, "--sse", "--timeout", "500ms", "--json"]);
+    expect(result.code).toBe(6);
+    expect(result.json()).toMatchObject({ error: { code: "chat_stream_incomplete", message: expect.stringContaining("may have been cancelled") } });
+  });
+
+  it("shows a streamed limit refusal without inventing a trace", async () => {
+    server.state.chatStatus = null;
+    delete server.state.chatNotices;
+    const result = await cli(sb, [...args, "--sse"]);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("Too many messages");
+    expect(result.stdout).not.toContain("conversation_id:");
+  });
+});
+
 describe("a turn that is not answered in time", () => {
   it("sends the first turn with a session the kit chose", async () => {
     const result = await cli(sb, ["chat", "Hi", "--harness", "support", "--json"]);
