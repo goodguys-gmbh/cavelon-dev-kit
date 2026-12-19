@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2389,7 +2389,7 @@ List the tenant's KB order profiles with access mode, version and whether each i
 cavelon kb-order profiles [options]
 ```
 
-Shows access mode, whether it was chosen, the document version and the collection count when the list publishes them. On older instances, reads up to 25 usable profile documents for access and version unless --brief is set. The list needs settings.manage (API key scope knowledge_base). Reading older profile documents needs the admin key scope. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
+Shows access mode, whether it was chosen, the document version and the collection count when the list publishes them. Where available, includes earlier collections, counts by first changed step and open findings. On older instances, reads up to 25 usable profile documents for access and version unless --brief is set. The list needs settings.manage (API key scope knowledge_base). Reading older profile documents needs the admin key scope. A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -2400,6 +2400,88 @@ Examples:
 ```bash
 cavelon kb-order profiles
 cavelon kb-order profiles --brief --json
+```
+
+### cavelon kb-order collections
+
+List a profile's collections with document and page counts, profile comparison and finding counts.
+
+**read-only** · MCP tool: `kb_order_collections`
+
+```text
+cavelon kb-order collections <slug> [options]
+```
+
+Totals cover the whole profile. The instance may refresh and store derived findings during this read. Check run status separately with kb-order preparations. Use Admin to review re-preparation or resume a stopped run. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Collections per page (default 25, at most 100). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order collections court-files --limit 10
+```
+
+### cavelon kb-order preparations
+
+List profile differences, preparation runs, batches and reasons for stops or refusals.
+
+**read-only** · MCP tool: `kb_order_preparations`
+
+```text
+cavelon kb-order preparations <slug> [options]
+```
+
+Includes collections with run or batch history even when no steps differ. Use Admin to review re-preparation or resume a stopped run. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Collections per page (default 25, at most 100). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order preparations court-files --json
+```
+
+### cavelon kb-order affected-documents
+
+Recheck which documents block preparation of one collection.
+
+**read-only** · MCP tool: `kb_order_affected_documents`
+
+```text
+cavelon kb-order affected-documents <slug> <knowledge-base-id> [options]
+```
+
+Each page checks current inputs again. Continue with --cursor. Review blockers in Admin. Requires settings.manage (API key scope admin).
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+| `knowledge-base-id` | The collection UUID from kb-order collections. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Documents per page (default 25, at most 100). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order affected-documents court-files 12345678-1234-4123-8123-123456789abc
 ```
 
 ### cavelon kb-order profile
@@ -2537,7 +2619,7 @@ Read preparation evidence: reading and condensing per document, and indexes for 
 cavelon kb-order preparation <external-ref> [options]
 ```
 
-One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile. With --include documents, request document progress and reading evidence for this page. With --include indexes, request entry counts and register coverage for the collection. Repeat --include for both. Detailed evidence is in --json. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
+One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile. With --include documents, request document progress and reading evidence for this page. With --include indexes, request entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details. Where offered, --include findings adds finding counts. Review changed steps and any stopped run in Admin. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
 
 | Argument | Description |
 |---|---|
@@ -2547,7 +2629,7 @@ One page of the accepted order's documents (in document_id order) with reading a
 |---|---|---|
 | `--limit <n>` | Documents per page (default 100, at most 500). | yes |
 | `--cursor <cursor>` | The next_cursor of the previous page. | yes |
-| `--include <part>` | Request documents or indexes where the instance offers detailed evidence. Repeatable. | yes |
+| `--include <part>` | Request a published part (documents, indexes or findings where offered). Repeatable. | yes |
 
 Examples:
 

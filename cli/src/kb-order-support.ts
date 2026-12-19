@@ -5,7 +5,7 @@ import type { QueryValue } from "./http.js";
 import { callStableResult, openapiOrWarn, type CallArguments, type CallResult } from "./invoke.js";
 import { deref, jsonBodySchema, operationAt } from "./openapi.js";
 import { kitErrorEntry } from "./kit-codes.js";
-import { cavelonCommand } from "./printed.js";
+import { cavelonCommand, fill } from "./printed.js";
 
 /**
  * What an instance offers for KB order profiles, orders and their settings,
@@ -69,6 +69,8 @@ export const KB_ORDER_OPERATIONS = {
   "tenant-settings.write": { method: "PATCH", path: "/api/v1/tenants/{tenant_id}", what: "changing the tenant's KB order settings" },
 } as const satisfies Record<string, { method: string; path: string; what: string; capability?: KbOrderCapability; requiresOpenApi?: true }>;
 
+export const PROFILE_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
+
 export type KbOrderOperation = keyof typeof KB_ORDER_OPERATIONS;
 
 /** What `/meta/capabilities` lists in `kb_order_profiles.operations`. */
@@ -125,7 +127,7 @@ export interface KbOrderSupport {
   operations: Record<KbOrderOperation, boolean>;
   fields: Record<KbOrderField, boolean>;
   profileListVersion: boolean;
-  preparationDetails: boolean;
+  preparationIncludes: string[];
   preparationPins: boolean;
   preparationFindings: boolean;
   /** Each capability: whether the instance offers it. */
@@ -170,14 +172,15 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
   const fields = Object.fromEntries(
     (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : field !== "copy_of_version"]),
   ) as Record<KbOrderField, boolean>;
+  const preparationIncludes = doc ? publishedPreparationIncludes(doc) : [];
   return {
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
     operations,
     fields,
     profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
-    preparationDetails: route("preparation")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
+    preparationIncludes,
     preparationPins: !!doc && publishesPreparationPins(doc),
-    preparationFindings: !!doc && publishesFindingsInclude(doc),
+    preparationFindings: preparationIncludes.includes("findings"),
     offers,
     ...(offer && offers.document_schema
       ? { schema: { path: offer.schema_path?.startsWith("/") ? offer.schema_path : KB_ORDER_OPERATIONS["profile.schema"].path, version: offer.schema_version } }
@@ -189,14 +192,14 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
 }
 
 /** M4 already publishes include for documents and indexes. */
-function publishesFindingsInclude(doc: OpenApiDoc): boolean {
+function publishedPreparationIncludes(doc: OpenApiDoc): string[] {
   const { method, path } = KB_ORDER_OPERATIONS.preparation;
   const include = operationAt(doc, method, path)?.parameters.find((p) => p.in === "query" && p.name === "include");
   const schema = deref(doc, include?.schema) as { anyOf?: unknown[] } | undefined;
-  return (Array.isArray(schema?.anyOf) ? schema.anyOf : [schema]).some((option) => {
+  return (Array.isArray(schema?.anyOf) ? schema.anyOf : [schema]).flatMap((option) => {
     const array = deref(doc, option) as { items?: unknown } | undefined;
     const items = deref(doc, array?.items) as { enum?: unknown[] } | undefined;
-    return Array.isArray(items?.enum) && items.enum.includes("findings");
+    return Array.isArray(items?.enum) ? items.enum.filter((item): item is string => typeof item === "string") : [];
   });
 }
 
@@ -232,6 +235,8 @@ export async function kbOrderSupport(ctx: Context): Promise<KbOrderSupport> {
   return kbOrderSupportFrom(await openapiOrWarn(ctx), kbOrderOfferOf(caps));
 }
 
+const PROFILE_COLLECTION_READS = new Set<KbOrderOperation>(["profile.collections", "preparations.list", "preparations.affected"]);
+
 /** The refusal for an operation or field the instance does not offer; nothing was sent. */
 export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderField): CavelonError {
   const { method, path, what } = KB_ORDER_OPERATIONS[operation];
@@ -244,7 +249,9 @@ export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderF
   return new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message,
-    hint: `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
+    hint: PROFILE_COLLECTION_READS.has(operation)
+      ? `For one external reference, try \`${cavelonCommand("kb-order", "preparation", fill("external-ref"))}\`.`
+      : `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
     details: { operation, ...(field ? { field } : {}), ...(capability && !field ? { capability } : {}), sent: false },
   });
 }
@@ -282,7 +289,7 @@ export const KB_ORDER_PROFILE_UNKNOWN_REASON = "kb_order_profile_unknown";
 const KB_ORDER_PROFILE_NOT_FOUND = "kb_order_profile_not_found";
 
 /** The operations whose `profile_unknown` can only mean an order profile, where the instance gives no reason_code. */
-const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema", "profile.collections"]);
+const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.save", "profile.create", "profile.remove", "profile.propagate-schema", ...PROFILE_COLLECTION_READS]);
 
 /**
  * An instance's refusal of a KB order operation, said in its own terms. A
@@ -298,6 +305,13 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];
+  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || operation === "preparation")) {
+    const access = operation === "preparation" ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
+    return new CavelonError(error.exitCode, {
+      code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
+      hint: `This read requires ${access}. Check the credential in the selected tenant.`,
+    });
+  }
   if (reason === KB_ORDER_PROFILE_NOT_FOUND || (error.code === KB_ORDER_PROFILE_CODES.unknown &&
     (reason !== undefined ? reason === KB_ORDER_PROFILE_UNKNOWN_REASON : PROFILE_OPERATIONS.has(operation)))) {
     return new CavelonError(error.exitCode, {
@@ -327,6 +341,7 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
 
 /** Primary codes whose own explanation fits every reason they carry. */
 const REASONED_CODES = new Set([
+  "order_resource_disabled",
   "profile_conflict", "profile_in_use", "profile_step_busy", "profile_exists", "knowledge_base_exists",
   "profile_invalid", "profile_required", "profile_answer_harness_unavailable", "profile_extractor_unavailable",
   "profile_vision_model_unavailable", "order_settings_invalid", "tenant_capacity_exhausted",

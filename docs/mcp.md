@@ -168,6 +168,9 @@ only reads it).
 | `kb_files` | `cavelon kb files` | read-only |
 | `kb_download` | `cavelon kb download` | read-only (saves a new local file) |
 | `kb_order_profiles` | `cavelon kb-order profiles` | read-only |
+| `kb_order_collections` | `cavelon kb-order collections` | read-only |
+| `kb_order_preparations` | `cavelon kb-order preparations` | read-only |
+| `kb_order_affected_documents` | `cavelon kb-order affected-documents` | read-only |
 | `kb_order_profile` | `cavelon kb-order profile` | read-only (may save a snapshot file) |
 | `kb_order_orders` | `cavelon kb-order orders` | read-only |
 | `kb_order_order` | `cavelon kb-order order` | read-only |
@@ -272,6 +275,8 @@ approve, including in YOLO mode.
 
 - `kb_order_profiles` returns the access mode, whether it was chosen, the
   version and `collection_count` in one request on current instances.
+  Look for `earlier_profile_collections`, `first_changed_steps` and
+  `open_findings` where available.
   `brief` skips version computation. On older instances the tool reads up to
   25 usable profile documents for access and version unless `brief` is set.
   The list requires `settings.manage` for a person or the `knowledge_base`
@@ -354,15 +359,38 @@ approve, including in YOLO mode.
   per-profile choices such as `manuals=groups:readers`. The instance preview
   reports how many ordered collections switch. Gate tools use the access
   modes from the profile list when it publishes them.
+- `kb_order_collections` takes a profile `slug`. It returns profile totals
+  and a page of `collections` with external references, knowledge base IDs,
+  document and page counts, profile comparison and finding counts.
+  `open_findings` counts confirmed and possible losses. `findings.open`
+  also counts open evidence checks. The instance may refresh and store
+  derived findings for the whole profile during this read.
+- `kb_order_preparations` takes the same `slug`. Its `items` include changed
+  steps, run progress by step and batch status, including reasons for stops
+  and refusals. Completed runs can appear even when no steps differ.
+  Review re-preparation or resuming a stopped run in Admin.
+- `kb_order_affected_documents` takes `slug` and `knowledge_base_id` and
+  rechecks the documents blocking preparation on every page. Read
+  `documents` and the full `count`. Other blockers can return a refusal.
+
+  These three tools need `settings.manage` or API key scope `admin`. Pass
+  `next_cursor` as `cursor` to continue (default 25 rows, maximum 100).
+  The kit pages the first two lists locally. Restart if the list changes.
+  On `operation_unavailable`, check individual references with
+  `kb_order_preparation` where available.
 - `kb_order_preparation` reads reading and condensing evidence per document
-  and index state at collection scope. It compares available preparation
-  fingerprints with the current profile. Pass `next_cursor` as `cursor`
+  and index state at collection scope. It needs `knowledge_bases.view`
+  or API key scope `knowledge_bases.order`. A `collection.changed_steps`
+  array (even empty) indicates a pinned comparison. Check
+  `first_changed_step` and `preparation` for the first difference and run
+  progress. Pass `next_cursor` as `cursor`
   to continue. Start a new read if the order changes between pages.
 
   On instances that publish detail options, pass `include: ["documents"]`
   for progress and evidence on the requested page, `include: ["indexes"]`
   for reading-list entry counts and register coverage across the collection,
-  or pass both values. See **Preparation state by external reference** in
+  or combine them. Where published, `"findings"` adds finding counts.
+  Only published values are accepted. See **Preparation state by external reference** in
   `reference/kb-management-api` with `docs_get`.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what

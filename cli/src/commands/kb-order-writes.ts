@@ -12,13 +12,12 @@ import { harnessNotFoundError, listHarnesses, lookupHarness } from "../harness-r
 import {
   callKbOrder,
   callKbOrderResult,
-  KB_ORDER_OPERATIONS,
   kbOrderSupport,
   kbOrderUnavailable,
+  PROFILE_SLUG,
   offersCopySourceVersion,
   requireKbOrder,
   type KbOrderKeptHarness,
-  type KbOrderOperation,
   type KbOrderProfileDocument,
   type KbOrderProfileListEntry,
   type KbOrderProfileRemoval,
@@ -31,7 +30,8 @@ import { canonical } from "../package-format.js";
 import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
-import { PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
+import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
+import { operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -64,7 +64,6 @@ const obj = (value: unknown): J => (value && typeof value === "object" && !Array
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const names = (items: unknown): string[] => list(items).map((item) => text(obj(item).name)).filter((n): n is string => n !== undefined);
-const operationsOf = (...ops: KbOrderOperation[]) => ops.map((op) => `${KB_ORDER_OPERATIONS[op].method} ${KB_ORDER_OPERATIONS[op].path}`);
 const short = (version: string) => version.slice(0, 12);
 
 const CONFIRM: OptionSpec = { type: "boolean", mcpToken: true, description: "Make the change; without it the command previews it and changes nothing." };
@@ -153,8 +152,6 @@ function accessChoice(mode: string | undefined, groupsRaw: string | undefined, f
 const accessText = (a: AccessChoice) => `${a.mode}${a.groups?.length ? ` (${a.groups.join(", ")})` : ""}`;
 
 // --- profile create -------------------------------------------------------
-
-const PROFILE_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 
 async function copySource(ctx: Context, support: KbOrderSupport, slug: string, requested?: string) {
   const checked = support.fields.copy_of_version ||
@@ -408,6 +405,7 @@ function preparationAdvice(collection: J, support: KbOrderSupport): string {
     const pinned = "Pinned. Saving leaves running and pending preparation unchanged.";
     switch (collection.profile_comparison) {
       case "older": return `${pinned} The pin differs from the current profile. Preview re-preparation in Admin.`;
+      case "preparing": return `${pinned} Follow the run in Admin.`;
       case "stopped": return `${pinned} Check in Admin whether to resume the stopped preparation.`;
       default: return pinned;
     }
@@ -1133,7 +1131,8 @@ export const kbOrderPreparation: CommandSpec = {
     "One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons\n" +
     "where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile.\n" +
     "With --include documents, request document progress and reading evidence for this page. With --include indexes, request\n" +
-    "entry counts and register coverage for the collection. Repeat --include for both. Detailed evidence is in --json.\n" +
+    "entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details.\n" +
+    "Where offered, --include findings adds finding counts. Review changed steps and any stopped run in Admin.\n" +
     "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope\n" +
     `knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
   readOnly: true,
@@ -1144,24 +1143,28 @@ export const kbOrderPreparation: CommandSpec = {
   options: {
     limit: { type: "string", value: "<n>", description: "Documents per page (default 100, at most 500)." },
     cursor: { type: "string", value: "<cursor>", description: "The next_cursor of the previous page." },
-    include: { type: "string", value: "<part>", multiple: true, description: "Request documents or indexes where the instance offers detailed evidence." },
+    include: { type: "string", value: "<part>", multiple: true, description: "Request a published part (documents, indexes or findings where offered)." },
   },
   examples: ["cavelon kb-order preparation AZ-2026-17", "cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json"],
   async run(ctx, input) {
     const ref = positional(input, "external-ref")!;
+    if (!/^[A-Za-z0-9_-]{1,120}$/.test(ref)) throw usageError("Use an external reference of 1 to 120 letters, digits, - or _.");
+    const after = stringOption(input, "cursor");
+    if (after !== undefined && (!after || [...after].length > 120)) throw usageError("Use the previous page's next_cursor (up to 120 characters).");
     const limit = intOption(input, "limit", { min: 1, max: 500, fallback: 100 })!;
     const include = [...new Set(listOption(input, "include"))];
     const support = await requireKbOrder(ctx, "preparation");
-    if (include.length && !support.preparationDetails) {
+    const unsupported = include.filter((part) => !support.preparationIncludes.includes(part));
+    if (unsupported.length) {
       throw new CavelonError(ExitCode.failure, {
         code: "operation_unavailable",
-        message: "This instance's preparation route does not publish an include option for detailed evidence.",
+        message: `The preparation route does not publish --include ${unsupported.join(", ")}. Available parts: ${support.preparationIncludes.join(", ") || "none"}.`,
         details: { sent: false },
       });
     }
     const page = await callKbOrder<J>(ctx, "preparation", {
       params: { external_ref: [ref] },
-      query: { limit, after: stringOption(input, "cursor"), include: include.length ? include : undefined },
+      query: { limit, after, include: include.length ? include : undefined },
     });
     const collection = obj(page.collection);
     const indexes = obj(collection.indexes);
@@ -1171,6 +1174,8 @@ export const kbOrderPreparation: CommandSpec = {
       ["Profile", page.profile_slug ?? null],
       ["Documents", collection.documents],
       ["Compared with the profile", `${comparison}: ${COMPARISON[comparison] ?? ""}`],
+      ["Changed steps", Array.isArray(collection.changed_steps) ? collection.changed_steps.join(", ") || "none" : undefined],
+      ["First changed step", collection.first_changed_step],
       ["Profile save", preparationAdvice(collection, support)],
       ["Reading", `${text(obj(collection.reading).state) ?? "?"}${counts(obj(collection.reading)) ? ` (${counts(obj(collection.reading))})` : ""}`],
       ["Condensing", obj(collection.condensing).enabled === false ? "off" : `${text(obj(collection.condensing).state) ?? "?"} (${counts(obj(collection.condensing))})`],
@@ -1206,9 +1211,10 @@ export const kbOrderPreparation: CommandSpec = {
     const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
+    const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
     return {
       data: page,
-      text: [head, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage].filter(Boolean).join("\n\n") +
+      text: [head, progress, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
         (include.length ? "\nFull evidence is in --json." : rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
     };

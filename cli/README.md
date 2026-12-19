@@ -172,7 +172,10 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `wait <operation…> [--timeout 90s]` | read-only | Wait for operations; resumable, and reports `waited_ms`. A test run with failed cases is a failure. |
 | `watch <operation> [--timeout 10m]` | read-only | Stream an operation's changes (server-sent events). |
 | `kb upload <dir> --kb <kb> [-r] [--ext pdf] [--replace] [--dry-run] [--wait]` | changing | Upload documents; returns operation ids. Names files that match an active document; `--replace` replaces those. `--dry-run` also names files identical to an active document. |
-| `kb-order profiles [--brief]` | read-only | List the tenant's profiles with their access mode, version and whether each is usable. |
+| `kb-order profiles [--brief]` | read-only | List profiles, access, version, usability and available collection and finding counts. |
+| `kb-order collections <slug> [--limit <n>] [--cursor <cursor>]` | read-only | Compare collections with a profile and read document, page and finding counts. |
+| `kb-order preparations <slug> [--limit <n>] [--cursor <cursor>]` | read-only | Inspect changed steps, run progress, batch status and blockers. Review re-preparation in Admin. |
+| `kb-order affected-documents <slug> <knowledge-base-id> [--limit <n>] [--cursor <cursor>]` | read-only | Recheck which documents block preparation. |
 | `kb-order profile <slug> [--output <file>]` | read-only | Show the profile's nine steps and **Use** settings or write a YAML or JSON snapshot in the solution folder. |
 | `kb-order profile create <slug> --access <mode> [--groups <a,b>] [--name <name>] [--copy-of <slug>] [--idempotency-key <uuid>] [--confirm [<token>]]` | changing | Create an empty profile or copy one, choosing who can read new collections. |
 | `kb-order profile save <slug> <file> [--version <version>] [--rename old=new] [--confirm [<token>]]` | changing | Save an edited snapshot if the profile still matches the version you read. |
@@ -182,7 +185,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order order <order> [--manifest]` | read-only | Show an order's report, items, fetch attempts and callbacks by order id, optionally including the submitted manifest. |
 | `kb-order status <external-ref>` | read-only | Show a collection's latest order report, including reading state where available. |
 | `kb-order binding <kb>` | read-only | Check whether a knowledge base is an ordered collection or a profile's template. |
-| `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check reading and condensing for each document and index progress for the collection. |
+| `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check the pin, run progress, document evidence and index state. |
 | `kb-order settings show` | read-only | Show retrieval sources, callback targets, defaults and the sign-in gate. |
 | `kb-order settings set [--retrieval-source <name>=<url>] [--remove-retrieval-source <name>] [--callback-target <name>=<url>] [--remove-callback-target <name>] [--default-profile <slug\|none>] [--default-answer <solution\|none>] [--confirm [<token>]]` | changing | Change retrieval sources, callback targets, the default profile or the default answering solution. |
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |

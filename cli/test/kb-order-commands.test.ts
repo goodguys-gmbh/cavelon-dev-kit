@@ -362,8 +362,125 @@ describe("hidden managed objects", () => {
   });
 });
 
+describe("profile collections and preparations", () => {
+  beforeEach(async () => {
+    await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    server.state.requests.length = 0;
+  });
+
+  it("keeps totals across local pages and distinguishes open losses from all open findings", async () => {
+    seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const { collection } = seed({ externalRef: "AZ-2", profileSlug: "court" });
+    collection.pages = 12;
+    collection.changedSteps = ["reading", "indexes"];
+    collection.findings = ["confirmed_loss", "evidence_check"].map((category) => ({ lifecycle: "active", category, judgement: "unjudged" }));
+    const profiles = await cli(sb, ["kb-order", "profiles", "--brief"]);
+    expect(profiles.stdout).toMatch(/EARLIER\s+FIRST_CHANGED_STEPS\s+OPEN_FINDINGS/);
+    expect(profiles.stdout).toMatch(/1\s+reading 1\s+1/);
+    const args = ["kb-order", "collections", "court", "--limit", "1"];
+    const first = await cli(sb, args);
+    expect(first.stdout).toContain(collection.knowledgeBaseId);
+    expect(first.stdout).toMatch(/2\s+12\s+older\s+1\s+open 2/);
+    expect(first.stdout).toContain("Admin");
+    expect(first.stdout).toContain("More: cavelon kb-order collections court --limit 1 --cursor 1");
+    expect(first.stdout).not.toContain("AZ-1");
+    expect((await cli(sb, [...args, "--cursor", "1", "--json"])).json()).toMatchObject({
+      collection_count: 2, documents_total: 4, open_findings: 1, collections: [{ external_ref: "AZ-1" }], next_cursor: null,
+    });
+    expect(sent("GET", PROFILES + "/court/collections").every((r) => !r.query?.size)).toBe(true);
+  });
+
+  it("shows step counts, stops and batch reasons even when the pin matches", async () => {
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    collection.changedSteps = [];
+    collection.progress = {
+      id: crypto.randomUUID(), status: "stopped", started_at: "2026-12-01T10:00:00Z", first_step: "convert", step: "reading",
+      completed_documents_by_step: { convert: 2, reading: 1 }, documents: 2,
+      reason: { code: "superseded_by_source_order", message: "New order", count: 0, documents: [] },
+    };
+    const other = seed({ externalRef: "AZ-2", profileSlug: "court" }).collection;
+    other.changedSteps = ["search", "reading"];
+    other.batch = {
+      id: crypto.randomUUID(), status: "refused",
+      reason: { code: "preparation_original_unverifiable", message: "Check originals", count: 2, documents: [] },
+    };
+    const args = ["kb-order", "preparations", "court"];
+    const list = await cli(sb, args);
+    expect(list.stdout).toContain("Changed steps: search, reading");
+    expect(list.stdout).toContain(`Batch ${other.batch.id} refused`);
+    expect(list.stdout).toContain("preparation_original_unverifiable (2 affected documents) Check originals");
+    expect((await cli(sb, [...args, "--limit", "1", "--json"])).json()).toMatchObject({
+      total: 2, items: [{ external_ref: "AZ-1", progress: { status: "stopped" } }], next_cursor: "1",
+    });
+    const one = await cli(sb, ["kb-order", "preparation", "AZ-1"]);
+    for (const result of [one, list]) {
+      expect(result.stdout).toContain("stopped");
+      expect(result.stdout).toContain("superseded_by_source_order");
+      expect(result.stdout).toContain("convert 2/2, reading 1/2");
+      expect(result.stdout).toContain("Admin");
+    }
+    expect(one.stdout).toMatch(/Changed steps:\s+none/);
+    expect(one.stdout).toContain("Pinned.");
+    collection.changedSteps = ["search", "reading"];
+    collection.progress.status = "running";
+    collection.progress.reason = null;
+    const running = await cli(sb, ["kb-order", "preparation", "AZ-1"]);
+    expect(running.stdout).toContain("preparing: re-preparation is in progress");
+    expect(running.stdout).toMatch(/First changed step:\s+search/);
+    expect(running.stdout).toMatch(/Changed steps:\s+search, reading/);
+    expect(sent("POST", PROFILES)).toHaveLength(0);
+  });
+
+  it("passes the affected document cursor to the server and retains refusal details", async () => {
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const documents = [crypto.randomUUID(), crypto.randomUUID()].sort().map((id, i) => ({ id, name: `file ${i}` }));
+    collection.blocker = { code: "preparation_original_unverifiable", documents };
+    const args = ["kb-order", "affected-documents", "court", collection.knowledgeBaseId, "--limit", "1", "--json"];
+    expect((await cli(sb, args)).json()).toMatchObject({ count: 2, documents: [documents[0]], next_cursor: documents[0]!.id });
+    expect((await cli(sb, [...args, "--cursor", documents[0]!.id])).json()).toMatchObject({ count: 2, documents: [documents[1]], next_cursor: null });
+    collection.blocker = { code: "source_order_running", documents: [] };
+    expect((await cli(sb, args)).json()).toMatchObject({ error: { code: "source_order_running", details: { reason: { code: "source_order_running" } } } });
+  });
+
+  it("rejects invalid path segments, limits, cursors and unpublished evidence before the read", async () => {
+    for (const args of [
+      ["collections", ".."], ["preparations", "bad/slug"], ["collections", "court", "--cursor", "1e2"],
+      ["preparations", "court", "--limit", "101"], ["affected-documents", "court", "."],
+      ["affected-documents", "court", crypto.randomUUID(), "--cursor", "2"], ["preparation", ".."],
+      ["preparation", "AZ-1", "--cursor", "x".repeat(121)],
+    ]) expect((await cli(sb, ["kb-order", ...args])).code, args.join(" ")).toBe(ExitCode.usage);
+    const bad = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "documents", "--include", "bad", "--json"]);
+    expect(bad.json()).toMatchObject({ error: { code: "operation_unavailable", details: { sent: false } } });
+    expect(sent("GET", "/api/v1/knowledge-bases/")).toHaveLength(0);
+  });
+
+  it("keeps the reference read on M4 and declines extra routes and findings before sending", async () => {
+    server.state.kbOrders.release = "m4";
+    seed({ externalRef: "AZ-1", profileSlug: "court" });
+    for (const args of [["collections"], ["preparations"], ["affected-documents", crypto.randomUUID()]]) {
+      const result = await cli(sb, ["kb-order", args[0]!, "court", ...args.slice(1), "--json"]);
+      expect(result.json()).toMatchObject({ error: { code: "operation_unavailable", hint: expect.stringContaining("kb-order preparation <external-ref>") } });
+    }
+    const refused = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "findings", "--json"]);
+    expect(refused.json()).toMatchObject({ error: { code: "operation_unavailable", message: expect.stringContaining("documents, indexes") } });
+    expect(sent("GET", "/api/v1/knowledge-bases/")).toHaveLength(0);
+    expect((await cli(sb, ["kb-order", "preparation", "AZ-1"])).stdout).toContain("Pin unknown.");
+  });
+
+  it("explains the required permission on 403 and distinguishes a disabled tenant", async () => {
+    const reader = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] });
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: reader };
+    const result = await cli(sb, ["kb-order", "collections", "court", "--json"], { env });
+    expect(result.json()).toMatchObject({ error: { status: 403, hint: expect.stringContaining("settings.manage (API key scope admin)") } });
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", false]]));
+    const disabled = await cli(sb, ["kb-order", "preparation", "AZ-1", "--json"], { env });
+    expect(disabled.json()).toMatchObject({ error: { status: 404, details: { reason_code: "order_resource_disabled" }, hint: expect.stringContaining("operator") } });
+  });
+});
+
 describe("over MCP", () => {
-  it("offers eight read-only tools whose hints name tools, and confines the snapshot to the solution folder", async () => {
+  it("offers read-only tools whose hints name tools, and confines the snapshot to the solution folder", async () => {
     await profile("court");
     const mcp = createMcpServer(
       {
@@ -384,10 +501,13 @@ describe("over MCP", () => {
     try {
       const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && t.annotations?.readOnlyHint);
       expect(tools.map((t) => t.name).sort()).toEqual([
+        "kb_order_affected_documents",
         "kb_order_binding",
+        "kb_order_collections",
         "kb_order_order",
         "kb_order_orders",
         "kb_order_preparation",
+        "kb_order_preparations",
         "kb_order_profile",
         "kb_order_profiles",
         "kb_order_settings",
@@ -397,6 +517,21 @@ describe("over MCP", () => {
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
       expect(await body("kb_order_profiles", {})).toMatchObject({ items: [{ slug: "court", access_mode: "tenant" }] });
+      server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+      const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+      collection.changedSteps = ["reading"];
+      const args = { slug: "court", knowledge_base_id: collection.knowledgeBaseId };
+      expect(await body("kb_order_collections", { slug: "court" })).toMatchObject({ collections: [{ profile_comparison: "older" }] });
+      expect(await body("kb_order_preparations", { slug: "court" })).toMatchObject({ items: [{ changed_steps: ["reading"] }] });
+      expect(await body("kb_order_affected_documents", args)).toMatchObject({ count: 0, documents: [] });
+      const ref = { external_ref: "AZ-1", include: ["findings"] };
+      expect(await body("kb_order_preparation", ref)).toMatchObject({ collection: { findings: { open: 0 } } });
+      server.state.kbOrders.release = "m4";
+      expect(await body("kb_order_collections", { slug: "court" })).toMatchObject({
+        error: { code: "operation_unavailable", hint: expect.stringContaining("kb_order_preparation") },
+      });
+      expect(await body("kb_order_preparation", ref)).toMatchObject({ error: { code: "operation_unavailable" } });
+      expect(await body("kb_order_preparation", { external_ref: "AZ-1" })).toMatchObject({ external_ref: "AZ-1" });
       expect((await body("kb_order_profile", { slug: "missing" })).error.hint).toMatch(/kb_order_profiles/);
       expect((await body("kb_order_profile", { slug: "court", output: "../court.yaml" })).error).toMatchObject({ code: "path_outside_solution" });
     } finally {

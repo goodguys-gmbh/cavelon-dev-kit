@@ -319,6 +319,23 @@ way, has whatever your shell and the token allow it. Your agent client's
 permission settings decide what it may run, and the instance enforces the
 token's role and ceiling on every request.
 
+### Reading KB order collections
+
+`kb-order collections`, `kb-order preparations` and
+`kb-order affected-documents` and their MCP tools require
+`settings.manage` for a person or the `admin` API key scope. These reads
+can expose collection references, document names and reasons for stops.
+The first two fetch all collections or runs for the profile and page
+the output locally. When listing collections, the instance may refresh
+derived findings and save a checkpoint for each collection, even for a
+short page. The third command rechecks blockers for each requested page.
+Use Admin to review or resume preparation. These commands start no work.
+
+For a single external reference, `kb-order preparation` needs
+`knowledge_bases.view` or the `knowledge_bases.order` key scope.
+On a 403, check the selected tenant and credential. A 404 with
+`order_resource_disabled` means KB orders are off for this tenant.
+
 ### Every changing command and its guard
 
 Every command that changes something, on the instance or on your machine, and
