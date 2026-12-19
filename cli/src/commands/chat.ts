@@ -74,33 +74,40 @@ function streamInterrupted(sessionId: string, timeout = false): CavelonError {
   });
 }
 
-/** Only complete carries the final answer. Chunks may omit notices or contain preliminary text. */
-async function streamedAnswer(text: string, sessionId: string): Promise<ChatResponse> {
-  const notices: ChatNotice[] = [];
-  let conversationId: string | undefined;
+/** Chat normally carries the event type inside the JSON payload. */
+async function* chatFrames(text: unknown) {
+  if (typeof text !== "string") return;
   for await (const event of readEvents(new Response(text).body!)) {
-    let frame: Record<string, unknown>;
+    let frame: Record<string, unknown> | null;
     try {
-      frame = JSON.parse(event.data) as Record<string, unknown>;
+      frame = JSON.parse(event.data) as Record<string, unknown> | null;
     } catch {
       continue;
     }
     if (!frame || typeof frame !== "object") continue;
     const { type = event.event, ...data } = frame;
-    if (type === "conversation") {
-      if (typeof data.session_id === "string") sessionId = data.session_id;
-      if (typeof data.conversation_id === "string") conversationId = data.conversation_id;
-    } else if (type === "notice" && typeof data.code === "string" && typeof data.message === "string") {
+    yield { type, data };
+  }
+}
+
+/** Only complete carries the final answer. Chunks may omit notices or contain preliminary text. */
+async function streamedAnswer(text: unknown, sessionId: string): Promise<ChatResponse> {
+  const notices: ChatNotice[] = [];
+  let conversationId: string | undefined;
+  for await (const { type, data } of chatFrames(text)) {
+    if (type === "conversation" && typeof data.session_id === "string") sessionId = data.session_id;
+    if (type === "conversation" && typeof data.conversation_id === "string") conversationId = data.conversation_id;
+    if (type === "notice" && typeof data.code === "string" && typeof data.message === "string") {
       notices.push({ ...data, code: data.code, message: data.message });
-    } else if (type === "complete" && typeof data.answer === "string") {
-      const { answer, ...fields } = data;
-      return {
-        session_id: sessionId, conversation_id: conversationId, ...fields, response: answer,
-        ...(notices.length && { notices }),
-        // A limit can end a stream without a conversation or an explicit status.
-        ...(data.limit_error && !("status" in data) ? { status: null } : {}),
-      };
     }
+    if (type !== "complete" || typeof data.answer !== "string") continue;
+    const { answer, ...fields } = data;
+    // A limit can end a stream without a conversation or an explicit status.
+    if (fields.limit_error) fields.status ??= null;
+    return {
+      session_id: sessionId, conversation_id: conversationId, ...fields, response: answer,
+      ...(notices.length && { notices }),
+    };
   }
   throw streamInterrupted(sessionId);
 }
@@ -433,7 +440,7 @@ export const chat: CommandSpec = {
     try {
       const result = await callStableResult(ctx, "POST", CHAT_ROUTE, "chatting with a solution", { body, timeoutMs: Math.max(1_000, deadline - Date.now()) });
       answer = /^text\/event-stream\b/i.test(result.contentType)
-        ? await streamedAnswer(String(result.data ?? ""), sessionId)
+        ? await streamedAnswer(result.data, sessionId)
         : result.data as ChatResponse;
     } catch (error) {
       if (error instanceof CavelonError && error.code === "request_timeout") {
