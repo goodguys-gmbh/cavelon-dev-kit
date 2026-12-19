@@ -329,8 +329,8 @@ approve, including in YOLO mode.
   Supply renamed columns, lists and fields with `rename`. Read the profile
   again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
-  Saving starts no preparation. The preview samples open orders. Check each
-  reference with `kb_order_preparation` before confirming.
+  Saving starts no preparation. The preview samples open orders. Where
+  available, check each reference with `kb_order_preparation` before confirming.
   - `collection.changed_steps` (even `[]`) marks a pin. Running and pending
     preparation keep those settings. For `profile_comparison: older`, preview
     re-preparation in Admin. For `stopped`, check whether to resume.
@@ -377,8 +377,9 @@ approve, including in YOLO mode.
   These three tools need `settings.manage` or API key scope `admin`. Pass
   `next_cursor` as `cursor` to continue (default 25 rows, maximum 100).
   The kit pages the first two lists locally. Restart if the list changes.
-  On `operation_unavailable`, check individual references with
-  `kb_order_preparation` where available.
+  On `operation_unavailable`, the hint suggests `kb_order_preparation` only
+  when the instance offers it. Otherwise the API provides no preparation
+  information by external reference.
 - `kb_order_preparation` reads reading and condensing evidence per document
   and index state at collection scope. It needs `knowledge_bases.view`
   or API key scope `knowledge_bases.order`. A `collection.changed_steps`
@@ -409,8 +410,9 @@ approve, including in YOLO mode.
   collection. `counts.open` includes `evidence_check`, while `open_findings`
   counts only confirmed and possible losses. An active `acknowledged`
   finding stays open. Harmless and closed findings do not count as open.
-  Use Admin for judgement or re-preparation. On `operation_unavailable`,
-  use `kb_order_preparation` without `"findings"` for earlier evidence.
+  Use Admin for judgement or re-preparation. If the route or filter choices
+  are missing, use `kb_order_preparation` without `"findings"` for earlier
+  evidence only when the `operation_unavailable` hint suggests it.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not

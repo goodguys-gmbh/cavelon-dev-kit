@@ -7,7 +7,9 @@ import {
   callKbOrder,
   KB_ORDER_OPERATIONS,
   kbOrderSupport,
+  NO_PREPARATION,
   type KbOrderOperation,
+  type KbOrderSupport,
   type KbOrderProfileDocument,
   type KbOrderProfileListEntry as ProfileListEntry,
 } from "../kb-order-support.js";
@@ -46,8 +48,8 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 export const operationsOf = (...names: KbOrderOperation[]) => names.map((name) => `${KB_ORDER_OPERATIONS[name].method} ${KB_ORDER_OPERATIONS[name].path}`);
 
-export const PROFILE_SAVE_GUIDANCE =
-  "Before saving, check each collection with `cavelon kb-order preparation` and its external reference. Saving starts no preparation. " +
+const SAVE_EFFECTS =
+  "Saving starts no preparation. " +
   "collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. " +
   "For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. " +
   "An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. " +
@@ -55,6 +57,13 @@ export const PROFILE_SAVE_GUIDANCE =
   "Reading that starts after the save can use the new settings. Previously completed reading keeps its results. " +
   "If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. " +
   "If you cannot verify the pin, wait for reading to finish.";
+
+export const PROFILE_SAVE_GUIDANCE =
+  "Where available, check each collection with `cavelon kb-order preparation` and its external reference before saving. " + SAVE_EFFECTS;
+
+export function profileSaveGuidance(support: KbOrderSupport): string {
+  return support.operations.preparation ? PROFILE_SAVE_GUIDANCE : `${NO_PREPARATION} ${SAVE_EFFECTS}`;
+}
 
 const MANAGED_OBJECTS =
   "A profile's own template knowledge base and the step harnesses it manages are hidden from `kb` and `harness list` on a recent instance and changed only through the profile.";
@@ -285,9 +294,10 @@ async function snapshotTarget(ctx: Context, raw: string): Promise<{ file: string
 }
 
 /** The document as a snapshot to read and compare, not an input of `apply`. */
-export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, instance: string): Promise<void> {
+export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, guidance: string): Promise<void> {
+  const instance = (await ctx.client()).url;
   const readAt = ctx.io.now().toISOString();
-  const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${PROFILE_SAVE_GUIDANCE}`;
+  const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${guidance}`;
   const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };
   const content = target.json ? `${JSON.stringify({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
   await writeFileAtomic(target.file, content);
@@ -313,15 +323,16 @@ export const kbOrderProfile: CommandSpec = {
     const output = stringOption(input, "output");
     const target = output ? await snapshotTarget(ctx, output) : undefined;
     const doc = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [slug] } });
+    const guidance = profileSaveGuidance(await kbOrderSupport(ctx));
     const data: J = { slug, version: doc.version, profile: doc.profile, limits: doc.limits };
     if (target) {
-      await writeSnapshot(ctx, target, slug, doc, (await ctx.client()).url);
+      await writeSnapshot(ctx, target, slug, doc, guidance);
       data.written = output;
     }
-    data.note = PROFILE_SAVE_GUIDANCE;
+    data.note = guidance;
     return {
       data,
-      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), PROFILE_SAVE_GUIDANCE].join("\n\n"),
+      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), guidance].join("\n\n"),
     };
   },
 };

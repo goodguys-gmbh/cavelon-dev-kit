@@ -14,6 +14,7 @@ import {
   callKbOrderResult,
   kbOrderSupport,
   kbOrderUnavailable,
+  NO_PREPARATION,
   PROFILE_SLUG,
   offersCopySourceVersion,
   requireKbOrder,
@@ -31,7 +32,7 @@ import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
 import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
-import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
+import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, profileSaveGuidance, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -157,7 +158,7 @@ async function copySource(ctx: Context, support: KbOrderSupport, slug: string, r
   const checked = support.fields.copy_of_version ||
     (support.operations["profile.schema"] && offersCopySourceVersion(await callKbOrder(ctx, "profile.schema")));
   if (!checked) {
-    if (requested !== undefined) throw kbOrderUnavailable("profile.create", "copy_of_version");
+    if (requested !== undefined) throw kbOrderUnavailable(support, "profile.create", "copy_of_version");
     ctx.warn("This instance does not check the source profile version. The source can change between preview and creation.");
   }
   // An explicit version may identify an earlier successful request. Let the
@@ -286,7 +287,7 @@ export const kbOrderProfileCreate: CommandSpec = {
         replayed ? `Profile ${slug} was created by an earlier request with this Idempotency-Key; nothing was created again.` : `Created KB order profile ${slug} (${name}), access ${accessText(access)}.`,
         `Version: ${doc.version}`,
         `Edit it: ${cavelonCommand("kb-order", "profile", slug, "--output", fill("file"))}, then ${cavelonCommand("kb-order", "profile", "save", slug, fill("file"))}.`,
-        PROFILE_SAVE_GUIDANCE,
+        profileSaveGuidance(support),
       ].join("\n"),
     };
   },
@@ -446,9 +447,10 @@ async function saveWarnings(ctx: Context, support: KbOrderSupport, slug: string)
         if (!(error instanceof CavelonError)) throw error;
       }
     }
-    return `Open order (${cavelonCommand("kb-order", "preparation", ref)}). ${preparationAdvice(collection, support)}`;
+    const order = support.operations.preparation ? cavelonCommand("kb-order", "preparation", ref) : ref;
+    return `Open order (${order}). ${preparationAdvice(collection, support)}`;
   }));
-  return [...warnings, PROFILE_SAVE_GUIDANCE];
+  return [...warnings, profileSaveGuidance(support)];
 }
 
 export const kbOrderProfileSave: CommandSpec = {
@@ -560,9 +562,10 @@ export const kbOrderProfileSave: CommandSpec = {
       const now = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params }).catch(() => undefined);
       throw staleFile(slug, raw, version, now?.version ?? "unknown");
     }
+    const guidance = profileSaveGuidance(support);
     let written = false;
     if (isGenerated(content)) {
-      await writeSnapshot(ctx, { file, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, (await ctx.client()).url);
+      await writeSnapshot(ctx, { file, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, guidance);
       written = true;
     }
     return {
@@ -572,7 +575,7 @@ export const kbOrderProfileSave: CommandSpec = {
         ...impactLines(saved.impact as unknown as J),
         ...keptLines(saved.impact.kept_managed_harnesses),
         ...(written ? [`Updated ${raw} to version ${saved.version}.`] : [`The next save from ${raw} needs version ${saved.version}.`]),
-        PROFILE_SAVE_GUIDANCE,
+        guidance,
       ].join("\n"),
     };
   },
@@ -621,7 +624,7 @@ export const kbOrderProfileRemove: CommandSpec = {
   description:
     "Sends the profile's version and the order settings' version from the moment it read them, so a change made meanwhile\n" +
     "is refused instead of removed. A profile in use (an ordered collection, an unfinished order) is refused, as is one\n" +
-    "whose step still runs. Check collections that use the profile with `cavelon kb-order preparation`.\n" +
+    "whose step still runs. Where available, check collections that use the profile with `cavelon kb-order preparation`.\n" +
     "Its own template knowledge base is deleted with it; step harnesses used elsewhere are kept and\n" +
     "released to Solutions, and the result names them.\n" +
     `${TENANT_WIDE}`,
@@ -652,10 +655,12 @@ export const kbOrderProfileRemove: CommandSpec = {
         plan = obj(preview.plan);
         result = obj(preview.result) as Partial<KbOrderProfileRemoval>;
       }
-      const checks = plan ? [] : (await openOrderRefs(ctx, support, slug)).map((ref) => cavelonCommand("kb-order", "preparation", ref));
+      const refs = plan ? [] : await openOrderRefs(ctx, support, slug);
       const warnings = plan ? [] : [
-        checks.length ? `Open orders use this profile. Check preparation with ${checks.join(" and ")}.` : undefined,
-        "Check collections that use this profile with kb-order preparation <external_ref> before removing it.",
+        refs.length ? `Open orders use this profile (${refs.join(", ")}).` : undefined,
+        support.operations.preparation
+          ? `Check collections that use this profile with ${cavelonCommand("kb-order", "preparation", fill("external-ref"))} before removing it.`
+          : NO_PREPARATION,
       ].filter((line) => line !== undefined);
       const owned = Object.entries(obj(doc.limits.step_ownership)).filter(([, mine]) => mine === true).map(([step]) => step);
       const lines = [
@@ -740,7 +745,7 @@ export const kbOrderProfilePropagateSchema: CommandSpec = {
 async function requireSettingsWrite(ctx: Context): Promise<KbOrderSupport> {
   const support = await kbOrderSupport(ctx);
   if (support.operations["settings.write"]) return support;
-  const refusal = kbOrderUnavailable("settings.write");
+  const refusal = kbOrderUnavailable(support, "settings.write");
   throw new CavelonError(refusal.exitCode, {
     code: refusal.code,
     message: refusal.message,
@@ -768,7 +773,7 @@ const SETTING_NAMES: Array<keyof OrderSettings> = ["retrieval_sources", "callbac
 async function readSettings(ctx: Context, support: KbOrderSupport): Promise<SettingsSnapshot & { source: "order-settings" | "tenant" }> {
   if (support.operations["settings.read"]) return { ...(await callKbOrder<SettingsSnapshot>(ctx, "settings.read")), source: "order-settings" };
   const tenantId = (await ctx.client()).target.tenantId;
-  if (!support.operations["tenant-settings.read"] || !tenantId) throw kbOrderUnavailable("settings.read");
+  if (!support.operations["tenant-settings.read"] || !tenantId) throw kbOrderUnavailable(support, "settings.read");
   ctx.warn("This instance has no route of its own for the KB order settings; they were read from the tenant's settings. Changing them needs a newer instance or the Admin.");
   const tenant = await callKbOrder<J>(ctx, "tenant-settings.read", { params: { tenant_id: [tenantId] } });
   const section = obj(obj(tenant.settings).kb_orders);

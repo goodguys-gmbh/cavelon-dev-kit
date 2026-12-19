@@ -500,6 +500,13 @@ describe("profile collections and preparations", () => {
         error: { code: "operation_unavailable", hint: expect.stringContaining("kb-order preparation AZ-1") },
       });
       server.state.openapiEdit = (doc) => {
+        delete doc.components.schemas.CollectionFindingOut.properties.kind.enum;
+        delete doc.paths["/api/v1/knowledge-bases/by-ref/{external_ref}/preparation"];
+      };
+      expect((await cli(sb, args)).json()).toMatchObject({
+        error: { code: "operation_unavailable", hint: expect.stringContaining("does not publish preparation information") },
+      });
+      server.state.openapiEdit = (doc) => {
         const fields = doc.components.schemas.CollectionFindingOut.properties;
         fields.kind.enum = ["new_kind"];
         fields.state.enum = ["unjudged"];
@@ -550,6 +557,17 @@ describe("profile collections and preparations", () => {
     ]) expect((await cli(sb, ["kb-order", ...args])).code, args.join(" ")).toBe(ExitCode.usage);
     const bad = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "documents", "--include", "bad", "--json"]);
     expect(bad.json()).toMatchObject({ error: { code: "operation_unavailable", details: { sent: false } } });
+    expect(sent("GET", "/api/v1/knowledge-bases/")).toHaveLength(0);
+  });
+
+  it("declines the four M5 reads on M1 without suggesting a missing preparation route", async () => {
+    server.state.kbOrders.release = "m1";
+    for (const args of [["collections", "court"], ["preparations", "court"], ["affected-documents", "court", crypto.randomUUID()], ["findings", "AZ-1"]]) {
+      const { error } = (await cli(sb, ["kb-order", ...args, "--json"])).json<J>();
+      expect(error).toMatchObject({ code: "operation_unavailable", details: { sent: false } });
+      expect(error.hint).toContain("does not publish preparation information by external reference through its API");
+      expect(error.hint).not.toContain("kb-order preparation");
+    }
     expect(sent("GET", "/api/v1/knowledge-bases/")).toHaveLength(0);
   });
 
@@ -642,6 +660,16 @@ describe("over MCP", () => {
       });
       expect(await body("kb_order_preparation", ref)).toMatchObject({ error: { code: "operation_unavailable" } });
       expect(await body("kb_order_preparation", { external_ref: "AZ-1" })).toMatchObject({ external_ref: "AZ-1" });
+      server.state.kbOrders.release = "m1";
+      for (const [name, params] of [
+        ["kb_order_collections", { slug: "court" }], ["kb_order_preparations", { slug: "court" }],
+        ["kb_order_affected_documents", args], ["kb_order_findings", filters],
+      ] as const) {
+        const { error } = await body(name, params);
+        expect(error).toMatchObject({ code: "operation_unavailable", details: { sent: false } });
+        expect(error.hint).toContain("does not publish preparation information");
+        expect(error.hint).not.toMatch(/kb[_-]order[ _]preparation/);
+      }
       expect((await body("kb_order_profile", { slug: "missing" })).error.hint).toMatch(/kb_order_profiles/);
       expect((await body("kb_order_profile", { slug: "court", output: "../court.yaml" })).error).toMatchObject({ code: "path_outside_solution" });
     } finally {

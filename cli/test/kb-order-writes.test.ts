@@ -334,6 +334,22 @@ describe("kb-order profile save", () => {
     expect(warnings[1]).toContain("new reference with the current profile");
   });
 
+  it("keeps the open order warning without recommending preparation on M1", async () => {
+    await profile("court");
+    server.state.kbOrders.release = "m1";
+    const file = await snapshot("court", () => {});
+    expect(readFileSync(path.join(sb.home, file), "utf8")).not.toContain("kb-order preparation");
+    seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court", state: "accepted" });
+    const preview = await run(["kb-order", "profile", "save", "court", file]);
+    expect(preview.json()).toMatchObject({
+      preview: "local", sent: false,
+      warnings: [expect.stringContaining("AZ-1). Pin unknown."), expect.stringContaining("does not publish preparation information")],
+    });
+    expect(preview.stdout).not.toContain("kb-order preparation");
+    expect(sent("GET", "/api/v1/knowledge-bases/by-ref/")).toHaveLength(0);
+    expect(sent("PUT", PROFILES)).toHaveLength(0);
+  });
+
   it("keeps the preparation guidance when the credential cannot read orders", async () => {
     await profile("court");
     const file = await snapshot("court", () => {});
@@ -464,7 +480,7 @@ describe("kb-order profile remove", () => {
     expect(preview.code, preview.stderr).toBe(0);
     expect(preview.json()).toMatchObject({
       preview: "local", sent: false,
-      warnings: [expect.stringContaining("cavelon kb-order preparation AZ-1"), expect.stringContaining("before removing it")],
+      warnings: [expect.stringContaining("Open orders use this profile (AZ-1)"), expect.stringContaining("does not publish preparation information")],
     });
     expect(sent("DELETE", PROFILES)).toEqual([]);
   });

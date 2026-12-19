@@ -154,9 +154,9 @@ field. The version guard requires a fresh read on conflict.
 
 Saving starts no preparation. The answering solution still resolves from
 current settings. A profile can serve both pinned and unpinned collections.
-The preview samples at most one reference per open order state. Before
-confirming, check each collection with
-`cavelon kb-order preparation <external_ref> --json`.
+The preview samples at most one reference per open order state. If the
+instance offers `cavelon kb-order preparation <external_ref> --json`,
+use it to check each collection before confirming.
 
 - **Pinned.** A list in `collection.changed_steps`, even `[]`, means that
   running and pending preparation and later deliveries to that reference
@@ -250,7 +250,7 @@ cavelon api submit_order_item external_ref=manuals-trial --body @item-form.json 
 
 Use `cavelon kb-order status <external-ref>` to check progress and
 `cavelon kb-order order <id> --manifest` to inspect the accepted order.
-`cavelon kb-order preparation <external-ref>` shows reading, condensing and
+Where offered, `cavelon kb-order preparation <external-ref>` shows reading, condensing and
 index evidence and, where fingerprints are available, compares the
 collection's preparation with the current profile. Continue with
 `--cursor` when the response gives a next cursor. Use the order report for

@@ -267,8 +267,15 @@ export async function kbOrderSupport(ctx: Context): Promise<KbOrderSupport> {
 
 const PROFILE_COLLECTION_READS = new Set<KbOrderOperation>(["profile.collections", "preparations.list", "preparations.affected"]);
 
+export const NO_PREPARATION = "This instance does not publish preparation information by external reference through its API.";
+
+export function preparationHint(support: KbOrderSupport, ref?: string): string {
+  if (!support.operations.preparation) return NO_PREPARATION;
+  return `Read the available evidence with \`${cavelonCommand("kb-order", "preparation", ref ?? fill("external-ref"))}\`.`;
+}
+
 /** The refusal for an operation or field the instance does not offer; nothing was sent. */
-export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderField): CavelonError {
+export function kbOrderUnavailable(support: KbOrderSupport, operation: KbOrderOperation, field?: KbOrderField): CavelonError {
   const { method, path, what } = KB_ORDER_OPERATIONS[operation];
   const capability = capabilityOf(operation);
   const message = field
@@ -280,7 +287,7 @@ export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderF
     code: "operation_unavailable",
     message,
     hint: PROFILE_COLLECTION_READS.has(operation) || operation === "findings.list"
-      ? `For one external reference, try \`${cavelonCommand("kb-order", "preparation", fill("external-ref"))}\`.`
+      ? preparationHint(support)
       : `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
     details: { operation, ...(field ? { field } : {}), ...(capability && !field ? { capability } : {}), sent: false },
   });
@@ -289,9 +296,9 @@ export function kbOrderUnavailable(operation: KbOrderOperation, field?: KbOrderF
 /** Refuse, before anything is sent, an operation or a field the instance does not offer. */
 export async function requireKbOrder(ctx: Context, operation: KbOrderOperation, fields: KbOrderField[] = []): Promise<KbOrderSupport> {
   const support = await kbOrderSupport(ctx);
-  if (!support.operations[operation]) throw kbOrderUnavailable(operation);
+  if (!support.operations[operation]) throw kbOrderUnavailable(support, operation);
   const missing = fields.find((field) => !support.fields[field]);
-  if (missing) throw kbOrderUnavailable(operation, missing);
+  if (missing) throw kbOrderUnavailable(support, operation, missing);
   return support;
 }
 
