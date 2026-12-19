@@ -272,7 +272,9 @@ function resolve(schema: PackageSchema, node: unknown): SchemaNode | undefined {
 export function branches(schema: PackageSchema, node: unknown): SchemaNode[] {
   const resolved = resolve(schema, node);
   if (!resolved) return [];
-  const union = [resolved.anyOf, resolved.oneOf, resolved.allOf].find(Array.isArray) as unknown[] | undefined;
+  // An allOf can add constraints to the object's own fields. Replacing the
+  // object with those constraints would lose its discriminator (e.g. kind).
+  const union = [resolved.anyOf, resolved.oneOf, resolved.properties ? undefined : resolved.allOf].find(Array.isArray) as unknown[] | undefined;
   return union ? union.flatMap((b) => branches(schema, b)) : [resolved];
 }
 

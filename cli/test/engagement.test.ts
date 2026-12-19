@@ -81,23 +81,33 @@ function writePersona(dir: string, persona: Record<string, unknown>): void {
 const importBodies = () => server.state.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent-graph/import/preview").map((r) => r.body as { package: Record<string, any> });
 
 describe("validate and fmt read the rules from the package schema", () => {
-  it("accepts every kind, and names a field or a kind the schema does not have", async () => {
+  it.each(["m4", "m5"] as const)("accepts every kind, and names a field or a kind the %s schema does not have", async (release) => {
+    server.state.kbOrders.release = release;
     const dir = await solution();
     writePersona(dir, { engagement_rules: [STARTERS, CALENDAR, BANNER, DECORATION] });
     const valid = await cli(sb, ["validate", "--json"], { cwd: dir });
     expect(valid.code, valid.stdout).toBe(0);
 
-    // M4 publishes a flat union. Newer cross-field constraints also produce
-    // errors on the union itself, outside this diagnostic's scope.
-    server.state.kbOrders.release = "m4";
     writePersona(dir, { engagement_rules: [{ ...BANNER, colour: "red" }, { ...DECORATION, kind: "decoratoin" }] });
     const invalid = await cli(sb, ["validate", "--json"], { cwd: dir });
     expect(invalid.code).toBe(3);
     const findings = invalid.json<{ findings: Array<{ code: string; message: string; path: string; suggestion?: string }> }>().findings;
-    expect(findings).toContainEqual(expect.objectContaining({ code: "package_schema_invalid", message: 'field "colour" is not allowed here' }));
+    expect(findings).toContainEqual(expect.objectContaining({ code: "package_schema_invalid", path: "persona.engagement_rules[0]", message: 'field "colour" is not allowed here' }));
     expect(findings).toContainEqual(expect.objectContaining({ code: "package_schema_invalid", suggestion: "decoration" }));
     // One finding per mistake, not one per rule kind the value might have been.
-    expect(findings.filter((f) => f.path.startsWith("persona.engagement_rules[0]"))).toHaveLength(1);
+    expect(findings.filter((f) => f.path.startsWith("persona.engagement_rules"))).toHaveLength(2);
+  });
+
+  it("names the missing window once for a countdown banner", async () => {
+    const dir = await solution();
+    const countdown = { id: "timer", type: "countdown", x: 5, y: 5, w: 90, h: 30, target: "2026-12-24T18:00" };
+    writePersona(dir, { engagement_rules: [{ ...BANNER, content: { layout: { elements: [countdown] } } }] });
+    const invalid = await cli(sb, ["validate", "--json"], { cwd: dir });
+    expect(invalid.code).toBe(3);
+    const { findings } = invalid.json<{ findings: Array<{ path: string; message: string }> }>();
+    expect(findings.filter(f => f.path.startsWith("persona.engagement_rules"))).toEqual([
+      expect.objectContaining({ path: "persona.engagement_rules[0]", message: 'missing required field "window"' }),
+    ]);
   });
 
   it("an older instance that does not describe the kinds takes any rule", async () => {
