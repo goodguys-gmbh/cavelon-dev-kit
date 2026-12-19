@@ -1147,6 +1147,14 @@ function preparationDocument(value: unknown) {
   };
 }
 
+function preparationTable(documents: unknown[], include: string[]): string {
+  const rows = documents.map(preparationDocument);
+  const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
+  if (rows.some((row) => row.open_findings !== undefined)) columns.push("open_findings");
+  if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
+  return table(rows, columns);
+}
+
 export const kbOrderPreparation: CommandSpec = {
   name: "kb-order preparation",
   summary: "Read preparation evidence: reading and condensing per document, and indexes for the collection.",
@@ -1208,10 +1216,7 @@ export const kbOrderPreparation: CommandSpec = {
         indexes.enabled === false ? "none defined" : `${text(indexes.state) ?? "?"}${list(indexes.missing).length ? `, missing ${list(indexes.missing).map(String).join(", ")}` : ""}`,
       ],
     ]);
-    const rows = list(page.documents).map(preparationDocument);
-    const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
-    if (rows.some((row) => row.open_findings !== undefined)) columns.push("open_findings");
-    if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
+    const documents = preparationTable(list(page.documents), include);
     const coverage = obj(collection.index_details);
     const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
@@ -1219,10 +1224,10 @@ export const kbOrderPreparation: CommandSpec = {
     const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
     return {
       data: page,
-      text: [head, progress, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage,
+      text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
         include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
-        (include.length ? "\nFull evidence is in --json." : rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
+        (include.length ? "\nFull evidence is in --json." : documents ? "\nReading gaps and fingerprints are in --json." : ""),
     };
   },
 };
