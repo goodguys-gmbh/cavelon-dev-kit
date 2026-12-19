@@ -7,47 +7,45 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
 ### Added
 
-- `chat` shows collection preparation notices beside structured answers
-  and avoids repeating them in prose. Use `--sse` (`sse: true` over MCP)
-  to collect notices and the final answer from server-sent events.
-
-- Read and filter a collection's preparation findings with
-  `kb-order findings` or `kb_order_findings`. On supported instances,
-  `kb-order preparation --include findings` shows open losses per document
-  and collection alongside the collection's full finding counts.
-
-- Read a profile's collections, preparation runs and blockers with
-  `kb-order collections`, `kb-order preparations` and
-  `kb-order affected-documents` or their read-only MCP tools.
-  `kb-order profiles` shows earlier collections and open findings where
-  available. `kb-order preparation` shows pin differences and progress
-  and checks requested evidence against the instance's published options.
-
+- List a profile's collections and preparation runs with `kb-order collections`
+  and `kb-order preparations`. Use `kb-order affected-documents` to identify
+  documents blocking preparation and `kb-order findings` to filter findings
+  by state, kind or document. These four read-only commands and their MCP
+  tools require KB order milestone 5. On older instances, the kit suggests
+  `kb-order preparation <external-ref>` for a single collection.
+- Where supported, `kb-order profiles` counts collections using earlier
+  profile versions and shows open findings. `kb-order preparation` shows
+  progress and differences from the pinned profile, and checks which evidence
+  the instance offers. With `--include findings`, it shows open losses by
+  document and collection alongside total finding counts.
 - `kb-order profile create --copy-of` and `kb_order_profile_create` now
   check the previewed source version where supported. Use
   `--copy-of-version` (`copy_of_version` over MCP) to require a specific
   version. Older instances warn and refuse an explicit version.
+- `chat` shows collection preparation notices beside structured answers
+  and avoids repeating them in prose. Use `--sse` (`sse: true` over MCP)
+  to collect notices and the final answer from server-sent events.
 
 ### Fixed
 
-- `validate` identifies invalid fields in engagement banners and recognizes
-  rule kinds with additional constraints in the v3 package schema.
-
+- `kb-order profile save` distinguishes pinned preparation from legacy
+  collections where saving during reading can mix results. The preview
+  checks a sample of open orders and advises waiting when a pin is unclear.
+  `propagate-schema` clarifies that it updates metadata for unpinned collections.
 - KB order errors now retain the preparation reason, affected document
   count and up to 25 examples. Profile copy conflicts explain how to
   review the changed source. Extractor and signing secret conflicts give
   specific guidance when the instance omits a hint.
-
-- `kb-order profile save` now distinguishes pinned preparation from legacy
-  collections where saving during reading can mix results. The preview
-  checks a sample of open orders and advises waiting when a pin is unclear.
-  `propagate-schema` describes its scope as metadata for unpinned collections.
+- `validate` identifies invalid fields in engagement banners and recognizes
+  rule kinds with additional constraints in the v3 package schema.
 
 ### Documentation
 
-- Document the `kb-order` commands in the CLI README and link both READMEs
+- The CLI README's command table now includes `kb-order`. Both READMEs link
   to the guide for configuring profiles and tracking document preparation.
 
 ## [0.3.0] - 2026-12-18
@@ -2472,3 +2470,6 @@ Cavelon solution from a repository with Claude Code or Codex.
   operator's setting `PERSONAL_ACCESS_TOKENS_ENABLED`, instead of as expired
   or revoked. The README's step 2 says the
   instance needs personal access tokens and the operations API turned on.
+
+[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.0...v0.3.1
