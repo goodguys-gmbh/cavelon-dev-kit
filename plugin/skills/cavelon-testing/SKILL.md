@@ -382,6 +382,15 @@ Each step names the agent that answered it (AGENT, `agent` in `--json`), and a
 case that did not pass says `Answered by: <agent>`: the first thing to check
 when a routing assertion failed.
 
+Before changing a prompt, check the chat answer for preparation notices.
+`collection_preparation_incomplete` means a collection used for this answer
+is being prepared again or preparation has stopped. Its indexes and summaries
+may be incomplete. `collection_preparation_status_unknown` means the instance
+could not check. Read `cavelon kb-order preparations <slug>` for the profile,
+then `cavelon kb-order preparation <ref>` for the collection. Recheck the
+answer once preparation finishes. Prose can include the notice directly.
+For structured answers, read `notices` alongside `response` in JSON or MCP.
+
 A knowledge search's retrieval span (`--span <span-id>`) shows the query, its
 `knowledge_outcome` and the hits as a table (rank, title, score, whether it
 may be cited, document id); `retrieval` in `--json`. Its tool span shows the

@@ -7,7 +7,8 @@ import { named, readDefaultRoute } from "../default-route.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip } from "../format.js";
 import { harnessNotFoundError, lookupHarness, type HarnessSummary } from "../harness-ref.js";
-import { callStable, workflowOperation } from "../invoke.js";
+import { callStable, callStableResult, workflowOperation } from "../invoke.js";
+import { readEvents } from "../sse.js";
 import type { Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { MCP_MAX_WAIT_MS } from "./async.js";
@@ -27,14 +28,20 @@ import { confinedPath } from "../paths.js";
  * to get the published version, as visitors do.
  */
 
+interface ChatNotice {
+  code: string;
+  message: string;
+}
+
 /** The fields of a ChatResponse the kit reads. */
 interface ChatResponse {
   response: string;
   session_id: string;
-  conversation_id: string;
+  conversation_id?: string;
   agent_run_id?: string | null;
   ui_directives?: unknown[] | null;
   retrieval_warning?: string | null;
+  notices?: ChatNotice[] | null;
   limit_error?: Record<string, unknown> | null;
   /**
    * How the turn ended. A recent instance always sends it: completed,
@@ -43,6 +50,59 @@ interface ChatResponse {
    * turn was answered: absent is not null.
    */
   status?: string | null;
+}
+
+function noticeLines(answer: ChatResponse): string[] {
+  if (!Array.isArray(answer.notices)) return [];
+  const lines: string[] = [];
+  for (const notice of answer.notices) {
+    const message = typeof notice?.message === "string" ? notice.message.trim() : "";
+    if (!message || answer.response?.includes(message)) continue;
+    lines.push(clip(`Notice (${notice.code}): ${message}`.replace(/\s+/g, " "), 300));
+    if (lines.length === 10) break;
+  }
+  return lines;
+}
+
+/** A stream can stop the turn when the client disconnects. Never promise a stored answer. */
+function streamInterrupted(sessionId: string, timeout = false): CavelonError {
+  return new CavelonError(timeout ? ExitCode.timeout : ExitCode.server, {
+    code: "chat_stream_incomplete",
+    message: `The chat stream ${timeout ? "timed out" : "ended"} without a complete answer. The turn may have been cancelled.`,
+    hint: `Check session ${sessionId} in \`${cavelonCommand("api", "list_conversations")}\` before sending another message.`,
+    details: { sent: true, session_id: sessionId },
+  });
+}
+
+/** Only complete carries the final answer. Chunks may omit notices or contain preliminary text. */
+async function streamedAnswer(text: string, sessionId: string): Promise<ChatResponse> {
+  const notices: ChatNotice[] = [];
+  let conversationId: string | undefined;
+  for await (const event of readEvents(new Response(text).body!)) {
+    let frame: Record<string, unknown>;
+    try {
+      frame = JSON.parse(event.data) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (!frame || typeof frame !== "object") continue;
+    const { type = event.event, ...data } = frame;
+    if (type === "conversation") {
+      if (typeof data.session_id === "string") sessionId = data.session_id;
+      if (typeof data.conversation_id === "string") conversationId = data.conversation_id;
+    } else if (type === "notice" && typeof data.code === "string" && typeof data.message === "string") {
+      notices.push({ ...data, code: data.code, message: data.message });
+    } else if (type === "complete" && typeof data.answer === "string") {
+      const { answer, ...fields } = data;
+      return {
+        session_id: sessionId, conversation_id: conversationId, ...fields, response: answer,
+        ...(notices.length && { notices }),
+        // A limit can end a stream without a conversation or an explicit status.
+        ...(data.limit_error && !("status" in data) ? { status: null } : {}),
+      };
+    }
+  }
+  throw streamInterrupted(sessionId);
 }
 
 /** The fields of an UploadFileResponse the kit reads. */
@@ -284,7 +344,7 @@ export const chat: CommandSpec = {
     "The tenant's chat and widget answer only with the default route; this names the solution, so an active solution that is\n" +
     "not the default, or a draft, can be tried before it answers anyone. A draft answers a person's token as a Playground run\n" +
     "(counted as testing), never a tenant API key. Without --harness: the env file's or cavelon.yaml's solution, else the\n" +
-    "tenant's default route. Each call is one turn; --session continues a conversation. Not streamed: waits for the whole\n" +
+    "tenant's default route. Each call is one turn; --session continues a conversation. Waits for the whole\n" +
     `answer, at most --timeout (default ${DEFAULT_CHAT_TIMEOUT}; ${(MCP_MAX_WAIT_MS - LOOKUP_MS) / 1000} s as an MCP tool, which then looks up\n` +
     `a turn not answered in time within its ${MCP_MAX_WAIT_MS / 1000} s).\n` +
     "--as-chat-user reads knowledge and binds database query identity as that Chat User, with a personal access token.\n" +
@@ -299,8 +359,9 @@ export const chat: CommandSpec = {
     "a tenant API key) and is refused before sending where the draft cannot be reached. A solution that is not active has no\n" +
     "published version and answers a person's token as a Playground run. An instance that does not publish source on chat\n" +
     "takes a person's chat as a Playground run, which answers with a pending draft; the kit warns about that.\n" +
-    "The first turn carries a session_id the kit chose. A turn that is not answered in time goes on on the instance, which\n" +
-    "stores its answer: the error says how to read the conversation; sending the message again would run it twice. A\n" +
+    "The first turn carries a session_id the kit chose. With --sse a timeout can cancel the turn. By default the instance\n" +
+    "finishes the turn even after a timeout and stores its answer. The error says how to read the conversation.\n" +
+    "Sending the message again would run it twice. A\n" +
     "status the instance reports (cancelled, waiting, blocked) is shown. A cancelled turn, and one a recent instance reports\n" +
     "with status null (failed or refused, such as by a limit), exits 1; an older instance sends no status for an answered turn.",
   readOnly: false,
@@ -315,6 +376,7 @@ export const chat: CommandSpec = {
     "as-chat-user": AS_CHAT_USER_OPTION,
     file: { type: "string", multiple: true, value: "<path>", description: "Attach this file to the message (uploaded to the conversation first)." },
     draft: { type: "boolean", description: "Answer with the active solution's pending draft as a Playground run, not the published version; needs playground.use." },
+    sse: { type: "boolean", description: "Request server-sent events and print the final answer with its notices. A disconnect can cancel the turn." },
     timeout: { type: "string", value: "<duration>", description: `Wait at most this long for the answer (90s, 5m; default ${DEFAULT_CHAT_TIMEOUT}).` },
   },
   examples: [
@@ -339,9 +401,13 @@ export const chat: CommandSpec = {
     const { ref, source } = harnessRef(session, input);
     const harness = ref ? await findHarness(ctx, ref, source, (slug) => cavelonCommand("chat", fill("message"), "--harness", slug)) : undefined;
     const draft = boolOption(input, "draft");
+    const stream = boolOption(input, "sse");
     const files = listOption(input, "file");
     const chatBody = await bodySchema(ctx, "POST", CHAT_ROUTE, "chatting with a solution");
     const chatFields = chatBody?.fields;
+    if (stream && chatFields && !chatFields.stream) {
+      throw unavailable("This instance does not publish stream on chat. Nothing was sent.", "Leave out --sse to request the answer as JSON.");
+    }
     if (draft) await checkDraft(ctx, chatFields);
     // The published version exists only for an active solution: one that is not
     // active is left to the instance, which answers a person as a Playground run.
@@ -358,16 +424,22 @@ export const chat: CommandSpec = {
     // A session the kit chose: a first turn that is not answered in time can still be found by it.
     const sessionId = stringOption(input, "session") ?? randomUUID();
     const attached = await uploadFiles(ctx, files, sessionId, chatFields, deadline);
-    const body: Record<string, unknown> = { message, stream: false, ...reader, session_id: sessionId };
+    const body: Record<string, unknown> = { message, stream, ...reader, session_id: sessionId };
     if (harness) body.harness_id = harness.id;
     if (attached.length) body.file_ids = attached.map((f) => f.file_id);
     if (draft) body.preview_draft = true;
     if (apiSource) body.source = "api";
     let answer: ChatResponse;
     try {
-      answer = await callStable<ChatResponse>(ctx, "POST", CHAT_ROUTE, "chatting with a solution", { body, timeoutMs: Math.max(1_000, deadline - Date.now()) });
+      const result = await callStableResult(ctx, "POST", CHAT_ROUTE, "chatting with a solution", { body, timeoutMs: Math.max(1_000, deadline - Date.now()) });
+      answer = /^text\/event-stream\b/i.test(result.contentType)
+        ? await streamedAnswer(String(result.data ?? ""), sessionId)
+        : result.data as ChatResponse;
     } catch (error) {
-      if (error instanceof CavelonError && error.code === "request_timeout") throw await turnTimedOut(ctx, Date.now() - started, sessionId, harness);
+      if (error instanceof CavelonError && error.code === "request_timeout") {
+        if (stream) throw streamInterrupted(sessionId, true);
+        throw await turnTimedOut(ctx, Date.now() - started, sessionId, harness);
+      }
       throw chatUserReaderError(chatError(error, harness, error instanceof CavelonError && error.status === 409 ? mayActivate(await accessFor(await ctx.client())) : null), reader);
     }
     const target = harness ? { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status } : null;
@@ -381,8 +453,8 @@ export const chat: CommandSpec = {
       operationAt(chatBody.doc, "GET", detailRoute) && operationAccess(access, `GET ${detailRoute}`).allowed !== false;
     const next = {
       continue: cavelonCommand("chat", fill("message"), "--session", answer.session_id, ...(reader ? ["--as-chat-user", reader.reader_chat_user_id, ...(harness ? ["--harness", harness.slug] : [])] : [])),
-      trace: cavelonCommand("trace", answer.conversation_id, "--kind", "conversation"),
-      ...(showCitations && {
+      ...(answer.conversation_id && { trace: cavelonCommand("trace", answer.conversation_id, "--kind", "conversation") }),
+      ...(showCitations && answer.conversation_id && {
         citations: cavelonCommand("api", "get_conversation", "--param", `conversation_id=${answer.conversation_id}`),
       }),
     };
@@ -402,12 +474,13 @@ export const chat: CommandSpec = {
         ...(draft ? ["Answered with the draft (preview_draft), as the Playground does."] : []),
         ended ?? `${who} answered:`,
         ...said,
+        ...noticeLines(answer),
         "",
         `session:          ${answer.session_id}   continue with: ${next.continue}`,
-        `conversation_id:  ${answer.conversation_id}   its traces: ${next.trace}`,
+        ...(next.trace ? [`conversation_id:  ${answer.conversation_id}   its traces: ${next.trace}`] : []),
         ...(next.citations ? [`Stored citations and their passage hashes, where supplied: ${next.citations}`] : []),
       ].join("\n"),
-      ...(cancelled || incomplete ? { exitCode: ExitCode.failure } : {}),
+      ...(cancelled || incomplete || (stream && answer.status === "error") ? { exitCode: ExitCode.failure } : {}),
     };
   },
 };

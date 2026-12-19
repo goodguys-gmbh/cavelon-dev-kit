@@ -458,6 +458,9 @@ export interface FakeState {
    */
   chatStatus: string | null;
   chatNotices?: Array<{ code: string; message: string }>;
+  chatResponse?: string;
+  chatRetrievalWarning?: string;
+  chatStreamInterrupted?: boolean;
   /** False serves the OpenAPI without chat's preview_draft and status, as an instance older than them. */
   chatTurnFields: boolean;
   /** False serves both contracts and package imports/exports without the response-rule fields. */
@@ -1347,7 +1350,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       return send(res, 200, h);
     }
     if (p === "/api/v1/chat" && method === "POST") {
-      const b = (body.json ?? {}) as { message?: string; harness_id?: string | null; session_id?: string | null; source?: string | null; preview_draft?: boolean };
+      const b = (body.json ?? {}) as { message?: string; harness_id?: string | null; session_id?: string | null; source?: string | null; preview_draft?: boolean; stream?: boolean };
       if (!admitReader(res, info, tid, body.json, true)) return;
       if (!b.message) return send(res, 422, { detail: [{ loc: ["body", "message"], msg: "Field required", type: "missing" }] });
       if (b.source != null && !/^(playground|api|widget|test)$/.test(b.source)) {
@@ -1377,18 +1380,29 @@ export async function startFakeServer(): Promise<FakeServer> {
       const cancelled = state.chatStatus === "cancelled";
       // A turn a recent instance reports with status null: refused here by the tenant's chat limit.
       const refused = state.chatTurnFields && state.chatStatus === null;
-      return send(res, 200, {
-        response: cancelled ? "" : refused ? "Too many messages; try again in a minute." : `${h.name}${fromDraft ? " (draft)" : ""} answers: ${b.message}`,
-        session_id: session,
-        conversation_id: conversation.id,
+      const response = cancelled ? "" : refused ? "Too many messages; try again in a minute." : state.chatResponse ?? `${h.name}${fromDraft ? " (draft)" : ""} answers: ${b.message}`;
+      const ids = { session_id: session, conversation_id: conversation.id };
+      const notices = since(state.kbOrders, "m5") ? state.chatNotices : undefined;
+      const fields = {
         agent_run_id: null,
         ui_directives: null,
-        ...(since(state.kbOrders, "m5") && !!state.chatNotices?.length && { notices: state.chatNotices }),
+        ...(state.chatRetrievalWarning && { retrieval_warning: state.chatRetrievalWarning }),
         ...(state.chatTurnFields ? { status: state.chatStatus } : {}),
         ...(refused
           ? { limit_error: { code: "RATE_LIMIT_EXCEEDED", error: "rate_limit_exceeded", message: "Too many messages.", scope: "tenant", group: "chat", limit: 10, remaining: 0, reset_at: 0, retry_after_seconds: 60 } }
           : {}),
-      });
+      };
+      if (b.stream) {
+        res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+        const emit = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+        if (!refused) emit({ type: "conversation", ...ids });
+        emit({ type: "chunk", content: response });
+        for (const notice of notices ?? []) emit({ type: "notice", ...notice });
+        if (!state.chatStreamInterrupted) emit({ type: "complete", answer: response, ...fields, ...(refused && { status: undefined }) });
+        res.end();
+        return;
+      }
+      return send(res, 200, { response, ...ids, ...fields, ...(!!notices?.length && { notices }) });
     }
     if (p === "/api/v1/chat/files" && method === "POST") {
       const file = body.form?.get("file");
