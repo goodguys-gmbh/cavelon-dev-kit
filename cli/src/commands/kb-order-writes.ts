@@ -1222,12 +1222,13 @@ export const kbOrderPreparation: CommandSpec = {
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
     const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
+    const readingHint = documents ? "\nReading gaps and fingerprints are in --json." : "";
     return {
       data: page,
       text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
         include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
-        (include.length ? "\nFull evidence is in --json." : documents ? "\nReading gaps and fingerprints are in --json." : ""),
+        (include.length ? "\nFull evidence is in --json." : readingHint),
     };
   },
 };
