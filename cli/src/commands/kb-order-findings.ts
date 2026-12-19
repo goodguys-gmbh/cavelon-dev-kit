@@ -1,7 +1,7 @@
 import { CURSOR_OPTION, intOption, stringOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, requireKbOrder } from "../kb-order-support.js";
+import { callKbOrder, preparationHint, requireKbOrder } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { collectionRef, findingCountHelp, findingCounts, operationsOf } from "./kb-orders.js";
 
@@ -42,12 +42,13 @@ export const kbOrderFindings: CommandSpec = {
     if (document !== undefined && (!document || [...document].length > 200)) throw usageError("Use a document ID of 1 to 200 characters.");
     const state = stringOption(input, "state") ?? "active";
     const kind = stringOption(input, "kind");
-    const { findingFilters } = await requireKbOrder(ctx, "findings.list");
+    const support = await requireKbOrder(ctx, "findings.list");
+    const { findingFilters } = support;
     if (!findingFilters) {
       throw new CavelonError(ExitCode.failure, {
         code: "operation_unavailable",
         message: "The instance does not publish the state and kind choices for findings.",
-        hint: `Read the available evidence with \`${cavelonCommand("kb-order", "preparation", ref)}\`.`,
+        hint: preparationHint(support, ref),
         details: { operation: "findings.list", sent: false },
       });
     }

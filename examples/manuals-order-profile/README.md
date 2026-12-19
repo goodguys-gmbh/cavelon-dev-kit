@@ -76,8 +76,8 @@ cavelon kb-order profile save manuals kb-orders/manuals.yaml
 
 Review the instance's dry run for the full pre-check, including rules beyond
 the profile schema. A local preview on an older instance shows the proposed
-request. If you've used the profile before, check each
-collection with `cavelon kb-order preparation <external_ref>`. Saving starts
+request. If you've used the profile before, check each collection with
+`cavelon kb-order preparation <external_ref>` where available. Saving starts
 no preparation. Pinned collections keep their settings. For unpinned or
 unverified collections, wait for reading to finish even after order
 completion to avoid mixing results. See the

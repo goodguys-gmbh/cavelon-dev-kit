@@ -76,7 +76,7 @@ guides published by the connected instance. Pass these page IDs to
    result. On older instances a local preview only describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
    The preview samples open orders. Before confirming, check each collection
-   with `cavelon kb-order preparation <external_ref> --json` and follow
+   with `cavelon kb-order preparation <external_ref> --json` where offered. Follow
    [Access and existing collections](#access-and-existing-collections).
 4. Have a person confirm the save. Every profile, settings and gate change
    needs a person, including in YOLO mode. Use the MCP client's approval
@@ -104,7 +104,7 @@ guides published by the connected instance. Pass these page IDs to
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
    and the manifest with the retrieval token redacted. Use
    `kb-order binding <kb>` to identify a knowledge base's order binding.
-   Use `kb-order preparation <external-ref>` for reading, condensing and
+   Where offered, use `kb-order preparation <external-ref>` for reading, condensing and
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
 
@@ -137,7 +137,7 @@ derived findings while serving the list.
   findings do not count as open.
 - Use Admin to judge findings or start re-preparation. If the route or
   enums are missing, use `kb-order preparation <external-ref>` for the
-  available evidence.
+  available evidence only when the `operation_unavailable` hint suggests it.
 
 ## Access and existing collections
 
@@ -156,7 +156,9 @@ read-only commands (`settings.manage` or API key scope `admin`).
 Follow `next_cursor` with `--cursor` (25 rows by default, up to 100).
 The first two lists are paged locally. Restart if the list changes.
 On older instances use `kb-order preparation <external-ref>` where offered
-(`knowledge_bases.view` or API key scope `knowledge_bases.order`). Check
+(`knowledge_bases.view` or API key scope `knowledge_bases.order`). If this
+route is missing too, the API provides no preparation information by
+external reference. Where the read is available, check
 `collection.first_changed_step` and `collection.preparation` for the first
 difference and progress. Follow a `preparing` run in Admin.
 

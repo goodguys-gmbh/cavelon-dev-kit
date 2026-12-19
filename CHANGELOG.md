@@ -16,7 +16,9 @@ CLI, the skills and the plugin.
   documents blocking preparation and `kb-order findings` to filter findings
   by state, kind or document. These four read-only commands and their MCP
   tools require KB order milestone 5. On older instances, the kit suggests
-  `kb-order preparation <external-ref>` for a single collection.
+  `kb-order preparation <external-ref>` only if the instance offers that
+  read. Otherwise it explains that the API lacks preparation information
+  by external reference.
 - Where supported, `kb-order profiles` counts collections using earlier
   profile versions and shows open findings. `kb-order preparation` shows
   progress and differences from the pinned profile, and checks which evidence
