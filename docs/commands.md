@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2636,6 +2636,37 @@ Examples:
 ```bash
 cavelon kb-order preparation AZ-2026-17
 cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json
+```
+
+### cavelon kb-order findings
+
+Read a page of preparation findings for an ordered collection by external reference.
+
+**read-only** · MCP tool: `kb_order_findings`
+
+```text
+cavelon kb-order findings <external-ref> [options]
+```
+
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. Use Admin to judge findings or review re-preparation. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+
+| Argument | Description |
+|---|---|
+| `external-ref` | The collection's external reference. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--state <state>` | active (default, includes harmless), open, unjudged, acknowledged, harmless, closed or all. | yes |
+| `--kind <kind>` | A finding kind published by the instance, for example reading_incomplete. | yes |
+| `--document <id>` | Manifest document_id or stored_document_id UUID. | yes |
+| `--limit <n>` | Findings per page (default 100, at most 500). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon kb-order findings AZ-2026-17 --state open --limit 25
+cavelon kb-order findings AZ-2026-17 --document doc-1 --json
 ```
 
 ### cavelon kb-order profile create

@@ -331,8 +331,12 @@ derived findings and save a checkpoint for each collection, even for a
 short page. The third command rechecks blockers for each requested page.
 Use Admin to review or resume preparation. These commands start no work.
 
-For a single external reference, `kb-order preparation` needs
-`knowledge_bases.view` or the `knowledge_bases.order` key scope.
+For a single external reference, `kb-order preparation`, `kb-order findings`
+and their MCP tools need `knowledge_bases.view` or the
+`knowledge_bases.order` key scope. Reader permissions may limit visible
+findings and counts. During a findings read the instance may refresh
+derived findings and save a checkpoint. The kit sends only a read request.
+Use Admin to judge findings or start re-preparation.
 On a 403, check the selected tenant and credential. A 404 with
 `order_resource_disabled` means KB orders are off for this tenant.
 

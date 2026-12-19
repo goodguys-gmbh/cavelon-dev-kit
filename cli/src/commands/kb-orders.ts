@@ -1,5 +1,5 @@
 import path from "node:path";
-import { boolOption, CURSOR_OPTION, intOption, positional, stringOption, type CommandSpec, type Context } from "../command.js";
+import { boolOption, CURSOR_OPTION, intOption, positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, keyValues, moreHint, table } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
@@ -27,6 +27,19 @@ import { resolveKbId } from "./work.js";
  */
 
 type J = Record<string, unknown>;
+
+export function collectionRef(input: Input): string {
+  const ref = positional(input, "external-ref")!;
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(ref)) throw usageError("Use an external reference of 1 to 120 letters, digits, - or _.");
+  return ref;
+}
+
+export const findingCountHelp = (field: "counts" | "collection.findings") =>
+  `${field}.open includes evidence_check. open_findings counts only confirmed and possible losses.\n` +
+  "Acknowledged findings stay open. Harmless and closed findings do not count as open.\n" +
+  "Reader permissions can limit findings and counts. Use Admin to judge findings or review re-preparation.";
+
+export const findingCounts = (counts: J) => Object.entries(counts).map(([name, count]) => `${name} ${String(count)}`).join(", ");
 
 const obj = (value: unknown): J => (value && typeof value === "object" && !Array.isArray(value) ? (value as J) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);

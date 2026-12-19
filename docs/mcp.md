@@ -177,6 +177,7 @@ only reads it).
 | `kb_order_status` | `cavelon kb-order status` | read-only |
 | `kb_order_binding` | `cavelon kb-order binding` | read-only |
 | `kb_order_preparation` | `cavelon kb-order preparation` | read-only |
+| `kb_order_findings` | `cavelon kb-order findings` | read-only |
 | `kb_order_profile_create` | `cavelon kb-order profile create` | changing |
 | `kb_order_profile_save` | `cavelon kb-order profile save` | changing |
 | `kb_order_profile_remove` | `cavelon kb-order profile remove` | destructive |
@@ -389,9 +390,27 @@ approve, including in YOLO mode.
   On instances that publish detail options, pass `include: ["documents"]`
   for progress and evidence on the requested page, `include: ["indexes"]`
   for reading-list entry counts and register coverage across the collection,
-  or combine them. Where published, `"findings"` adds finding counts.
+  or combine them. Where published, `"findings"` adds `open_findings` per
+  document and collection plus the breakdown in `collection.findings`.
   Only published values are accepted. See **Preparation state by external reference** in
   `reference/kb-management-api` with `docs_get`.
+
+- `kb_order_findings` takes `external_ref` and optional filters `state`
+  (default `active`, also `open`, `unjudged`, `acknowledged`, `harmless`,
+  `closed` or `all`), `kind` and `document` (manifest ID or stored document
+  UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
+  page (`limit` defaults to 100, maximum 500). Each finding includes its
+  ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
+  Reader permissions can narrow both the findings and the counts.
+  The instance may refresh and store derived findings during this read.
+
+  `total` counts matches across pages. `counts` covers the whole visible
+  collection. `counts.open` includes `evidence_check`, while `open_findings`
+  counts only confirmed and possible losses. An active `acknowledged`
+  finding stays open. Harmless and closed findings do not count as open.
+  Use Admin for judgement or re-preparation. On `operation_unavailable`,
+  use `kb_order_preparation` without `"findings"` for earlier evidence.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not

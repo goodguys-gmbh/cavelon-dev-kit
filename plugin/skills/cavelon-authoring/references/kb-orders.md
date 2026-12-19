@@ -116,6 +116,29 @@ sets of evidence and `--json` to see the full response. Read
 `cavelon docs get reference/kb-management-api` under **Preparation state by
 external reference** for both options.
 
+## Check collection findings
+
+Use `kb-order preparation <external-ref> --include findings` for
+`open_findings` per document and collection and the breakdown in
+`collection.findings`. Use `kb-order findings <external-ref> --json`
+(`kb_order_findings`) to locate individual findings. Both reads require
+`knowledge_bases.view` or key scope `knowledge_bases.order`. A reader may
+see fewer findings and smaller counts. The instance may refresh and store
+derived findings while serving the list.
+
+- Filter with `--state` (default `active`, also `open`, `unjudged`,
+  `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`
+  (manifest ID or stored document UUID). Keep filters and pass
+  `next_cursor` as `--cursor`. The default page has up to 100 findings,
+  with `--limit` up to 500.
+- `total` counts matches across pages. `counts` covers all visible findings.
+  `counts.open` includes `evidence_check`. `open_findings` counts only confirmed
+  and possible losses. Acknowledged findings stay open. Harmless and closed
+  findings do not count as open.
+- Use Admin to judge findings or start re-preparation. If the route or
+  enums are missing, use `kb-order preparation <external-ref>` for the
+  available evidence.
+
 ## Access and existing collections
 
 Use `kb-order profiles` to spot earlier collections, the first changed

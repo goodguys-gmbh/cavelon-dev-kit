@@ -31,7 +31,7 @@ import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
 import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
-import { operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
+import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -1124,6 +1124,37 @@ const counts = (stage: J) =>
     .map(([k, v]) => `${k} ${String(v)}`)
     .join(", ");
 
+function preparationDocument(value: unknown) {
+  const stage = (s: unknown) => {
+    const v = obj(s) as Stage;
+    return `${v.state ?? "?"}${v.reason ? ` (${v.reason})` : ""}`;
+  };
+  const doc = obj(value);
+  const reading = obj(doc.reading);
+  const details = obj(doc.details);
+  const readingProgress = obj(details.reading);
+  const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
+  return {
+    document_id: doc.document_id,
+    open_findings: doc.open_findings,
+    reading: `${stage(reading)}${sections}`,
+    condensing: stage(doc.condensing),
+    indexes: stage(doc.indexes),
+    gaps: list(reading.gaps).length || "",
+    ingestion: obj(details.ingestion).status,
+    sections_failed: readingProgress.sections_failed,
+    sections_pending: readingProgress.sections_pending,
+  };
+}
+
+function preparationTable(documents: unknown[], include: string[]): string {
+  const rows = documents.map(preparationDocument);
+  const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
+  if (rows.some((row) => row.open_findings !== undefined)) columns.push("open_findings");
+  if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
+  return table(rows, columns);
+}
+
 export const kbOrderPreparation: CommandSpec = {
   name: "kb-order preparation",
   summary: "Read preparation evidence: reading and condensing per document, and indexes for the collection.",
@@ -1147,8 +1178,7 @@ export const kbOrderPreparation: CommandSpec = {
   },
   examples: ["cavelon kb-order preparation AZ-2026-17", "cavelon kb-order preparation AZ-2026-17 --include documents --include indexes --json"],
   async run(ctx, input) {
-    const ref = positional(input, "external-ref")!;
-    if (!/^[A-Za-z0-9_-]{1,120}$/.test(ref)) throw usageError("Use an external reference of 1 to 120 letters, digits, - or _.");
+    const ref = collectionRef(input);
     const after = stringOption(input, "cursor");
     if (after !== undefined && (!after || [...after].length > 120)) throw usageError("Use the previous page's next_cursor (up to 120 characters).");
     const limit = intOption(input, "limit", { min: 1, max: 500, fallback: 100 })!;
@@ -1173,6 +1203,8 @@ export const kbOrderPreparation: CommandSpec = {
       ["External ref", page.external_ref ?? ref],
       ["Profile", page.profile_slug ?? null],
       ["Documents", collection.documents],
+      ["Collection open_findings", collection.open_findings],
+      ["Collection findings", findingCounts(obj(collection.findings)) || undefined],
       ["Compared with the profile", `${comparison}: ${COMPARISON[comparison] ?? ""}`],
       ["Changed steps", Array.isArray(collection.changed_steps) ? collection.changed_steps.join(", ") || "none" : undefined],
       ["First changed step", collection.first_changed_step],
@@ -1184,39 +1216,19 @@ export const kbOrderPreparation: CommandSpec = {
         indexes.enabled === false ? "none defined" : `${text(indexes.state) ?? "?"}${list(indexes.missing).length ? `, missing ${list(indexes.missing).map(String).join(", ")}` : ""}`,
       ],
     ]);
-    const stage = (s: unknown) => {
-      const v = obj(s) as Stage;
-      return `${v.state ?? "?"}${v.reason ? ` (${v.reason})` : ""}`;
-    };
-    const rows = list(page.documents).map((d) => {
-      const doc = obj(d);
-      const reading = obj(doc.reading);
-      const details = obj(doc.details);
-      const readingProgress = obj(details.reading);
-      const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
-      return {
-        document_id: doc.document_id,
-        reading: `${stage(reading)}${sections}`,
-        condensing: stage(doc.condensing),
-        indexes: stage(doc.indexes),
-        gaps: list(reading.gaps).length || "",
-        ingestion: obj(details.ingestion).status,
-        sections_failed: readingProgress.sections_failed,
-        sections_pending: readingProgress.sections_pending,
-      };
-    });
-    const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
-    if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
+    const documents = preparationTable(list(page.documents), include);
     const coverage = obj(collection.index_details);
     const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
     const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
+    const readingHint = documents ? "\nReading gaps and fingerprints are in --json." : "";
     return {
       data: page,
-      text: [head, progress, table(rows, columns) || "No documents in the accepted order yet.", listCoverage, registerCoverage].filter(Boolean).join("\n\n") +
+      text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
+        include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
-        (include.length ? "\nFull evidence is in --json." : rows.length ? "\nReading gaps and fingerprints are in --json." : ""),
+        (include.length ? "\nFull evidence is in --json." : readingHint),
     };
   },
 };

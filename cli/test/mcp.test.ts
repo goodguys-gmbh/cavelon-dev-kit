@@ -254,6 +254,7 @@ describe("cavelon mcp", () => {
         "kb_order_affected_documents",
         "kb_order_binding",
         "kb_order_collections",
+        "kb_order_findings",
         "kb_order_gate_off",
         "kb_order_gate_set",
         "kb_order_order",
