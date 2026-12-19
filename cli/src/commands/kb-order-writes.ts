@@ -1124,6 +1124,29 @@ const counts = (stage: J) =>
     .map(([k, v]) => `${k} ${String(v)}`)
     .join(", ");
 
+function preparationDocument(value: unknown) {
+  const stage = (s: unknown) => {
+    const v = obj(s) as Stage;
+    return `${v.state ?? "?"}${v.reason ? ` (${v.reason})` : ""}`;
+  };
+  const doc = obj(value);
+  const reading = obj(doc.reading);
+  const details = obj(doc.details);
+  const readingProgress = obj(details.reading);
+  const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
+  return {
+    document_id: doc.document_id,
+    open_findings: doc.open_findings,
+    reading: `${stage(reading)}${sections}`,
+    condensing: stage(doc.condensing),
+    indexes: stage(doc.indexes),
+    gaps: list(reading.gaps).length || "",
+    ingestion: obj(details.ingestion).status,
+    sections_failed: readingProgress.sections_failed,
+    sections_pending: readingProgress.sections_pending,
+  };
+}
+
 export const kbOrderPreparation: CommandSpec = {
   name: "kb-order preparation",
   summary: "Read preparation evidence: reading and condensing per document, and indexes for the collection.",
@@ -1185,28 +1208,7 @@ export const kbOrderPreparation: CommandSpec = {
         indexes.enabled === false ? "none defined" : `${text(indexes.state) ?? "?"}${list(indexes.missing).length ? `, missing ${list(indexes.missing).map(String).join(", ")}` : ""}`,
       ],
     ]);
-    const stage = (s: unknown) => {
-      const v = obj(s) as Stage;
-      return `${v.state ?? "?"}${v.reason ? ` (${v.reason})` : ""}`;
-    };
-    const rows = list(page.documents).map((d) => {
-      const doc = obj(d);
-      const reading = obj(doc.reading);
-      const details = obj(doc.details);
-      const readingProgress = obj(details.reading);
-      const sections = typeof reading.sections_total === "number" ? ` ${String(reading.sections_read ?? 0)}/${String(reading.sections_total)}` : "";
-      return {
-        document_id: doc.document_id,
-        open_findings: doc.open_findings,
-        reading: `${stage(reading)}${sections}`,
-        condensing: stage(doc.condensing),
-        indexes: stage(doc.indexes),
-        gaps: list(reading.gaps).length || "",
-        ingestion: obj(details.ingestion).status,
-        sections_failed: readingProgress.sections_failed,
-        sections_pending: readingProgress.sections_pending,
-      };
-    });
+    const rows = list(page.documents).map(preparationDocument);
     const columns = ["document_id", "reading", "condensing", "indexes", "gaps"];
     if (rows.some((row) => row.open_findings !== undefined)) columns.push("open_findings");
     if (include.includes("documents")) columns.push("ingestion", "sections_failed", "sections_pending");
