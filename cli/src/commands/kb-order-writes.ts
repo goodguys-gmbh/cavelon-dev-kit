@@ -624,7 +624,7 @@ export const kbOrderProfileRemove: CommandSpec = {
   description:
     "Sends the profile's version and the order settings' version from the moment it read them, so a change made meanwhile\n" +
     "is refused instead of removed. A profile in use (an ordered collection, an unfinished order) is refused, as is one\n" +
-    "whose step still runs. Where available, check collections that use the profile with `cavelon kb-order preparation`.\n" +
+    "whose step still runs. Check collections with `cavelon kb-order preparation` if available.\n" +
     "Its own template knowledge base is deleted with it; step harnesses used elsewhere are kept and\n" +
     "released to Solutions, and the result names them.\n" +
     `${TENANT_WIDE}`,

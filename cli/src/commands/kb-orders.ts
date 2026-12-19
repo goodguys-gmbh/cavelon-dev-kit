@@ -59,7 +59,7 @@ const SAVE_EFFECTS =
   "If you cannot verify the pin, wait for reading to finish.";
 
 export const PROFILE_SAVE_GUIDANCE =
-  "Where available, check each collection with `cavelon kb-order preparation` and its external reference before saving. " + SAVE_EFFECTS;
+  "Before saving, check each reference with `cavelon kb-order preparation` if available. " + SAVE_EFFECTS;
 
 export function profileSaveGuidance(support: KbOrderSupport): string {
   return support.operations.preparation ? PROFILE_SAVE_GUIDANCE : `${NO_PREPARATION} ${SAVE_EFFECTS}`;
