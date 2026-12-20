@@ -20,7 +20,7 @@ import {
 import { CavelonError, ExitCode, usageError, validationError } from "../errors.js";
 import { clip, moreHint, table } from "../format.js";
 import { readAll } from "../io.js";
-import { callOperation, previewRequest, type CallArguments } from "../invoke.js";
+import { callOperation, previewRequest, type CallArguments, type CallResult } from "../invoke.js";
 import { confinedPath } from "../paths.js";
 import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
 import type { OpenApiDoc } from "../contracts.js";
@@ -435,29 +435,36 @@ export const api: CommandSpec = {
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
-    const result = framework
-      ? await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
-      : await callOperation(ctx, await ctx.client(), doc, op, args);
+    if (framework) {
+      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) });
+      return render(response);
+    }
+    const client = await ctx.client();
+    const result = await callOperation(ctx, client, doc, op, args);
     const guide = KB_ORDER_OPERATIONS["guide.preview"];
     if (op.method === guide.method && op.path === guide.path) warnMissingEffectiveDescriptions(ctx, result.data);
     if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {
       result.data = op.path === CERTIFICATES ? certificateList(result.data) : certificateMetadata(result.data);
       delete result.bytes;
     }
-    if (output) {
-      const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
-      await fs.writeFile(output, content, framework ? { flag: "wx", mode: 0o600 } : {});
-      const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
-      return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
+    return render(result);
+
+    async function render(result: CallResult): Promise<CommandResult> {
+      if (output) {
+        const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
+        await fs.writeFile(output, content, framework ? { flag: "wx", mode: 0o600 } : {});
+        const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
+        return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
+      }
+      if (result.bytes) {
+        throw validationError(`${op.alias} answered ${result.contentType} (${result.bytes.length} bytes).`, undefined, "Save it with --output <file>.");
+      }
+      const limit = intOption(input, "limit", { min: 0, fallback: 50 })!;
+      const { data, total } = truncate(result.data, limit);
+      if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
+      const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
+      return { data, text };
     }
-    if (result.bytes) {
-      throw validationError(`${op.alias} answered ${result.contentType} (${result.bytes.length} bytes).`, undefined, "Save it with --output <file>.");
-    }
-    const limit = intOption(input, "limit", { min: 0, fallback: 50 })!;
-    const { data, total } = truncate(result.data, limit);
-    if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
-    const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
-    return { data, text };
   },
 };
 

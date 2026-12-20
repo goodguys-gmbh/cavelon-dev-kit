@@ -10,6 +10,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { invoiceApplication } from "../src/invoice-application.js";
 import { createMcpServer } from "../src/mcp.js";
+import { withKbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -599,9 +600,10 @@ it("reports refused delivery inputs, unsupported converter formats and malformed
   expect((await upload(itemBody)).json()).toMatchObject({ error: { code: "framework_request_failed", hint: expect.stringContaining("get_order_by_ref") } });
 });
 
-it("guides older installations that have an order endpoint without the Framework contract", async () => {
+it.each(["main", "d3172d898"] as const)("supports personal KB calls without a Framework catalog on %s", async release => {
   await personal();
-  fake.state.kbOrders.release = "d3172d898";
+  fake.state.kbOrders.release = release;
+  if (release === "main") fake.state.openapiEdit = doc => withKbOrderRelease(doc, release, false);
   expect((await run("api", "list", "--tag", "Framework")).stdout).toContain("no Framework API tag");
   expect((await run("api", "describe", "get_order_by_ref")).json()).not.toHaveProperty("framework");
   expect((await run("kb-order", "profiles")).code).toBe(0);

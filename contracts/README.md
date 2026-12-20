@@ -4,17 +4,27 @@ The kit's tests run against what a Cavelon instance publishes, never against a
 live instance. Each folder holds one instance version's published contracts,
 and the fake server in `cli/test/` serves them.
 
-## `cavelon/`
+## Framework API
 
 The Framework API 1.0.0-beta.1 additions use ChatFlow
-[`318be7177`](https://github.com/goodguys-gmbh/ChatFlow/tree/318be7177).
-To reproduce the trimmed snapshot from the kit root (with `CHATFLOW`
+[`fd1d1b211`](https://github.com/goodguys-gmbh/ChatFlow/tree/fd1d1b211).
+The Framework catalog is unchanged from `318be7177`. Keep the research
+guide preview at the KB revision `bfa7c7ada` for this combined snapshot.
+Replace that one path before trimming so only referenced schemas remain.
+To reproduce it from the kit root (with `CHATFLOW`
 pointing to the ChatFlow repository), use the following commands.
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show 318be7177:docs/openapi.json > cli/build/framework-openapi-source.json
-node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
+git -C "$CHATFLOW" show fd1d1b211:docs/openapi.json > cli/build/framework-openapi-source.json
+git -C "$CHATFLOW" show bfa7c7ada:docs/openapi.json > cli/build/kb-openapi-source.json
+node -e '
+  const doc = require("./cli/build/framework-openapi-source.json");
+  const route = "/api/v1/agents/{agent_id}/research-guide/preview";
+  doc.paths[route] = require("./cli/build/kb-openapi-source.json").paths[route];
+  process.stdout.write(JSON.stringify(doc));
+' > cli/build/combined-openapi.json
+node cli/scripts/trim-openapi.mjs cli/build/combined-openapi.json cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
 
@@ -33,6 +43,8 @@ and proofs with `docs/framework-openapi.json` in ChatFlow and
 `cli/src/framework-access.ts` in the kit. To simulate a pre-Framework
 instance, restore `cavelon-pre-framework/openapi-changes.json` before applying
 the earlier replacements below.
+
+## `cavelon/`
 
 On 2026-12-21 the kit verified the 2026.12.6 instance release offline.
 The trimmed OpenAPI (181 operations and 415 schemas), error catalog,
