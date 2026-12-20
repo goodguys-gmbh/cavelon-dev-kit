@@ -287,7 +287,7 @@ export const kbOrderReprepare: CommandSpec = {
   positionals: [SLUG, { name: "knowledge-base-id", description: "The collection UUID from kb-order collections.", required: true }],
   options: {
     "idempotency-key": UUID_KEY_OPTION,
-    confirm: { type: "boolean", mcpToken: true, description: "Confirm the exact preview with its token." },
+    confirm: { type: "string", value: "<token>", mcpToken: true, description: "Confirm the exact preview with its token, including in a personal terminal." },
     wait: { type: "boolean", cliOnly: true, description: "Poll this run until completion, stop or timeout." },
     timeout: { type: "string", cliOnly: true, value: "<duration>", description: "Limit --wait (default 90s, maximum 1h)." },
   },

@@ -682,7 +682,8 @@ describe("kb-order reprepare", () => {
     const preview = (await run(args)).json<J>();
     expect(preview).toMatchObject({ sent: false, plan: { first_step: "convert", cost: { documents: 2, pages: 9 } } });
     expect(preview.confirm).toContain(`--idempotency-key ${preview.idempotency_key} --confirm ${preview.confirm_token}`);
-    expect((await run([...args, "--confirm"])).code).toBe(5);
+    expect((await run([...args, "--confirm"])).code).toBe(2);
+    expect((await cli(sb, [...args, "--help"])).stdout).not.toContain("the flag alone confirms");
     expect(starts()).toHaveLength(0);
     const confirmed = [...args, "--confirm", preview.confirm_token];
     const accepted = await run([...confirmed, "--wait", "--timeout", "1s"]);
@@ -775,7 +776,7 @@ describe("kb-order reprepare", () => {
     for (const release of ["main", "m4"] as const) {
       server.state.kbOrders.release = release;
       if (release === "m4") server.state.openapiEdit = null;
-      expect((await run([...args, "--confirm"])).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+      expect((await run([...args, "--confirm", "a".repeat(12)])).json()).toMatchObject({ error: { code: "operation_unavailable" } });
       expect((await cli(sb, ["kb-order", "profiles"])).stdout).not.toContain("kb-order reprepare");
     }
     expect(sent("POST", PROFILES)).toHaveLength(0);

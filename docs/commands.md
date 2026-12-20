@@ -2478,7 +2478,7 @@ Use the profile slug and collection UUID from kb-order collections. A stopped ru
 | Option | Description | MCP |
 |---|---|---|
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
-| `--confirm [<token>]` | Confirm the exact preview with its token. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
 | `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
 
