@@ -8,7 +8,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { invoiceApplication } from "../src/invoice-application.js";
 import { createMcpServer } from "../src/mcp.js";
-import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 let fake: FakeServer, sb: Sandbox, cwd: string, tenant: string;
@@ -213,7 +213,7 @@ it("keeps all ten application requests separate from personal metadata, with exa
       if (!(init?.body instanceof FormData) || !(init.body.get(field) instanceof Blob)) throw new Error("Missing file");
     }
     seen.push(slot);
-    return Response.json({ accepted: true });
+    return Response.json({ accepted: true }, { status: String(url).endsWith("/items") ? 202 : 200 });
   });
   const ref = "external_ref=library";
   const order = { kind: "full", external_ref: "library", case_reference: "Library", manifest_version: 1,
@@ -314,6 +314,20 @@ it("refuses an unpublished catalog even with a cached copy", async () => {
   const result = await run("api", "--framework", "framework_doc2md");
   expect(result.stdout).toContain("openapi_unavailable");
   expect(result.stdout).toContain("operator");
+});
+
+it("distinguishes accepted Framework uploads from delivery errors in the published snapshot", () => {
+  const { paths } = JSON.parse(openapiSnapshot());
+  const base = "/api/v1/knowledge-bases/by-ref/{external_ref}";
+  const upload = paths[base + "/items"].post.responses;
+  const order = paths[base + "/order"];
+  expect(upload["202"]?.content["application/json"].schema.$ref).toBe("#/components/schemas/OrderItemAccepted");
+  expect(upload).not.toHaveProperty("200");
+  for (const responses of [upload, order.get.responses, order.post.responses]) {
+    for (const status of ["400", "404", "422"]) {
+      expect(responses[status].content["application/json"].schema.$ref).toBe("#/components/schemas/OrderError");
+    }
+  }
 });
 
 it("guides older installations that have an order endpoint without the Framework contract", async () => {

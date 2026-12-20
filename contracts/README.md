@@ -8,7 +8,9 @@ and the fake server in `cli/test/` serves them.
 
 The Framework API 1.0.0-beta.1 snapshot includes the required Solution user
 header on both result reads, the alternative delivery response schemas
-and the scope bindings in the key list. On refresh, check each method,
+and the scope bindings in the key list. Uploads advertise 202 with
+`OrderItemAccepted`. The order, status and upload operations describe
+400, 404 and 422 refusals with `OrderError`. On refresh, check each method,
 path, scope and proof header in the trimmed snapshot and
 `cli/src/framework-access.ts` against the instance's Framework contract.
 The base snapshot below covers the preparation commands.

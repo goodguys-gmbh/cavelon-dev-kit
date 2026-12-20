@@ -332,7 +332,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 10,
+                  "maximum": 11,
                   "minimum": 0
                 },
                 {
@@ -4368,10 +4368,30 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OrderItemAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
               }
             }
           },
@@ -4379,7 +4399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderError"
                 }
               }
             }
@@ -4427,11 +4447,29 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderError"
                 }
               }
             }
@@ -4689,11 +4727,29 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderError"
                 }
               }
             }
@@ -4937,6 +4993,15 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
+                }
+              }
+            }
+          },
           "409": {
             "content": {
               "application/json": {
@@ -5101,6 +5166,22 @@
             "schema": {
               "type": "string",
               "title": "Slug"
+            }
+          },
+          {
+            "name": "card_for",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Card For"
             }
           }
         ],
@@ -5925,6 +6006,7 @@
               }
             }
           },
+          "404": {},
           "422": {
             "content": {
               "application/json": {
@@ -5965,6 +6047,7 @@
               }
             }
           },
+          "404": {},
           "422": {
             "content": {
               "application/json": {
@@ -11467,6 +11550,16 @@
             ],
             "title": "State Config"
           },
+          "research_guide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchGuide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "experience_config": {
             "anyOf": [
               {
@@ -11822,6 +11915,16 @@
               }
             ],
             "title": "State Config"
+          },
+          "research_guide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchGuide"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "experience_config": {
             "anyOf": [
@@ -13704,6 +13807,23 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "search_pointers": {
+                    "properties": {
+                      "ranked": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "shown": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "incomplete": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object"
                   }
                 },
                 "additionalProperties": true,
@@ -18713,6 +18833,23 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "search_pointers": {
+                    "properties": {
+                      "ranked": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "shown": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "incomplete": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object"
                   }
                 },
                 "additionalProperties": true,
@@ -30509,6 +30646,19 @@
         ],
         "title": "OrderHarnessDeleteConflict"
       },
+      "OrderItemAccepted": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id"
+        ],
+        "title": "OrderItemAccepted"
+      },
       "OrderItemOut": {
         "properties": {
           "document_id": {
@@ -32905,6 +33055,68 @@
         ],
         "title": "PreparedCollection"
       },
+      "PreparedCollectionCard": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "pages_unknown": {
+            "type": "integer",
+            "title": "Pages Unknown"
+          },
+          "groups": {
+            "type": "integer",
+            "title": "Groups"
+          },
+          "level_summaries": {
+            "type": "boolean",
+            "title": "Level Summaries"
+          },
+          "search_signposts": {
+            "type": "boolean",
+            "title": "Search Signposts"
+          },
+          "not_read_completely": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Read Completely"
+          },
+          "not_read_completely_total": {
+            "type": "integer",
+            "title": "Not Read Completely Total"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "medium",
+              "large",
+              "unknown"
+            ],
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "pages",
+          "pages_unknown",
+          "groups",
+          "level_summaries",
+          "search_signposts",
+          "not_read_completely",
+          "not_read_completely_total",
+          "size"
+        ],
+        "title": "PreparedCollectionCard"
+      },
       "PreparedDocument": {
         "properties": {
           "document_id": {
@@ -33978,6 +34190,16 @@
       },
       "ProfileCollectionSummary": {
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparedCollectionCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "external_ref": {
             "type": "string",
             "title": "External Ref"
@@ -35596,6 +35818,66 @@
         "additionalProperties": false,
         "type": "object",
         "title": "RequestPreparation"
+      },
+      "ResearchGuide": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "collection_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Label"
+          },
+          "document_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Label"
+          },
+          "small_pages": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Small Pages",
+            "default": 300
+          },
+          "medium_pages": {
+            "type": "integer",
+            "minimum": 2,
+            "title": "Medium Pages",
+            "default": 2000
+          },
+          "addition": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Addition",
+            "default": ""
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Replacement",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ResearchGuide"
       },
       "RetrievalDescriptorIn": {
         "properties": {
