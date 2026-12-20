@@ -1,3 +1,4 @@
+import { frameworkInvoices } from "../framework-project.js";
 import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
@@ -690,7 +691,7 @@ function schemaUsedLine(used: SchemaUsed, ttlSeconds: (version: string) => numbe
 
 export const validate: CommandSpec = {
   name: "validate",
-  summary: "Check the package files against the instance's published package schema.",
+  summary: "Check local Framework fixtures and any Solution package against its published schema.",
   description:
     "Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development\n" +
     "build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema\n" +
@@ -722,6 +723,10 @@ export const validate: CommandSpec = {
   },
   async run(ctx, input) {
     const session = await ctx.session();
+    const rows = await frameworkInvoices(ctx, session.project?.root ?? ctx.io.cwd);
+    const framework = rows ? { invoices: rows.length } : undefined;
+    const frameworkLine = `Valid Framework fixtures (${rows?.length} invoices). Run cavelon framework test.`;
+    if (rows && !session.project) return { data: { valid: true, framework }, text: frameworkLine };
     const project = requireSolution(session);
     requireInstance(session);
     const limit = intOption(input, "limit", { min: 1, max: 1000, fallback: 50 })!;
@@ -741,6 +746,7 @@ export const validate: CommandSpec = {
     ];
     const data = {
       valid: !failed,
+      ...(framework ? { framework } : {}),
       strict,
       schema_version: schemaVersion,
       schema: used,
@@ -769,6 +775,7 @@ export const validate: CommandSpec = {
       ...shown.map(findingLine),
       ...(data.more ? [`… and ${data.more} more (--limit).`] : []),
       ...skipped.map((s) => `Not checked: ${s.check} (${s.reason}).`),
+      ...(framework ? [frameworkLine] : []),
       verdict,
     ].join("\n");
     return { data, text, exitCode: failed ? ExitCode.validation : ExitCode.ok };

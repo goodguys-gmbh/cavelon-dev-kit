@@ -18,6 +18,16 @@ fallback and check its `whoami`. Local authoring can continue without live
 verification. Loaded skills alone do not establish a working connection.
 An intentionally CLI-only setup checks `cavelon whoami --json` directly.
 
+## Framework API
+
+Keep the application and invoice fixtures in `framework/`, separate from
+the Solution package. Add them with `cavelon init --framework` in the project
+root. Add `--harness <slug>` only for requested Solution setup. Preserve user
+edits when repeating setup. Inspect `cavelon api list --tag Framework` and
+`cavelon api describe <operation>` before using `cavelon api --framework`.
+Keep the webhook credential in the backend and each service key and signed
+proof out of the repository, arguments and agent context.
+
 ## New solutions: make the Canvas useful
 
 For a new ordinary chat or trigger solution, include its connected **Chat

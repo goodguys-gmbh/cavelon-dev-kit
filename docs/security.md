@@ -398,6 +398,7 @@ your requested work; critical previews are presented in the approval step.
 | `api` | `api` | any operation of the instance | preview and agent confirmation for known routine mutations; your yes for critical or unknown mutations; eligible routine operations combine the steps under YOLO; operations kept for a person are refused |
 | `use` | `use_tenant` | the tenant your commands act in (over MCP: for the session only) | at once, on your machine |
 | `init`, `pull`, `fmt` | `init`, `pull`, `fmt` | files in the solution folder; `init` may create a draft solution from a shell | at once; `pull` refuses to replace a file that changed and is not committed, unless `--force` |
+| `framework login`, `framework logout` | none | one local scope or signed proof per instance, tenant and user | person only, hidden prompt or pipe for login, never MCP |
 | `login`, `logout` | none | the stored token | a person only: the token is read from a terminal or stdin |
 | `setup` | none | sets up your coding agents for Cavelon and logs in | on your machine, guided; changes only the blocks between its markers in a file it did not create |
 | `mcp` | none | starts the MCP server | nothing by itself |

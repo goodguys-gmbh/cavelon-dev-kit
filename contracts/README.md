@@ -6,6 +6,14 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-20 the Framework API 1.0.0-beta.1 additions were taken offline
+from the published ChatFlow `docs/openapi.json`. The seven new operations
+and their referenced schemas were trimmed with `cli/scripts/trim-openapi.mjs`.
+The three existing order operations retain their M5 shapes and gain the
+shared Framework tag. The service scopes and signed headers in
+`cli/src/framework-access.ts` follow `docs/framework-openapi.json`. On refresh,
+compare each method, path, scope and proof header against that contract.
+
 On 2026-12-18 the M5 snapshot was generated offline from ChatFlow
 [`71f504ea2`](https://github.com/goodguys-gmbh/ChatFlow/tree/71f504ea2).
 The checked-in `docs/openapi.json` was trimmed to the kit operations.

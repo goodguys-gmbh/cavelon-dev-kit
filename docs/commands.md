@@ -31,6 +31,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 ## Contents
 
 - **Session:** [`setup`](#cavelon-setup), [`login`](#cavelon-login), [`logout`](#cavelon-logout), [`whoami`](#cavelon-whoami), [`use`](#cavelon-use), [`status`](#cavelon-status)
+- **Framework API:** [`framework login`](#cavelon-framework-login), [`framework logout`](#cavelon-framework-logout), [`framework test`](#cavelon-framework-test)
 - **Solution as code:** [`init`](#cavelon-init), [`pull`](#cavelon-pull), [`validate`](#cavelon-validate), [`fmt`](#cavelon-fmt), [`schema`](#cavelon-schema), [`apply`](#cavelon-apply), [`activate`](#cavelon-activate), [`publish`](#cavelon-publish), [`explain`](#cavelon-explain)
 - **Tenants and solutions:** [`tenant create`](#cavelon-tenant-create), [`tenant list`](#cavelon-tenant-list), [`harness list`](#cavelon-harness-list), [`harness new`](#cavelon-harness-new), [`harness clone`](#cavelon-harness-clone), [`harness default`](#cavelon-harness-default), [`harness publication`](#cavelon-harness-publication), [`harness discard-draft`](#cavelon-harness-discard-draft), [`harness rollback`](#cavelon-harness-rollback)
 - **Knowledge, tests and traces:** [`kb upload`](#cavelon-kb-upload), [`kb documents`](#cavelon-kb-documents), [`kb files`](#cavelon-kb-files), [`kb download`](#cavelon-kb-download), [`test run`](#cavelon-test-run), [`wait`](#cavelon-wait), [`watch`](#cavelon-watch), [`trace`](#cavelon-trace)
@@ -177,13 +178,63 @@ For the folder's solution, shows readiness and whether activation would take the
 |---|---|---|
 | `--offline` | Do not contact the instance. | yes |
 
+## Framework API
+
+Start with `init --framework`, check local invoices and use scoped access for `api --framework`. See [Framework API](framework-api.md).
+
+### cavelon framework login
+
+Store one scoped service key or signed proof for your user and tenant.
+
+**changing** · MCP tool: none (run it in a terminal)
+
+```text
+cavelon framework login <scope> [options]
+```
+
+A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.
+
+| Argument | Description |
+|---|---|
+| `scope` | Use one service scope or signed proof name from framework.tools.doc2md, framework.tools.ocr, framework.search.read, X-End-User-Token, framework.orders.write, framework.runs.read, X-Solution-User-Token. Required. |
+
+| Option | Description |
+|---|---|
+| `--token-stdin` | Read a credential from a pipe instead of prompting. |
+
+### cavelon framework logout
+
+Remove one local Framework credential for your user and tenant.
+
+**changing** · MCP tool: none (run it in a terminal)
+
+```text
+cavelon framework logout <scope>
+```
+
+| Argument | Description |
+|---|---|
+| `scope` | Use one service scope or signed proof name from framework.tools.doc2md, framework.tools.ocr, framework.search.read, X-End-User-Token, framework.orders.write, framework.runs.read, X-Solution-User-Token. Required. |
+
+### cavelon framework test
+
+Check synthetic invoices offline with simulated conversion and Solution runs.
+
+**read-only** · MCP tool: `framework_test`
+
+```text
+cavelon framework test
+```
+
+Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs.
+
 ## Solution as code
 
 Turn a folder into a solution, check it, preview it, import it and activate it.
 
 ### cavelon init
 
-Make this folder a Cavelon solution: cavelon.yaml, package/, tests/, env/ and .cavelon/.
+Set up a Solution, a local Framework API example, or both.
 
 **changing (destructive)** · MCP tool: `init`
 
@@ -191,10 +242,11 @@ Make this folder a Cavelon solution: cavelon.yaml, package/, tests/, env/ and .c
 cavelon init [options]
 ```
 
-Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and the fallback files a previous init wrote. --from writes an existing package file (JSON or YAML export) into package/ and tests/ as `pull` writes an export, so validate and apply take it from there; it refuses to change or remove a package file that holds something else unless --force, and names the sections the instance's schema does not know. Without --from, a folder without package/manifest.yaml gets a minimal one (package format and tenant), which the first pull replaces.
+Framework API --framework alone writes only framework/ offline. Add --harness for the usual Solution setup too. Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and the fallback files a previous init wrote. --from writes an existing package file (JSON or YAML export) into package/ and tests/ as `pull` writes an export, so validate and apply take it from there; it refuses to change or remove a package file that holds something else unless --force, and names the sections the instance's schema does not know. Without --from, a folder without package/manifest.yaml gets a minimal one (package format and tenant), which the first pull replaces.
 
 | Option | Description | MCP |
 |---|---|---|
+| `--framework` | Create a standalone application example and local invoice fixtures. Without --harness, skip Solution setup entirely. | yes |
 | `--harness <harness>` | The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. One that is not on the instance yet is created as a draft with that name, unless an existing solution's name is close to it: then init refuses, naming that one, and --new creates the new one. Without it, init asks on a terminal. | yes |
 | `--new` | Create the solution --harness names as a new draft, even when an existing solution has a similar name (refused when one has that very name or slug). | yes |
 | `--agents <list>` | Write the fallback for these agents: claude, codex, cursor, copilot, gemini, kiro, omp, goose, kilo, opencode, pi, qwen, cline, other or all (comma-separated). Repeatable. | yes |
@@ -207,6 +259,8 @@ Examples:
 
 ```bash
 cavelon init
+cavelon init --framework
+cavelon init --framework --harness support
 cavelon init --instance https://cavelon.example.com --tenant "Acme Support" --harness "Support FAQ"
 cavelon init --tenant acme --harness "Support FAQ v2" --new
 cavelon init --agents codex,cursor --hook
@@ -243,7 +297,7 @@ cavelon pull && git status --short -- package tests
 
 ### cavelon validate
 
-Check the package files against the instance's published package schema.
+Check local Framework fixtures and any Solution package against its published schema.
 
 **read-only** · MCP tool: `validate`
 
@@ -2160,7 +2214,7 @@ Call any operation the instance publishes in its OpenAPI.
 cavelon api <operation> [params...] [options]
 ```
 
-The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests at once. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
+Framework API Use --framework to send the scoped service key and any signed proof from your credential store. Use cavelon login for the catalog and cavelon framework login for each required credential. The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests at once. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
 
 | Argument | Description |
 |---|---|
@@ -2169,6 +2223,7 @@ The operation is its operationId or the short name before FastAPI's path suffix 
 
 | Option | Description | MCP |
 |---|---|---|
+| `--framework` | Use local Framework access for a published Framework operation. Never pass credentials as parameters. | yes |
 | `-p, --param <name=value>` | A path, query or header parameter. Repeatable. | yes |
 | `--body <json|@file|->` | The request body: JSON, @file.json or - for stdin (--json &lt;body&gt; is a deprecated alias). | yes |
 | `--file <field=path>` | Attach a file to a multipart body. Repeatable. | yes |

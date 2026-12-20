@@ -27,6 +27,7 @@ export interface Operation {
   method: string;
   path: string;
   tags: string[];
+  scope?: string;
   summary?: string;
   description?: string;
   deprecated?: boolean;
@@ -87,6 +88,7 @@ export function operations(doc: OpenApiDoc): Operation[] {
         alias: aliasOf(operationId, path, method),
         method: method.toUpperCase(),
         path,
+        scope: raw["x-scope"] as string | undefined,
         tags: (raw.tags as string[] | undefined) ?? [],
         summary: raw.summary as string | undefined,
         description: raw.description as string | undefined,

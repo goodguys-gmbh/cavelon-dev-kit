@@ -1,0 +1,171 @@
+# Framework API
+
+## Try the invoice example offline
+
+In the root of an empty project or an existing Solution, use the installed CLI.
+
+```sh
+cavelon init --framework
+cavelon validate --offline
+cavelon framework test --json
+```
+
+Standalone setup needs no account. It creates a marker in
+`framework/cavelon-invoices.json`, ten synthetic converted texts with expected signed
+differences in `framework/invoices.json` and a Node.js HTTP example in
+`framework/app.mjs`. No Solution, draft or package is created. Repeat setup
+to restore missing files. Existing files are preserved. If a target is
+already in use before setup, choose a different folder or move it aside.
+
+Validation checks the marker, application file presence and fixture structure. For a mixed project it
+also validates the Solution as usual. If the schema is missing, validate
+once online with the personal login. The test uses the built-in comparison
+on the local data, without executing project code. It simulates converted
+text and synchronous webhooks. It cannot certify OCR accuracy, a deployed
+Solution or webhook delivery.
+
+| Path | Who compares the amounts | Correct decisions | Simulated Solution runs |
+|---|---|---:|---:|
+| A | The Solution handles every reference | 10 | 10 |
+| B | The application compares integer cents | 10 | 0 |
+| C | The application sends exceptions for review | 10 | 6 |
+
+B runs alone until the project contains a Solution. Four totals match, three
+differ and three are missing. INV-005 has an order of EUR 980 and an invoice
+of EUR 1,080. Its signed difference is 10,000 cents. A missing or unreadable
+total has a null difference. An ambiguous reference requires manual review
+before sending anything to a webhook. Use the per-case JSON decisions to
+locate an unexpected result.
+
+## Add a Solution in the same folder
+
+Use a test tenant you are allowed to work in. Check the slug first. Normal
+CLI setup can create a draft for an unknown name.
+
+```sh
+cavelon login --instance https://cavelon.example.com --tenant acme
+cavelon whoami
+cavelon harness list
+cavelon init --harness invoice-review
+cavelon pull
+cavelon validate
+cavelon framework test
+```
+
+For both from the start, use `cavelon init --framework --harness invoice-review`.
+For a Solution you already maintain, use only `cavelon init --framework`.
+The example stays outside `package/` and `tests/`. Pull, preview and confirm
+the Solution as usual. Test its actual behavior separately in a test tenant.
+
+## Set up access for an application call
+
+Use your personal login for discovery, permissions and Solution work.
+A tool or search key used as the main login can receive HTTP 403 on
+metadata before a request starts. Restore your personal login first.
+
+```sh
+cavelon api list --tag Framework
+cavelon api describe framework_doc2md
+cavelon framework login framework.tools.doc2md
+cavelon api --framework framework_doc2md --file file=invoice.docx
+```
+
+Run login yourself. Enter a key only at the hidden prompt or pipe it from
+a password manager with `--token-stdin`. The kit uses the system credential
+store with the same private file fallback as [login](security.md). Keep
+config and cache directories outside the project. Each entry belongs to
+the instance, verified tenant, personal user and named scope or proof.
+Use one dedicated key per scope you need. Storing a key does not test its
+permissions. The instance decides on each request. Never paste credentials
+into CLI arguments, project files, chat, logs or MCP inputs.
+
+For signed search, store the key with `cavelon framework login framework.search.read`
+and the separate short-lived reader proof from your authorized host with
+`cavelon framework login X-End-User-Token`. Renew expired proofs the same
+way. Use `cavelon framework logout X-End-User-Token` after testing and
+`cavelon framework logout framework.search.read` to remove that key.
+Do this before logging out of the personal account. Local removal does
+not revoke credentials at the issuer.
+
+## Operation coverage
+
+Every row uses `cavelon api --framework <operation>` or MCP `api` with
+`framework: true` and the same operation name. Inspect the published
+schema with `cavelon api describe <operation>`. Only tagged operations
+matching the supported contract are eligible. The personal login supplies
+metadata. Only the scoped service request carries the key and any proof.
+
+| Operation | Key scope | Additional inputs |
+|---|---|---|
+| `framework_doc2md` | `framework.tools.doc2md` | `--file file=invoice.docx` |
+| `framework_ocr` | `framework.tools.ocr` | `--file file=scan.png` |
+| `search_knowledge_base` | `framework.search.read` | `kb_id`, JSON query, stored `X-End-User-Token` |
+| `open_framework_passage` | `framework.search.read` | `kb_id`, `doc_id`, `version`, `content_hash`, `text_sha256` from the hit and stored `X-End-User-Token` |
+| `place_order` | `framework.orders.write` | `external_ref` and `--body @manifest.json`, no retrieval credential |
+| `get_order_by_ref` | `framework.orders.write` | `external_ref` |
+| `submit_order_item` | `framework.orders.write` | `external_ref`, `--file content=guide.pdf`, `--body @item.json` containing a `metadata` field |
+| `get_order_preparation` | `framework.orders.write` | `external_ref` and optional paging parameters |
+| `framework_read_run` | `framework.runs.read` | `harness_id`, `run_id`, stored `X-Solution-User-Token` |
+| `framework_read_artifact` | `framework.runs.read` | Same as run plus `artifact_id`. Use CLI `--output result.bin` for binary data |
+
+Pass parameters as `name=value`. Use project files and choose a new output
+path. For a delivery, inspect the manifest and check the existing order by
+reference before retrying. For binary responses MCP cannot save files.
+The CLI preserves the bytes with `--output`. The run bridge reads existing
+results only. To start a Solution, use a configured trigger.
+
+## MCP
+
+Call `init` with `{"framework":true}`, then `validate` and `framework_test`.
+Use the same `solution_dir` for every call. For a service request, first
+call `api_list` with `{"tag":"Framework"}` and `api_describe` with the
+operation name. For example, an authorized search through `api` takes
+
+```json
+{"operation":"search_knowledge_base","framework":true,"params":["kb_id=notes"],"body":"{\"query\":\"maintenance\"}"}
+```
+
+A person sets up local access outside the agent. Review the normal preview
+for changes, including file uploads. Respect `needs_person` and the exact
+confirmation token. Never retry a change automatically.
+
+## Use HTTP without installing the kit
+
+Copy the generated `app.mjs` into a trusted Node.js 20.3+ backend and import
+its `checkInvoice` function. It uses standard fetch, FormData and Blob.
+Pass a trusted HTTPS origin without a trailing slash, a verified order in
+integer cents, a synthetic DOCX and a dedicated doc2md key supplied by your
+secret manager. When the source knows the page count, pass it as
+`expectedPages`. A missing or different count requires manual review.
+For B omit the optional trigger settings. For C use a
+synchronous JSON webhook with secret-header authentication and configure
+its idempotency path as `event_id`.
+
+```js
+import { checkInvoice } from "./app.mjs";
+
+const decision = await checkInvoice({
+  origin, reference, ordered, document, key: conversionKey,
+  trigger: triggerId, secret: webhookSecret, eventId: invoiceVersionId
+});
+```
+
+The example sends only the event ID, reference and signed difference to
+the webhook. Supply an immutable ID per invoice version. The response must
+be completed and synchronous with matching `reference`, `decision` and
+`delta` in `result.structured_output`. On a timeout, duplicate or invalid
+reply, keep the case open and reconcile the existing event before any retry.
+The webhook secret belongs only to the backend. The example is for the
+controlled invoice layout and never authorizes payment.
+
+## Troubleshooting
+
+| Symptom | Next step |
+|---|---|
+| No project or missing fixtures | Run `cavelon init --framework` at the project root. Restore malformed files from version control. |
+| No OpenAPI, missing tag or incompatible route | Check `cavelon status` and ask the operator to publish the current contract and route. Stay with the offline test meanwhile. |
+| Personal access or principal unavailable | Check `cavelon whoami` and the tenant selection. The instance must identify the user and tenant through `/api/v1/meta/principal`. |
+| 401 or 403 during a service call | Check the tenant grant, key scope, resource binding and proof expiry. Renew the affected entry only. |
+| 404 or 405 after discovery | Check the identifiers and visibility. Ask the operator to verify routing for the published endpoint. |
+| Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |
+| Uncertain delivery | Check the order by reference or reconcile the webhook event with the operator before resubmitting. |

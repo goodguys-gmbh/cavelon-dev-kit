@@ -2847,6 +2847,265 @@
         }
       }
     },
+    "/api/v1/framework/harnesses/{harness_id}/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Framework results",
+          "Framework"
+        ],
+        "summary": "Framework Read Run",
+        "operationId": "framework_read_run_api_v1_framework_harnesses__harness_id__runs__run_id__get",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Solution-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Solution-User-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResult"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/framework/harnesses/{harness_id}/runs/{run_id}/artifacts/{artifact_id}/content": {
+      "get": {
+        "tags": [
+          "Framework results",
+          "Framework"
+        ],
+        "summary": "Framework Read Artifact",
+        "operationId": "framework_read_artifact_api_v1_framework_harnesses__harness_id__runs__run_id__artifacts__artifact_id__content_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Solution-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Solution-User-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/framework/tools/doc2md": {
+      "post": {
+        "tags": [
+          "Framework tools",
+          "Framework"
+        ],
+        "summary": "Convert a document to Markdown",
+        "operationId": "framework_doc2md_api_v1_framework_tools_doc2md_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertedDocument"
+                }
+              }
+            }
+          },
+          "400": {},
+          "401": {},
+          "403": {},
+          "408": {},
+          "413": {},
+          "415": {},
+          "422": {},
+          "429": {},
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/framework/tools/ocr": {
+      "post": {
+        "tags": [
+          "Framework tools",
+          "Framework"
+        ],
+        "summary": "Read text from a scan",
+        "operationId": "framework_ocr_api_v1_framework_tools_ocr_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertedDocument"
+                }
+              }
+            }
+          },
+          "400": {},
+          "401": {},
+          "403": {},
+          "408": {},
+          "413": {},
+          "415": {},
+          "422": {},
+          "429": {},
+          "503": {}
+        }
+      }
+    },
     "/api/v1/harnesses": {
       "get": {
         "tags": [
@@ -4090,10 +4349,63 @@
         }
       }
     },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/items": {
+      "post": {
+        "tags": [
+          "knowledge_bases",
+          "Framework"
+        ],
+        "summary": "Submit Order Item",
+        "operationId": "submit_order_item_api_v1_knowledge_bases_by_ref__external_ref__items_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_submit_order_item_api_v1_knowledge_bases_by_ref__external_ref__items_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/knowledge-bases/by-ref/{external_ref}/order": {
       "get": {
         "tags": [
-          "knowledge_bases"
+          "knowledge_bases",
+          "Framework"
         ],
         "summary": "Get Order By Ref",
         "operationId": "get_order_by_ref_api_v1_knowledge_bases_by_ref__external_ref__order_get",
@@ -4134,7 +4446,8 @@
       },
       "post": {
         "tags": [
-          "knowledge_bases"
+          "knowledge_bases",
+          "Framework"
         ],
         "summary": "Place Order",
         "operationId": "place_order_api_v1_knowledge_bases_by_ref__external_ref__order_post",
@@ -4381,7 +4694,8 @@
     "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation": {
       "get": {
         "tags": [
-          "knowledge_bases"
+          "knowledge_bases",
+          "Framework"
         ],
         "summary": "Get Order Preparation",
         "operationId": "get_order_preparation_api_v1_knowledge_bases_by_ref__external_ref__preparation_get",
@@ -6264,6 +6578,101 @@
         }
       }
     },
+    "/api/v1/knowledge-bases/{kb_id}/documents/{doc_id}/passage": {
+      "get": {
+        "tags": [
+          "knowledge_bases",
+          "Framework"
+        ],
+        "summary": "Open Framework Passage",
+        "operationId": "open_framework_passage_api_v1_knowledge_bases__kb_id__documents__doc_id__passage_get",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Kb Id"
+            }
+          },
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Version"
+            }
+          },
+          {
+            "name": "content_hash",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "title": "Content Hash"
+            }
+          },
+          {
+            "name": "text_sha256",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Text Sha256"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameworkPassage"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "429": {},
+          "503": {}
+        }
+      }
+    },
     "/api/v1/knowledge-bases/{kb_id}/documents/{doc_id}/release": {
       "post": {
         "tags": [
@@ -6356,6 +6765,80 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/knowledge-bases/{kb_id}/search": {
+      "post": {
+        "tags": [
+          "knowledge_bases",
+          "Framework"
+        ],
+        "summary": "Search Knowledge Base",
+        "operationId": "search_knowledge_base_api_v1_knowledge_bases__kb_id__search_post",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kb Id"
+            }
+          },
+          {
+            "name": "X-End-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KBSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KBSearchResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FrameworkSearchResponse"
+                    }
+                  ],
+                  "title": "Response Search Knowledge Base Api V1 Knowledge Bases  Kb Id  Search Post"
+                }
+              }
+            }
+          },
+          "400": {},
+          "401": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "429": {},
+          "503": {}
+        },
+        "x-cavelon-read-only": true
       }
     },
     "/api/v1/meta/capabilities": {
@@ -13297,6 +13780,25 @@
         ],
         "title": "BatchItem"
       },
+      "Body_submit_order_item_api_v1_knowledge_bases_by_ref__external_ref__items_post": {
+        "properties": {
+          "metadata": {
+            "type": "string",
+            "title": "Metadata"
+          },
+          "content": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metadata",
+          "content"
+        ],
+        "title": "Body_submit_order_item_api_v1_knowledge_bases_by_ref__external_ref__items_post"
+      },
       "Body_upload_documents_api_v1_knowledge_bases__kb_id__documents_upload_post": {
         "properties": {
           "files": {
@@ -18479,6 +18981,40 @@
         ],
         "title": "ConversionCoverage"
       },
+      "ConvertedDocument": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "text"
+            ],
+            "title": "Format"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "text",
+          "pages"
+        ],
+        "title": "ConvertedDocument"
+      },
       "CurrentFingerprints": {
         "properties": {
           "reading": {
@@ -22638,6 +23174,82 @@
         "type": "object",
         "title": "FindingCountsSummary"
       },
+      "FrameworkPassage": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PassagePage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "pages"
+        ],
+        "title": "FrameworkPassage"
+      },
+      "FrameworkSearchHit": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/PassageReference"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "source_title": {
+            "type": "string",
+            "title": "Source Title"
+          },
+          "source_section": {
+            "type": "string",
+            "title": "Source Section"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "text",
+          "score",
+          "source_title",
+          "source_section"
+        ],
+        "title": "FrameworkSearchHit"
+      },
+      "FrameworkSearchResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/FrameworkSearchHit"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "FrameworkSearchResponse"
+      },
       "GraphPackageImportPreviewResponse": {
         "properties": {
           "changed_order_profiles": {
@@ -25042,6 +25654,220 @@
           "legacy_office_uploads"
         ],
         "title": "KBResponse"
+      },
+      "KBSearchAccounting": {
+        "properties": {
+          "provenance": {
+            "type": "string",
+            "const": "standalone_no_receiving_model",
+            "title": "Provenance"
+          },
+          "descriptor_tokenizer_model": {
+            "type": "string",
+            "const": "unknown",
+            "title": "Descriptor Tokenizer Model"
+          },
+          "descriptor_measured_bytes_per_token": {
+            "type": "null",
+            "title": "Descriptor Measured Bytes Per Token"
+          },
+          "token_accounting": {
+            "type": "string",
+            "const": "not_counted",
+            "title": "Token Accounting"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provenance",
+          "descriptor_tokenizer_model",
+          "descriptor_measured_bytes_per_token",
+          "token_accounting"
+        ],
+        "title": "KBSearchAccounting"
+      },
+      "KBSearchRequest": {
+        "properties": {
+          "prefer_recent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefer Recent"
+          },
+          "metadata_filters": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "type": "object",
+            "maxProperties": 400,
+            "title": "Metadata Filters"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50,
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K"
+          },
+          "rerank_top_k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50,
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Top K"
+          },
+          "score_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Threshold"
+          },
+          "translate_to_language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translate To Language"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "KBSearchRequest"
+      },
+      "KBSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "translated_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translated Query"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/KBSearchResultItem"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "context": {
+            "type": "string",
+            "title": "Context"
+          },
+          "context_tokens": {
+            "type": "integer",
+            "title": "Context Tokens"
+          },
+          "accounting": {
+            "$ref": "#/components/schemas/KBSearchAccounting"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "results",
+          "context",
+          "context_tokens",
+          "accounting"
+        ],
+        "title": "KBSearchResponse"
+      },
+      "KBSearchResultItem": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "context_prefix": {
+            "type": "string",
+            "title": "Context Prefix",
+            "default": ""
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url",
+            "default": ""
+          },
+          "source_title": {
+            "type": "string",
+            "title": "Source Title",
+            "default": ""
+          },
+          "source_section": {
+            "type": "string",
+            "title": "Source Section",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "score"
+        ],
+        "title": "KBSearchResultItem"
       },
       "KBUpdateRequest": {
         "properties": {
@@ -30564,6 +31390,29 @@
         ],
         "title": "OrderSummaryOut"
       },
+      "OutputReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "json"
+            ],
+            "title": "Format"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "format"
+        ],
+        "title": "OutputReference"
+      },
       "PackageVersions": {
         "properties": {
           "current": {
@@ -30764,6 +31613,31 @@
         ],
         "title": "PageMapReport"
       },
+      "PassagePage": {
+        "properties": {
+          "pdf_page": {
+            "type": "integer",
+            "title": "Pdf Page"
+          },
+          "printed_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Printed Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pdf_page",
+          "printed_page"
+        ],
+        "title": "PassagePage"
+      },
       "PassagePart": {
         "properties": {
           "page": {
@@ -30784,6 +31658,38 @@
           "lines"
         ],
         "title": "PassagePart"
+      },
+      "PassageReference": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Content Hash"
+          },
+          "text_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Text Sha256"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "content_hash",
+          "text_sha256",
+          "version"
+        ],
+        "title": "PassageReference"
       },
       "PersonalAccessTokenOptions": {
         "properties": {
@@ -34225,6 +35131,58 @@
         },
         "type": "object",
         "title": "RunCapacityUpdate"
+      },
+      "RunResult": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "structured": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/OutputReference"
+            },
+            "type": "array",
+            "title": "Artifacts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "status",
+          "answer",
+          "structured",
+          "artifacts"
+        ],
+        "title": "RunResult"
       },
       "SandboxActivityArtifact": {
         "properties": {

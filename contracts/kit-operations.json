@@ -180,6 +180,13 @@
     "POST /api/v1/harnesses/{harness_id}/rollback",
     "POST /api/v1/harnesses/{harness_id}/discard-draft",
     "GET /api/v1/end-user/me/conversations",
-    "GET /api/v1/end-user/me/conversations/{conversation_id}/messages"
+    "GET /api/v1/end-user/me/conversations/{conversation_id}/messages",
+    "GET /api/v1/framework/harnesses/{harness_id}/runs/{run_id}",
+    "GET /api/v1/framework/harnesses/{harness_id}/runs/{run_id}/artifacts/{artifact_id}/content",
+    "POST /api/v1/framework/tools/doc2md",
+    "POST /api/v1/framework/tools/ocr",
+    "POST /api/v1/knowledge-bases/by-ref/{external_ref}/items",
+    "GET /api/v1/knowledge-bases/{kb_id}/documents/{doc_id}/passage",
+    "POST /api/v1/knowledge-bases/{kb_id}/search"
   ]
 }

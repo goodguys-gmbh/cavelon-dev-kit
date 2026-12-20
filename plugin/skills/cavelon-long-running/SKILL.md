@@ -6,6 +6,16 @@ license: Apache-2.0
 
 # Long-running work: loops and Sandboxes
 
+## Framework API
+
+To read an existing run or attachment, inspect `framework_read_run` or
+`framework_read_artifact` with `api_describe`. Use `api` with `framework: true`
+only with the person's stored `framework.runs.read` key and signed
+`X-Solution-User-Token` proof. For binary files use the CLI with `--output`
+and a new project file. Neither operation starts a run.
+
+## Connection
+
 Before instance work, follow cavelon-loop's connection readiness check:
 discover this session's Cavelon tools and call `whoami`. Report unavailable
 tools, login or instance access with a repair step; announce CLI fallback and

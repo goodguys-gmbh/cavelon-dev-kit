@@ -237,6 +237,7 @@ describe("cavelon mcp", () => {
         "docs_search",
         "engagement_preview",
         "explain",
+        "framework_test",
         "apply",
         "fmt",
         "harness_clone",
