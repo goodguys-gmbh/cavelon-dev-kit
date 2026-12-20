@@ -80,8 +80,11 @@ a password manager with `--token-stdin`. Framework keys and signed proofs
 require the system keyring. The kit never uses a file fallback for them.
 If the keyring is unavailable, unlock it and unset `CAVELON_CREDENTIAL_STORE=file`.
 Use `framework logout <scope-or-proof>` to remove any legacy entry from the
-private credentials file before signing in again. Keep
-config and cache directories outside the project. Each entry belongs to
+private credentials file before signing in again. Logout checks both stores
+independently. If either still has the entry or cannot be checked, logout
+reports `framework_logout_incomplete` (exit 5) with the status of each store.
+Restore access and repeat logout. Keep config and cache directories outside
+the project. Each entry belongs to
 the instance, verified tenant, personal user and named scope or proof.
 Use one dedicated key per scope you need. Storing a key does not test its
 permissions. The instance decides on each request. Never paste credentials
@@ -140,7 +143,10 @@ manifest item in the `metadata` field of `item.json`. Include `document_id`,
 `sha256:` prefix and the hex digest of the exact file bytes). Keep those
 values identical to the accepted manifest. Send the original bytes with
 `--file content=guide.pdf --body @item.json`. An agent's upload preview
-includes the file SHA-256. A changed file requires a new preview.
+includes the file SHA-256. When a person needs to run the command in a
+terminal, keep the generated `--file-sha256` argument. The CLI checks the
+digest and sends the bytes it checked. A changed file stops the upload
+(exit 4) and requires a new preview.
 
 A successful `submit_order_item` returns HTTP 202 with an
 `OrderItemAccepted` body such as `{"document_id":"Guide"}`. The item is

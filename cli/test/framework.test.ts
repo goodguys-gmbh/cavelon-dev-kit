@@ -49,8 +49,8 @@ async function personal() {
 function run(...args: string[]) { return cli(sb, [...args, "--json"], { cwd }); }
 function read(name: string) { return readFileSync(path.join(cwd, name), "utf8"); }
 function write(name: string, value: string) { writeFileSync(path.join(cwd, name), value); }
-async function connect() {
-  const client = askingClient();
+async function connect(person: "approves" | "cannot ask" = "approves") {
+  const client = askingClient({ person });
   const server = createMcpServer({
     stdout: { write: () => true }, stderr: { write: () => true }, env: sb.env, cwd,
     stdin: Readable.from([]) as unknown as InStream, now: () => new Date(), sleep: async () => {},
@@ -272,6 +272,58 @@ it("ignores legacy file entries on use and still removes them at logout", async 
   delete sb.env.CAVELON_TOKEN;
   expect((await run("framework", "logout", orders)).json()).toMatchObject({ deleted: true });
   expect(existsSync(file.file)).toBe(false);
+});
+
+it.each(["disabled", "refused"])("reports incomplete logout when keyring deletion is %s even after removing a legacy copy", async mode => {
+  await personal();
+  const value = randomUUID();
+  await store(orders, value);
+  const name = [...keyring.keys()].find(k => k.endsWith(":" + orders))!;
+  const file = new FileStore(sb.env);
+  await file.set(name, value);
+  if (mode === "disabled") {
+    sb.env.CAVELON_CREDENTIAL_STORE = "file";
+    sb.env.CAVELON_URL = fake.url;
+    sb.env.CAVELON_TOKEN = fake.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant });
+  } else {
+    setKeyringFactoryForTests((_, key) => ({
+      getPassword: () => keyring.get(key),
+      setPassword: () => {},
+      deletePassword: () => false,
+    }));
+  }
+  const result = await run("framework", "logout", orders);
+  expect(result.code).toBe(5);
+  expect(result.json()).toMatchObject({ error: {
+    code: "framework_logout_incomplete",
+    details: { file: "removed", keyring: mode === "disabled" ? "unavailable" : "remaining" },
+  } });
+  expect(result.stdout + result.stderr).not.toContain(value);
+  expect(await file.get(name)).toBeUndefined();
+  expect(keyring.has(name)).toBe(true);
+  if (mode === "disabled") {
+    delete sb.env.CAVELON_CREDENTIAL_STORE;
+    await file.set(name, value);
+    expect((await run("framework", "logout", orders)).json()).toEqual({ scope: orders, deleted: true });
+    expect(keyring.has(name)).toBe(false);
+    expect(await file.get(name)).toBeUndefined();
+  }
+});
+
+it("removes the keyring entry but reports an unreadable legacy file without printing its contents", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const file = new FileStore(sb.env);
+  const value = randomUUID();
+  await file.set("legacy", value);
+  writeFileSync(file.file, value);
+  const result = await run("framework", "logout", orders);
+  expect(result.code).toBe(5);
+  expect(result.json()).toMatchObject({ error: {
+    code: "framework_logout_incomplete", details: { file: "unavailable", keyring: "removed" },
+  } });
+  expect(result.stdout + result.stderr).not.toContain(value);
+  expect(readFileSync(file.file, "utf8")).toBe(value);
 });
 
 it("keeps all ten application requests separate from personal metadata, with exact scoped credentials and proofs", async () => {
@@ -514,6 +566,57 @@ it("distinguishes neutral placement refusals, profile errors and unrecognized le
   const legacy = await place();
   expect(legacy.stdout).toContain("resource visibility");
   expect(legacy.stdout).not.toContain("private diagnostic");
+});
+
+it("binds terminal handoffs from a dialogless MCP client and agent shell to the previewed file", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  write(item.path, source);
+  const original = globalThis.fetch;
+  const sent: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    sent.push(await ((init?.body as FormData).get("content") as Blob).text());
+    return Response.json({ document_id: item.document_id }, { status: 202 });
+  });
+  const args = ["api", "--framework", "submit_order_item", "external_ref=library", "--file", "content=guide.md", "--body", itemBody];
+  const client = await connect("cannot ask");
+  try {
+    const response = await client.callTool({ name: "api", arguments: {
+      framework: true, operation: "submit_order_item", params: ["external_ref=library"],
+      file: ["content=guide.md"], body: itemBody,
+    } });
+    const preview = JSON.parse((response.content as { text: string }[])[0]!.text);
+    const agent = await cli(sb, [...args, "--json"], { cwd, env: { CAVELON_AGENT: "1" } });
+    const expected = ["--file-sha256", item.checksum.slice(7)];
+    for (const result of [preview, agent.json()]) {
+      expect(result).toMatchObject({ sent: false, needs_person: "terminal", confirm: expect.stringContaining(expected.join(" ")) });
+    }
+    write(item.path, "replacement");
+    const changed = await run(...args, ...expected);
+    expect(changed.code).toBe(4);
+    expect(changed.json()).toMatchObject({ error: { code: "upload_file_changed" } });
+    expect((await run(...args, "--file-sha256", "invalid")).code).toBe(2);
+    expect((await run(...args, ...expected, ...expected)).code).toBe(2);
+    expect(sent).toHaveLength(0);
+    write(item.path, source);
+    expect((await run(...args, ...expected)).code).toBe(0);
+    expect(sent).toEqual([source]);
+  } finally { await client.close(); }
+});
+
+it("reports an unreadable upload path as a usage error for previews and personal sends", async () => {
+  await personal();
+  await store(tools, randomUUID());
+  for (const agent of ["1", "0"]) {
+    const result = await cli(sb, ["api", "--framework", "framework_doc2md", "--file", "file=missing.docx", "--json"],
+      { cwd, env: { CAVELON_AGENT: agent } });
+    expect(result.code).toBe(2);
+    expect(result.json()).toMatchObject({ error: {
+      code: "usage", message: expect.stringContaining("missing.docx"), hint: expect.stringContaining("--file"),
+    } });
+    expect(result.stdout + result.stderr).not.toContain("ENOENT");
+  }
 });
 
 it("rejects a replaced upload and sends the reviewed bytes even when the file changes during approval", async () => {

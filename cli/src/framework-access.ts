@@ -1,7 +1,7 @@
 import { accessOf, operationAccess } from "./access.js";
 import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
-import { credentialStores, deleteToken } from "./credentials.js";
+import { credentialStores, type CredentialStore } from "./credentials.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
 import { ApiClient } from "./http.js";
 import { callOperation, type CallArguments } from "./invoke.js";
@@ -72,14 +72,37 @@ async function frameworkStore(ctx: Context) {
   return store;
 }
 
+async function removeEntry(store: CredentialStore | undefined, name: string) {
+  if (!store) return "unavailable";
+  try {
+    if (!await store.has(name)) return "absent";
+    await store.delete(name);
+    return await store.has(name) ? "remaining" : "removed";
+  } catch {
+    return "unavailable";
+  }
+}
+
 async function manage(ctx: Context, input: Input, remove: boolean) {
   refuseForAgent(ctx, "Managing Framework credentials", remove ? "cavelon framework logout <scope>" : "cavelon framework login <scope>");
   const slot = positional(input, "scope")!;
   if (!slots.includes(slot)) throw usageError("Unknown Framework credential name.", slotHelp);
   const { prefix } = await account(ctx);
   if (remove) {
-    const deleted = await deleteToken(ctx.io.env, prefix + slot);
-    return { data: { scope: slot, deleted }, text: deleted ? `Removed ${slot} locally.` : `No local ${slot} removed. Check your credential store.` };
+    // A legacy file entry can coexist with a keyring entry. Verify both independently.
+    const stores = await credentialStores(ctx.io.env);
+    const keyring = await removeEntry(stores.find(s => s.kind === "keyring"), prefix + slot);
+    const file = await removeEntry(stores.find(s => s.kind === "file"), prefix + slot);
+    if ([keyring, file].some(result => result === "remaining" || result === "unavailable")) {
+      throw new CavelonError(ExitCode.needsAction, {
+        code: "framework_logout_incomplete",
+        message: `Logout incomplete for ${slot} (keyring ${keyring}, legacy file ${file}).`,
+        hint: "Unlock the keyring, unset CAVELON_CREDENTIAL_STORE=file, check private file permissions and retry logout.",
+        details: { scope: slot, keyring, file },
+      });
+    }
+    const deleted = keyring === "removed" || file === "removed";
+    return { data: { scope: slot, deleted }, text: deleted ? `Removed ${slot} locally.` : `No local entry for ${slot}.` };
   }
   const project = (await ctx.session()).project?.root ?? (await git(["rev-parse", "--show-toplevel"], ctx.io.cwd))?.trim();
   if (project && within(await realPath(project), await realPath(configDir(ctx.io.env)), true)) {

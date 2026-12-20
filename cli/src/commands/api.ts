@@ -338,6 +338,7 @@ export const api: CommandSpec = {
     param: { type: "string", short: "p", multiple: true, value: "<name=value>", description: "A path, query or header parameter." },
     body: { type: "string", value: "<json|@file|->", description: "The request body: JSON, @file.json or - for stdin (--json <body> is a deprecated alias)." },
     file: { type: "string", multiple: true, value: "<field=path>", description: "Attach a file to a multipart body." },
+    "file-sha256": { type: "string", multiple: true, value: "<hex>", cliOnly: true, description: "Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order." },
     output: { type: "string", value: "<file>", description: "Write the response body to a file instead of printing it.", cliOnly: true },
     confirm: {
       type: "string",
@@ -419,6 +420,7 @@ export const api: CommandSpec = {
     if (secrets.length) throw secretRefusal(op, secrets);
     checkDiscoveryCertificate(doc, op, args);
     if (framework) prepareFramework(op, args);
+    const files = await captureUploads(ctx, args, listOption(input, "file-sha256"));
     if (driven && (!op.readOnly || op.method === "POST")) {
       // The same call as the person types it in their own terminal, where it sends at once.
       const words = [
@@ -429,8 +431,9 @@ export const api: CommandSpec = {
         ...listOption(input, "param").flatMap((p) => ["-p", p]),
         ...(rawBody !== undefined ? ["--body", rawBody] : []),
         ...listOption(input, "file").flatMap((f) => ["--file", f]),
+        ...files.flatMap(f => ["--file-sha256", f.sha256]),
       ];
-      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, words);
+      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, words, files);
       if (preview) return preview;
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
@@ -468,6 +471,31 @@ export const api: CommandSpec = {
   },
 };
 
+// Keep the bytes checked at preview or terminal handoff through approval and dispatch.
+async function captureUploads(ctx: Context, args: CallArguments, expected: string[]) {
+  const uploads = args.files ?? [];
+  if (expected.length && (expected.length !== uploads.length || expected.some(hash => !/^[0-9a-f]{64}$/i.test(hash)))) {
+    throw usageError("Supply one 64-digit hexadecimal --file-sha256 per --file, in the same order.");
+  }
+  const files = [];
+  for (const [index, upload] of uploads.entries()) {
+    const file = path.relative(ctx.io.cwd, upload.path) || upload.path;
+    const bytes = await fs.readFile(upload.path).catch(() => {
+      throw usageError(`Cannot read upload file "${file}".`, "Check the --file path and read permissions.");
+    });
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (expected.length && sha256 !== expected[index]!.toLowerCase()) {
+      throw new CavelonError(ExitCode.conflict, {
+        code: "upload_file_changed", message: `"${file}" does not match the previewed SHA-256. Nothing was uploaded.`,
+        hint: "Check the file and request a new preview before sending.",
+      });
+    }
+    upload.content = new Blob([bytes]);
+    files.push({ field: upload.field, file, sha256 });
+  }
+  return files;
+}
+
 /**
  * What a changing operation would send, when an agent has not confirmed it
  * yet; undefined when allowed. Known routine effects use a request token
@@ -483,6 +511,7 @@ async function previewUnlessConfirmed(
   args: CallArguments,
   driven: DrivenBy,
   words: string[],
+  files: Awaited<ReturnType<typeof captureUploads>>,
 ): Promise<CommandResult | undefined> {
   const given = input.options.confirm;
   if (given === true) throw confirmTokenRequired("api");
@@ -492,13 +521,6 @@ async function previewUnlessConfirmed(
   const harness = op.path === "/api/v1/harnesses/{harness_id}/clone" ? { id: args.params?.harness_id?.at(-1) ?? "" } : undefined;
   if ((given === undefined || given === false) &&
       (policy === "read" || policy === "routine" && await yoloAllows(ctx, harness))) return undefined;
-  // Hold the checked bytes across the approval prompt, even if the source is replaced.
-  const files = [];
-  for (const f of args.files ?? []) {
-    const bytes = await fs.readFile(f.path);
-    f.content = new Blob([bytes]);
-    files.push({ field: f.field, file: path.relative(ctx.io.cwd, f.path) || f.path, sha256: createHash("sha256").update(bytes).digest("hex") });
-  }
   const session = await ctx.session();
   const token = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
   const route = personRoute(ctx, driven);

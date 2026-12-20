@@ -2227,6 +2227,7 @@ Framework API Use --framework to send the scoped service key and any signed proo
 | `-p, --param <name=value>` | A path, query or header parameter. Repeatable. | yes |
 | `--body <json|@file|->` | The request body: JSON, @file.json or - for stdin (--json &lt;body&gt; is a deprecated alias). | yes |
 | `--file <field=path>` | Attach a file to a multipart body. Repeatable. | yes |
+| `--file-sha256 <hex>` | Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order. Repeatable. | CLI only |
 | `--output <file>` | Write the response body to a file instead of printing it. | CLI only |
 | `--confirm <token>` | Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. Known routine changes need no person; other changes require personal approval. A person's terminal sends at once. | yes |
 | `--limit <n>` | Show at most n items of a list response (default 50, 0 for all). | yes |
