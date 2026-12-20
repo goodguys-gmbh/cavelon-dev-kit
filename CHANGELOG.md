@@ -7,42 +7,55 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+The full set of KB order features below requires instance release 2026.12.6.
+On older instances, the CLI and MCP use the operations and fields the
+instance publishes. Unavailable operations return `operation_unavailable`.
+For a level-10 target, use `pull --format-level 10` on the source and
+review `manifest.left_out` for omitted settings.
+
 ### Added
 
-- Compare standard and effective tool descriptions in the CLI and MCP
-  research guide preview. Older responses warn when binding edits are
-  missing. An unmarked preview POST requires personal approval through
-  `api` when a coding agent calls it.
+- Preview, start or resume one collection with `kb-order reprepare` or
+  prepare all stale collections on a profile with `kb-order reprepare-batch`.
+  A person approves the exact preview. Follow the run or batch by ID and
+  check refusals per collection. A separate approval for `kb-order cancel-batch`
+  cancels only queued work.
+- With personal approval, `kb-order judge` records a judgement on selected
+  finding versions. A separate approval lets `kb-order reprepare-findings`
+  start or resume preparation of the whole collection without judging it.
+- Review list sources and warnings before saving a profile. Check older
+  collections even when no steps differ. `kb-order preparation --include indexes`
+  shows where each list and its counts come from.
+- Enable `reading.search_pointers` in the local profile to find checked
+  summaries and verified catch-all entries. Set `max_pointer_results` in
+  the package for search bindings and agent or skill tool assignments.
+  Validation checks the published limits. Retrieval traces show pointer counts.
+- Guide answering agents with `research_guide` and tool description edits.
+  Any explicit `research_guide` key requires package format level 11,
+  including `null` (clear the guide) and `{}` (use defaults). Nonempty
+  description additions and replacements also require level 11.
+- Compare standard tool descriptions with `effective_descriptions`, the
+  wording the agent receives, in `kb-order guide-preview` or
+  `kb_order_guide_preview`. Older responses without the effective text
+  trigger a warning. Without `x-cavelon-read-only: true`, neither tool
+  sends the draft. A coding agent needs personal approval to use
+  `api previewPreparedCollectionResearchGuide` instead.
+- Request a collection overview with `kb-order collections --card-for`
+  and inspect visible cards, unresolved references and continuation
+  cursors in chat and traces.
 
-- Follow automatic metadata continuation under the same KB preparation ID
-  and review next steps for `time_limit`, `cleanup_incomplete` and
-  `acl_reconciliation_pending`. CLI and MCP show reading pointer counts in
-  retrieval spans. Package validation checks the published limits on search
-  bindings and on agent and skill tool assignments.
+### Changed
 
-- Preview answering agents' research guides with `kb-order guide-preview`
-  or `kb_order_guide_preview`. Validate level-11 guides and tool wording
-  before import. Request a collection card with `kb-order collections
-  --card-for` and check visible cards, unresolved document references and
-  continuation cursors in chat and trace results.
-- Configure search for checked summaries and verified catch-all entries.
-  Preview the local KB order profile switch separately from packaged search
-  tool limits. Review pointer counts and visible search hints in CLI and MCP.
-
-- Review KB order list sources and profile warnings before saving in the
-  CLI and MCP. Check older collections even when no compared step changed.
-  Where published, `kb-order preparation --include indexes` shows the
-  producer of each list and the source of its counts.
-- Judge selected finding versions with `kb-order judge` or `kb_order_judge`.
-  Separately approve preparation of the whole collection without judgement
-  with `kb-order reprepare-findings` or `kb_order_reprepare_findings`.
-- Preview stale collections with `kb-order reprepare-batch` or
-  `kb_order_reprepare_batch`. A person approves the full selection. Follow
-  the batch ID, inspect refusals per collection and separately approve
-  `kb-order cancel-batch` or `kb_order_cancel_batch` to cancel waiting work.
-- Preview, start or resume one ordered collection with `kb-order reprepare`
-  or `kb_order_reprepare`. A person approves the exact preview. Follow the
-  accepted run by ID and step, with an optional bounded wait in the CLI.
+- When metadata extraction reaches its time limit, the instance can
+  continue under the same preparation ID. If preparation stops, check
+  `time_limit`, `cleanup_incomplete` or `acl_reconciliation_pending` before
+  resuming. `search_pointer_index_incomplete` flags an incomplete pointer
+  index. The profile schema also lists `document_processing_failed`.
+- The MCP fallback now starts `@cavelon/cli@0.4`. Refresh installed plugins,
+  run `cavelon setup` for generated user entries and `cavelon init --update`
+  in each solution. Update manual pins and CI ranges separately.
 
 ## [0.3.1] - 2026-12-19
 
@@ -2510,5 +2523,6 @@ Cavelon solution from a repository with Claude Code or Codex.
   or revoked. The README's step 2 says the
   instance needs personal access tokens and the operations API turned on.
 
-[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.0...v0.3.1
