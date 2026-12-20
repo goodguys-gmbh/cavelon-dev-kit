@@ -180,6 +180,11 @@ with `cavelon harness default`).
 
 For collections prepared from source-system orders, follow the
 [KB order profile workflow](references/kb-orders.md).
+When an answering agent must choose among several prepared tools, try
+the standard level-11 `research_guide` and preview a representative profile.
+Prefer a short guide `addition` and binding `description_addition`. Keep
+`replacement` and `description_replacement` for exceptions where the team
+can maintain the whole text. Test the guide against the previous prompt.
 For broad questions across long documents, consider checked summaries and
 verified catch-all entries as leads. Enable `reading.search_pointers`
 (default false) locally on the destination profile and set a small positive

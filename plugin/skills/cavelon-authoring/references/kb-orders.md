@@ -344,6 +344,48 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   Without explicit renames the changes count as deletions and additions
   and can change preparation fingerprints.
 
+## Guide the answering agent
+
+Use the standard guide when questions range from a single fact to a full
+inventory or chronology. Keep a measured prompt for a narrow workflow
+until the guide improves representative tests. Check
+`cavelon schema agents.research_guide`. This is a solution setting on the
+answering agent in `package/agents.yaml`. It needs package level 11.
+Omission preserves an existing target guide. Use `enabled: false` to disable
+it explicitly. An object defaults to enabled. Set `small_pages` and
+`medium_pages` only if the default cutoffs of 300 and 2000 pages lead to
+poor routing. Test both sides of each cutoff. Treat unknown size as large.
+
+Start with a short `addition` to the guide. It takes precedence for more
+specific instructions. An exceptional `replacement` takes over the whole
+guide, including its rules for verification and incomplete results.
+Each accepts 8000 characters of plain text. Set agent-wide
+`collection_label` and `document_label` in the guide (64 characters each).
+When inheriting older binding words, check the overview first, then lookup.
+Keep a plural with its singular. In the binding's `config_overrides`, use
+`description_addition` to extend standard wording. Only use
+`description_replacement` when you can maintain the entire description.
+It misses future improvements. Each accepts 4000 plain-text characters.
+
+Before applying, save a draft such as this in `guide.yaml` outside `package/`.
+
+```yaml
+settings: {enabled: true, addition: Check revisions before comparing dates.}
+bindings:
+  - key: collection_overview
+  - key: lookup_index
+    overrides: {document_label: exhibit}
+  - key: read_document
+```
+
+Use the agent's effective bindings. Add `profile: court` for an available
+profile. Run `cavelon kb-order guide-preview <agent-id> guide.yaml --json`
+or `kb_order_guide_preview` with `agent_id` and `file`. Check the guide,
+profile and mixed labels. The instance can use a neutral example when no
+profile is available. The preview returns standard descriptions before
+local edits. Check actual tool behavior in a test. If the route is absent,
+report that limitation. Avoid applying level 11 to an older target.
+
 ## Answer and test
 
 - Bind the answering agent's `collection_overview` to inspect available

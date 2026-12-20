@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order reprepare-batch`](#cavelon-kb-order-reprepare-batch), [`kb-order cancel-batch`](#cavelon-kb-order-cancel-batch), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order judge`](#cavelon-kb-order-judge), [`kb-order reprepare-findings`](#cavelon-kb-order-reprepare-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order reprepare-batch`](#cavelon-kb-order-reprepare-batch), [`kb-order cancel-batch`](#cavelon-kb-order-cancel-batch), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order judge`](#cavelon-kb-order-judge), [`kb-order reprepare-findings`](#cavelon-kb-order-reprepare-findings), [`kb-order guide-preview`](#cavelon-kb-order-guide-preview), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2423,6 +2423,7 @@ Totals cover the whole profile. The instance may refresh and store derived findi
 |---|---|---|
 | `--limit <n>` | Collections per page (default 25, at most 100). | yes |
 | `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+| `--card-for <external-ref>` | Include the overview card for a wholly readable collection. An empty string selects the initial collection. | yes |
 
 Examples:
 
@@ -2821,6 +2822,29 @@ Examples:
 
 ```bash
 cavelon kb-order reprepare-findings AZ-2026-17 --finding-id 12345678-1234-4123-8123-123456789abc
+```
+
+### cavelon kb-order guide-preview
+
+Preview the research guide for an answering agent without saving the draft.
+
+**read-only** · MCP tool: `kb_order_guide_preview`
+
+```text
+cavelon kb-order guide-preview <agent-id> <file>
+```
+
+Supply settings (the research_guide object), bindings (a list of built-in key and optional overrides), and optionally profile. The instance chooses an available profile or a neutral example. Requires agents.view (API key scope admin). Profile previews also need settings.manage. Use --json for labels, profiles and standard tool descriptions.
+
+| Argument | Description |
+|---|---|
+| `agent-id` | The answering agent's UUID. Required. |
+| `file` | A YAML or JSON draft inside the solution folder. Required. |
+
+Examples:
+
+```bash
+cavelon kb-order guide-preview 38a3f07b-823d-470e-a211-02f573112713 guide.yaml
 ```
 
 ### cavelon kb-order profile create

@@ -15,7 +15,7 @@ import {
   type Context,
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote } from "../capacity.js";
-import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, toolPointerNote, type RetrievalView } from "../trace-view.js";
+import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, toolCollectionNote, toolPointerNote, type RetrievalView } from "../trace-view.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { confirmation } from "../confirm-token.js";
 import { confinedPath } from "../paths.js";
@@ -1308,10 +1308,12 @@ function knowledgeOutcomes(spans: Span[]): Map<string, string> {
 function summarizeSpan(s: Span, outcomes?: Map<string, string>) {
   const error = s.error_json ? clip(typeof s.error_json === "string" ? s.error_json : JSON.stringify(s.error_json), 200) : null;
   const code = queryErrorCode(s);
+  const collection = s.span_type === "tool" ? toolCollectionNote(s.output_json) : undefined;
   const pointers = s.span_type === "tool" ? toolPointerNote(s.output_json) : undefined;
   return {
     span_id: s.id,
     ...(pointers && { reading_pointer_note: pointers }),
+    ...(collection && { collection_note: collection }),
     seq: s.sequence ?? null,
     type: s.span_type ?? null,
     name: s.tool_name ?? s.name ?? null,
@@ -1682,6 +1684,7 @@ export const trace: CommandSpec = {
         text:
           `${keyValues(Object.entries(summarizeTrace(detail)))}\n\n` +
           table(page.items, ["seq", "type", "name", "status", ...(outcomes.size ? ["knowledge_outcome"] : []), ...(codes ? ["error_code"] : []), ...(pointers ? ["reading_pointer_note"] : []), "duration_ms", "span_id"]) +
+          page.items.map(s => s.collection_note ? `\n${s.span_id}  ${s.collection_note}` : "").join("") +
           moreHint(page.next_cursor, base) +
           (open ? `\n\nOne span in full (${spanPick(open)}), by the span_id in its row: ${cavelonCommand(...words, "--span", open.id)}` : ""),
       };

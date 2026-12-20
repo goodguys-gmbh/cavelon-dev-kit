@@ -79,6 +79,17 @@ beforeEach(() => {
 });
 
 describe("chat", () => {
+  it("explains an explicit overview and its run-scoped summary cursor", async () => {
+    server.state.chatResponse = JSON.stringify({ collections: [{ card: { size: "small", documents: 4, pages: 8 }, derived_summary: { next_cursor: "pc_ab12" } }] });
+    try {
+      expect((await cli(sb, ["chat", "Overview?", "--json"])).json()).toMatchObject({ collection_note: expect.stringMatching(/size small.*cursor pc_ab12/) });
+      server.state.chatResponse = JSON.stringify({ unknown_documents: ["ON 2"] });
+      expect((await cli(sb, ["chat", "Lookup?"])).stdout).toContain("Known documents can still have results");
+    } finally {
+      delete server.state.chatResponse;
+    }
+  });
+
   it("explains an explicit reading pointer without treating it as a citation", async () => {
     server.state.chatResponse = "Reading pointer (group): ticket prices";
     try {

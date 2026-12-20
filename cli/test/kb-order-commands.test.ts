@@ -29,7 +29,7 @@ let admin: string;
 let tenants = 0;
 
 const PROFILES = "/api/v1/knowledge-bases/order-profiles";
-const PERMISSIONS = ["harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
+const PERMISSIONS = ["agents.view", "harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
 
 beforeAll(async () => {
   server = await startFakeServer();
@@ -377,6 +377,44 @@ describe("profile collections and preparations", () => {
     server.state.requests.length = 0;
   });
 
+  it("distinguishes preview rights from profile rights and confines the draft", async () => {
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] }) };
+    const file = path.join(sb.home, "guide.yaml");
+    const args = ["kb-order", "guide-preview", crypto.randomUUID(), "guide.yaml", "--json"];
+    writeFileSync(file, "settings: {}\nbindings: []\n");
+    expect((await cli(sb, args, { env })).json()).toMatchObject({ error: { status: 403, hint: expect.stringContaining("agents.view") } });
+    env.CAVELON_TOKEN = server.addToken({ kind: "pat", tenantIds: [tenant], permissions: ["agents.view"] });
+    expect((await cli(sb, args, { env })).json()).toMatchObject({ profile: null, profiles: [] });
+    writeFileSync(file, "settings: {}\nbindings: []\nprofile: court\n");
+    expect((await cli(sb, args, { env })).json()).toMatchObject({ error: { status: 404, hint: expect.stringContaining("settings.manage") } });
+    args[3] = "../guide.yaml";
+    expect((await cli(sb, args)).json()).toMatchObject({ error: { code: "path_outside_solution" } });
+  });
+
+  it("previews the supplied draft, passes the empty card selector and retains an off-page card", async () => {
+    seed({ externalRef: "AZ-1", profileSlug: "court" });
+    seed({ externalRef: "AZ-2", profileSlug: "court" });
+    const args = ["kb-order", "collections", "court", "--limit", "1", "--card-for"];
+    const initial = await cli(sb, [...args, "", "--json"]);
+    expect(initial.json()).toMatchObject({ card: { external_ref: "AZ-2", size: "small" } });
+    expect((await cli(sb, [...args, "AZ-1", "--json"])).json()).toMatchObject({
+      card: { external_ref: "AZ-1", documents: 2 }, collections: [{ external_ref: "AZ-2" }],
+    });
+    expect((await cli(sb, [...args, "missing"])).stdout).toContain("No collection card returned");
+    const id = crypto.randomUUID();
+    writeFileSync(path.join(sb.home, "guide.yaml"), "settings: {addition: Check the original}\nbindings: [{key: lookup_index}]\nprofile: court\n");
+    const preview = ["kb-order", "guide-preview", id, "guide.yaml"];
+    expect((await cli(sb, preview)).stdout).toContain("Orient. Check the original");
+    server.state.kbOrders.release = "d3172d898";
+    server.state.requests.length = 0;
+    for (const command of [preview, [...args, "AZ-1"]]) {
+      expect((await cli(sb, [...command, "--json"])).json()).toMatchObject({ error: { code: "operation_unavailable", details: { sent: false } } });
+    }
+    expect(sent("GET", PROFILES + "/court/collections")).toHaveLength(0);
+    expect(sent("POST", "/api/v1/agents/" + id + "/research-guide/preview")).toHaveLength(0);
+    expect((await cli(sb, args.slice(0, -1))).code).toBe(0);
+  });
+
   it("keeps totals across local pages and distinguishes open losses from all open findings", async () => {
     seed({ externalRef: "AZ-1", profileSlug: "court" });
     const { collection } = seed({ externalRef: "AZ-2", profileSlug: "court" });
@@ -625,6 +663,7 @@ describe("over MCP", () => {
         "kb_order_binding",
         "kb_order_collections",
         "kb_order_findings",
+        "kb_order_guide_preview",
         "kb_order_order",
         "kb_order_orders",
         "kb_order_preparation",
@@ -643,6 +682,14 @@ describe("over MCP", () => {
       collection.changedSteps = ["reading"];
       const args = { slug: "court", knowledge_base_id: collection.knowledgeBaseId };
       expect(await body("kb_order_collections", { slug: "court" })).toMatchObject({ collections: [{ profile_comparison: "older" }] });
+      expect(await body("kb_order_collections", { slug: "court", card_for: "AZ-1" })).toMatchObject({ card: { documents: 2 } });
+      writeFileSync(path.join(sb.home, "guide.json"), JSON.stringify({ settings: { replacement: "Check originals" }, bindings: [] }));
+      const guide = { agent_id: crypto.randomUUID(), file: "guide.json" };
+      expect(await body("kb_order_guide_preview", guide)).toMatchObject({ profile: "court", guide: "Check originals" });
+      server.state.kbOrders.release = "d3172d898";
+      expect(await body("kb_order_guide_preview", guide)).toMatchObject({ error: { code: "operation_unavailable" } });
+      expect(await body("kb_order_collections", { slug: "court", card_for: "" })).toMatchObject({ error: { code: "operation_unavailable" } });
+      server.state.kbOrders.release = "main";
       expect(await body("kb_order_preparations", { slug: "court" })).toMatchObject({ items: [{ changed_steps: ["reading"] }] });
       expect(await body("kb_order_affected_documents", args)).toMatchObject({ count: 0, documents: [] });
       const ref = { external_ref: "AZ-1", include: ["findings"] };

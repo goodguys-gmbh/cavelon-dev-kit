@@ -9,6 +9,11 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Preview answering agents' research guides with `kb-order guide-preview`
+  or `kb_order_guide_preview`. Validate level-11 guides and tool wording
+  before import. Request a collection card with `kb-order collections
+  --card-for` and check visible cards, unresolved document references and
+  continuation cursors in chat and trace results.
 - Configure search for checked summaries and verified catch-all entries.
   Preview the local KB order profile switch separately from packaged search
   tool limits. Review pointer counts and visible search hints in CLI and MCP.

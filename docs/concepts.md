@@ -361,6 +361,76 @@ settings) in an import into one solution, also not with
 import without a target solution applies it: `apply` in a folder without a
 solution, or of a full-configuration package.
 
+### Research guides in the package schema
+
+For an answering agent that needs to choose between an overview, index
+lookup and reading original pages, start with the standard guide. Check
+`cavelon schema agents.research_guide` on the target. In
+`package/agents.yaml`, these fields belong inside the agent entry.
+
+```yaml
+research_guide:
+  enabled: true
+  collection_label: manual
+  document_label: chapter
+  small_pages: 300
+  medium_pages: 2000
+  addition: Check the revision date before comparing instructions.
+tool_assignments:
+  - tool_slug: lookup_index
+    config_overrides:
+      description_addition: Look up a chapter by number first.
+```
+
+A guide object defaults to enabled. Use `enabled: false` to turn it off.
+Omission keeps the target setting and leaves a new agent without a guide.
+An explicit `research_guide: null` resets the target setting.
+The two integer thresholds default to 300 and 2000 pages. The first is at
+least 1 and the second must be larger. An agent label accepts up to 64
+characters. Null inherits a binding word and an empty string restores the
+platform word. The guide's `addition` and `replacement` each take up to 8000
+plain-text characters. A replacement bypasses the standard guide and the
+addition. Reserve it for an exceptional workflow you can maintain and test.
+
+Prepared tool bindings in `package/tool_bindings.yaml` and assignments on
+agents or skills can carry `collection_label`, `document_label` and their
+`_plural` forms in `config_overrides`. The two description fields each take
+up to 4000 plain-text characters. `description_addition` follows the standard
+description or, exceptionally, a `description_replacement`. The latter loses
+future standard improvements and triggers a validation warning. The
+instance checks plain text during preview. Leave `levels_enabled` and
+`guide_page_thresholds` to the platform.
+
+The guide and description edits need format level 11. `init`, `pull` and
+`fmt` keep the source marker. The ceiling published by the target tells
+what it can read. A hand edit can raise the minimum even if the manifest
+still says 10. Upgrade the target or explicitly request a compatible
+export with `pull --format-level 10` in the source folder. Review
+`manifest.left_out`. The export drops the guide, agent-wide labels and
+description edits but keeps words on individual bindings.
+
+To preview the guide without saving it, create `guide.yaml` in the
+solution folder outside `package/`. Copy the guide into `settings` and
+supply the effective built-in keys and overrides.
+
+```yaml
+settings:
+  enabled: true
+  addition: Check the revision date before comparing instructions.
+bindings:
+  - key: collection_overview
+  - key: lookup_index
+    overrides: {collection_label: manual, document_label: chapter}
+  - key: read_document
+profile: manuals
+```
+
+Run `cavelon kb-order guide-preview <agent-id> guide.yaml`. Omit `profile`
+to use the first available profile or a neutral example. The returned
+descriptions show standard wording before local description edits.
+Use `cavelon kb-order collections manuals --card-for REF` to check size
+and coverage separately. Only wholly readable collections yield a card.
+
 ### Reading pointers in the package schema
 
 On supporting instances, `PackageToolBinding` and

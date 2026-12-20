@@ -160,6 +160,7 @@
     "PUT /api/v1/knowledge-bases/order-profiles/{slug}/document",
     "POST /api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema",
     "GET /api/v1/knowledge-bases/order-profiles/{slug}/collections",
+    "POST /api/v1/agents/{agent_id}/research-guide/preview",
     "GET /api/v1/knowledge-bases/order-profiles/{slug}/preparations",
     "POST /api/v1/knowledge-bases/order-profiles/{slug}/preparations",
     "GET /api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents",

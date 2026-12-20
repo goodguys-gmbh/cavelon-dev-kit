@@ -8,7 +8,7 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip } from "../format.js";
 import { harnessNotFoundError, lookupHarness, type HarnessSummary } from "../harness-ref.js";
 import { callStable, callStableResult, workflowOperation } from "../invoke.js";
-import { readingPointerNote } from "../trace-view.js";
+import { collectionNote, readingPointerNote } from "../trace-view.js";
 import { readEvents } from "../sse.js";
 import type { Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
@@ -471,13 +471,14 @@ export const chat: CommandSpec = {
     const directives = answer.ui_directives?.length ? `\n(${answer.ui_directives.length} UI directive${answer.ui_directives.length === 1 ? "" : "s"}, such as a form; --json shows them)` : "";
     const limit = answer.limit_error ? `\nlimit: ${clip(JSON.stringify(answer.limit_error), 300)}` : "";
     const ended = statusLine(answer, who);
+    const collection = collectionNote(answer.response) ?? collectionNote(answer.retrieval_warning);
     const pointers = readingPointerNote(answer.response) ?? readingPointerNote(answer.retrieval_warning);
     const cancelled = answer.status === "cancelled";
     // Present and null: a recent instance's turn that failed or was refused. Absent: an older instance's answered turn.
     const incomplete = "status" in answer && answer.status === null;
     const said = cancelled ? (answer.response ? [answer.response] : []) : [`${answer.response || (incomplete ? "(no message)" : "(no text)")}${directives}${limit}`];
     return {
-      data: { harness: target, ...answer, ...reader, ...(pointers && { reading_pointer_note: pointers }), ...(attached.length ? { files: attached } : {}), ...(draft ? { draft: true } : {}), ...(apiSource ? { source: "api" } : {}), next },
+      data: { harness: target, ...answer, ...reader, ...(collection && { collection_note: collection }), ...(pointers && { reading_pointer_note: pointers }), ...(attached.length ? { files: attached } : {}), ...(draft ? { draft: true } : {}), ...(apiSource ? { source: "api" } : {}), next },
       text: [
         ...(reader ? [`Reading as Chat User ${reader.reader_chat_user_id}.`] : []),
         ...attached.map((f) => `Attached ${f.filename} (${f.file_id}${f.processing_status ? `, ${f.processing_status}` : ""}).`),
@@ -486,6 +487,7 @@ export const chat: CommandSpec = {
         ...said,
         ...noticeLines(answer),
         ...(pointers ? [pointers] : []),
+        ...(collection ? [collection] : []),
         "",
         `session:          ${answer.session_id}   continue with: ${next.continue}`,
         ...(next.trace ? [`conversation_id:  ${answer.conversation_id}   its traces: ${next.trace}`] : []),

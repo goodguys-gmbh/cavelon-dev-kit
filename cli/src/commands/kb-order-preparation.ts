@@ -37,6 +37,7 @@ export function listInput(input: Input) {
 
 interface Collection {
   external_ref: string;
+  card?: Record<string, unknown> | null;
   knowledge_base_id: string;
   documents: number;
   pages: number;
@@ -64,11 +65,21 @@ export const kbOrderCollections: CommandSpec = {
   mcpTool: "kb_order_collections",
   operations: operationsOf("profile.collections"),
   positionals: [SLUG],
-  options: LIST_OPTIONS,
+  options: {
+    ...LIST_OPTIONS,
+    "card-for": { type: "string", value: "<external-ref>", description: "Include the overview card for a wholly readable collection. An empty string selects the initial collection." },
+  },
   examples: ["cavelon kb-order collections court-files --limit 10"],
   async run(ctx, input) {
     const { slug, limit, cursor } = listInput(input);
-    const overview = await callKbOrder<Overview>(ctx, "profile.collections", { params: { slug: [slug] } });
+    const ref = stringOption(input, "card-for");
+    const overview = await callKbOrder<Overview>(ctx, "profile.collections", {
+      params: { slug: [slug] }, query: { card_for: ref }, fields: ref === undefined ? [] : ["card_for"],
+    });
+    // The server selects a card before local pagination. Keep it even if its row is on another page.
+    const selected = overview.collections.find(c => c.card);
+    const card = selected ? { ...selected.card, external_ref: selected.external_ref } : undefined;
+    const cardText = card ? "Collection card\n" + keyValues(Object.entries(card)) : ref !== undefined ? "No collection card returned." : "";
     const { items, next_cursor } = pageOf(overview.collections, limit, cursor);
     const totals = keyValues([
       ["Profile", overview.profile_slug], ["Collections", overview.collection_count],
@@ -83,9 +94,9 @@ export const kbOrderCollections: CommandSpec = {
     if (items.some((item) => item.findings)) columns.push("findings");
     const review = items.some((item) => ["older", "preparing", "stopped"].includes(item.profile_comparison)) ? reprepareHint(await kbOrderSupport(ctx), slug) : "";
     return {
-      data: { ...overview, collections: items, next_cursor, ...(review && { next: review }) },
-      text: [totals, table(rows, columns, 60, ["external_ref", "findings"]) || "No collections on this page.", review].filter(Boolean).join("\n\n") +
-        moreHint(next_cursor, cavelonCommand("kb-order", "collections", slug, "--limit", String(limit))),
+      data: { ...overview, collections: items, ...(card && { card }), next_cursor, ...(review && { next: review }) },
+      text: [totals, cardText, table(rows, columns, 60, ["external_ref", "findings"]) || "No collections on this page.", review].filter(Boolean).join("\n\n") +
+        moreHint(next_cursor, cavelonCommand("kb-order", "collections", slug, "--limit", String(limit), ...(ref === undefined ? [] : ["--card-for", ref]))),
     };
   },
 };

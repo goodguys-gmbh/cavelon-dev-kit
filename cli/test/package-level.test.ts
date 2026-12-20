@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -987,4 +987,88 @@ it("validates optional discovery labels and sends them from a locally authored p
   const draft = await cli(sb, ["apply", "--json"]);
   expect(draft.code, draft.stdout).toBe(0);
   expect(server.state.requests.find(r => r.path === preview)?.body).toMatchObject({ package: { web_sources } });
+});
+
+it("keeps the source level, validates guide defaults and transports the draft unchanged", async () => {
+  const file = path.join(sb.home, "package", "agents.yaml");
+  const agents = () => parse(readFileSync(file, "utf8"));
+  const guide = { enabled: true, document_label: "chapter", small_pages: 50, addition: "Check quotations." };
+  const binding = { tool_slug: "lookup_index", config_overrides: { collection_label: "manual", description_replacement: "Find a chapter." } };
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 10 });
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect(manifest().format_level).toBe(10);
+  expect(requiredPackageLevel({ agents: agents() })).toBe(0);
+  server.editConfig(tenant, pkg => {
+    Object.assign(pkg.manifest as object, { format_level: 11 });
+    Object.assign((pkg.agents as object[])[0]!, { research_guide: guide, tool_assignments: [binding] });
+  });
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect(manifest().format_level).toBe(11);
+  expect((await cli(sb, ["fmt"])).code).toBe(0);
+  expect(agents()[0]).toMatchObject({ research_guide: guide, tool_assignments: [binding] });
+  const result = await cli(sb, ["validate", "--json"]);
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.json().findings).toContainEqual(expect.objectContaining({ code: "tool_description_replaced", severity: "warning" }));
+  const review = await cli(sb, ["apply", "--json"]);
+  expect(review.code, review.stdout).toBe(0);
+  const stored = JSON.parse(readFileSync(path.join(sb.home, ".cavelon", "previews", review.json<{ preview_id: string }>().preview_id + ".json"), "utf8"));
+  expect(stored.request.package.agents[0]).toMatchObject({ research_guide: guide, tool_assignments: [binding] });
+
+  const cwd = path.join(sb.home, "from-draft");
+  mkdirSync(cwd);
+  writeFileSync(path.join(cwd, "guide.json"), JSON.stringify(stored.request.package));
+  const init = await cli(sb, ["init", "--instance", server.url, "--tenant", tenant, "--from", "guide.json"], { cwd });
+  expect(init.code, init.stderr).toBe(0);
+  expect(parse(readFileSync(path.join(cwd, "package", "agents.yaml"), "utf8"))[0]).toMatchObject({ research_guide: guide, tool_assignments: [binding] });
+  const rows = agents();
+  rows[0].research_guide = { enabled: "yes", medium_pages: 300, document_label: "x".repeat(65), addition: "x".repeat(8001) };
+  rows[0].tool_assignments[0].config_overrides.description_addition = "x".repeat(4001);
+  writeFileSync(file, stringify(rows));
+  const invalid = await cli(sb, ["validate", "--json"]);
+  expect(invalid.code).toBe(ExitCode.validation);
+  for (const message of ["must be boolean", "must exceed small_pages", "64", "8000", "4000"]) expect(invalid.stdout).toContain(message);
+});
+
+it.each(["d3172d898", "238f049ae", "m5", "m4"] as const)("blocks marked and unmarked guide imports on %s", async release => {
+  server.state.kbOrders.release = release;
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  expect((await cli(sb, ["validate"])).code).toBe(0);
+  const file = path.join(sb.home, "package", "agents.yaml");
+  const rows = parse(readFileSync(file, "utf8"));
+  for (const patch of [{}, { research_guide: {} }, { tool_assignments: [{ tool_slug: "lookup_index", config_overrides: { description_addition: "Check dates." } }] }]) {
+    writeFileSync(manifestFile(), stringify({ ...manifest(), format_level: Object.keys(patch).length ? 1 : 11 }));
+    writeFileSync(file, stringify([{ ...rows[0], ...patch }]));
+    const result = await cli(sb, ["apply", "--json"]);
+    expect(result.stdout).toContain("needs package format level 11");
+    expect(result.json()).toMatchObject({ previewed: false });
+  }
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+});
+
+it("counts prepared overrides across binding owners and leaves unrelated tool wording alone", () => {
+  const config_overrides = { description_replacement: "Locate entries." };
+  const binding = { tool_slug: "lookup_index", config_overrides };
+  for (const pkg of [
+    { tool_bindings: [binding] }, { skills: [{ tool_assignments: [binding] }] },
+    { realtime_config: { tool_assignments: [binding] } },
+    { registry_entities: { orchestration_nodes: [{ node_type: "tool_call", config: binding }] } },
+    { tools: [{ slug: "alias", tool_type: "builtin", builtin_key: "lookup_index", default_config: config_overrides }] },
+    { agents: [{ research_guide: { enabled: false } }] }, { agents: [{ research_guide: null }] },
+  ]) expect(requiredPackageLevel(pkg)).toBe(11);
+  expect(requiredPackageLevel({ tools: [{ slug: "lookup_index", tool_type: "webhook" }], tool_bindings: [binding] })).toBe(0);
+  expect(requiredPackageLevel({ tool_bindings: [{ tool_slug: "lookup_index", config_overrides: { document_label: "chapter" } }] })).toBe(0);
+});
+
+it("checks guide content again when the target rolls back between preview and import", async () => {
+  server.editConfig(tenant, pkg => Object.assign((pkg.agents as object[])[0]!, { research_guide: { enabled: true } }));
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const review = await cli(sb, ["apply", "--json"]);
+  expect(review.code, review.stdout).toBe(0);
+  server.state.kbOrders.release = "d3172d898";
+  const refused = await cli(sb, ["apply", "--confirm", review.json<{ preview_id: string }>().preview_id, "--json"]);
+  expect(refused.stdout).toContain("needs package format level 11");
+  expect(server.state.requests.some(r => r.path === "/api/v1/agent-graph/import")).toBe(false);
 });

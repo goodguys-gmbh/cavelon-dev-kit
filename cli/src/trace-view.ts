@@ -141,6 +141,53 @@ export function toolPointerNote(output: unknown): string | undefined {
   return readingPointerNote(result?.output_preview) ?? readingPointerNote(record(result?.output_data)?.preview);
 }
 
+/** Only describe explicit tool fields. A preview can end mid-page, after a complete card. */
+export function collectionNote(value: unknown): string | undefined {
+  const page = spanAttributes(value);
+  if (!page && typeof value === "string" && value.trimStart().startsWith("{")) {
+    const prefix = /^\s*\{\s*"(?:collections|akten)"\s*:\s*\[\s*\{\s*"card"\s*:\s*/.exec(value);
+    if (prefix) {
+      const start = prefix[0].length;
+      const card = spanAttributes(value.slice(start, value.indexOf("}", start) + 1));
+      if (card) return collectionNote({ card });
+    }
+  }
+  if (!page) return undefined;
+  const notes: string[] = [];
+  const collections = page.collections ?? page.akten;
+  const rows = Array.isArray(collections) ? collections.slice(0, 5) : [page];
+  for (const row of rows) {
+    const item = record(row);
+    const card = record(item?.card);
+    if (card && typeof card.documents === "number" && typeof card.pages === "number") {
+      const size = ["small", "medium", "large"].includes(String(card.size)) ? card.size : "unknown";
+      notes.push("Collection card: " + [
+        `size ${size}`, `${card.documents} documents`, `${card.pages} known pages`,
+        ...(typeof card.pages_unknown === "number" ? [`${card.pages_unknown} with unknown page count`] : []),
+        ...(typeof card.not_read_completely_total === "number" ? [`${card.not_read_completely_total} incompletely read`] : []),
+        ...(typeof card.groups === "number" ? [`${card.groups} groups`] : []),
+        ...(card.level_summaries === true ? ["level summaries"] : []),
+        ...(card.search_signposts === true ? ["search signposts"] : []),
+      ].join(", ") + ".");
+    }
+    const unknown = item?.unknown_documents;
+    if (Array.isArray(unknown) && unknown.length) {
+      notes.push(`Unknown document references (unknown_documents): ${clip(JSON.stringify(unknown), 160)}. Check the references. Known documents can still have results.`);
+    }
+    const cursor = item?.next_cursor ?? record(item?.derived_summary)?.next_cursor;
+    if (typeof cursor === "string" && /^pc_[a-zA-Z0-9_-]{1,48}$/.test(cursor)) {
+      notes.push(`More results. Repeat the same tool and filters in this run with cursor ${cursor}.`);
+    }
+  }
+  return notes.join(" ") || undefined;
+}
+
+export function toolCollectionNote(output: unknown): string | undefined {
+  const result = spanAttributes(output);
+  const data = record(result?.output_data);
+  return collectionNote(data) ?? collectionNote(data?.preview) ?? collectionNote(result?.output_preview) ?? collectionNote(result);
+}
+
 /** One hit of a knowledge search, as the retrieval span records it. */
 export interface RetrievalHit {
   rank: number | null;

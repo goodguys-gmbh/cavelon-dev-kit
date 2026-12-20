@@ -332,7 +332,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 10,
+                  "maximum": 11,
                   "minimum": 0
                 },
                 {
@@ -590,6 +590,46 @@
                 "schema": {
                   "$ref": "#/components/schemas/OrderResourceConflict"
                 }
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}/research-guide/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Preview Research Guide",
+        "operationId": "previewPreparedCollectionResearchGuide",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidePreview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -4769,6 +4809,22 @@
             "schema": {
               "type": "string",
               "title": "Slug"
+            }
+          },
+          {
+            "name": "card_for",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Card For"
             }
           }
         ],
@@ -10929,6 +10985,16 @@
             ],
             "title": "State Config"
           },
+          "research_guide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchGuide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "experience_config": {
             "anyOf": [
               {
@@ -11284,6 +11350,16 @@
               }
             ],
             "title": "State Config"
+          },
+          "research_guide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchGuide"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "experience_config": {
             "anyOf": [
@@ -22844,6 +22920,55 @@
         ],
         "title": "GraphPublicationMetadata"
       },
+      "GuidePreview": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/ResearchGuide"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/GuidePreviewBinding"
+            },
+            "type": "array",
+            "title": "Bindings"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "bindings"
+        ],
+        "title": "GuidePreview"
+      },
+      "GuidePreviewBinding": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "overrides": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "GuidePreviewBinding"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -31550,6 +31675,68 @@
         ],
         "title": "PreparedCollection"
       },
+      "PreparedCollectionCard": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "pages_unknown": {
+            "type": "integer",
+            "title": "Pages Unknown"
+          },
+          "groups": {
+            "type": "integer",
+            "title": "Groups"
+          },
+          "level_summaries": {
+            "type": "boolean",
+            "title": "Level Summaries"
+          },
+          "search_signposts": {
+            "type": "boolean",
+            "title": "Search Signposts"
+          },
+          "not_read_completely": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Read Completely"
+          },
+          "not_read_completely_total": {
+            "type": "integer",
+            "title": "Not Read Completely Total"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "medium",
+              "large",
+              "unknown"
+            ],
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "pages",
+          "pages_unknown",
+          "groups",
+          "level_summaries",
+          "search_signposts",
+          "not_read_completely",
+          "not_read_completely_total",
+          "size"
+        ],
+        "title": "PreparedCollectionCard"
+      },
       "PreparedDocument": {
         "properties": {
           "document_id": {
@@ -32623,6 +32810,16 @@
       },
       "ProfileCollectionSummary": {
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreparedCollectionCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "external_ref": {
             "type": "string",
             "title": "External Ref"
@@ -34241,6 +34438,66 @@
         "additionalProperties": false,
         "type": "object",
         "title": "RequestPreparation"
+      },
+      "ResearchGuide": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "collection_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Label"
+          },
+          "document_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Label"
+          },
+          "small_pages": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Small Pages",
+            "default": 300
+          },
+          "medium_pages": {
+            "type": "integer",
+            "minimum": 2,
+            "title": "Medium Pages",
+            "default": 2000
+          },
+          "addition": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Addition",
+            "default": ""
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Replacement",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ResearchGuide"
       },
       "RetrievalDescriptorIn": {
         "properties": {
