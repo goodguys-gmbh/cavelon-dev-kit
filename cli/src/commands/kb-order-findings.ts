@@ -2,7 +2,7 @@ import { CURSOR_OPTION, intOption, listOption, positional, stringOption, type Co
 import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, PROFILE_SLUG, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
+import { callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import { ACCESS, followRun, START_OPTIONS, startOptions } from "./kb-order-preparation.js";
@@ -154,17 +154,20 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
   return { knowledge_base_id: kb!, findings: ids.flatMap(id => selected.get(id) ?? []) };
 }
 
-async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
-  const ref = collectionRef(input);
+async function judgementOffer(ctx: Context, ref: string, prepare: boolean) {
   const support = await kbOrderSupport(ctx);
   const offer = support.judgement;
-  const list = cavelonCommand("kb-order", "findings", ref, "--state", "all");
-  if (!offer || (prepare ? !offer.prepareAgain : !offer.actions.length)) throw new CavelonError(ExitCode.failure, {
+  if (offer && (prepare ? offer.prepareAgain : offer.actions.length)) return offer;
+  const read = support.operations["findings.list"] ? `Read with ${cavelonCommand("kb-order", "findings", ref)}.` : preparationHint(support, ref);
+  throw new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message: `The instance does not publish ${prepare ? "prepare_again with preparation status" : "judgement of visible finding versions"}.`,
-    hint: prepare ? reprepareHint(support) : support.operations["findings.list"] ? `Read with ${list}.` : preparationHint(support, ref),
+    hint: prepare ? reprepareHint(support) : read,
     details: { operation: "findings.judge", sent: false },
   });
+}
+
+function selectionInput(input: Input, prepare: boolean, offer: NonNullable<KbOrderSupport["judgement"]>) {
   const action = prepare ? "prepare_again" : positional(input, "action")!;
   if (!prepare && !offer.actions.includes(action)) throw usageError(`Use one of: ${offer.actions.join(", ")}.`);
   const note = stringOption(input, "note")?.trim();
@@ -177,34 +180,55 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   }
   const cursor = stringOption(input, "cursor");
   if (cursor !== undefined && (!cursor || [...cursor].length > 4096)) throw usageError("Use the next_cursor from findings --state all.");
-  const wait = prepare ? startOptions(ctx, input).wait : 0;
-  const read = () => readSelection(ctx, ref, ids, cursor);
-  const current = await read();
-  const { findings, knowledge_base_id: kb } = current;
-  const missing = findings.length !== ids.length;
-  const closed = findings.some(f => f.lifecycle === "closed");
+  return { action, note, ids, cursor };
+}
+
+function selectedVersions(current: Awaited<ReturnType<typeof readSelection>>, count: number, list: string) {
+  const { findings } = current;
+  const missing = findings.length !== count;
+  const inactive = findings.some(f => f.lifecycle === "closed") ? "finding_closed" : "finding_changed";
   if (missing || findings.some(f => f.lifecycle !== "active" || typeof f.updated_at !== "string" || !f.updated_at.trim())) {
     throw new CavelonError(ExitCode.conflict, {
-      code: missing ? "finding_not_found" : closed ? "finding_closed" : "finding_changed",
+      code: missing ? "finding_not_found" : inactive,
       message: missing ? "Some selected IDs were not visible within ten pages." : "Only active findings with updated_at can be selected.",
       hint: `Review ${list}. For later pages, select with the corresponding cursor.`, details: { current, sent: false },
     });
   }
-  const params = { external_ref: [ref] };
-  let slug: string | undefined;
-  if (prepare) {
-    // The findings page has no profile slug. Resolve it before approval so the accepted run can be followed.
-    const page = await callKbOrder<{ profile_slug: string }>(ctx, "preparation", { params, query: { limit: 1 } });
-    slug = page.profile_slug;
-    if (!slug || !PROFILE_SLUG.test(slug)) throw new CavelonError(ExitCode.failure, {
-      code: "preparation_response_invalid", message: "Cannot follow preparation without a valid profile slug.", details: { sent: false },
-    });
+  return Object.fromEntries(findings.map(f => [f.id, f.updated_at]));
+}
+
+// The findings page has no profile slug. Resolve it before approval so the accepted run can be followed.
+async function statusProfile(ctx: Context, ref: string) {
+  const page = await callKbOrder<{ profile_slug: string }>(ctx, "preparation", { params: { external_ref: [ref] }, query: { limit: 1 } });
+  const slug = page.profile_slug;
+  if (!slug || !PROFILE_SLUG.test(slug)) throw new CavelonError(ExitCode.failure, {
+    code: "preparation_response_invalid", message: "Cannot follow preparation without a valid profile slug.", details: { sent: false },
+  });
+  return slug;
+}
+
+function findingEffect(action: string, note?: string) {
+  if (action === "prepare_again") {
+    return "Prepare or resume the whole collection without judgement. This can spend tenant model budget. Documents added before start are included.";
   }
-  const expected_updated_at = Object.fromEntries(findings.map(f => [f.id, f.updated_at]));
+  const message = `Set the tenant-wide judgement to ${action}. No preparation will start.`;
+  return note ? `${message} Note: ${JSON.stringify(note)}` : message;
+}
+
+async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
+  const ref = collectionRef(input);
+  const offer = await judgementOffer(ctx, ref, prepare);
+  const { action, note, ids, cursor } = selectionInput(input, prepare, offer);
+  const list = cavelonCommand("kb-order", "findings", ref, "--state", "all");
+  const wait = prepare ? startOptions(ctx, input).wait : 0;
+  const read = () => readSelection(ctx, ref, ids, cursor);
+  const current = await read();
+  const { findings, knowledge_base_id: kb } = current;
+  const expected_updated_at = selectedVersions(current, ids.length, list);
+  const slug = prepare ? await statusProfile(ctx, ref) : undefined;
   const body = { action, finding_ids: ids, expected_updated_at, ...(note && { note }) };
   const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body };
-  const effect = prepare ? "Prepare or resume the whole collection without judgement. This can spend tenant model budget. Documents added before start are included."
-    : `Set the tenant-wide judgement to ${action}. No preparation will start.${note ? ` Note: ${JSON.stringify(note)}` : ""}`;
+  const effect = findingEffect(action, note);
   const what = `${ref} (${kb}). ${effect}`;
   const command = prepare ? "reprepare-findings" : "judge";
   const words = ["kb-order", command, ref, ...(prepare ? [] : [action]), ...ids.flatMap(id => ["--finding-id", id]),
@@ -221,9 +245,15 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
       exitCode: gate.exitCode,
     };
   }
-  let response;
+  const response = await submitFindings(ctx, ref, body, read, list);
+  return findingOutcome(ctx, response, change, wait);
+}
+
+async function submitFindings(
+  ctx: Context, ref: string, body: Record<string, unknown>, read: () => ReturnType<typeof readSelection>, list: string,
+) {
   try {
-    response = await callKbOrderResult(ctx, "findings.judge", { params, body });
+    return await callKbOrderResult(ctx, "findings.judge", { params: { external_ref: [ref] }, body });
   } catch (error) {
     if (!(error instanceof CavelonError) || error.status !== 409) throw error;
     const reason = (error.details as { reason_code?: string })?.reason_code ?? error.code;
@@ -235,6 +265,14 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
       details: { reason_code: reason, current: latest },
     });
   }
+}
+
+async function findingOutcome(
+  ctx: Context, response: Awaited<ReturnType<typeof submitFindings>>,
+  change: { action: string; external_ref: string; knowledge_base_id: string; slug?: string }, wait: number,
+) {
+  const { action, external_ref: ref, knowledge_base_id: kb, slug } = change;
+  const prepare = action === "prepare_again";
   const result = response.data as FindingResult;
   if (response.status !== (prepare ? 202 : 200) || result?.knowledge_base_id !== kb || result.external_ref !== ref ||
       !Array.isArray(result.findings) || !result.counts || (!prepare && result.operation_id !== undefined)) {
