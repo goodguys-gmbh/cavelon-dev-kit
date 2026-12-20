@@ -177,6 +177,7 @@ It does not retry the operation automatically.
 | No OpenAPI, missing tag or incompatible route | Check `cavelon status` and ask the operator to publish the current contract and route. Stay with the offline test meanwhile. |
 | Personal access or principal unavailable | Check `cavelon whoami` and the tenant selection. The instance must identify the user and tenant through `/api/v1/meta/principal`. |
 | 401 during a service call | Check expiry and revocation of the service key and any required proof. Renew only the affected entry. |
+| 403 on `models list` or `models_list` | Standalone Framework calls do not require model administration. For an agent in a Solution, ask a Tenant Owner or Builder with `agents.manage_llm_config` to verify its model. |
 | 403 during a service call | Check the tenant grant, key scope, resource binding and user permissions with the operator. |
 | 404 with `order_resource_disabled` | Run `cavelon api read_capabilities --json` with the personal login. Check `kb_order_profiles.preparation_enabled_for_tenant` for the target tenant. |
 | Other 404 or 405 after discovery | Verify routing and visibility. A 404 alone does not establish whether a resource exists. |
