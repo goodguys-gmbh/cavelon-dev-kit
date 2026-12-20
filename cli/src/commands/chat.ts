@@ -8,6 +8,7 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip } from "../format.js";
 import { harnessNotFoundError, lookupHarness, type HarnessSummary } from "../harness-ref.js";
 import { callStable, callStableResult, workflowOperation } from "../invoke.js";
+import { readingPointerNote } from "../trace-view.js";
 import { readEvents } from "../sse.js";
 import type { Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
@@ -354,6 +355,7 @@ export const chat: CommandSpec = {
     "tenant's default route. Each call is one turn; --session continues a conversation. Waits for the whole\n" +
     `answer, at most --timeout (default ${DEFAULT_CHAT_TIMEOUT}; ${(MCP_MAX_WAIT_MS - LOOKUP_MS) / 1000} s as an MCP tool, which then looks up\n` +
     `a turn not answered in time within its ${MCP_MAX_WAIT_MS / 1000} s).\n` +
+    "If the answer includes a reading pointer, verify the original with read_document before citing it.\n" +
     "--as-chat-user reads knowledge and binds database query identity as that Chat User, with a personal access token.\n" +
     "Choose an id with `cavelon api list_chat_users -p tenant_id=<tenant_id>`; email_verified says whether an email-bound\n" +
     "query can bind that address. Without the option, keeps the usual reader.\n" +
@@ -469,12 +471,13 @@ export const chat: CommandSpec = {
     const directives = answer.ui_directives?.length ? `\n(${answer.ui_directives.length} UI directive${answer.ui_directives.length === 1 ? "" : "s"}, such as a form; --json shows them)` : "";
     const limit = answer.limit_error ? `\nlimit: ${clip(JSON.stringify(answer.limit_error), 300)}` : "";
     const ended = statusLine(answer, who);
+    const pointers = readingPointerNote(answer.response) ?? readingPointerNote(answer.retrieval_warning);
     const cancelled = answer.status === "cancelled";
     // Present and null: a recent instance's turn that failed or was refused. Absent: an older instance's answered turn.
     const incomplete = "status" in answer && answer.status === null;
     const said = cancelled ? (answer.response ? [answer.response] : []) : [`${answer.response || (incomplete ? "(no message)" : "(no text)")}${directives}${limit}`];
     return {
-      data: { harness: target, ...answer, ...reader, ...(attached.length ? { files: attached } : {}), ...(draft ? { draft: true } : {}), ...(apiSource ? { source: "api" } : {}), next },
+      data: { harness: target, ...answer, ...reader, ...(pointers && { reading_pointer_note: pointers }), ...(attached.length ? { files: attached } : {}), ...(draft ? { draft: true } : {}), ...(apiSource ? { source: "api" } : {}), next },
       text: [
         ...(reader ? [`Reading as Chat User ${reader.reader_chat_user_id}.`] : []),
         ...attached.map((f) => `Attached ${f.filename} (${f.file_id}${f.processing_status ? `, ${f.processing_status}` : ""}).`),
@@ -482,6 +485,7 @@ export const chat: CommandSpec = {
         ended ?? `${who} answered:`,
         ...said,
         ...noticeLines(answer),
+        ...(pointers ? [pointers] : []),
         "",
         `session:          ${answer.session_id}   continue with: ${next.continue}`,
         ...(next.trace ? [`conversation_id:  ${answer.conversation_id}   its traces: ${next.trace}`] : []),

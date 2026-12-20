@@ -15604,6 +15604,16 @@
       },
       "CompletenessCounts": {
         "properties": {
+          "search_pointers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchPointerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items_pages_incomplete": {
             "type": "integer",
             "title": "Items Pages Incomplete",
@@ -15831,6 +15841,16 @@
       },
       "CompletenessReport": {
         "properties": {
+          "search_pointers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchPointerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items_pages_incomplete": {
             "type": "integer",
             "title": "Items Pages Incomplete",
@@ -29483,6 +29503,17 @@
             "title": "Version"
           },
           "profile": {
+            "properties": {
+              "reading": {
+                "properties": {
+                  "search_pointers": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "type": "object"
+              }
+            },
             "additionalProperties": true,
             "type": "object",
             "title": "Profile"
@@ -32797,6 +32828,16 @@
             "type": "object",
             "title": "Completed Documents By Step"
           },
+          "search_pointers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchPointerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "skipped_documents": {
             "type": "integer",
             "title": "Skipped Documents",
@@ -35796,6 +35837,71 @@
           "corpora"
         ],
         "title": "SchemaPropagationOut"
+      },
+      "SearchPointerCounts": {
+        "properties": {
+          "enumerated": {
+            "type": "integer",
+            "title": "Enumerated"
+          },
+          "left_out": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Left Out"
+          },
+          "stored": {
+            "type": "integer",
+            "title": "Stored"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enumerated",
+          "left_out",
+          "stored",
+          "failed"
+        ],
+        "title": "SearchPointerCounts"
+      },
+      "SearchPointerResult": {
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "section_sentences_not_checked_not_findable": {
+            "type": "integer",
+            "title": "Section Sentences Not Checked Not Findable"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SearchPointerCounts"
+            },
+            "propertyNames": {
+              "enum": [
+                "document",
+                "group",
+                "collection",
+                "catch_all"
+              ]
+            },
+            "type": "object",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "complete",
+          "section_sentences_not_checked_not_findable",
+          "kinds"
+        ],
+        "title": "SearchPointerResult"
       },
       "SetTenantSecret": {
         "properties": {

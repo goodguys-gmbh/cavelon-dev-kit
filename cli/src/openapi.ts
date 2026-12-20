@@ -119,7 +119,7 @@ function confirmationOf(raw: Record<string, unknown>): Pick<Operation, "confirma
   return { confirmation: true, ...(typeof when === "string" && when.trim() ? { confirmationWhen: when.trim() } : {}) };
 }
 
-export function deref(doc: OpenApiDoc, value: unknown): unknown {
+export function deref(doc: object, value: unknown): unknown {
   let current = value as { $ref?: string };
   for (let i = 0; i < 10 && current && typeof current === "object" && typeof current.$ref === "string"; i++) {
     const ref = current.$ref;

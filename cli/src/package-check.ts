@@ -650,6 +650,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
 
   findings.push(...checkEndpointLimits(disk, options.schema));
   findings.push(...checkBranchConcurrency(disk, options.limits));
+  findings.push(...checkReadingPointers(disk, options.schema));
   findings.push(...checkKnowledgeSearch(disk));
   findings.push(...checkFilingAccess(disk, options.schema));
   findings.push(...checkClosedFilingTargets(disk, options.schema, options.managed));
@@ -981,11 +982,52 @@ function checkClosedFilingTargets(disk: PackageOnDisk, schema: PackageSchema, ma
   return findings;
 }
 
-/**
- * A greeting or fallback that is on with no text: the instance shows nothing,
- * or its own wording, where the solution meant its own. A switch the file
- * leaves out counts as the schema's default.
- */
+export const LOCAL_POINTER_NOTE =
+  "The package diff can show max_pointer_results on search tool bindings. reading.search_pointers stays on the destination profile. " +
+  "Use kb-order profile save separately to change it.";
+
+export function hasLocalPointers(schema: PackageSchema): boolean {
+  const profile = asObject(asObject(schema.$defs)?.PackageKbOrderProfile);
+  const reading = asObject(asObject(profile?.["x-local-settings"])?.reading);
+  return Boolean(asObject(reading?.properties)?.search_pointers);
+}
+
+// Older config_overrides and package profiles are open objects. Schema validation alone
+// would accept a setting the import cannot carry.
+function checkReadingPointers(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+  const findings: Finding[] = [];
+  const check = (rows: unknown, path: string, fields: Record<string, unknown> | undefined) => {
+    const overrides = schemaNode(schema, fields?.config_overrides);
+    const published = asObject(overrides?.properties)?.max_pointer_results;
+    eachRow(rows, (row, index) => {
+      const value = asObject(row.config_overrides)?.max_pointer_results;
+      if (value === undefined) return;
+      const at = locate(disk, `${path}/${index}/config_overrides/max_pointer_results`);
+      if (!published) {
+        findings.push({ ...at, code: SCHEMA_CODE, severity: "error",
+          message: "This instance does not publish max_pointer_results on this tool binding.",
+          hint: "Use an instance that supports reading pointers or remove the override for passage-only search." });
+      } else if (typeof value === "number" && value < 0 && asObject(published)?.minimum === undefined) {
+        findings.push({ ...at, code: SCHEMA_CODE, severity: "warning",
+          message: "A negative max_pointer_results disables reading pointers. Use zero to disable them or a positive integer to show them." });
+      }
+    });
+  };
+  check(disk.package.tool_bindings, "/tool_bindings", entryProperties(schema, "tool_bindings"));
+  const assignments = listItems(schema, entryProperties(schema, "agents")?.tool_assignments);
+  const fields = asObject(schemaNode(schema, assignments)?.properties);
+  eachRow(disk.package.agents, (agent, i) => check(agent.tool_assignments, `/agents/${i}/tool_assignments`, fields));
+  const profiles = asObject(asObject(disk.package.kb_orders)?.profiles);
+  for (const [slug, profile] of Object.entries(profiles ?? {})) {
+    if (asObject(asObject(profile)?.reading)?.search_pointers === undefined) continue;
+    const key = slug.replaceAll("~", "~0").replaceAll("/", "~1");
+    findings.push({ ...locate(disk, `/kb_orders/profiles/${key}/reading/search_pointers`), code: SCHEMA_CODE, severity: "error",
+      message: "Packages cannot transfer reading.search_pointers. Remove this setting from package/.",
+      hint: hasLocalPointers(schema) ? LOCAL_POINTER_NOTE : "This package schema does not advertise reading pointers. Check the destination profile schema." });
+  }
+  return findings;
+}
+
 /** A schema node with its local `$ref` followed. */
 function schemaNode(schema: PackageSchema, node: unknown): Record<string, unknown> | undefined {
   let at = asObject(node);
@@ -1045,6 +1087,11 @@ function checkUncheckedAssertions(disk: PackageOnDisk, schema: PackageSchema): F
   }));
 }
 
+/**
+ * A greeting or fallback that is on with no text: the instance shows nothing,
+ * or its own wording, where the solution meant its own. A switch the file
+ * leaves out counts as the schema's default.
+ */
 function checkPersonaMessages(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
   const persona = asObject(disk.package[PERSONA_SECTION]);
   const fields = sectionFields(schema, PERSONA_SECTION);

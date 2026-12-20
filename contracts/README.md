@@ -6,6 +6,17 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-20 the kit refreshed the trimmed OpenAPI, profile and v3 package
+schemas, capabilities profile version, error catalog and the KB order, KB
+Management API and Built-in Tools pages offline from ChatFlow
+[`d3172d898`](https://github.com/goodguys-gmbh/ChatFlow/tree/d3172d898).
+The operation set and format level are unchanged. The profile schema and
+package definitions advertise the two reading pointer settings independently.
+For earlier instances apply the `cavelon-238f049ae/` OpenAPI replacements
+first. The fake restores the earlier profile and package versions and omits
+the new package properties, local marker and index error.
+
+
 On 2026-12-20 the kit took the trimmed OpenAPI from ChatFlow
 [`238f049ae`](https://github.com/goodguys-gmbh/ChatFlow/tree/238f049ae)
 (unchanged on main at `5872e66a8`), the profile publisher's schema and

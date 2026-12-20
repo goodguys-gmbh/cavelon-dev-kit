@@ -298,6 +298,22 @@ approve, including in YOLO mode.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
+- Check the profile schema for `reading.search_pointers` (boolean, default
+  false, omitted when off). Set it explicitly in the snapshot to change it.
+  `kb_order_profile_save` reports the previous and requested choice in
+  `search_pointers` with `packaged: false`. A switch-only edit affects
+  `impact.changed_steps` at `indexes`. Review `kb_order_preparation` and
+  separately preview `kb_order_reprepare` for older pinned collections.
+  Read per-kind counts in `collection.preparation.search_pointers` or the
+  order report's `completeness.search_pointers` when supplied.
+  The package preview covers `config_overrides.max_pointer_results` on
+  search tool bindings and agent tool assignments (integer, default zero).
+  A positive cap lets checked summaries and verified catch-all entries
+  share the existing result budget. The local profile switch stays out of
+  `apply`. The kit refuses unsupported fields before sending the change.
+  When a chat answer or tool preview carries an explicit marker, look for
+  `reading_pointer_note`. Open the original with `read_document` before
+  citing it. A retrieval span can omit pointer evidence.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
   sent, its retrieval token replaced) and `kb_order_binding` read order
   history and bindings with `knowledge_bases.view` (API-key scope

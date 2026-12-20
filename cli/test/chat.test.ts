@@ -79,6 +79,17 @@ beforeEach(() => {
 });
 
 describe("chat", () => {
+  it("explains an explicit reading pointer without treating it as a citation", async () => {
+    server.state.chatResponse = "Reading pointer (group): ticket prices";
+    try {
+      const result = await cli(sb, ["chat", "Prices?", "--json"]);
+      expect(result.json()).toMatchObject({ response: server.state.chatResponse, reading_pointer_note: expect.stringContaining("read_document") });
+      expect((await cli(sb, ["chat", "Prices?"])).stdout).toContain("before using or citing a fact");
+    } finally {
+      delete server.state.chatResponse;
+    }
+  });
+
   it("keeps the document ref and reads the cited passage only on request", async () => {
     const doc = "00112233-0000-4000-8000-000000000001";
     const kb = "00112233-0000-4000-8000-000000000002";

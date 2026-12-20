@@ -2088,6 +2088,12 @@
           ],
           "title": "Instruction"
         },
+        "search_pointers": {
+          "default": false,
+          "description": "Make checked summaries and verified catch-all entries discoverable as pointers to original passages.",
+          "title": "Search Pointers",
+          "type": "boolean"
+        },
         "holds_field": {
           "anyOf": [
             {
@@ -3604,5 +3610,5 @@
     "profile_list_without_producer": "This list has no step that fills it.",
     "profile_reading_list_shape_differs": "The reading writes a different entry shape from this list's definition."
   },
-  "x-schema-version": "e6309ebaf2afd0b3f7fa44983f5135340201b3c6d4d0d406c1638f58d2c40109"
+  "x-schema-version": "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356"
 }

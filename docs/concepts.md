@@ -361,6 +361,38 @@ settings) in an import into one solution, also not with
 import without a target solution applies it: `apply` in a folder without a
 solution, or of a full-configuration package.
 
+### Reading pointers in the package schema
+
+On supporting instances, `PackageToolBinding` and
+`PackageAgentToolAssignment` publish `config_overrides.max_pointer_results`.
+Run `cavelon schema tool_bindings.config_overrides` or
+`cavelon schema agents.tool_assignments.config_overrides` to check support.
+Use a positive integer on the `search_documents` binding in
+`package/tool_bindings.yaml` or on an agent's `tool_assignments` entry in
+`package/agents.yaml`. For example, an entry in either list can be
+
+```yaml
+- tool_slug: search_documents
+  config_overrides:
+    max_pointer_results: 2
+```
+
+The effective limit defaults to zero. A direct assignment can override an
+inherited value. Zero disables pointers. Positive values reserve no extra
+slots and are capped by the search result limit. The current schema gives
+no minimum or maximum. Negative values also disable pointers.
+
+The package diff can show that limit. The profile side stays local even in a
+tenant import. `PackageKbOrderProfile.x-local-settings.reading` describes
+`search_pointers` (boolean, default false). Leave `reading` out of the
+package. On the destination, edit a versioned `kb-order profile` snapshot
+and preview `kb-order profile save`. Changing only this switch affects
+`indexes`. Review and separately approve re-preparation of existing pinned
+collections to refresh the index from retained reading. Older instances can
+lack either setting. Check their published schemas before editing.
+
+### Shared rows
+
 Tools, knowledge bases, skills and guardrails are tenant rows too: a
 solution's import that changes one changes it at once for every solution that
 uses it, also when the import only adds a draft. The preview names them

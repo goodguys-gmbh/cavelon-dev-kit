@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "main"];
+export type KbOrderRelease = "main" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -359,6 +359,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     },
     reading: {
       enabled: Boolean(bound.reading),
+      ...(state.release === "main" && bound.reading && entry.reading?.search_pointers && { search_pointers: true }),
       ...stepView(state, bound.reading, rc.harnesses),
       parallelism: body.reading.parallelism,
       max_tokens: body.reading.max_tokens,
@@ -412,7 +413,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     template_storage: dedicated ? "managed" : "shared",
     template_shared_with: owners.filter((s) => s !== profile.slug),
     step_ownership: owned,
-    ...(state.release === "main" && listLimits(doc.reading)),
+    ...(since(state, "238f049ae") && listLimits(doc.reading)),
   };
   const agents = STEPS.map((step) => (bound[step] ? [bound[step], state.agents.get(bound[step]!) ?? null] : null));
   return { profile: doc, version: sha256(pyJson([doc, entry, agents])), limits };
@@ -669,7 +670,7 @@ function fingerprints(state: KbOrderState, doc: J): Record<string, string> {
   return {
     metadata: pyJson([doc.metadata.columns, doc.metadata.document_type, agentOf("metadata")]),
     reading: pyJson(doc.reading.enabled ? [doc.reading.lists, doc.reading.lists_read, doc.reading.max_tokens, doc.reading.parallelism, agentOf("reading")] : null),
-    indexes: pyJson(doc.indexes),
+    indexes: pyJson([doc.indexes, doc.reading.search_pointers === true]),
     condensing: pyJson(agentOf("condensing")),
     merging: pyJson(agentOf("merging")),
   };
@@ -765,6 +766,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
     ? {
         ...(entry.reading ?? {}),
         read_harness: steps.reading,
+        ...(state.release === "main" && { search_pointers: next.reading.search_pointers ?? old.reading.search_pointers ?? false }),
         lists: next.reading.lists_read,
         max_tokens: next.reading.max_tokens,
         parallelism: next.reading.parallelism,
@@ -1645,6 +1647,8 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
   if (release === "main") return;
+  restoreOpenApi(doc, "cavelon-238f049ae");
+  if (release === "238f049ae") return;
   restoreOpenApi(doc, "cavelon-71f504ea2");
   if (release === "m5") {
     // Restore the published action list stripped as prose by trim-openapi.
@@ -1725,7 +1729,7 @@ const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
 const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
-  const contract = release === "main" ? "cavelon" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
+  const contract = release === "main" ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   return JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
 }
 
@@ -1999,7 +2003,8 @@ function targetSteps(state: KbOrderState, profile: FakeProfile): Record<string, 
   const values = {
     fetch: b.fetch, convert: [b.convert, b.tables, b.images], privacy: b.privacy, search: b.search,
     metadata: [b.metadata, binding("metadata")], reading: [b.reading, binding("reading")], verify_quotes: null,
-    condensing: [b.condensing, binding("condensing")], indexes: [b.indexes, b.merging, binding("merging")],
+    condensing: [b.condensing, binding("condensing")], indexes: [b.indexes, b.merging, binding("merging"),
+      entries(state, profile.tenantId)[profile.slug]?.reading?.search_pointers === true],
   };
   return Object.fromEntries(Object.entries(values).map(([step, value]) => [step, sha256(pyJson(value))]));
 }
@@ -2212,7 +2217,7 @@ function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {
   if (expected && selected.some((f) => expected[f.id] !== f.updated_at)) findingError("finding_changed", "A selected finding has changed.");
   if (start) {
     const operation_id = startRun(rc, state, c);
-    return [202, { ...findingResult(c, selected), ...(state.release === "main" && { operation_id }) }];
+    return [202, { ...findingResult(c, selected), ...(since(state, "238f049ae") && { operation_id }) }];
   }
   const now = new Date().toISOString();
   for (const f of selected) {

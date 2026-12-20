@@ -210,7 +210,10 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    remove it unless the person wants it. The instance does not apply
    `kb_orders` in an import into one solution: a solution's `apply` leaves it
    out and warns, also with `--include-tenant-wide`; `apply` in a folder
-   without a solution applies it.
+   without a solution applies it. When reviewing the diff for
+   `search_documents`, distinguish the packaged `max_pointer_results`
+   (default 0) from `reading.search_pointers` (default false). Check the
+   local profile on each destination before recommending a positive cap.
 2. **Edit** the files in `package/` (one file per schema section) and `tests/`
    (one file per test suite). See the cavelon-authoring skill.
    For a new ordinary chat/trigger solution, also author the connected Chat

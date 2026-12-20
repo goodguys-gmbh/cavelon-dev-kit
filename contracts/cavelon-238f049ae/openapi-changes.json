@@ -1,0 +1,176 @@
+{
+  "paths": {},
+  "schemas": {
+    "CompletenessCounts": {
+      "properties": {
+        "items_pages_incomplete": {
+          "type": "integer",
+          "title": "Items Pages Incomplete",
+          "default": 0
+        },
+        "items_pages_unknown": {
+          "type": "integer",
+          "title": "Items Pages Unknown",
+          "default": 0
+        },
+        "items_not_reported": {
+          "type": "integer",
+          "title": "Items Not Reported",
+          "default": 0
+        }
+      },
+      "type": "object",
+      "title": "CompletenessCounts"
+    },
+    "CompletenessReport": {
+      "properties": {
+        "items_pages_incomplete": {
+          "type": "integer",
+          "title": "Items Pages Incomplete",
+          "default": 0
+        },
+        "items_pages_unknown": {
+          "type": "integer",
+          "title": "Items Pages Unknown",
+          "default": 0
+        },
+        "items_not_reported": {
+          "type": "integer",
+          "title": "Items Not Reported",
+          "default": 0
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/CompletenessItemReport"
+          },
+          "type": "array",
+          "title": "Items"
+        }
+      },
+      "type": "object",
+      "title": "CompletenessReport"
+    },
+    "OrderProfileDocumentIn": {
+      "properties": {
+        "version": {
+          "type": "string",
+          "title": "Version"
+        },
+        "profile": {
+          "additionalProperties": true,
+          "type": "object",
+          "title": "Profile"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limits"
+        },
+        "renames": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OrderProfileRenamesIn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "version",
+        "profile"
+      ],
+      "title": "OrderProfileDocumentIn"
+    },
+    "Progress": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "stopping",
+            "stopped",
+            "completed"
+          ],
+          "title": "Status"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreparationReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "title": "Started At"
+        },
+        "step": {
+          "type": "string",
+          "title": "Step"
+        },
+        "first_step": {
+          "type": "string",
+          "title": "First Step"
+        },
+        "target_steps": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "title": "Target Steps"
+        },
+        "documents": {
+          "type": "integer",
+          "title": "Documents"
+        },
+        "completed_documents_by_step": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object",
+          "title": "Completed Documents By Step"
+        },
+        "skipped_documents": {
+          "type": "integer",
+          "title": "Skipped Documents",
+          "default": 0
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "status",
+        "reason",
+        "started_at",
+        "step",
+        "first_step",
+        "target_steps",
+        "documents",
+        "completed_documents_by_step"
+      ],
+      "title": "Progress"
+    },
+    "SearchPointerCounts": null,
+    "SearchPointerResult": null
+  }
+}

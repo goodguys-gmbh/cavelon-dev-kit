@@ -129,6 +129,7 @@ export interface KbOrderSupport {
   profileListVersion: boolean;
   preparationIncludes: string[];
   preparationPins: boolean;
+  searchPointers: boolean;
   singlePreparation: boolean;
   batchPreparation: boolean;
   preparationFindings: boolean;
@@ -187,6 +188,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
   const rows = doc && list ? deref(doc, list) as { items?: unknown } : undefined;
   const row = doc && rows?.items ? deref(doc, rows.items) as { properties?: Record<string, unknown> } : undefined;
   const batchPreparation = Boolean(singlePreparation && !body?.required?.includes("knowledge_base_id") && row?.properties?.batch);
+  const save = route("profile.save");
   const preparationIncludes = doc ? publishedPreparationIncludes(doc) : [];
   return {
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
@@ -196,6 +198,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     preparationIncludes,
     singlePreparation,
     batchPreparation,
+    searchPointers: !!doc && !!save && publishesSearchPointers(doc, jsonBodySchema(save)),
     preparationPins: !!doc && publishesPreparationPins(doc),
     preparationFindings: preparationIncludes.includes("findings"),
     judgement: doc && operations["findings.judge"] && operations["findings.list"]
@@ -300,6 +303,13 @@ function publishesPreparationPins(doc: OpenApiDoc): boolean {
   const schema = operationAt(doc, method, path)?.responses["200"]?.content?.["application/json"]?.schema;
   const properties = (value: unknown) => (deref(doc, value) as { properties?: Record<string, unknown> } | undefined)?.properties;
   return Object.hasOwn(properties(properties(schema)?.collection) ?? {}, "changed_steps");
+}
+
+/** The OpenAPI inline field and the profile schema's referenced Reading definition share this path. */
+export function publishesSearchPointers(root: object, body: unknown = root): boolean {
+  const field = (node: unknown, key: string) =>
+    (deref(root, node) as { properties?: Record<string, unknown> } | undefined)?.properties?.[key];
+  return Boolean(field(field(field(body, "profile"), "reading"), "search_pointers"));
 }
 
 function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {

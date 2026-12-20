@@ -18,6 +18,7 @@ import {
   NO_PREPARATION,
   PROFILE_SLUG,
   offersCopySourceVersion,
+  publishesSearchPointers,
   requireKbOrder,
   reprepareHint,
   type KbOrderKeptHarness,
@@ -464,6 +465,7 @@ export const kbOrderProfileSave: CommandSpec = {
     "(or --version). When available, the kit checks the document shape against the instance's profile schema. The\n" +
     "instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On\n" +
     "older instances, a local preview only shows what would be sent.\n" +
+    "reading.search_pointers (default false) stays local to the profile. A switch-only change affects indexes.\n" +
     "Review projected list sources and warnings where offered. Check plan.older_collections even when impact.changed_steps\n" +
     "is empty. Collection pins can differ from the proposed profile even when the compared steps match.\n" +
     "A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one\n" +
@@ -513,8 +515,18 @@ export const kbOrderProfileSave: CommandSpec = {
     const renames = renamesFrom(renameRaw, current.profile);
     const body: J = { version, profile, ...(renames ? { renames } : {}) };
     let checked: "schema" | "none" = "none";
-    if (support.offers.document_schema) {
-      const schema = await callKbOrder<J>(ctx, "profile.schema");
+    const schema = support.offers.document_schema ? await callKbOrder<J>(ctx, "profile.schema") : undefined;
+    const reading = obj(profile.reading);
+    const requested = reading.search_pointers;
+    if (requested !== undefined && !(schema ? publishesSearchPointers(schema) : support.searchPointers)) {
+      throw new CavelonError(ExitCode.validation, {
+        code: "profile_schema_invalid",
+        message: "This instance does not publish reading.search_pointers. Nothing was sent.",
+        hint: "Use a supporting instance or remove the setting from the snapshot.",
+        details: { sent: false },
+      });
+    }
+    if (schema) {
       const errors = schemaErrors(schema, body);
       if (errors.length) {
         throw new CavelonError(ExitCode.validation, {
@@ -527,9 +539,21 @@ export const kbOrderProfileSave: CommandSpec = {
       checked = "schema";
     }
     const params = { slug: [slug] };
-    const parts = changedParts(current.profile, profile);
+    const wasOn = obj(current.profile.reading).search_pointers === true;
+    // Omission preserves a stored true. A GET omits false. Compare their effective
+    // values without synthesizing a setting in the file or the request.
+    const pointerChange = typeof requested === "boolean" && requested !== wasOn;
+    const pointerAdvice = pointerChange
+      ? [`reading.search_pointers=${requested} stays local to this profile. Saving starts no preparation. Review pinned collections separately. Re-preparing after this change alone refreshes the pointer index from retained reading.`]
+      : [];
+    const pointerData = typeof requested === "boolean" ? { search_pointers: { previous: wasOn, requested, packaged: false } } : {};
+    const parts = changedParts(
+      { ...current.profile, reading: { search_pointers: false, ...obj(current.profile.reading) } },
+      { ...profile, reading: { search_pointers: wasOn, ...reading } },
+    );
     const words: Word[] = ["kb-order", "profile", "save", slug, raw, ...renameRaw.flatMap((r) => ["--rename", r]), ...(stringOption(input, "version") ? ["--version", version] : []), "--confirm"];
-    const what = `Save KB order profile ${slug} from ${raw}: ${parts.length ? `changes ${parts.join(", ")}` : "no setting changes"}${renames ? `; renames ${renameText(renames)}` : ""}.`;
+    const summary = `Save KB order profile ${slug} from ${raw}: ${parts.length ? `changes ${parts.join(", ")}` : "no setting changes"}${renames ? `; renames ${renameText(renames)}` : ""}.`;
+    const what = [summary, ...pointerAdvice].join(" ");
     const gate = await confirmation(ctx, input, "kb_order_profile_save", { slug, body }, { person: { what, words } });
     if (!gate.confirmed) {
       let plan: J | undefined;
@@ -558,7 +582,7 @@ export const kbOrderProfileSave: CommandSpec = {
         ...warnings,
       ];
       return previewResult(
-        { slug, version, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings },
+        { slug, version, ...pointerData, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings: [...warnings, ...pointerAdvice] },
         lines,
         gate,
         cavelonCommand(...words),
@@ -583,10 +607,11 @@ export const kbOrderProfileSave: CommandSpec = {
       written = true;
     }
     return {
-      data: { slug, version: saved.version, previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
+      data: { slug, version: saved.version, ...pointerData, previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
       text: [
         saved.version === version ? `Profile ${slug} already had these settings; nothing changed.` : `Saved KB order profile ${slug}: version ${short(version)} → ${short(saved.version)}.`,
         ...impactLines(saved.impact as unknown as J),
+        ...pointerAdvice,
         ...profileListLines(saved.limits),
         ...keptLines(saved.impact.kept_managed_harnesses),
         ...(written ? [`Updated ${raw} to version ${saved.version}.`] : [`The next save from ${raw} needs version ${saved.version}.`]),
