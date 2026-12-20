@@ -1736,7 +1736,7 @@ describe("apply", () => {
       const dir = await pulled();
       const agentsFile = path.join(dir, "package", "agents.yaml");
       const agents = parse(read(agentsFile));
-      const binding = (limit: unknown) => ({ tool_slug: "search_documents", config_overrides: { max_pointer_results: limit } });
+      const binding = (limit: unknown) => ({ tool_slug: "search_documents", config_overrides: { max_results: 3, max_pointer_results: limit } });
       const write = (value: unknown) => {
         agents[0].tool_assignments = [binding(value)];
         writeFileSync(agentsFile, stringify(agents));
@@ -1767,7 +1767,10 @@ describe("apply", () => {
         expect(disabled.stdout).toContain("negative max_pointer_results disables reading pointers");
       }
       write(50);
-      expect((await check("validate")).code).toBe(0);
+      const capped = await check("validate");
+      expect(capped.code).toBe(0);
+      expect(capped.json()).toMatchObject({ valid: true, pointer_limit_note: expect.stringContaining("max_results") });
+      expect((await cli(sb, ["validate"], { cwd: dir, env })).stdout).toContain("caps the effective max_pointer_results");
       write(51);
       const above = await check("validate");
       expect(above.code).toBe(release === "main" ? 3 : 0);

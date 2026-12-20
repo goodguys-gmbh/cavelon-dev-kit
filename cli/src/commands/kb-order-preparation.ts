@@ -130,11 +130,11 @@ export interface Preparation {
 // not say whether this particular run has crossed the admission deadline.
 export function preparationNote(run?: Status | null) {
   if (run?.status === "running" && run.step === "metadata") {
-    return "On supporting instances, metadata extraction can continue automatically from saved work after the 45-minute admission limit. Keep following this run ID.";
+    return "After 45 minutes, metadata extraction can continue automatically from saved work on supporting instances if it made progress or is waiting for capacity. Keep following this run ID.";
   }
   if (run?.status !== "stopped") return undefined;
   switch (run.reason?.code) {
-    case "time_limit": return "Metadata extraction stopped at the time limit. Preview a resume from saved progress.";
+    case "time_limit": return "Metadata extraction reached its time limit without automatic continuation. Preview a resume from saved progress.";
     case "cleanup_incomplete": return "Wait for cleanup storage to become available before previewing a resume.";
     case "acl_reconciliation_pending": return "Wait for document permissions to finish updating before previewing a resume.";
     default: return undefined;

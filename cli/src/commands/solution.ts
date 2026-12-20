@@ -692,7 +692,8 @@ export const validate: CommandSpec = {
   name: "validate",
   summary: "Check the package files against the instance's published package schema.",
   description:
-    "Checks published max_pointer_results bounds on bindings and agent and skill tool assignments. reading.search_pointers is local to the profile.\n" +
+    "Checks published max_pointer_results bounds on bindings and agent and skill tool assignments. The effective limit\n" +
+    "is capped by max_results on the same binding. reading.search_pointers is local to the profile.\n" +
     "Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development\n" +
     "build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema\n" +
     "changes, so its copy is read again after a minute (CAVELON_CONTRACT_TTL_SECONDS), or checked with the ETag the instance\n" +
@@ -728,6 +729,9 @@ export const validate: CommandSpec = {
     const limit = intOption(input, "limit", { min: 1, max: 1000, fallback: 50 })!;
     const strict = boolOption(input, "strict");
     const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
+    const pointerNote = hasPointerOverride(disk.package)
+      ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
+      : undefined;
     const errors = findings.filter((f) => f.severity === "error");
     const warnings = findings.filter((f) => f.severity === "warning");
     const blocking = warnings.filter((f) => BLOCKING_WARNINGS.has(f.code));
@@ -742,6 +746,7 @@ export const validate: CommandSpec = {
     ];
     const data = {
       valid: !failed,
+      ...(pointerNote && { pointer_limit_note: pointerNote }),
       strict,
       schema_version: schemaVersion,
       schema: used,
@@ -767,6 +772,7 @@ export const validate: CommandSpec = {
           : `Valid against package schema ${schemaVersion ?? "?"} (${data.sections} sections${warnings.length ? `, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}).`;
     const text = [
       ...(boolOption(input, "verbose") ? [schemaUsedLine(used, (v) => contracts.ttlSeconds(v))] : []),
+      ...(pointerNote ? [pointerNote] : []),
       ...shown.map(findingLine),
       ...(data.more ? [`… and ${data.more} more (--limit).`] : []),
       ...skipped.map((s) => `Not checked: ${s.check} (${s.reason}).`),

@@ -206,7 +206,8 @@ can also poll with `--wait --timeout 5m`. Reaching the wait limit leaves the
 run alone. After 45 minutes metadata extraction closes admission to new
 calls. Admitted calls can finish. On supporting instances progress or a
 capacity wait allows automatic continuation from saved work. Follow the
-same `running` ID. A `stopped` run with `time_limit` needs a resume preview.
+same `running` ID. Without progress or a capacity wait, the run can stop
+with `time_limit`. Check for `stopped` before previewing a resume.
 For `cleanup_incomplete` wait for cleanup storage. For
 `acl_reconciliation_pending` wait for permission updates to finish.
 Check `cavelon explain <code>` and get fresh approval to resume the accepted

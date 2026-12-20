@@ -311,6 +311,8 @@ approve, including in YOLO mode.
   search tool bindings and agent or skill tool assignments where published.
   Check each schema independently. Newer instances accept integers from
   0 to 50 (default zero) and cap the effective limit at `max_results`.
+  The `validate` result explains this in `pointer_limit_note`. A higher
+  pointer cap within the published range still passes validation.
   A positive cap lets checked summaries and verified catch-all entries
   share the existing result budget. The local profile switch stays out of
   `apply`. The kit refuses unsupported fields before sending the change.
@@ -446,7 +448,8 @@ approve, including in YOLO mode.
   Read `preparation_note` when present. After 45 minutes metadata extraction
   stops taking new calls. Supporting instances can continue automatically
   under the same running ID after progress or a capacity wait. Keep polling.
-  A `stopped` run with `time_limit` needs a resume preview from saved work.
+  Without progress or a capacity wait, the run can stop with `time_limit`.
+  Check for `stopped` before previewing a resume from saved work.
   For `cleanup_incomplete` wait for cleanup storage. For
   `acl_reconciliation_pending` wait for permission updates to finish.
   Check `explain` for the instance's advice before a new approval.

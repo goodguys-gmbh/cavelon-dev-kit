@@ -1197,7 +1197,7 @@ describe("over MCP", () => {
     const id = c.progress!.id;
     const list = ["kb-order", "preparations", "court", "--operation-id", id];
     const running = await cli(sb, list);
-    expect(running.stdout).toContain("45-minute");
+    expect(running.stdout).toMatch(/45 minutes.*made progress or is waiting for capacity/);
     expect(running.stdout).not.toMatch(/failed|Preview a start/);
     const { client, body } = await connect();
     try {
