@@ -10,6 +10,11 @@ skills from it without a network.
 This page describes the bundle's format, how to verify it, and how to install
 from it. The bundle exists for releases after 0.1.12.
 
+The Framework API client, the project commands and the developer package
+ship together. Open `docs/framework-api.md` in the bundle to get started.
+The included `docs/framework-examples.zip` contains the offline handbook,
+OpenAPI reference and runnable examples. Each instance hosts the API itself.
+
 ## The release files
 
 | Release file | What |
@@ -42,6 +47,7 @@ Everything is below one folder, `cavelon-bundle-<version>/`:
 | `mcp/cavelon.mcp.json` | the offline MCP entry for agents without a plugin |
 | `plugin-packages/` | the plugin packages for the other clients, in their offline variant ([The plugin packages](#the-plugin-packages)) |
 | `README.md`, `LICENSE` | a short guide, and the license (Apache-2.0) |
+| [Framework API](framework-api.md) | `docs/framework-api.md` covers the offline invoice example, mixed projects and access per operation |
 
 **The offline MCP entry.** The plugin you install from GitHub starts the
 `cavelon` on the PATH, or else `npx -y @cavelon/cli@<minor> mcp`, which needs

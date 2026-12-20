@@ -78,7 +78,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md", "docs/framework-api.md", "docs/framework-examples.zip"]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -118,6 +118,31 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("links to a self-contained Framework API guide inside the offline bundle", () => {
+    const guide = "docs/framework-api.md";
+    expect(file("README.md")!.content.toString()).toContain(`](${guide})`);
+    const content = file(guide)!.content.toString();
+    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8"));
+    for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
+    }
+  });
+
+  it("always includes the complete Framework developer package with the kit", () => {
+    const archive = "docs/framework-examples.zip";
+    const bytes = file(archive)?.content;
+    expect(bytes, archive).toBeDefined();
+    expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
+    // Pin the verified snapshot so a checkout that rewrites line endings fails here.
+    expect(sha256(bytes!)).toBe("02fcc1ffe105b6d2d1f9c7a7c85b64e5f2bac0f9425b430bddfe93f7e4151011");
+    expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
+    expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
+    expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
+    const incomplete = sourceTree("no-framework");
+    rmSync(path.join(incomplete, archive));
+    expect(() => buildBundle({ ...options, root: incomplete })).toThrow(/framework-examples\.zip/);
   });
 
   it("has a manifest that validates against contracts/offline-bundle-manifest.schema.json", () => {

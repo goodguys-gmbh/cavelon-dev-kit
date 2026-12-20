@@ -7,6 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- Create standalone or mixed projects with `init --framework`, validate
+  them and run the offline invoice examples with `framework test`. Use
+  scoped Framework access in CLI and MCP, including staged order uploads.
+  The offline bundle includes the Framework guide and examples.
+
 ## [0.4.0] - 2026-12-21
 
 The full set of KB order features below requires instance release 2026.12.6.

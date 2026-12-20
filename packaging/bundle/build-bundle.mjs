@@ -171,6 +171,8 @@ export function buildBundle({ root = ROOT, version, contracts, executablesDir, c
   addPlugin(set, root, version);
   addPluginPackages(set, root, version);
   set.add("README.md", readFileSync(path.join(root, "packaging", "bundle", "README.md")));
+  set.add("docs/framework-api.md", readFileSync(path.join(root, "docs", "framework-api.md")));
+  set.add("docs/framework-examples.zip", readFileSync(path.join(root, "docs", "framework-examples.zip")));
   set.add("LICENSE", readFileSync(path.join(root, "LICENSE")));
   const files = set.files;
 

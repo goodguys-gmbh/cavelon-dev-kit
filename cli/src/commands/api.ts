@@ -1,3 +1,4 @@
+import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -121,6 +122,9 @@ function parseParams(input: Input): Record<string, string[]> {
     const name = pair.slice(0, at);
     if (name.toLowerCase() === "x-end-user-token") {
       throw usageError("X-End-User-Token belongs to the host application's end-user sign-in. CLI and MCP parameters cannot carry it.");
+    }
+    if (["x-solution-user-token", "x-api-key", "x-trigger-secret", "authorization", "cookie"].includes(name.toLowerCase())) {
+      throw usageError("Credentials cannot be parameters. Use cavelon framework login for a service scope or signed proof.");
     }
     (params[name] ??= []).push(pair.slice(at + 1));
   }
@@ -298,6 +302,9 @@ export const api: CommandSpec = {
   name: "api",
   summary: "Call any operation the instance publishes in its OpenAPI.",
   description:
+    "Framework API\n" +
+    "Use --framework to send the scoped service key and any signed proof from your credential store.\n" +
+    "Use cavelon login for the catalog and cavelon framework login for each required credential.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +
@@ -326,6 +333,7 @@ export const api: CommandSpec = {
     { name: "params", description: "Parameters as name=value.", variadic: true },
   ],
   options: {
+    framework: { type: "boolean", description: "Use local Framework access for a published Framework operation. Never pass credentials as parameters." },
     param: { type: "string", short: "p", multiple: true, value: "<name=value>", description: "A path, query or header parameter." },
     body: { type: "string", value: "<json|@file|->", description: "The request body: JSON, @file.json or - for stdin (--json <body> is a deprecated alias)." },
     file: { type: "string", multiple: true, value: "<field=path>", description: "Attach a file to a multipart body." },
@@ -348,12 +356,17 @@ export const api: CommandSpec = {
   preprocess: (args, warn) => splitConfirm(splitJsonBody(args, warn)),
   async run(ctx, input) {
     const name = positional(input, "operation")!;
-    const doc = await (await ctx.contracts()).openapi();
-    const op = findOperation(doc, name);
+    const framework = boolOption(input, "framework");
+    if (framework) await requirePersonal(ctx);
+    const doc = await (await ctx.contracts()).openapi({ refresh: framework });
+    const op = framework ? frameworkOperation(doc, name) : findOperation(doc, name);
+    if (!framework && op.path.startsWith("/api/v1/framework/")) {
+      throw usageError("Use cavelon api --framework for this route after cavelon framework login. The personal login is for metadata.");
+    }
     if (matchedLoosely(op, name)) ctx.warn(`"${name}" is taken as ${op.alias} (${op.method} ${op.path}).`);
     // An MCP client, or a coding agent in its shell: the same guards hold for both.
     const driven = drivenByAgent(ctx);
-    const confine = driven !== undefined;
+    const confine = framework || driven !== undefined;
     // Admin-session operations must stop before opening a body file or reading stdin.
     if (privacyRelease(op) || (op.path === CERTIFICATE && (op.method === "PUT" || op.method === "DELETE"))) {
       throw new CavelonError(ExitCode.needsAction, {
@@ -383,6 +396,12 @@ export const api: CommandSpec = {
     }
     const rawOutput = stringOption(input, "output");
     const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
+    if (framework && output && await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    })) {
+      throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file. Nothing was sent." });
+    }
     if (driven) {
       const kept = keptForPerson(op, operations(doc));
       if (kept) {
@@ -398,10 +417,12 @@ export const api: CommandSpec = {
     const secrets = secretsIn(doc, op, args);
     if (secrets.length) throw secretRefusal(op, secrets);
     checkDiscoveryCertificate(doc, op, args);
+    if (framework) prepareFramework(op, args);
     if (driven && (!op.readOnly || op.method === "POST")) {
       // The same call as the person types it in their own terminal, where it sends at once.
       const words = [
         "api",
+        ...(framework ? ["--framework"] : []),
         name,
         ...((input.positionals.params as string[] | undefined) ?? []),
         ...listOption(input, "param").flatMap((p) => ["-p", p]),
@@ -413,8 +434,9 @@ export const api: CommandSpec = {
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
-    const client = await ctx.client();
-    const result = await callOperation(ctx, client, doc, op, args);
+    const result = framework
+      ? await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
+      : await callOperation(ctx, await ctx.client(), doc, op, args);
     const guide = KB_ORDER_OPERATIONS["guide.preview"];
     if (op.method === guide.method && op.path === guide.path) warnMissingEffectiveDescriptions(ctx, result.data);
     if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {
@@ -423,7 +445,7 @@ export const api: CommandSpec = {
     }
     if (output) {
       const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
-      await fs.writeFile(output, content);
+      await fs.writeFile(output, content, framework ? { flag: "wx", mode: 0o600 } : {});
       const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
       return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
     }
@@ -527,16 +549,18 @@ export const apiList: CommandSpec = {
     cursor: CURSOR_OPTION,
   },
   async run(ctx, input) {
-    const doc = await (await ctx.contracts()).openapi();
+    const tag = stringOption(input, "tag");
+    if (tag === "Framework") await requirePersonal(ctx);
+    const doc = await (await ctx.contracts()).openapi({ refresh: tag === "Framework" });
     let ops = operations(doc);
     const access = await listAccess(ctx);
-    const tag = stringOption(input, "tag");
     const method = stringOption(input, "method")?.toUpperCase();
     const search = stringOption(input, "search")?.toLowerCase();
     const tagsOnly = boolOption(input, "tags");
     if (!tagsOnly) {
       if (tag) {
         ops = ops.filter(o => o.tags.includes(tag));
+        if (tag === "Framework" && !ops.length) throw usageError("This instance publishes no Framework API tag.", "Check cavelon status and ask the operator to publish or upgrade the Framework API.");
         if (ops.length === 0) throw usageError(`No operations tagged "${tag}".`, `\`${cavelonCommand("api", "list", "--tags")}\` shows the tags.`);
       }
       if (method) ops = ops.filter(o => o.method === method);
@@ -630,9 +654,11 @@ export const apiDescribe: CommandSpec = {
     // Who may send it: the instance's own marker, else the kit's rule for an instance that marks none.
     const kept = keptForPerson(op, operations(doc));
     const secrets = secretPaths(doc, bodySchema);
+    const binding = frameworkBinding(op);
     const data = {
       operation: op.alias,
       operation_id: op.operationId,
+      ...(binding ? { framework: binding } : {}),
       method: op.method,
       path: op.path,
       read_only: op.readOnly,
@@ -658,6 +684,7 @@ export const apiDescribe: CommandSpec = {
       responses,
     };
     const lines = [`${op.method} ${op.path}  (${op.readOnly ? "read-only" : "changing"})`, op.summary ?? ""];
+    if (binding) lines.push(`Framework API: use --framework with ${binding.scope}${binding.proof ? " and " + binding.proof : ""} stored by cavelon framework login.`);
     if (data.reason) lines.push(`Not for this credential: ${data.reason}.`);
     if (data.may_send !== false && data.needs_a_person_when !== null) lines.push(`Needs a person only when: ${data.needs_a_person_when}. Ordinary requests remain usable; the instance decides every request.`);
     if (kept) {

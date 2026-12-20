@@ -31,6 +31,8 @@ export interface CallArguments {
   sendTenant?: boolean;
   /** False sends the request without asking for a confirmation id (sent again with the one the instance asked for). */
   confirmation?: false;
+  /** A service client can restrict diagnostics to its own public error fields. */
+  refusal?: (status: number, headers: Headers, data: unknown) => CavelonError;
 }
 
 export interface CallResult {
@@ -155,6 +157,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
     }
   }
   if (!response.ok) {
+    if (args.refusal) throw args.refusal(response.status, response.headers, data);
     if (await client.tenantMoved(op.method, target, response.status, { sendTenant: args.sendTenant })) return callOperation(ctx, client, doc, op, args);
     const late = await client.confirmationAsked(response.status, data, change, confirmed);
     if (late) return callOperation(ctx, client, doc, op, { ...args, headers: { ...args.headers, ...late }, confirmation: false });

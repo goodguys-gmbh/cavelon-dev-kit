@@ -1,3 +1,4 @@
+import { planFramework } from "../framework-project.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseDocument } from "yaml";
@@ -697,6 +698,19 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   if (boolOption(input, "new") && (update || (!stringOption(input, "harness") && !from))) {
     throw usageError("--new needs the new solution's name: --harness <name>.", `\`${cavelonCommand("init", "--harness", fill("name"), "--new")}\` creates it as a draft, even when an existing solution has a similar name.`);
   }
+  const framework = boolOption(input, "framework");
+  if (framework && (update || from || (!stringOption(input, "harness") && (agents.length || boolOption(input, "hook"))))) {
+    throw usageError("Use --framework alone or with --harness. Run --from, --update or Solution setup separately.");
+  }
+  if (framework && session.project && !stringOption(input, "harness") && session.project.root !== ctx.io.cwd) {
+    throw usageError("Run cavelon init --framework from the Solution root, next to cavelon.yaml.");
+  }
+  const install = framework ? await planFramework(ctx, ctx.io.cwd) : undefined;
+  if (install && !stringOption(input, "harness")) {
+    next.push("Check the fixtures with cavelon validate and run cavelon framework test.");
+    if (!session.project) next.push("To add a Solution, sign in with cavelon login and run cavelon init --harness <slug> here. A new name can create a draft.");
+    return { root: ctx.io.cwd, actions: await install(), next, imported: undefined };
+  }
   await checkInitPaths(ctx, update ? session.project?.root ?? ctx.io.cwd : ctx.io.cwd, agents, update);
   // Read the file before anything is written: a wrong path changes nothing.
   const imported = from ? await readImportFile(ctx, from) : undefined;
@@ -833,13 +847,19 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
     const manifest = await manifestFile(ctx, session, project, chosenTenant);
     if (manifest) actions.push(manifest);
   }
+  if (install) {
+    actions.push(...await install());
+    next.push("Run cavelon framework test for the offline A/B/C comparison.");
+  }
   return { root, actions, next, imported: result, harness: chosenHarness };
 }
 
 export const init: CommandSpec = {
   name: "init",
-  summary: "Make this folder a Cavelon solution: cavelon.yaml, package/, tests/, env/ and .cavelon/.",
+  summary: "Set up a Solution, a local Framework API example, or both.",
   description:
+    "Framework API\n" +
+    "--framework alone writes only framework/ offline. Add --harness for the usual Solution setup too.\n" +
     "Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between\n" +
     "cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each\n" +
     "named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and\n" +
@@ -855,6 +875,7 @@ export const init: CommandSpec = {
   idempotent: true,
   mcpTool: "init",
   options: {
+    framework: { type: "boolean", description: "Create a standalone application example and local invoice fixtures. Without --harness, skip Solution setup entirely." },
     harness: {
       type: "string",
       value: "<harness>",
@@ -882,6 +903,8 @@ export const init: CommandSpec = {
   },
   examples: [
     "cavelon init",
+    "cavelon init --framework",
+    "cavelon init --framework --harness support",
     "cavelon init --instance https://cavelon.example.com --tenant \"Acme Support\" --harness \"Support FAQ\"",
     "cavelon init --tenant acme --harness \"Support FAQ v2\" --new",
     "cavelon init --agents codex,cursor --hook",
@@ -905,6 +928,8 @@ export const init: CommandSpec = {
       ...(next.length ? ["", "Next:", ...next.map((n) => `  ${n}`)] : []),
     ].join("\n");
     const choices = harness?.choices && !harness.slug ? { solutions: harness.choices } : {};
-    return { data: { solution: root, files: actions, ...(imported ? { imported } : {}), ...choices, next }, text };
+    const standalone = boolOption(input, "framework") && !stringOption(input, "harness") && !(await ctx.session()).project;
+    const location = standalone ? { framework: root } : { solution: root };
+    return { data: { ...location, files: actions, ...(imported ? { imported } : {}), ...choices, next }, text };
   },
 };

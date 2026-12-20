@@ -51,7 +51,14 @@ export async function run(argv: string[], io: Io, commands: CommandSpec[] = COMM
     const early: string[] = [];
     const renamed = renameFormerOptions(spec, rest, (message) => early.push(message));
     const args = spec.preprocess ? spec.preprocess(renamed, (message) => early.push(message)) : renamed;
-    const parsed = parse(spec, args);
+    let parsed: Input;
+    try {
+      parsed = parse(spec, args);
+    } catch (error) {
+      // The argument parser may quote an accidental credential.
+      if (spec.name === "framework login") throw usageError("Use cavelon framework login <scope>. Enter credentials only at the hidden prompt or via --token-stdin.");
+      throw error;
+    }
     if (parsed.options.help === true) {
       io.stdout.write(commandHelp(spec));
       return ExitCode.ok;
@@ -70,7 +77,8 @@ export async function run(argv: string[], io: Io, commands: CommandSpec[] = COMM
       solutionEnv: spec.options?.env && typeof parsed.options.env === "string" ? parsed.options.env : undefined,
     });
     for (const message of early) ctx.warn(message);
-    notice = startUpdateCheck({
+    const localValidation = spec.name === "validate" && !(await ctx.session()).project;
+    if (!spec.name.startsWith("framework ") && !parsed.options.framework && !localValidation) notice = startUpdateCheck({
       io,
       version: KIT_VERSION,
       install: updates.install ?? currentInstall(io.env),
@@ -329,6 +337,10 @@ export function rootHelp(commands: CommandSpec[]): string {
     `cavelon ${KIT_VERSION}: build, seed and test Cavelon solutions from a repository.`,
     "",
     "Usage: cavelon <command> [arguments] [options]",
+    "",
+    "Framework API",
+    "  Start offline with cavelon init --framework, cavelon validate and cavelon framework test.",
+    "  Add a Solution with cavelon init --harness <slug>. Inspect operations with cavelon api list --tag Framework.",
     "",
     "Commands:",
     ...commands.map((c) => `  ${c.name.padEnd(width)}  ${c.readOnly ? "[read-only]" : "[changing] "}  ${c.summary}`),

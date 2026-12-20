@@ -6,6 +6,22 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+The Framework API 1.0.0-beta.1 additions use ChatFlow
+[`d15ab1e2f`](https://github.com/goodguys-gmbh/ChatFlow/tree/d15ab1e2f).
+The combined snapshot includes the required Solution user
+header on both result reads, the alternative delivery response schemas
+and the scope bindings in the key list. Uploads advertise 202 with
+`OrderItemAccepted`. The order, status and upload operations describe
+400, 404 and 422 refusals with `OrderError`. On refresh, check each method,
+path, scope and proof header in the trimmed snapshot and
+`cli/src/framework-access.ts` against the instance's Framework contract.
+The kit preserves the typed 400 and 404 responses from the Framework branch
+even where the general catalog omits them. An ownership check can
+return a plain 404 instead. Its 422 and 202 schemas match
+the general catalog at that revision. Earlier ChatFlow catalogs can list
+200 for uploads even when the handler returns 202. The base snapshot below
+covers preparation commands.
+
 On 2026-12-21 the kit verified the 2026.12.6 instance release offline.
 The trimmed OpenAPI (181 operations and 415 schemas), error catalog,
 v3 package schema and KB order profile schema match the snapshots byte

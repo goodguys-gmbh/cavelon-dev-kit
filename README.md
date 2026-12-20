@@ -62,6 +62,30 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 > A [portable supervisor fixture](docs/person-approval-qualification.md) prepares
 > actual-person checks on other hosts and exports separately labeled evidence.
 
+## Framework API
+
+Every dev-kit includes the Framework API client for standalone applications
+and projects that also use Solutions. The instance hosts the API and controls
+access. The [offline handbook and examples](docs/framework-examples.zip)
+are also included in the offline bundle. Extract the ZIP and open `index.html`.
+
+With the CLI installed, try ten synthetic invoices in an empty folder or
+alongside an existing Solution. No login is needed for the standalone example.
+
+```sh
+cavelon init --framework
+cavelon validate
+cavelon framework test
+```
+
+The example writes only `framework/`. The standalone test compares ten
+converted texts locally (B). To add a Solution later, sign in with
+`cavelon login` and run `cavelon init --harness <slug>` in the same folder.
+Choose an existing slug or deliberately create a draft with a new name.
+Repeat the test to compare three paths with 10, 0 and 6 simulated runs.
+The [Framework API guide](docs/framework-api.md) covers the ten operations,
+separate service credentials, MCP and a direct HTTP application.
+
 ## Five-minute start
 
 You need a Cavelon instance with personal access tokens turned on, and a coding

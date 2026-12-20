@@ -19,6 +19,11 @@ const GROUPS: Array<{ title: string; intro: string; names: string[] }> = [
     names: ["setup", "login", "logout", "whoami", "use", "status"],
   },
   {
+    title: "Framework API",
+    intro: "Start with `init --framework`, check local invoices and use scoped access for `api --framework`. See [Framework API](framework-api.md).",
+    names: ["framework login", "framework logout", "framework test"],
+  },
+  {
     title: "Solution as code",
     intro: "Turn a folder into a solution, check it, preview it, import it and activate it.",
     names: ["init", "pull", "validate", "fmt", "schema", "apply", "activate", "publish", "explain"],
