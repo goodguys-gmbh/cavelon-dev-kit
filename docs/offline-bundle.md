@@ -42,6 +42,7 @@ Everything is below one folder, `cavelon-bundle-<version>/`:
 | `mcp/cavelon.mcp.json` | the offline MCP entry for agents without a plugin |
 | `plugin-packages/` | the plugin packages for the other clients, in their offline variant ([The plugin packages](#the-plugin-packages)) |
 | `README.md`, `LICENSE` | a short guide, and the license (Apache-2.0) |
+| [Framework API](framework-api.md) | `docs/framework-api.md` covers the offline invoice example, mixed projects and access per operation |
 
 **The offline MCP entry.** The plugin you install from GitHub starts the
 `cavelon` on the PATH, or else `npx -y @cavelon/cli@<minor> mcp`, which needs

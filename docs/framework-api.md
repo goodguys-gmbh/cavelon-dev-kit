@@ -72,7 +72,7 @@ cavelon api --framework framework_doc2md --file file=invoice.docx
 
 Run login yourself. Enter a key only at the hidden prompt or pipe it from
 a password manager with `--token-stdin`. The kit uses the system credential
-store with the same private file fallback as [login](security.md). Keep
+store with the same private file fallback as `cavelon login`. Keep
 config and cache directories outside the project. Each entry belongs to
 the instance, verified tenant, personal user and named scope or proof.
 Use one dedicated key per scope you need. Storing a key does not test its

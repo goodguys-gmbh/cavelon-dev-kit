@@ -78,7 +78,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md", "docs/framework-api.md"]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -118,6 +118,16 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("links to a self-contained Framework API guide inside the offline bundle", () => {
+    const guide = "docs/framework-api.md";
+    expect(file("README.md")!.content.toString()).toContain(`](${guide})`);
+    const content = file(guide)!.content.toString();
+    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8"));
+    for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
+    }
   });
 
   it("has a manifest that validates against contracts/offline-bundle-manifest.schema.json", () => {
