@@ -214,6 +214,11 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    `search_documents`, distinguish the packaged `max_pointer_results`
    (default 0) from `reading.search_pointers` (default false). Check the
    local profile on each destination before recommending a positive cap.
+   For an answering agent choosing between overview, lookup and originals,
+   compare a level-11 standard research guide with the baseline. Prefer
+   `addition` and `description_addition` to keep platform improvements.
+   Reserve replacements for exceptions. Check the guide preview and
+   coverage gaps before recommending a change.
 2. **Edit** the files in `package/` (one file per schema section) and `tests/`
    (one file per test suite). See the cavelon-authoring skill.
    For a new ordinary chat/trigger solution, also author the connected Chat

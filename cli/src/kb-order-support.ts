@@ -44,6 +44,7 @@ export const KB_ORDER_OPERATIONS = {
     path: "/api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema",
     what: "copying a profile's metadata schema to unpinned collections",
   },
+  "guide.preview": { method: "POST", path: "/api/v1/agents/{agent_id}/research-guide/preview", what: "previewing an agent's research guide", requiresOpenApi: true },
   "profile.collections": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/collections", what: "listing collections of a KB order profile", requiresOpenApi: true },
   "preparations.list": { method: "GET", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations", what: "listing collection preparations", requiresOpenApi: true },
   "preparations.start": { method: "POST", path: "/api/v1/knowledge-bases/order-profiles/{slug}/preparations", what: "previewing or starting collection preparation", requiresOpenApi: true },
@@ -103,6 +104,7 @@ const CALLING = {
  * `kb_orders_version` silently and then saves without the version check.
  */
 export const KB_ORDER_FIELDS = {
+  card_for: { operation: "profile.collections", what: "a collection overview card" },
   copy_of_version: { operation: "profile.create", what: "checking the source version of a profile copy" },
   renames: { operation: "profile.save", what: "explicit renames in a profile save" },
   kb_orders_version: { operation: "tenant-settings.write", what: "a version check on the tenant's KB order settings" },
@@ -175,7 +177,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     }),
   ) as Record<KbOrderOperation, boolean>;
   const fields = Object.fromEntries(
-    (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : field !== "copy_of_version"]),
+    (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : field !== "copy_of_version" && field !== "card_for"]),
   ) as Record<KbOrderField, boolean>;
   // Omitting the collection selects a batch. Only offer the single-target workflow with its full contract.
   const start = route("preparations.start");
@@ -320,6 +322,7 @@ function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {
 function publishesField(doc: OpenApiDoc, field: KbOrderField): boolean {
   const { method, path } = KB_ORDER_OPERATIONS[KB_ORDER_FIELDS[field].operation];
   const op = operationAt(doc, method, path);
+  if (field === "card_for") return !!op?.parameters.some(p => p.in === "query" && p.name === field);
   const body = op ? jsonBodySchema(op) : undefined;
   const schema = body ? (deref(doc, body) as { properties?: Record<string, unknown> } | undefined) : undefined;
   return Object.hasOwn(schema?.properties ?? {}, field);
@@ -416,8 +419,15 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const preparationWrite = operation === "preparations.start" || operation === "preparations.cancel";
   const write = preparationWrite || operation === "findings.judge";
   const byReference = operation === "preparation" || operation === "findings.list";
-  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || write || operation === "profile.read" || byReference)) {
-    const access = byReference ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
+  const guide = operation === "guide.preview";
+  if (guide && error.status === 404) {
+    return new CavelonError(error.exitCode, {
+      code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
+      hint: "Check the agent UUID and tenant. Omit profile to see available profiles. Selecting one requires settings.manage and a profile that uses this solution.",
+    });
+  }
+  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || write || operation === "profile.read" || byReference || guide)) {
+    const access = guide ? "agents.view (API key scope admin)" : byReference ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
       hint: `This ${write ? "operation" : "read"} requires ${access}. Check the credential in the selected tenant.`,

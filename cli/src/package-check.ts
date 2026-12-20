@@ -113,6 +113,13 @@ export const KIT_CODES: CatalogEntry[] = [
     docs: PACKAGE_DOCS,
   },
   {
+    code: "tool_description_replaced",
+    area: "package",
+    message: "A local description replaces the standard prepared tool description and misses future updates.",
+    hint: "Keep description_replacement for exceptions. Prefer description_addition to extend the standard text.",
+    docs: "/docs/concepts/kb-orders",
+  },
+  {
     code: "package_section_unknown",
     area: "package",
     message: "A file in package/ holds a section this instance's package schema does not have.",
@@ -499,6 +506,7 @@ const LINK_REVIEW_LEVEL = 5;
 const CLIENT_CERTIFICATE_LEVEL = 6;
 const REASONING_DEFAULT_LEVEL = 7;
 const METADATA_DATE_LEVEL = 8;
+const RESEARCH_GUIDE_LEVEL = 11;
 
 /** A format addition is held when its value is truthy in the exporter, including a nonempty collection. */
 function hasExportValue(value: unknown): boolean {
@@ -527,6 +535,8 @@ export function hasReasoningMarker(pkg: Record<string, unknown>): boolean {
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
+  if (declared >= RESEARCH_GUIDE_LEVEL) return declared;
+  if (hasResearchGuidance(pkg)) return RESEARCH_GUIDE_LEVEL;
   if (declared >= METADATA_DATE_LEVEL) return declared;
   if (hasMetadataDateFormat(pkg)) return METADATA_DATE_LEVEL;
   if (hasReasoningMarker(pkg)) return REASONING_DEFAULT_LEVEL;
@@ -561,6 +571,9 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const exportLevel = Math.max(ceiling, minimum);
   const dropsReasoning = exportLevel < REASONING_DEFAULT_LEVEL && hasReasoningMarker(pkg);
   const losses = [];
+  if (exportLevel < RESEARCH_GUIDE_LEVEL && hasResearchGuidance(pkg)) {
+    losses.push("A lower-level export omits the agent guide, agent-wide labels and tool description edits. Labels on individual bindings remain.");
+  }
   if (exportLevel < LINK_REVIEW_LEVEL && history === "descriptive") losses.push("The source instance's discovery history is left out.");
   if (dropsReasoning) losses.push("default_when_unset is left out. Rows with an enabled default then leave the effort to the provider for agents that omit it.");
   if (exportLevel < METADATA_DATE_LEVEL && hasMetadataDateFormat(pkg)) {
@@ -650,6 +663,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
 
   findings.push(...checkEndpointLimits(disk, options.schema));
   findings.push(...checkBranchConcurrency(disk, options.limits));
+  findings.push(...checkResearchGuidance(disk, options.schema));
   findings.push(...checkReadingPointers(disk, options.schema));
   findings.push(...checkKnowledgeSearch(disk));
   findings.push(...checkFilingAccess(disk, options.schema));
@@ -933,6 +947,87 @@ function eachRow(value: unknown, visit: (row: Record<string, unknown>, index: nu
     const row = asObject(item);
     if (row) visit(row, index);
   });
+}
+
+// A custom tool can share a slug with a built-in. Only prepared built-ins
+// own description_replacement. The exporter counts additions on every tool.
+function wordingConfigs(pkg: Record<string, unknown>) {
+  const keys = new Set(["collection_overview", "lookup_index", "akt_overview", "lookup_akt_register", "search_documents", "list_documents", "read_document"]);
+  const slugs = new Set(keys);
+  const configs: { config: Record<string, unknown>; path: string; prepared: boolean }[] = [];
+  const add = (value: unknown, path: string, slug: unknown) => {
+    const config = asObject(value);
+    if (config) configs.push({ config, path, prepared: typeof slug === "string" && slugs.has(slug) });
+  };
+  eachRow(pkg.tools, (tool, i) => {
+    if (typeof tool.slug !== "string") return;
+    if (tool.tool_type === "builtin" && keys.has(String(tool.builtin_key || tool.slug))) slugs.add(tool.slug);
+    else slugs.delete(tool.slug);
+    add(tool.default_config, `/tools/${i}/default_config`, tool.slug);
+  });
+  const assignments = (rows: unknown, path: string) => eachRow(rows, (row, i) =>
+    add(row.config_overrides, `${path}/${i}/config_overrides`, row.tool_slug));
+  assignments(pkg.tool_bindings, "/tool_bindings");
+  for (const section of ["agents", "skills"]) eachRow(pkg[section], (row, i) =>
+    assignments(row.tool_assignments, `/${section}/${i}/tool_assignments`));
+  assignments(asObject(pkg.realtime_config)?.tool_assignments, "/realtime_config/tool_assignments");
+  eachRow(asObject(pkg.registry_entities)?.orchestration_nodes, (node, i) => {
+    const step = asObject(node.config);
+    if (node.node_type === "tool_call") add(step?.config_overrides, `/registry_entities/orchestration_nodes/${i}/config/config_overrides`, step?.tool_slug);
+  });
+  return configs;
+}
+
+function hasResearchGuidance(pkg: Record<string, unknown>): boolean {
+  // {} enables published defaults and explicit null resets the target.
+  // Native exports omit the key entirely for agents without settings.
+  return asList(pkg.agents).some(agent => Object.hasOwn(agent, "research_guide")) ||
+    wordingConfigs(pkg).some(({ config, prepared }) => hasExportValue(config.description_addition) ||
+      (prepared && hasExportValue(config.description_replacement)));
+}
+
+function checkResearchGuidance(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+  const findings: Finding[] = [];
+  const field = asObject(entryProperties(schema, "agents")?.research_guide);
+  const branches = Array.isArray(field?.anyOf) ? field.anyOf : [field];
+  const defaults = branches.map(branch => asObject(schemaNode(schema, branch)?.properties)).find(Boolean);
+  eachRow(disk.package.agents, (agent, i) => {
+    const guide = asObject(agent.research_guide);
+    if (!guide) return;
+    const small = guide.small_pages ?? asObject(defaults?.small_pages)?.default;
+    const medium = guide.medium_pages ?? asObject(defaults?.medium_pages)?.default;
+    if (typeof small === "number" && typeof medium === "number" && small >= medium) {
+      findings.push({ ...locate(disk, `/agents/${i}/research_guide`), code: SCHEMA_CODE, severity: "error",
+        message: "research_guide.medium_pages must exceed small_pages." });
+    }
+  });
+  for (const { config, path, prepared } of wordingConfigs(disk.package)) {
+    if (prepared) {
+      for (const key of ["collection_label", "document_label", "collection_label_plural", "document_label_plural"]) {
+        if (config[key] != null && typeof config[key] !== "string") {
+          findings.push({ ...locate(disk, `${path}/${key}`), code: SCHEMA_CODE, severity: "error", message: `${key} must be text.` });
+        }
+      }
+      for (const key of ["levels_enabled", "guide_page_thresholds"]) {
+        if (Object.hasOwn(config, key)) {
+          findings.push({ ...locate(disk, `${path}/${key}`), code: SCHEMA_CODE, severity: "error", message: `${key} is computed by the platform. Remove this override.` });
+        }
+      }
+    }
+    for (const key of ["description_addition", "description_replacement"]) {
+      if (!prepared && key === "description_replacement") continue;
+      const value = config[key];
+      if (value === undefined) continue;
+      const at = locate(disk, `${path}/${key}`);
+      if (typeof value !== "string" || Array.from(value).length > 4000) {
+        findings.push({ ...at, code: SCHEMA_CODE, severity: "error", message: `${key} must be plain text of at most 4000 characters.` });
+      } else if (key === "description_replacement" && value.trim()) {
+        findings.push({ ...at, code: "tool_description_replaced", severity: "warning",
+          message: "Use description_replacement only as an exception. It replaces the standard description and misses future updates. Prefer description_addition." });
+      }
+    }
+  }
+  return findings;
 }
 
 /** Python str.strip() includes the ASCII separators U+001C–001F and preserves U+FEFF. */

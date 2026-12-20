@@ -861,7 +861,7 @@ function operationView(op: FakeOperation, advance: boolean) {
 
 export async function startFakeServer(): Promise<FakeServer> {
   function releaseContract(name: string): string {
-    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "d3172d898")) {
       const catalog = JSON.parse(readContract(name));
       catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => entry.code !== "search_pointer_index_incomplete");
       return JSON.stringify(catalog);
@@ -2143,6 +2143,7 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
     const caps = JSON.parse(releaseContract("meta-capabilities.json"));
+    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") caps.contracts.package_versions.format_level = 10;
     caps.features = { ...caps.features, ...state.features };
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
     if (state.confirmations) caps.confirmations = { ...caps.confirmations, enforced: state.confirmations.enforced };
@@ -2700,6 +2701,18 @@ export async function startFakeServer(): Promise<FakeServer> {
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
     if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      const previous = schema as Record<string, any>;
+      previous["x-schema-version"] = "31f36325c2012192efcbe487bc89e1c026a3402eefc769887c294ea665acda68";
+      previous["x-format-level"] = 10;
+      const marker = previous.$defs.PackageManifest.properties.format_level;
+      marker.description = marker.description.replace("level 11.", "level 10.");
+      delete previous.$defs.ResearchGuide;
+      delete previous.$defs.PackageAgent.properties.research_guide;
+      for (const name of ["PackageSkillToolAssignment", "PackageAgentToolAssignment", "PackageToolBinding"]) {
+        delete previous.$defs[name].properties.config_overrides.description;
+      }
+    }
+    if (since(state.kbOrders, "m5") && !since(state.kbOrders, "d3172d898")) {
       const previous = schema as Record<string, any>;
       previous["x-schema-version"] = "4f7fc5bd392f76b22d461ba7b4471f8faabe4bf11592b0d7445087e0790a4784";
       delete previous.$defs.PackageKbOrderProfile["x-local-settings"];

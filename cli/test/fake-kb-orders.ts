@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "main"];
+export type KbOrderRelease = "main" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -359,7 +359,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     },
     reading: {
       enabled: Boolean(bound.reading),
-      ...(state.release === "main" && bound.reading && entry.reading?.search_pointers && { search_pointers: true }),
+      ...(since(state, "d3172d898") && bound.reading && entry.reading?.search_pointers && { search_pointers: true }),
       ...stepView(state, bound.reading, rc.harnesses),
       parallelism: body.reading.parallelism,
       max_tokens: body.reading.max_tokens,
@@ -766,7 +766,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
     ? {
         ...(entry.reading ?? {}),
         read_harness: steps.reading,
-        ...(state.release === "main" && { search_pointers: next.reading.search_pointers ?? old.reading.search_pointers ?? false }),
+        ...(since(state, "d3172d898") && { search_pointers: next.reading.search_pointers ?? old.reading.search_pointers ?? false }),
         lists: next.reading.lists_read,
         max_tokens: next.reading.max_tokens,
         parallelism: next.reading.parallelism,
@@ -1647,6 +1647,8 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
   if (release === "main") return;
+  restoreOpenApi(doc, "cavelon-d3172d898");
+  if (release === "d3172d898") return;
   restoreOpenApi(doc, "cavelon-238f049ae");
   if (release === "238f049ae") return;
   restoreOpenApi(doc, "cavelon-71f504ea2");
@@ -1729,7 +1731,7 @@ const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
 const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
-  const contract = release === "main" ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
+  const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   return JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
 }
 
@@ -1771,6 +1773,17 @@ function needAdminKey(rc: KbOrderRoute): void {
 
 function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<string, string>?] | undefined {
   const { method } = rc;
+  if (method === "POST" && /^\/api\/v1\/agents\/[^/]+\/research-guide\/preview$/.test(rc.path)) {
+    if (state.release !== "main") return [404, { detail: "Not Found" }];
+    need(rc, "agents.view");
+    needAdminKey(rc);
+    const draft = rc.json as J;
+    const profiles = rc.permissions.includes("settings.manage") ? [...state.profiles.values()].filter(p => p.tenantId === rc.tenantId).map(p => p.slug) : [];
+    const profile = draft.profile || profiles[0] || null;
+    if (profile && !profiles.includes(profile)) return [404, { detail: "This solution has no such preview profile" }];
+    const guide = draft.settings.enabled === false ? "" : draft.settings.replacement || "Orient. " + (draft.settings.addition ?? "");
+    return [200, { profile, profiles, guide, descriptions: {}, new_wording: {}, labels: {}, label_overrides: {}, mixed_labels: false }];
+  }
   const tenant = TENANT.exec(rc.path);
   if (tenant && method === "PATCH") return [200, patchTenant(rc, state, tenant[1]!)];
   // An instance before m3 does not know dry_run and makes the change.
@@ -1954,6 +1967,14 @@ function collectionsPage(rc: KbOrderRoute, slug: string, rows: FakeCollection[])
     ...identity(rc, c), case_reference: c.caseReference, documents: c.documents, pages: c.pages ?? 0,
     profile_comparison: comparison(c, c.documents > 0, false), open_findings: disclosed(c.findings ?? []), findings: findingCounts(c.findings ?? []),
   }));
+  const ref = rc.url.searchParams.get("card_for");
+  if (ref !== null) {
+    const row = ref ? collections.find(c => c.external_ref === ref) : collections.find(c => c.open_findings) ?? collections[0];
+    if (row) Object.assign(row, { card: {
+      documents: row.documents, pages: row.pages, size: "small", groups: 0, pages_unknown: 0,
+      not_read_completely: [], not_read_completely_total: 0, level_summaries: false, search_signposts: false,
+    } });
+  }
   return {
     profile_slug: slug, collection_count: rows.length, documents_total: rows.reduce((n, c) => n + c.documents, 0),
     open_findings: collections.reduce((n, c) => n + c.open_findings, 0), collections,

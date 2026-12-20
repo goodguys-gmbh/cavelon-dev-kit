@@ -396,6 +396,17 @@
           "default": null,
           "title": "State Config"
         },
+        "research_guide": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResearchGuide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "experience_config": {
           "anyOf": [
             {
@@ -796,6 +807,7 @@
             }
           ],
           "default": null,
+          "description": "For prepared collection and document tools, description_addition appends plain text to the standard description. description_replacement substitutes a local description. Each accepts up to 4000 characters. levels_enabled and guide_page_thresholds are computed by the platform.",
           "properties": {
             "max_pointer_results": {
               "default": 0,
@@ -1653,7 +1665,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 10.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 11.",
           "title": "Format Level"
         },
         "left_out": {
@@ -2846,6 +2858,7 @@
             }
           ],
           "default": null,
+          "description": "For prepared collection and document tools, description_addition appends plain text to the standard description. description_replacement substitutes a local description. Each accepts up to 4000 characters. levels_enabled and guide_page_thresholds are computed by the platform.",
           "title": "Config Overrides"
         },
         "is_active": {
@@ -3859,6 +3872,7 @@
             }
           ],
           "default": null,
+          "description": "For prepared collection and document tools, description_addition appends plain text to the standard description. description_replacement substitutes a local description. Each accepts up to 4000 characters. levels_enabled and guide_page_thresholds are computed by the platform.",
           "properties": {
             "max_pointer_results": {
               "default": 0,
@@ -4149,6 +4163,68 @@
         "name"
       ],
       "title": "QueryParameter",
+      "type": "object"
+    },
+    "ResearchGuide": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "collection_label": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Collection Label"
+        },
+        "document_label": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Document Label"
+        },
+        "small_pages": {
+          "default": 300,
+          "minimum": 1,
+          "title": "Small Pages",
+          "type": "integer"
+        },
+        "medium_pages": {
+          "default": 2000,
+          "minimum": 2,
+          "title": "Medium Pages",
+          "type": "integer"
+        },
+        "addition": {
+          "default": "",
+          "maxLength": 8000,
+          "title": "Addition",
+          "type": "string"
+        },
+        "replacement": {
+          "default": "",
+          "maxLength": 8000,
+          "title": "Replacement",
+          "type": "string"
+        }
+      },
+      "title": "ResearchGuide",
       "type": "object"
     },
     "RuntimeRequirement": {
@@ -13257,6 +13333,6 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 10,
-  "x-schema-version": "31f36325c2012192efcbe487bc89e1c026a3402eefc769887c294ea665acda68"
+  "x-format-level": 11,
+  "x-schema-version": "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6"
 }

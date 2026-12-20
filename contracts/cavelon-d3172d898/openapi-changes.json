@@ -1,0 +1,886 @@
+{
+  "paths": {
+    "/api/v1/agent-graph/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Export Agent Graph Package",
+        "operationId": "export_agent_graph_package_api_v1_agent_graph_export_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(agent_graph|full_config)$",
+              "default": "agent_graph",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "harness_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Harness Id"
+            }
+          },
+          {
+            "name": "include_tenant_wide",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Tenant Wide"
+            }
+          },
+          {
+            "name": "engagement_rules_kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "starters",
+                      "calendar",
+                      "banner",
+                      "decoration"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engagement Rules Kinds"
+            }
+          },
+          {
+            "name": "format_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Format Level"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}/research-guide/preview": null,
+    "/api/v1/knowledge-bases/order-profiles/{slug}/collections": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Order Profile Collections",
+        "operationId": "list_order_profile_collections_api_v1_knowledge_bases_order_profiles__slug__collections_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileCollectionsPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "AgentDefinitionCreate": {
+      "properties": {
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Harness Id"
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Slug"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "handoff_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Handoff Description"
+        },
+        "llm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Model"
+        },
+        "llm_provider": {
+          "type": "string",
+          "title": "Llm Provider",
+          "default": "openai"
+        },
+        "llm_base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Base Url"
+        },
+        "temperature": {
+          "type": "number",
+          "title": "Temperature",
+          "default": 0.4
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens",
+          "default": 4096
+        },
+        "parallel_tool_calls": {
+          "type": "boolean",
+          "title": "Parallel Tool Calls",
+          "default": true
+        },
+        "model_settings_extra": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Settings Extra"
+        },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Models"
+        },
+        "fallback_allows_external": {
+          "type": "boolean",
+          "title": "Fallback Allows External",
+          "default": false
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "System Prompt"
+        },
+        "is_entrypoint": {
+          "type": "boolean",
+          "title": "Is Entrypoint",
+          "default": false
+        },
+        "is_active": {
+          "type": "boolean",
+          "title": "Is Active",
+          "default": true
+        },
+        "display_order": {
+          "type": "integer",
+          "title": "Display Order",
+          "default": 0
+        },
+        "working_window_tokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1024
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Working Window Tokens"
+        },
+        "history_token_budget": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Token Budget"
+        },
+        "history_max_images": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Max Images"
+        },
+        "history_image_full_detail_turns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Image Full Detail Turns"
+        },
+        "state_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "State Config"
+        },
+        "experience_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Experience Config"
+        },
+        "attachment_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attachment Config"
+        },
+        "trigger_inject_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Trigger Inject Paths",
+          "default": []
+        },
+        "output_mode": {
+          "type": "string",
+          "enum": [
+            "text",
+            "structured_json"
+          ],
+          "title": "Output Mode",
+          "default": "text"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Schema"
+        },
+        "skip_persona": {
+          "type": "boolean",
+          "title": "Skip Persona",
+          "default": false
+        },
+        "response_rules": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Rules"
+        }
+      },
+      "type": "object",
+      "required": [
+        "slug",
+        "name"
+      ],
+      "title": "AgentDefinitionCreate"
+    },
+    "AgentDefinitionUpdate": {
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "handoff_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Handoff Description"
+        },
+        "llm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Model"
+        },
+        "llm_provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Provider"
+        },
+        "llm_base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Base Url"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "parallel_tool_calls": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parallel Tool Calls"
+        },
+        "model_settings_extra": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Settings Extra"
+        },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Models"
+        },
+        "fallback_allows_external": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Allows External"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "System Prompt"
+        },
+        "is_entrypoint": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Entrypoint"
+        },
+        "is_active": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Active"
+        },
+        "display_order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Display Order"
+        },
+        "canvas_x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Canvas X"
+        },
+        "canvas_y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Canvas Y"
+        },
+        "working_window_tokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1024
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Working Window Tokens"
+        },
+        "history_token_budget": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Token Budget"
+        },
+        "history_max_images": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Max Images"
+        },
+        "history_image_full_detail_turns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "History Image Full Detail Turns"
+        },
+        "memory_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memory Config"
+        },
+        "state_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "State Config"
+        },
+        "experience_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Experience Config"
+        },
+        "attachment_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attachment Config"
+        },
+        "trigger_inject_paths": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trigger Inject Paths"
+        },
+        "output_mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "text",
+                "structured_json"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Mode"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Schema"
+        },
+        "skip_persona": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skip Persona"
+        },
+        "response_rules": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Rules"
+        }
+      },
+      "type": "object",
+      "title": "AgentDefinitionUpdate"
+    },
+    "GuidePreview": null,
+    "GuidePreviewBinding": null,
+    "PreparedCollectionCard": null,
+    "ProfileCollectionSummary": {
+      "properties": {
+        "external_ref": {
+          "type": "string",
+          "title": "External Ref"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "case_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Case Reference"
+        },
+        "knowledge_base_id": {
+          "type": "string",
+          "title": "Knowledge Base Id"
+        },
+        "documents": {
+          "type": "integer",
+          "title": "Documents"
+        },
+        "pages": {
+          "type": "integer",
+          "title": "Pages"
+        },
+        "profile_comparison": {
+          "type": "string",
+          "enum": [
+            "older",
+            "unknown",
+            "current"
+          ],
+          "title": "Profile Comparison"
+        },
+        "open_findings": {
+          "type": "integer",
+          "title": "Open Findings",
+          "default": 0
+        },
+        "findings": {
+          "$ref": "#/components/schemas/FindingCountsSummary"
+        }
+      },
+      "type": "object",
+      "required": [
+        "external_ref",
+        "name",
+        "knowledge_base_id",
+        "documents",
+        "pages",
+        "profile_comparison"
+      ],
+      "title": "ProfileCollectionSummary"
+    },
+    "ResearchGuide": null
+  }
+}

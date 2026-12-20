@@ -168,6 +168,7 @@ only reads it).
 | `kb_files` | `cavelon kb files` | read-only |
 | `kb_download` | `cavelon kb download` | read-only (saves a new local file) |
 | `kb_order_profiles` | `cavelon kb-order profiles` | read-only |
+| `kb_order_guide_preview` | `cavelon kb-order guide-preview` | read-only |
 | `kb_order_collections` | `cavelon kb-order collections` | read-only |
 | `kb_order_preparations` | `cavelon kb-order preparations` | read-only |
 | `kb_order_reprepare` | `cavelon kb-order reprepare` | changing |
@@ -388,7 +389,17 @@ approve, including in YOLO mode.
   per-profile choices such as `manuals=groups:readers`. The instance preview
   reports how many ordered collections switch. Gate tools use the access
   modes from the profile list when it publishes them.
-- `kb_order_collections` takes a profile `slug`. It returns profile totals
+- `kb_order_guide_preview` takes an answering agent UUID in `agent_id` and a
+  solution-relative YAML or JSON `file` with `settings`, `bindings` and optional
+  `profile`. The [draft example](concepts.md#research-guides-in-the-package-schema)
+  shows the request. This read-only POST returns the guide, available profiles,
+  labels and standard descriptions. It requires `agents.view` (API key scope
+  `admin`). Profile selection also requires `settings.manage`.
+- `kb_order_collections` takes a profile `slug`. Pass `card_for` with an external
+  reference or an empty string for the initial collection. When available, the
+  selected `card` appears at the top level even on another page. An absent
+  card gives no evidence about the collection. Older instances reject the
+  option in the kit before sending a request. The tool returns profile totals
   and a page of `collections` with external references, knowledge base IDs,
   document and page counts, profile comparison and finding counts.
   `open_findings` counts confirmed and possible losses. `findings.open`

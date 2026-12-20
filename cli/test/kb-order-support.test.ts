@@ -69,7 +69,7 @@ describe("what an instance offers", () => {
     expect(support.source).toBe("capabilities");
     expect(Object.values(support.operations).every(Boolean)).toBe(true);
     expect(Object.values(support.offers).every(Boolean)).toBe(true);
-    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: true });
+    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: true, card_for: true });
     expect(support.schema).toEqual({ path: "/api/v1/knowledge-bases/order-profiles/schema", version: OFFER.schema_version });
     // An offer without an operation takes it away, whatever the OpenAPI publishes.
     const narrow = kbOrderSupportFrom(snapshot(), { ...OFFER, operations: ["document_schema", "preview_update"] });
@@ -91,7 +91,7 @@ describe("what an instance offers", () => {
     expect(m2.operations).toMatchObject({ "profile.create": true, "profile.remove": true, "profile.schema": false, preparation: false, "settings.write": false });
     const m1 = kbOrderSupportFrom(released("m1"));
     expect(m1.operations).toMatchObject({ "profile.create": false, "profile.remove": false, "profile.read": true, "profile.save": true, "tenant-settings.write": true });
-    expect(m1.fields).toEqual({ renames: false, kb_orders_version: false, copy_of_version: false });
+    expect(m1.fields).toEqual({ renames: false, kb_orders_version: false, copy_of_version: false, card_for: false });
     const m0 = kbOrderSupportFrom(released("m0"));
     expect(m0.operations).toMatchObject({ "profile.read": false, "profile.save": false, "profiles.list": true, "orders.list": true });
   });
@@ -101,7 +101,7 @@ describe("what an instance offers", () => {
     expect(support.source).toBe("unpublished");
     expect(support.operations).toMatchObject({ "profile.save": true, "profile.create": true, "settings.write": false });
     expect(Object.values(support.offers).some(Boolean)).toBe(false);
-    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: false });
+    expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: false, card_for: false });
   });
 
   it("requires published M5 routes and fields, even with the preparation_state offer", () => {

@@ -6,6 +6,14 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-20 the kit refreshed the selected OpenAPI, v3 package schema,
+capabilities ceiling and KB order docs offline from ChatFlow
+[`e4fd4f90c`](https://github.com/goodguys-gmbh/ChatFlow/tree/e4fd4f90c).
+Level 11 carries research guidance and tool description edits. The preview
+is a read-only POST. The profile schema and error catalog are unchanged.
+Restore `cavelon-d3172d898/openapi-changes.json` before the replacements
+below. The fake also restores the level-10 package schema and capabilities.
+
 On 2026-12-20 the kit refreshed the trimmed OpenAPI, profile and v3 package
 schemas, capabilities profile version, error catalog and the KB order, KB
 Management API and Built-in Tools pages offline from ChatFlow

@@ -214,6 +214,18 @@ describe("test results and traces", () => {
     }
   });
 
+  it("keeps complete cards from a truncated overview and describes mixed lookup results", async () => {
+    const trace = traceFixture(traceId, conversation, { retrievalAttributes: {}, failedSearch: false });
+    const output = { output_preview: '{"collections":[{"card":{"documents":3,"pages":7,"size":"unknown","not_read_completely_total":2},"menu":' };
+    Object.assign(trace.spans[2]!, { output_json: output });
+    server.state.traces.set(`conversation:${conversation}`, [trace]);
+    const args = ["trace", conversation, "--kind", "conversation", "--trace", traceId];
+    expect((await cli(sb, args)).stdout).toContain("size unknown, 3 documents, 7 known pages, 2 incompletely read");
+    output.output_preview = JSON.stringify({ unknown_documents: ["ON 17"], next_cursor: "pc_ab12" });
+    const tool = await cli(sb, [...args, "--span", `${traceId}-span-3`, "--json"]);
+    expect(tool.json()).toMatchObject({ collection_note: expect.stringMatching(/ON 17.*this run with cursor pc_ab12/) });
+  });
+
   it("summarizes the tool preview separately from the original passages", async () => {
     const trace = traceFixture(traceId, conversation, { retrievalAttributes: { source_count: 0 }, failedSearch: false });
     Object.assign(trace.spans[2]!, { output_json: { output_preview:

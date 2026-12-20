@@ -297,13 +297,47 @@ export const kbOrderProfileCreate: CommandSpec = {
   },
 };
 
-// --- profile save ---------------------------------------------------------
+// --- research guide preview ------------------------------------------------
 
-/** The profile file: a snapshot `kb-order profile --output` wrote, or a document with `profile` and `version`. */
-async function readProfileFile(ctx: Context, raw: string): Promise<{ file: string; content: string; doc: J }> {
-  const file = await confinedPath(ctx, raw, "The profile file", true);
+export const kbOrderGuidePreview: CommandSpec = {
+  name: "kb-order guide-preview",
+  summary: "Preview the research guide for an answering agent without saving the draft.",
+  description:
+    "Supply settings (the research_guide object), bindings (a list of built-in key and optional overrides), and optionally profile.\n" +
+    "The instance chooses an available profile or a neutral example. Requires agents.view (API key scope admin).\n" +
+    "Profile previews also need settings.manage. Use --json for labels, profiles and standard tool descriptions.",
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "kb_order_guide_preview",
+  operations: operationsOf("guide.preview"),
+  positionals: [
+    { name: "agent-id", description: "The answering agent's UUID.", required: true },
+    { name: "file", description: "A YAML or JSON draft inside the solution folder.", required: true },
+  ],
+  examples: ["cavelon kb-order guide-preview 38a3f07b-823d-470e-a211-02f573112713 guide.yaml"],
+  async run(ctx, input) {
+    const id = positional(input, "agent-id")!;
+    if (!isUuid(id)) throw usageError("Use the answering agent's UUID.");
+    const { doc } = await readOrderFile(ctx, positional(input, "file")!, "guide");
+    if (!doc.settings || typeof doc.settings !== "object" || Array.isArray(doc.settings) || !Array.isArray(doc.bindings) ||
+        doc.bindings.some(b => typeof obj(b).key !== "string" || Object.keys(obj(b)).some(k => k !== "key" && k !== "overrides")) ||
+        Object.keys(doc).some(k => !["settings", "bindings", "profile"].includes(k))) {
+      throw usageError("Supply settings, a bindings list of {key, overrides} and optionally profile.");
+    }
+    const data = await callKbOrder<J>(ctx, "guide.preview", { params: { agent_id: [id] }, body: doc });
+    return { data, text: [
+      `Profile: ${data.profile ?? "neutral example"}`,
+      data.mixed_labels ? "The bindings use different words for collections or documents." : "",
+      data.guide || "No guide returned for these settings and bindings.",
+    ].filter(Boolean).join("\n\n") };
+  },
+};
+
+async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile"): Promise<{ file: string; content: string; doc: J }> {
+  const guide = kind === "guide";
+  const file = await confinedPath(ctx, raw, guide ? "The guide draft" : "The profile file", true);
   const content = await readTextFile(file);
-  if (content === undefined) throw usageError(`${raw} does not exist.`, `Write it with ${cavelonCommand("kb-order", "profile", fill("slug"), "--output", raw)}.`);
+  if (content === undefined) throw usageError(`${raw} does not exist.`, guide ? undefined : `Write it with ${cavelonCommand("kb-order", "profile", fill("slug"), "--output", raw)}.`);
   let parsed: unknown;
   try {
     parsed = path.extname(file).toLowerCase() === ".json" ? JSON.parse(content) : parseYaml(content);
@@ -311,9 +345,11 @@ async function readProfileFile(ctx: Context, raw: string): Promise<{ file: strin
     throw usageError(`${raw} is not valid ${path.extname(file).toLowerCase() === ".json" ? "JSON" : "YAML"}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
   const doc = obj(parsed);
-  if (!Object.keys(obj(doc.profile)).length) throw usageError(`${raw} has no profile: it holds the document under profile, as kb-order profile --output writes it.`);
+  if (!guide && !Object.keys(obj(doc.profile)).length) throw usageError(`${raw} has no profile: it holds the document under profile, as kb-order profile --output writes it.`);
   return { file, content, doc };
 }
+
+// --- profile save ---------------------------------------------------------
 
 /**
  * `--rename old=new` for a column or a list (whichever the stored profile
@@ -500,7 +536,7 @@ export const kbOrderProfileSave: CommandSpec = {
   async run(ctx, input) {
     const slug = positional(input, "slug")!;
     const raw = positional(input, "file")!;
-    const { content, doc, file } = await readProfileFile(ctx, raw);
+    const { content, doc, file } = await readOrderFile(ctx, raw, "profile");
     const fileSlug = text(doc.slug) ?? text(obj(doc.profile).slug);
     if (fileSlug && fileSlug !== slug) throw usageError(`${raw} holds profile ${fileSlug}, not ${slug}.`);
     const version = stringOption(input, "version") ?? text(doc.version);

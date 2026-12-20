@@ -391,6 +391,18 @@ then `cavelon kb-order preparation <ref>` for the collection. Recheck the
 answer once preparation finishes. Prose can include the notice directly.
 For structured answers, read `notices` alongside `response` in JSON or MCP.
 
+For prepared tools, check `collection_note` in chat when a result is visible
+and in the trace tool span. Read the overview's `card` first. Compare page
+counts, unknown pages, size and incomplete readings against
+`cavelon kb-order collections <slug> --card-for <external-ref>` where offered.
+Use the large-collection strategy for unknown size. A missing or truncated
+card cannot prove coverage. Test a mixed lookup. Known documents should
+still appear with `unknown_documents` listing unresolved references. An
+all-unknown request should fail. Follow `next_cursor` (also under
+`derived_summary`) as `cursor` on the same tool with the same filters in
+that run. A short `pc_` cursor expires. Restart after a rebuild or an
+unreadable cursor. Check originals before claiming completeness.
+
 Check `reading_pointer_note` when the chat answer or the search tool span
 shows a reading pointer. A `Reading pointer (kind)` block leads from a
 checked summary or verified catch-all entry to a document and page range
