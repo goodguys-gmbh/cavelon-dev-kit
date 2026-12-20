@@ -22,9 +22,9 @@ afterAll(async () => {
 
 describe("schema", () => {
   it("shows nullable tool override fields and keeps local profile settings separate", async () => {
-    for (const name of ["tool_bindings", "agents.tool_assignments"]) {
+    for (const name of ["tool_bindings", "agents.tool_assignments", "skills.tool_assignments"]) {
       const result = await cli(sb, ["schema", name + ".config_overrides", "--json"]);
-      expect(result.json()).toMatchObject({ fields: [{ name: "max_pointer_results", type: "integer", default: 0 }] });
+      expect(result.json()).toMatchObject({ fields: [{ name: "max_pointer_results", type: "integer", default: 0, minimum: 0, maximum: 50 }] });
     }
     const result = await cli(sb, ["schema", "PackageKbOrderProfile", "--json"]);
     expect(result.json()).toMatchObject({ local_settings: { reading: { properties: { search_pointers: { default: false } } } } });

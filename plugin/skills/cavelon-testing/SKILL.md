@@ -388,7 +388,9 @@ is being prepared again or preparation has stopped. Its indexes and summaries
 may be incomplete. `collection_preparation_status_unknown` means the instance
 could not check. Read `cavelon kb-order preparations <slug>` for the profile,
 then `cavelon kb-order preparation <ref>` for the collection. Recheck the
-answer once preparation finishes. Prose can include the notice directly.
+answer once preparation finishes. Follow the same running ID across the
+45-minute metadata admission limit. A stopped `time_limit` needs a resume
+preview and approval. Check other reasons with `cavelon explain <code>`. Prose can include the notice directly.
 For structured answers, read `notices` alongside `response` in JSON or MCP.
 
 For prepared tools, check `collection_note` in chat when a result is visible
@@ -403,7 +405,9 @@ all-unknown request should fail. Follow `next_cursor` (also under
 that run. A short `pc_` cursor expires. Restart after a rebuild or an
 unreadable cursor. Check originals before claiming completeness.
 
-Check `reading_pointer_note` when the chat answer or the search tool span
+Compare `search_pointers.ranked`, `shown` and `incomplete` on the retrieval
+span when available. Missing counts are unknown. Zero shown can coexist
+with ranked leads. Check `reading_pointer_note` when the chat answer or the search tool span
 shows a reading pointer. A `Reading pointer (kind)` block leads from a
 checked summary or verified catch-all entry to a document and page range
 or offset. Verify a subsequent `read_document` call and cite only the

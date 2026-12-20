@@ -1729,14 +1729,14 @@ describe("apply", () => {
     return dir;
   }
 
-  it.each(["main", "238f049ae", "m5", "m4"] as const)("checks both reading pointer caps against the %s package schema", async release => {
+  it.each(["main", "e4fd4f90c", "d3172d898", "238f049ae", "m5", "m4"] as const)("checks reading pointer caps against the %s package schema", async release => {
     server.state.kbOrders.release = release;
     const env = { ...sb.env, CAVELON_CONTRACT_TTL_SECONDS: "0" };
     try {
       const dir = await pulled();
       const agentsFile = path.join(dir, "package", "agents.yaml");
       const agents = parse(read(agentsFile));
-      const binding = (limit: unknown) => ({ tool_slug: "search_documents", config_overrides: { max_pointer_results: limit } });
+      const binding = (limit: unknown) => ({ tool_slug: "search_documents", config_overrides: { max_results: 3, max_pointer_results: limit } });
       const write = (value: unknown) => {
         agents[0].tool_assignments = [binding(value)];
         writeFileSync(agentsFile, stringify(agents));
@@ -1745,7 +1745,7 @@ describe("apply", () => {
       const check = (command: string) => cli(sb, [command, "--json"], { cwd: dir, env });
       write(2);
       const preview = await check("apply");
-      if (release !== "main") {
+      if (["238f049ae", "m5", "m4"].includes(release)) {
         expect(preview.json()).toMatchObject({ previewed: false });
         expect(preview.stdout.match(/does not publish max_pointer_results/g)).toHaveLength(2);
         return;
@@ -1759,14 +1759,36 @@ describe("apply", () => {
       expect((await check("validate")).code).toBe(0);
       write(-1);
       const disabled = await check("validate");
-      expect(disabled.code).toBe(0);
-      expect(disabled.stdout).toContain("negative max_pointer_results disables reading pointers");
+      if (release === "main") {
+        expect(disabled.code).toBe(3);
+        expect(disabled.stdout).toContain("must be >= 0");
+      } else {
+        expect(disabled.code).toBe(0);
+        expect(disabled.stdout).toContain("negative max_pointer_results disables reading pointers");
+      }
+      write(50);
+      const capped = await check("validate");
+      expect(capped.code).toBe(0);
+      expect(capped.json()).toMatchObject({ valid: true, pointer_limit_note: expect.stringContaining("max_results") });
+      expect((await cli(sb, ["validate"], { cwd: dir, env })).stdout).toContain("caps the effective max_pointer_results");
+      write(51);
+      const above = await check("validate");
+      expect(above.code).toBe(release === "main" ? 3 : 0);
+      if (release === "main") expect(above.stdout.match(/must be <= 50/g)).toHaveLength(2);
       write(1.5);
       const invalid = await check("validate");
       expect(invalid.stdout).toContain("must be integer");
       expect(invalid.stdout).toContain("tool_bindings[0].config_overrides.max_pointer_results");
       expect(invalid.stdout).toContain("agents[0].tool_assignments[0].config_overrides.max_pointer_results");
       write(0);
+      const skillsFile = path.join(dir, "package", "skills.yaml");
+      const skill = (limit: number) => writeFileSync(skillsFile, stringify([{ slug: "search", name: "Search", tool_assignments: [binding(limit)] }]));
+      skill(51);
+      const skillLimit = await check("validate");
+      expect(skillLimit.stdout).toContain("skills[0].tool_assignments[0].config_overrides.max_pointer_results");
+      expect(skillLimit.stdout).toContain(release === "main" ? "must be <= 50" : "does not publish max_pointer_results");
+      skill(50);
+      if (release === "main") expect((await check("validate")).code).toBe(0);
       writeFileSync(path.join(dir, "package", "kb_orders.yaml"), stringify({
         profiles: { court: { template_knowledge_base: "Handbook", reading: { search_pointers: false } } },
       }));

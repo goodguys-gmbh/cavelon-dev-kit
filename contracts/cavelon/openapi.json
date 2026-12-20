@@ -4161,6 +4161,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4406,6 +4424,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4641,6 +4677,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderProfileDocumentOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
                 }
               }
             }
@@ -5649,6 +5694,7 @@
               }
             }
           },
+          "404": {},
           "422": {
             "content": {
               "application/json": {
@@ -5689,6 +5735,7 @@
               }
             }
           },
+          "404": {},
           "422": {
             "content": {
               "application/json": {
@@ -13242,6 +13289,23 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "search_pointers": {
+                    "properties": {
+                      "ranked": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "shown": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "incomplete": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object"
                   }
                 },
                 "additionalProperties": true,
@@ -18232,6 +18296,23 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "search_pointers": {
+                    "properties": {
+                      "ranked": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "shown": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "incomplete": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object"
                   }
                 },
                 "additionalProperties": true,

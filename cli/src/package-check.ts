@@ -1109,9 +1109,11 @@ function checkReadingPointers(disk: PackageOnDisk, schema: PackageSchema): Findi
     });
   };
   check(disk.package.tool_bindings, "/tool_bindings", entryProperties(schema, "tool_bindings"));
-  const assignments = listItems(schema, entryProperties(schema, "agents")?.tool_assignments);
-  const fields = asObject(schemaNode(schema, assignments)?.properties);
-  eachRow(disk.package.agents, (agent, i) => check(agent.tool_assignments, `/agents/${i}/tool_assignments`, fields));
+  for (const section of ["agents", "skills"]) {
+    const assignments = listItems(schema, entryProperties(schema, section)?.tool_assignments);
+    const fields = asObject(schemaNode(schema, assignments)?.properties);
+    eachRow(disk.package[section], (row, i) => check(row.tool_assignments, `/${section}/${i}/tool_assignments`, fields));
+  }
   const profiles = asObject(asObject(disk.package.kb_orders)?.profiles);
   for (const [slug, profile] of Object.entries(profiles ?? {})) {
     if (asObject(asObject(profile)?.reading)?.search_pointers === undefined) continue;

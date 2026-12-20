@@ -9,6 +9,12 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Follow automatic metadata continuation under the same KB preparation ID
+  and review next steps for `time_limit`, `cleanup_incomplete` and
+  `acl_reconciliation_pending`. CLI and MCP show reading pointer counts in
+  retrieval spans. Package validation checks the published limits on search
+  bindings and on agent and skill tool assignments.
+
 - Preview answering agents' research guides with `kb-order guide-preview`
   or `kb_order_guide_preview`. Validate level-11 guides and tool wording
   before import. Request a collection card with `kb-order collections

@@ -9,7 +9,7 @@ import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import {
   ACCESS, LIST_OPTIONS, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
-  previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
+  preparationNote, previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
 } from "./kb-order-preparation.js";
 import { operationsOf } from "./kb-orders.js";
 
@@ -29,7 +29,7 @@ function describe(plan: Plan) {
     `${plan.external_ref} (${plan.knowledge_base_id}), target ${plan.target}`,
     `${cost.documents} documents, ${cost.pages ?? "unknown"} pages (recorded for ${cost.documents_with_pages} documents). Previous usage: ${cost.tokens ?? "unknown"} tokens, ${cost.duration_ms ?? "unknown"} ms.`,
     `Changed: ${plan.changed_steps.join(", ")}. Steps: ${plan.steps.join(", ") || "none"}.`,
-    plan.progress?.status === "stopped" && statusLine("Previous run", plan.progress),
+    plan.progress?.status === "stopped" ? statusLine("Previous run", plan.progress) : preparationNote(plan.progress),
     refusal && `Blocked: ${refusal.code} — ${refusal.message} (${refusal.count} affected documents)`,
   ].filter(Boolean).join(" ");
 }
@@ -37,10 +37,12 @@ function describe(plan: Plan) {
 async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[], wait: number, canCancel: boolean, limit: number) {
   // A refusal can belong to a live batch elsewhere. Never attribute that batch's status to this one.
   function members(rows: Preparation[]) {
-    const byId = new Map(rows.filter(row => row.batch?.id === id).map(row => [row.knowledge_base_id, row.batch]));
+    const byId = new Map(rows.filter(row => row.batch?.id === id).map(row => [row.knowledge_base_id, row]));
     return plans.map(({ knowledge_base_id, external_ref, refusal }) => {
-      const batch = byId.get(knowledge_base_id);
-      return { knowledge_base_id, external_ref, batch: batch ?? null, refusal: batch?.status === "refused" ? batch.reason ?? refusal : refusal };
+      const member = byId.get(knowledge_base_id);
+      const batch = member?.batch;
+      const preparation_note = preparationNote(batch?.status === "running" ? member?.progress : batch);
+      return { knowledge_base_id, external_ref, preparation_note, batch: batch ?? null, refusal: batch?.status === "refused" ? batch.reason ?? refusal : refusal };
     });
   }
   const { rows, timedOut, unavailable } = await pollPreparations(ctx, slug, wait, current =>
@@ -61,7 +63,9 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
     text: [
       ...page.items.map(row => {
         const fallback = row.refusal ? `Blocked: ${row.refusal.code} — ${row.refusal.message}` : "Status unavailable.";
-        return `${row.external_ref} (${row.knowledge_base_id}): ${row.batch ? statusLine("Batch", row.batch) : fallback}`;
+        const status = row.batch ? statusLine("Batch", row.batch) : fallback;
+        const note = row.batch?.status === "running" && row.preparation_note;
+        return [`${row.external_ref} (${row.knowledge_base_id}): ${status}`, note].filter(Boolean).join(" ");
       }),
       `${refused} of ${page.total} refused.`, timedOut && "Wait limit reached.", next,
     ].filter(Boolean).join("\n"),
@@ -119,7 +123,10 @@ export const kbOrderReprepareBatch: CommandSpec = {
     const plan = await read();
     const page = pageOf(plan.collections, limit, cursor);
     const blocked = plan.collections.filter(row => row.refusal).length;
-    const preview = { slug, profile_version: plan.profile_version, ...page, blocked, changed: false, sent: false };
+    const preview = {
+      slug, profile_version: plan.profile_version, ...page, blocked, changed: false, sent: false,
+      items: page.items.map(row => ({ ...row, preparation_note: preparationNote(row.progress) })),
+    };
     const summary = `Profile ${slug}, version ${plan.profile_version}. ${page.total} stale collections, ${blocked} blocked.`;
     const lines = [summary, ...page.items.map(describe)];
     const base = ["kb-order", "reprepare-batch", slug];

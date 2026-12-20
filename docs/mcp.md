@@ -308,13 +308,19 @@ approve, including in YOLO mode.
   Read per-kind counts in `collection.preparation.search_pointers` or the
   order report's `completeness.search_pointers` when supplied.
   The package preview covers `config_overrides.max_pointer_results` on
-  search tool bindings and agent tool assignments (integer, default zero).
+  search tool bindings and agent or skill tool assignments where published.
+  Check each schema independently. Newer instances accept integers from
+  0 to 50 (default zero) and cap the effective limit at `max_results`.
+  The `validate` result explains this in `pointer_limit_note`. A higher
+  pointer cap within the published range still passes validation.
   A positive cap lets checked summaries and verified catch-all entries
   share the existing result budget. The local profile switch stays out of
   `apply`. The kit refuses unsupported fields before sending the change.
   When a chat answer or tool preview carries an explicit marker, look for
   `reading_pointer_note`. Open the original with `read_document` before
-  citing it. A retrieval span can omit pointer evidence.
+  citing it. In `trace`, check a retrieval span's `search_pointers` and
+  `retrieval.search_pointers` in the detail for optional `ranked`, `shown`
+  and `incomplete`. Missing counts are unknown.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
   sent, its retrieval token replaced) and `kb_order_binding` read order
   history and bindings with `knowledge_bases.view` (API-key scope
@@ -425,9 +431,8 @@ approve, including in YOLO mode.
   again if the selection, profile version or server confirmation changes.
   The tool returns immediately after one status read. Follow `batch_id` with
   `kb_order_preparations` using `slug` and `batch_id`. Check each `batch.status`
-  and `batch.reason`. A refusal leaves other members eligible. A stopped
-  `preparation_failed` can follow the 45-minute metadata limit. Investigate
-  the step before deciding whether to preview a single resume.
+  and `batch.reason`. A refusal leaves other members eligible. Investigate
+  a generic `preparation_failed` on older instances before previewing a resume.
 - For single and batch previews, the server rejects changes to preparation
   inputs, first step or refusal when confirming. The kit also checks the
   profile version. Costs are estimates. Documents added after preview and
@@ -440,6 +445,14 @@ approve, including in YOLO mode.
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
   and refusals. Completed runs can appear even when no steps differ.
+  Read `preparation_note` when present. After 45 minutes metadata extraction
+  stops taking new calls. Supporting instances can continue automatically
+  under the same running ID after progress or a capacity wait. Keep polling.
+  Without progress or a capacity wait, the run can stop with `time_limit`.
+  Check for `stopped` before previewing a resume from saved work.
+  For `cleanup_incomplete` wait for cleanup storage. For
+  `acl_reconciliation_pending` wait for permission updates to finish.
+  Check `explain` for the instance's advice before a new approval.
 - `kb_order_affected_documents` takes `slug` and `knowledge_base_id` and
   rechecks the documents blocking preparation on every page. Read
   `documents` and the full `count`. Other blockers can return a refusal.

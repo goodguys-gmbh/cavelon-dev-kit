@@ -408,6 +408,23 @@ describe("older releases", () => {
     return (await (await fetch(`${server.url}/openapi.json`)).json()) as OpenApiDoc;
   }
 
+  it.each(["main", "e4fd4f90c", "d3172d898", "238f049ae", "m5", "m4"] as const)("serves consistent profile and trace contracts on %s", async release => {
+    server.state.kbOrders.release = release;
+    const profile = (await call("GET", PROFILES + "/schema")).data;
+    const caps = (await call("GET", "/api/v1/meta/capabilities")).data;
+    expect(caps.kb_order_profiles.schema_version).toBe(profile["x-schema-version"]);
+    expect("document_processing_failed" in profile["x-reason-codes"]).toBe(release === "main");
+    const schemas = (await served()).components!.schemas as J;
+    for (const name of ["ConversationTraceSpanResponse", "AgentRunTraceSpanResponse"]) {
+      const fields = schemas[name].properties.attributes_json.anyOf[0].properties;
+      expect("search_pointers" in fields).toBe(release === "main");
+    }
+    const catalog = (await call("GET", "/api/v1/meta/error-catalog")).data;
+    for (const code of ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"]) {
+      expect(catalog.api_error_codes.some((entry: J) => entry.code === code)).toBe(release === "main");
+    }
+  });
+
   it("m1 has no create, remove, renames or kb_orders_version, and ignores the last on a write", async () => {
     await create("p");
     server.state.kbOrders.release = "m1";

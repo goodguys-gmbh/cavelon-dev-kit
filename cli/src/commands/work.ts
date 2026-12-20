@@ -15,7 +15,7 @@ import {
   type Context,
 } from "../command.js";
 import { capacityCodeIn, capacityHint, noteLines, runCapacityNote, type CapacityNote } from "../capacity.js";
-import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, spanAttributes, stepAssertions, suggestedSpan, toolCollectionNote, toolPointerNote, type RetrievalView } from "../trace-view.js";
+import { assertionCount, assertionLine, queryErrorCode, retrievalRows, retrievalView, searchPointers, spanAttributes, stepAssertions, suggestedSpan, toolCollectionNote, toolPointerNote, type RetrievalView } from "../trace-view.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { confirmation } from "../confirm-token.js";
 import { confinedPath } from "../paths.js";
@@ -1309,9 +1309,11 @@ function summarizeSpan(s: Span, outcomes?: Map<string, string>) {
   const error = s.error_json ? clip(typeof s.error_json === "string" ? s.error_json : JSON.stringify(s.error_json), 200) : null;
   const code = queryErrorCode(s);
   const collection = s.span_type === "tool" ? toolCollectionNote(s.output_json) : undefined;
+  const stats = s.span_type === "retrieval" ? searchPointers(spanAttributes(s.attributes_json)) : undefined;
   const pointers = s.span_type === "tool" ? toolPointerNote(s.output_json) : undefined;
   return {
     span_id: s.id,
+    ...(stats && { search_pointers: stats }),
     ...(pointers && { reading_pointer_note: pointers }),
     ...(collection && { collection_note: collection }),
     seq: s.sequence ?? null,
@@ -1335,6 +1337,10 @@ function spanPick(s: Span): string {
   return s.span_type ?? "a span";
 }
 
+function pointerSummary(stats: RetrievalView["search_pointers"]) {
+  return stats && Object.entries(stats).map(([key, value]) => `${key} ${value}`).join(", ");
+}
+
 /** A knowledge search's span as a person reads it: the query, the outcome, and the hits as a table. */
 function retrievalText(data: { span_id: string; name: string | null; agent: string | null; status: string | null; error: unknown }, view: RetrievalView): string {
   const head = keyValues([
@@ -1342,7 +1348,8 @@ function retrievalText(data: { span_id: string; name: string | null; agent: stri
     ["status", data.status],
     ["query", view.query ?? "not recorded"],
     ["knowledge_outcome", view.knowledge_outcome ?? "not classified by the agent"],
-    ["hits", view.sources_total ?? view.source_count ?? view.sources.length],
+    ["hits", view.sources_total ?? view.source_count ?? (view.search_pointers ? undefined : view.sources.length)],
+    ["Reading pointers", pointerSummary(view.search_pointers)],
     ["retrieval_status", view.retrieval_status ?? undefined],
     ["error", data.error ? JSON.stringify(data.error) : undefined],
   ]);
@@ -1554,6 +1561,7 @@ export const trace: CommandSpec = {
   description:
     "<run> is a trigger run id, a test run id, a conversation id or an operation id (op_…).\n" +
     "A test run batch operation lists its passes with a trace command for each.\n" +
+    "Retrieval spans show ranked and shown reading pointer counts and incomplete status when recorded.\n" +
     "A visible reading pointer in a tool preview leads to the original. Check read_document before citing it.\n" +
     "Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full.\n" +
     "With --kind conversation --trace <id> --export <file>: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.",
@@ -1684,6 +1692,7 @@ export const trace: CommandSpec = {
         text:
           `${keyValues(Object.entries(summarizeTrace(detail)))}\n\n` +
           table(page.items, ["seq", "type", "name", "status", ...(outcomes.size ? ["knowledge_outcome"] : []), ...(codes ? ["error_code"] : []), ...(pointers ? ["reading_pointer_note"] : []), "duration_ms", "span_id"]) +
+          page.items.map(s => s.search_pointers ? `\n${s.span_id}  Reading pointers: ${pointerSummary(s.search_pointers)}` : "").join("") +
           page.items.map(s => s.collection_note ? `\n${s.span_id}  ${s.collection_note}` : "").join("") +
           moreHint(page.next_cursor, base) +
           (open ? `\n\nOne span in full (${spanPick(open)}), by the span_id in its row: ${cavelonCommand(...words, "--span", open.id)}` : ""),

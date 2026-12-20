@@ -515,8 +515,11 @@ On instances with preparation administration, take the collection UUID from
 Review the target, steps, document and page counts and previous costs. Use the
 printed command with its key and `--confirm <token>` in your own terminal.
 Add `--wait --timeout 5m` to poll the accepted run. A timeout ends the wait.
-Follow the ID with `kb-order preparations <slug> --operation-id <uuid>`. For a stopped run, resolve
-the reported cause and preview again to resume the accepted target.
+Follow the ID with `kb-order preparations <slug> --operation-id <uuid>`.
+After 45 minutes metadata extraction stops accepting new calls. Supporting
+instances can continue under the same ID after progress or a capacity wait.
+Keep following a running job. For a stopped run, check `explain <code>`,
+resolve the reported cause and preview again to resume the accepted target.
 
 Where supported, `kb-order reprepare-batch <slug>` previews every stale
 collection. Review every page. Add `--all` or repeat `--knowledge-base-id`

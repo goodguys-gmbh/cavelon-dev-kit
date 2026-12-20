@@ -1,0 +1,1190 @@
+{
+  "paths": {
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/order": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order By Ref",
+        "operationId": "get_order_by_ref_api_v1_knowledge_bases_by_ref__external_ref__order_get",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Place Order",
+        "operationId": "place_order_api_v1_knowledge_bases_by_ref__external_ref__order_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "full",
+                      "increment",
+                      "status"
+                    ],
+                    "type": "string",
+                    "title": "Kind"
+                  },
+                  "external_ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "title": "External Ref"
+                  },
+                  "case_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "title": "Case Reference"
+                  },
+                  "manifest_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "title": "Manifest Version"
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "title": "Created At"
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 71,
+                    "maxLength": 71,
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "title": "Fingerprint"
+                  },
+                  "profile": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Profile"
+                  },
+                  "expected_fingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 71,
+                        "maxLength": 71,
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Expected Fingerprint"
+                  },
+                  "base_fingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 71,
+                        "maxLength": 71,
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Base Fingerprint"
+                  },
+                  "callback": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/CallbackDescriptorIn"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "removed": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 5000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Removed"
+                  },
+                  "privacy_register_from": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Privacy Register From"
+                  },
+                  "references": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ReferenceIn"
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "References"
+                  },
+                  "retrieval": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RetrievalDescriptorIn"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/VersionedRetrievalDescriptorIn"
+                      }
+                    ]
+                  },
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ManifestItemIn"
+                        },
+                        "maxItems": 5000
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/VersionedManifestItemIn"
+                        },
+                        "maxItems": 5000
+                      }
+                    ],
+                    "title": "Items"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "external_ref",
+                  "case_reference",
+                  "manifest_version",
+                  "created_at",
+                  "fingerprint"
+                ],
+                "title": "Anfrage",
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VersionedOrderRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Order Profiles",
+        "operationId": "list_order_profiles_api_v1_knowledge_bases_order_profiles_get",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderProfileOut"
+                  },
+                  "title": "Response List Order Profiles Api V1 Knowledge Bases Order Profiles Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Create Order Profile",
+        "operationId": "create_order_profile_api_v1_knowledge_bases_order_profiles_post",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderProfileCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilePreview"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileDocumentOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order",
+        "operationId": "get_order_api_v1_knowledge_bases_orders__order_id__get",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "accepted",
+                    "in_progress",
+                    "completed",
+                    "incomplete",
+                    "failed",
+                    "superseded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref"
+            }
+          },
+          {
+            "name": "external_ref_contains",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref Contains"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/orders/{order_id}/manifest": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Get Order Manifest",
+        "operationId": "get_order_manifest_api_v1_knowledge_bases_orders__order_id__manifest_get",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderManifestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "AgentRunTraceSpanResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "Id"
+        },
+        "parent_span_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Span Id"
+        },
+        "span_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Span Key"
+        },
+        "span_type": {
+          "type": "string",
+          "title": "Span Type"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "agent_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Name"
+        },
+        "agent_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Slug"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Name"
+        },
+        "tool_display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Display Name"
+        },
+        "tool_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Type"
+        },
+        "skill_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Slug"
+        },
+        "skill_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Name"
+        },
+        "status": {
+          "type": "string",
+          "title": "Status"
+        },
+        "sequence": {
+          "type": "integer",
+          "title": "Sequence"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "input_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Json"
+        },
+        "output_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Json"
+        },
+        "attributes_json": {
+          "anyOf": [
+            {
+              "properties": {
+                "knowledge_outcome": {
+                  "type": "string",
+                  "enum": [
+                    "usable_evidence",
+                    "content_gap",
+                    "unusable_hits",
+                    "retrieval_fault",
+                    "deliberately_unanswerable"
+                  ]
+                },
+                "no_usable_evidence": {
+                  "type": "boolean"
+                },
+                "knowledge_sufficient": {
+                  "type": "boolean"
+                },
+                "source_count": {
+                  "type": "integer"
+                },
+                "sources": {
+                  "items": {
+                    "properties": {
+                      "document_id": {
+                        "type": "string"
+                      },
+                      "knowledge_base_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "rank": {
+                        "type": "integer"
+                      },
+                      "score": {
+                        "type": "number"
+                      },
+                      "citation_state": {
+                        "type": "string",
+                        "enum": [
+                          "citable",
+                          "not_citable"
+                        ]
+                      },
+                      "cited": {
+                        "type": "boolean",
+                        "const": false
+                      }
+                    },
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attributes Json"
+        },
+        "token_usage_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Token Usage Json"
+        },
+        "error_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Json"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "parent_span_id",
+        "span_key",
+        "span_type",
+        "name",
+        "agent_name",
+        "agent_slug",
+        "model",
+        "tool_name",
+        "tool_type",
+        "skill_slug",
+        "skill_name",
+        "status",
+        "sequence",
+        "started_at",
+        "ended_at",
+        "duration_ms",
+        "input_json",
+        "output_json",
+        "attributes_json",
+        "token_usage_json",
+        "error_json"
+      ],
+      "title": "AgentRunTraceSpanResponse"
+    },
+    "ConversationTraceSpanResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "Id"
+        },
+        "parent_span_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Span Id"
+        },
+        "span_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Span Key"
+        },
+        "span_type": {
+          "type": "string",
+          "title": "Span Type"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "agent_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Name"
+        },
+        "agent_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Slug"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Name"
+        },
+        "tool_display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Display Name"
+        },
+        "tool_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Type"
+        },
+        "skill_slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Slug"
+        },
+        "skill_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skill Name"
+        },
+        "status": {
+          "type": "string",
+          "title": "Status"
+        },
+        "sequence": {
+          "type": "integer",
+          "title": "Sequence"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "input_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Json"
+        },
+        "output_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Json"
+        },
+        "attributes_json": {
+          "anyOf": [
+            {
+              "properties": {
+                "knowledge_outcome": {
+                  "type": "string",
+                  "enum": [
+                    "usable_evidence",
+                    "content_gap",
+                    "unusable_hits",
+                    "retrieval_fault",
+                    "deliberately_unanswerable"
+                  ]
+                },
+                "no_usable_evidence": {
+                  "type": "boolean"
+                },
+                "knowledge_sufficient": {
+                  "type": "boolean"
+                },
+                "source_count": {
+                  "type": "integer"
+                },
+                "sources": {
+                  "items": {
+                    "properties": {
+                      "document_id": {
+                        "type": "string"
+                      },
+                      "knowledge_base_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "rank": {
+                        "type": "integer"
+                      },
+                      "score": {
+                        "type": "number"
+                      },
+                      "citation_state": {
+                        "type": "string",
+                        "enum": [
+                          "citable",
+                          "not_citable"
+                        ]
+                      },
+                      "cited": {
+                        "type": "boolean",
+                        "const": false
+                      }
+                    },
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attributes Json"
+        },
+        "token_usage_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Token Usage Json"
+        },
+        "error_json": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Json"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "parent_span_id",
+        "span_key",
+        "span_type",
+        "name",
+        "agent_name",
+        "agent_slug",
+        "model",
+        "tool_name",
+        "tool_type",
+        "skill_slug",
+        "skill_name",
+        "status",
+        "sequence",
+        "started_at",
+        "ended_at",
+        "duration_ms",
+        "input_json",
+        "output_json",
+        "attributes_json",
+        "token_usage_json",
+        "error_json"
+      ],
+      "title": "ConversationTraceSpanResponse"
+    }
+  }
+}

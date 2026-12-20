@@ -1185,6 +1185,52 @@ describe("over MCP", () => {
     return { client, body };
   }
 
+  it.each(["main", "e4fd4f90c"] as const)("follows metadata without restarting it and explains actual stops on %s", async release => {
+    server.state.kbOrders.release = release;
+    const c = await staleCollection();
+    c.changedSteps = ["metadata"];
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    const accepted = await run([...args, "--confirm", preview.confirm_token]);
+    expect(accepted.code, accepted.stdout).toBe(0);
+    expect(accepted.json()).toMatchObject({ preparation_note: expect.stringContaining("can continue automatically") });
+    const id = c.progress!.id;
+    const list = ["kb-order", "preparations", "court", "--operation-id", id];
+    const running = await cli(sb, list);
+    expect(running.stdout).toMatch(/45 minutes.*made progress or is waiting for capacity/);
+    expect(running.stdout).not.toMatch(/failed|Preview a start/);
+    const { client, body } = await connect();
+    try {
+      const status = () => body("kb_order_preparations", { slug: "court", operation_id: id });
+      expect((await status()).items[0]).toMatchObject({ progress: { id, status: "running" }, preparation_note: expect.stringContaining("Keep following") });
+      const report = await body("kb_order_preparation", { external_ref: "AZ-1" });
+      expect(report.preparation_note).toContain("can continue automatically");
+      if (release !== "main") {
+        expect((await run(["explain", "time_limit"])).json()).toMatchObject({ error: { code: "code_unknown" } });
+        Object.assign(c.progress!, { status: "stopped", reason: { code: "preparation_failed", message: "Check the step." } });
+        expect((await status()).items[0]).not.toHaveProperty("preparation_note");
+        return;
+      }
+      for (const [code, note, hint] of [
+        ["time_limit", "saved progress", "Preview resume"],
+        ["cleanup_incomplete", "cleanup storage", "cleanup storage"],
+        ["acl_reconciliation_pending", "document permissions", "reconciliation"],
+      ] as const) {
+        const explanation = (await run(["explain", code])).json<J>();
+        expect(explanation).toMatchObject({ code, area: "knowledge_base", hint: expect.stringContaining(hint) });
+        Object.assign(c.progress!, { status: "stopped", reason: { code, message: `${explanation.message} ${explanation.hint}`, count: 0 } });
+        const stopped = await cli(sb, list);
+        expect(stopped.code).toBe(0);
+        expect(stopped.stdout).toContain(hint);
+        expect(stopped.stdout).not.toContain("continue automatically");
+        expect((await status()).items[0]).toMatchObject({ progress: { id, status: "stopped", reason: { code } }, preparation_note: expect.stringContaining(note) });
+      }
+      expect((await run(args)).json()).toMatchObject({ resume: true, sent: false });
+    } finally {
+      await client.close();
+    }
+  });
+
   it.each(["main", "m5", "m4"] as const)("keeps raw list evidence and reports projected advice before approval on %s", async release => {
     const { file, collection } = await listExample(release);
     const { client, body } = await connect();

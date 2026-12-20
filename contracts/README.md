@@ -6,6 +6,17 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-20 the kit refreshed the selected OpenAPI, v3 package and
+profile schemas, profile version in capabilities, error catalog and KB
+orders page offline from ChatFlow
+[`bfa7c7ada`](https://github.com/goodguys-gmbh/ChatFlow/tree/bfa7c7ada).
+The operation set, format level and docs index are unchanged. The profile
+schema adds the HTTP refusal `document_processing_failed`. The catalog
+adds three preparation stop reasons. To simulate earlier instances, first
+apply `cavelon-e4fd4f90c/openapi-changes.json`. The fake restores the
+previous schema versions and reason codes, removes the pointer bounds
+and omits the pointer property on skill tool assignments.
+
 On 2026-12-20 the kit refreshed the selected OpenAPI, v3 package schema,
 capabilities ceiling and KB order docs offline from ChatFlow
 [`e4fd4f90c`](https://github.com/goodguys-gmbh/ChatFlow/tree/e4fd4f90c).

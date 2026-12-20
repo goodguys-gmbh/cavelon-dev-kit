@@ -1,6 +1,6 @@
 {
   "kb_order_profiles": {
-    "schema_version": "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356",
+    "schema_version": "0b9074b97c394f749b7dcc29dc374ce5cbce6507afe9d90639534e724f952267",
     "schema_path": "/api/v1/knowledge-bases/order-profiles/schema",
     "operations": [
       "document_schema",

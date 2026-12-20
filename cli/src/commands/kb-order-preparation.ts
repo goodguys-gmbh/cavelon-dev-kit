@@ -104,6 +104,7 @@ export const kbOrderCollections: CommandSpec = {
 interface Status {
   id: string;
   status: string;
+  step?: string;
   reason?: { code: string; message: string; count: number } | null;
 }
 
@@ -125,10 +126,31 @@ export interface Preparation {
   batch?: Status | null;
 }
 
-export function statusLine(label: string, { id, status, reason }: Status): string {
+// The worker keeps the same running ID across metadata slices. The API does
+// not say whether this particular run has crossed the admission deadline.
+export function preparationNote(run?: Status | null) {
+  if (run?.status === "running" && run.step === "metadata") {
+    return "After 45 minutes, metadata extraction can continue automatically from saved work on supporting instances if it made progress or is waiting for capacity. Keep following this run ID.";
+  }
+  if (run?.status !== "stopped") return undefined;
+  switch (run.reason?.code) {
+    case "time_limit": return "Metadata extraction reached its time limit without automatic continuation. Preview a resume from saved progress.";
+    case "cleanup_incomplete": return "Wait for cleanup storage to become available before previewing a resume.";
+    case "acl_reconciliation_pending": return "Wait for document permissions to finish updating before previewing a resume.";
+    default: return undefined;
+  }
+}
+
+export function statusLine(label: string, run: Status): string {
+  const { id, status, reason } = run;
   const affected = reason?.count ? ` (${reason.count} affected documents)` : "";
-  const next = status === "stopped" ? " Review the failed or interrupted step in Admin before previewing a resume." : "";
-  return `${label} ${id} ${status}` + (reason ? ` — ${reason.code}${affected} ${reason.message}` : "") + next;
+  const note = preparationNote(run);
+  const message = reason ? ` — ${reason.code}${affected} ${reason.message}` : "";
+  const line = `${label} ${id} ${status}${message}`;
+  if (status !== "stopped") return note ? `${line} ${note}` : line;
+  // Current stop messages already include the catalog hint.
+  if (note && reason?.message) return line;
+  return `${line} ${note ?? "Review the interrupted step in Admin before previewing a resume."}`;
 }
 
 export function preparationProgress(run?: PreparationProgress | null): string {
@@ -165,7 +187,8 @@ function statusFilter(input: Input) {
 export const kbOrderPreparations: CommandSpec = {
   name: "kb-order preparations",
   summary: "List profile differences, preparation runs, batches and reasons for stops or refusals.",
-  description: "Includes collections with run or batch history even when no steps differ. " + REVIEW + "\n" + LIST_HELP,
+  description: "Includes collections with run or batch history even when no steps differ. " +
+    "Follow running metadata extraction under the same ID across automatic continuations. " + REVIEW + "\n" + LIST_HELP,
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_preparations",
@@ -184,7 +207,8 @@ export const kbOrderPreparations: CommandSpec = {
     const matching = rows.filter(matches);
     const page = pageOf(matching, limit, cursor);
     const support = await kbOrderSupport(ctx);
-    const review = [
+    const runningOnly = matching.length > 0 && matching.every(row => row.progress?.status === "running" && row.batch?.status !== "queued");
+    const review = runningOnly ? "Check progress again with kb-order preparations." : [
       matching.some(row => row.batch?.status === "stopped" || row.progress?.status === "stopped") && "Review the stopped step in Admin before resuming.",
       reprepareHint(support, slug),
       !operationId && !batchId && support.batchPreparation && matching.some(row => row.changed_steps.length) &&
@@ -199,7 +223,11 @@ export const kbOrderPreparations: CommandSpec = {
       row.batch && statusLine("Batch", row.batch),
     ].filter(Boolean).join("\n"));
     return {
-      data: { profile_slug: slug, ...page, ...(entries.length > 0 && { next: review }) },
+      data: {
+        profile_slug: slug, ...page,
+        items: page.items.map(row => ({ ...row, preparation_note: preparationNote(row.progress) ?? preparationNote(row.batch) })),
+        ...(entries.length > 0 && { next: review }),
+      },
       text: (`Profile ${slug}, ${page.total} collections with differences or preparation history\n\n` +
         (entries.length ? [...entries, review].join("\n\n") : missing)) +
         moreHint(page.next_cursor, cavelonCommand("kb-order", "preparations", slug, ...flags, "--limit", String(limit))),
@@ -331,7 +359,7 @@ export async function followRun(ctx: Context, slug: string, id: string, operatio
   const next = stopped ? `Review the stop reason, then preview a resume with ${cavelonCommand("kb-order", "reprepare", slug, id)}.`
     : progress?.status === "completed" ? undefined : `Check run ${operationId} with ${cavelonCommand("kb-order", "preparations", slug, "--operation-id", operationId)}.`;
   return {
-    data: { operation_id: operationId, progress: progress ?? null, timed_out: timedOut, next },
+    data: { operation_id: operationId, progress: progress ?? null, preparation_note: preparationNote(progress), timed_out: timedOut, next },
     text: [preparationProgress(progress) || "No matching progress available.", timedOut && "Wait limit reached.", next].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : stopped || unavailable ? ExitCode.needsAction : ExitCode.ok,
   };
@@ -418,7 +446,7 @@ export const kbOrderReprepare: CommandSpec = {
       `Previous usage: ${cost.tokens ?? "unknown"} tokens, ${cost.duration_ms ?? "unknown"} ms. ${cost.token_basis}. ${cost.duration_basis}`,
       preparationProgress(plan.progress),
     ];
-    const preview = { slug, knowledge_base_id: id, profile_version: change.profile_version, plan, resume, changed: false, sent: false };
+    const preview = { slug, knowledge_base_id: id, profile_version: change.profile_version, plan, resume, preparation_note: preparationNote(plan.progress), changed: false, sent: false };
     if (refusal) {
       const next = refusal.count && support.operations["preparations.affected"]
         ? cavelonCommand("kb-order", "affected-documents", slug, id) : cavelonCommand("kb-order", "preparations", slug);

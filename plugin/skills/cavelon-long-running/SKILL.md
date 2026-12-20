@@ -13,6 +13,13 @@ check its `whoami` too. A disconnected session is not evidence that a loop is
 stopped or a job failed. Loaded skills do not establish a working connection.
 An intentionally CLI-only setup checks `cavelon whoami --json` directly.
 
+For KB order preparation, follow `cavelon kb-order preparations <slug>
+--operation-id <uuid>` or `kb_order_preparations`. Metadata extraction can
+continue automatically under the same running ID after the 45-minute
+admission limit. A CLI wait timeout leaves the work running. For a reported
+stop, check `cavelon explain <code>` and review a fresh resume preview with
+the person before starting another attempt.
+
 A **Masterloop** node runs one solution again and again in bounded iterations
 until its check passes, its budget or deadline runs out, or a person stops it.
 Each iteration returns `continue`, `wait`, `done` or `blocked`. A loop starts
