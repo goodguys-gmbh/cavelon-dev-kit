@@ -160,12 +160,22 @@ controlled invoice layout and never authorizes payment.
 
 ## Troubleshooting
 
+For a failed service call, use the HTTP status and the request ID to ask
+the operator for help. The CLI and MCP show the ID when the instance returns
+its UUID in `X-Request-ID`. In JSON, look for `error.details.request_id`.
+The kit keeps server messages and document content out of the error report.
+It does not retry the operation automatically.
+
 | Symptom | Next step |
 |---|---|
 | No project or missing fixtures | Run `cavelon init --framework` at the project root. Restore malformed files from version control. |
 | No OpenAPI, missing tag or incompatible route | Check `cavelon status` and ask the operator to publish the current contract and route. Stay with the offline test meanwhile. |
 | Personal access or principal unavailable | Check `cavelon whoami` and the tenant selection. The instance must identify the user and tenant through `/api/v1/meta/principal`. |
-| 401 or 403 during a service call | Check the tenant grant, key scope, resource binding and proof expiry. Renew the affected entry only. |
-| 404 or 405 after discovery | Check the identifiers and visibility. Ask the operator to verify routing for the published endpoint. |
+| 401 during a service call | Check expiry and revocation of the service key and any required proof. Renew only the affected entry. |
+| 403 during a service call | Check the tenant grant, key scope, resource binding and user permissions with the operator. |
+| 404 with `order_resource_disabled` | Run `cavelon api read_capabilities --json` with the personal login. Check `kb_order_profiles.preparation_enabled_for_tenant` for the target tenant. |
+| Other 404 or 405 after discovery | Verify routing and visibility. A 404 alone does not establish whether a resource exists. |
+| 409 | Read the accepted order or current resource again before deciding on a new request. |
+| 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
 | Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |
 | Uncertain delivery | Check the order by reference or reconcile the webhook event with the operator before resubmitting. |

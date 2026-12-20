@@ -328,3 +328,73 @@ it("guides older installations that have an order endpoint without the Framework
     expect(result.stdout).toContain("operator");
   }
 });
+
+it("reports safe Framework diagnostics in CLI and MCP without retrying a refused call", async () => {
+  await personal();
+  const key = randomUUID();
+  await store(orders, key);
+  const original = globalThis.fetch;
+  const id = randomUUID();
+  let calls = 0;
+  let status = 429;
+  let reason = "";
+  let requestId: string = id;
+  let retry = "13";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    calls++;
+    return Response.json({ error: { reason_code: reason, hint: "private example", message: key } }, {
+      status, headers: { "Retry-After": retry, "X-Request-ID": requestId },
+    });
+  });
+  const invoke = async () => {
+    const before = calls;
+    const result = await run("api", "--framework", "get_order_by_ref", "external_ref=library");
+    expect(calls).toBe(before + 1);
+    expect(result.code).toBe(status === 401 || status === 403 ? 7 : 8);
+    expect((result.stdout + result.stderr).includes(key)).toBe(false);
+    expect(result.stdout).not.toContain("private example");
+    return result.json<{ error: { status: number; hint: string; details?: unknown } }>().error;
+  };
+  const expected = { status: 429, details: { request_id: id, retry_after_seconds: 13 } };
+  expect(await invoke()).toMatchObject(expected);
+  const plain = await cli(sb, ["api", "--framework", "get_order_by_ref", "external_ref=library"], { cwd });
+  expect(plain.stderr).toContain(id);
+  expect(plain.stderr).toContain("13 seconds");
+  expect((plain.stdout + plain.stderr).includes(key)).toBe(false);
+  const client = await connect();
+  try {
+    const response = await client.callTool({ name: "api", arguments: {
+      framework: true, operation: "get_order_by_ref", params: ["external_ref=library"],
+    } });
+    expect(response.isError).toBe(true);
+    const text = (response.content as { text: string }[])[0]!.text;
+    expect(text.includes(key)).toBe(false);
+    expect(text).not.toContain("private example");
+    expect(JSON.parse(text)).toMatchObject({ error: expected });
+    expect(calls).toBe(3);
+  } finally { await client.close(); }
+  requestId = key;
+  retry = "not a delay";
+  expect((await invoke()).details).toBeUndefined();
+  requestId = "not an id";
+  status = 401;
+  expect((await invoke()).hint).toContain("expiry");
+  status = 403;
+  expect((await invoke()).hint).toContain("grant");
+  status = 409;
+  expect((await invoke()).hint).toContain("accepted");
+  status = 404;
+  expect((await invoke()).hint).toContain("visibility");
+  reason = "order_resource_disabled";
+  expect(await invoke()).toMatchObject({ details: { reason_code: reason }, hint: expect.stringContaining("read_capabilities") });
+  status = 503;
+  write("sample.txt", "synthetic");
+  const before = calls;
+  const upload = await run("api", "--framework", "submit_order_item", "external_ref=library",
+    "--file", "content=sample.txt", "--body", '{"metadata":{}}');
+  expect(calls).toBe(before + 1);
+  expect(upload.code).toBe(8);
+  expect(upload.stdout).toContain("get_order_by_ref");
+  expect(upload.stdout).not.toContain("order_resource_disabled");
+});

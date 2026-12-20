@@ -143,8 +143,58 @@ export function prepareFramework(op: Operation, args: CallArguments) {
   args.headers = { "X-API-Key": scope, ...(proof ? { [proof]: "local proof" } : {}) };
 }
 
+// Service responses can include document content. Keep only the server-generated
+// request ID, a numeric delay and the published tenant-wide delivery flag.
+class FrameworkRefusal extends CavelonError {}
+
+function frameworkRefusal(binding: Binding, credentials: string[], status: number, headers: Headers, body: unknown) {
+  const { scope, proof } = binding;
+  const delivery = scope === "framework.orders.write";
+  const reason = (body as { error?: { reason_code?: unknown } } | null)?.error?.reason_code;
+  const disabled = delivery && status === 404 && reason === "order_resource_disabled";
+  const id = headers.get("x-request-id") ?? "";
+  const delay = headers.get("retry-after") ?? "";
+  const safe = (value: string) => !credentials.some(c => value.toLowerCase().includes(c.toLowerCase()));
+  const request = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) && safe(id);
+  const wait = status === 429 && /^\d{1,9}$/.test(delay) && safe(delay);
+  const details = {
+    ...(request && { request_id: id }),
+    ...(wait && { retry_after_seconds: Number(delay) }),
+    ...(disabled && { reason_code: "order_resource_disabled" }),
+  };
+  const denied = status === 401 || status === 403;
+  const missing = status === 404 || status === 405;
+  let hint: string;
+  if (status === 401) {
+    hint = `Check expiry and revocation of ${scope}${proof ? " and " + proof : ""}. Renew the affected entry with cavelon framework login.`;
+  } else if (status === 403) {
+    hint = `Check the tenant grant, ${scope} and the resource binding${proof ? " and user permissions" : ""} with the operator.`;
+  } else if (disabled) {
+    hint = "Delivery is disabled for this tenant. Check kb_order_profiles.preparation_enabled_for_tenant with cavelon api read_capabilities --json.";
+  } else if (missing) {
+    hint = "Check resource visibility, the ID and the published route. This response does not establish whether the resource exists.";
+  } else if (status === 409) {
+    hint = delivery ? "Read the accepted order with get_order_by_ref before resubmitting." : "Read the current state again before retrying.";
+  } else if (status === 429) {
+    hint = wait ? `Wait at least ${Number(delay)} seconds before retrying.` : "Wait for capacity before retrying.";
+  } else if ([400, 413, 415, 422].includes(status)) {
+    hint = "Check parameters, file type and size against cavelon api describe and the instance limits.";
+  } else {
+    hint = "Check service availability with the operator.";
+  }
+  if (delivery && binding.route.startsWith("POST ") && (status >= 500 || status === 408 || status === 429)) {
+    hint += " Check the existing order with get_order_by_ref before sending again.";
+  }
+  return new FrameworkRefusal(denied ? ExitCode.unauthorized : ExitCode.server, {
+    code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",
+    status, hint, details: Object.keys(details).length ? details : undefined,
+    message: `Framework request failed (HTTP ${status}). No automatic retry.${request ? " Request ID " + id + "." : ""}`,
+  });
+}
+
 export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation, args: CallArguments) {
-  const { scope, proof, route } = frameworkBinding(op)!;
+  const binding = frameworkBinding(op)!;
+  const { scope, proof, route } = binding;
   const { url, prefix } = await account(ctx, route);
   const headers: Record<string, string> = {};
   for (const slot of proof ? [scope, proof] : [scope]) {
@@ -157,6 +207,7 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
     // A client with no default bearer, tenant, confirmer or metadata probes.
     const result = await callOperation(ctx, new ApiClient({ url }, ctx.io.env), doc, op, {
       ...args, headers, sendTenant: false, timeoutMs: 160000,
+      refusal: (status, received, body) => frameworkRefusal(binding, Object.values(headers), status, received, body),
     });
     const text = JSON.stringify(result.data) ?? "";
     if (Object.values(headers).some(v => text.includes(v) || (result.bytes && Buffer.from(result.bytes).includes(v)))) {
@@ -165,15 +216,11 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
     return result;
   } catch (error) {
     if (error instanceof CavelonError && (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status) throw error;
-    const status = error instanceof CavelonError ? error.status : undefined;
-    const denied = status === 401 || status === 403;
-    const missing = status === 404 || status === 405;
-    throw new CavelonError(denied ? ExitCode.unauthorized : ExitCode.server, {
-      code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed", status,
-      message: `Framework request failed${status ? " (HTTP " + status + ")" : ""}. No automatic retry.`,
-      hint: denied ? `Check the tenant grant and renew ${scope}${proof ? " and " + proof : ""} with cavelon framework login.`
-        : missing ? "Check the resource ID and visibility. " + unavailableHint
-        : "Check cavelon api describe and the instance logs with the operator. Reconcile any pending delivery before retrying.",
+    if (error instanceof FrameworkRefusal) throw error;
+    throw new CavelonError(ExitCode.server, {
+      code: "framework_request_failed",
+      message: "No usable Framework response. No automatic retry.",
+      hint: "Check service availability. Reconcile any pending delivery with get_order_by_ref before retrying.",
     });
   }
 }
