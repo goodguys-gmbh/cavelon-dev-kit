@@ -135,6 +135,8 @@ describe("the offline bundle", () => {
     const bytes = file(archive)?.content;
     expect(bytes, archive).toBeDefined();
     expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
+    // Pin the verified snapshot so a checkout that rewrites line endings fails here.
+    expect(sha256(bytes!)).toBe("e0a077bab769aa4f664c49103b75362de42cdf8cfb6d6ff5f695f2ee1380db27");
     expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
     expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
     expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
