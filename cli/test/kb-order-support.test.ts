@@ -239,3 +239,19 @@ describe("the profile routes' error body", () => {
     expect(locked.message).toContain("profile manuals");
   });
 });
+
+describe("preparation refusals", () => {
+  it.each([400, 404, 409, 422])("preserves HTTP %i with and without the optional reason", status => {
+    for (const operation of ["preparations.start", "preparations.cancel"] as const) {
+      for (const detailed of [true, false]) {
+        const code = status === 409 ? "document_processing_failed" : "request_invalid";
+        const error = { code, message: "Request refused" };
+        const reason = { ...error, count: 1, documents: [{ id: "doc", name: "original" }] };
+        const result = kbOrderRefusal(operation, errorFromResponse(status, { error, ...(detailed && { reason }) }, "prepare")) as CavelonError;
+        expect(result).toMatchObject({ code, status, hint: expect.any(String) });
+        if (detailed) expect(result.details).toMatchObject({ reason });
+        if (status === 409) expect(result.hint).toContain("No documents could be processed");
+      }
+    }
+  });
+});

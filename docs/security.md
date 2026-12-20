@@ -270,7 +270,7 @@ before each guarded change.
 The commands with a `--confirm` flag are held to the same as their MCP tools:
 `tenant create`, `variables set` (replacing a value), `loop start`,
 `limits set`, `models set-limit`, `loop cancel`, `sandbox seed`,
-the changing `kb-order` commands (`reprepare`, `profile create`, `profile save`,
+the changing `kb-order` commands (`reprepare`, `reprepare-batch`, `cancel-batch`, `profile create`, `profile save`,
 `profile remove`, `profile propagate-schema`, `settings set`, `gate set`,
 `gate off`), `trigger identity`, `harness default`, `activate` (of a solution a channel
 or trigger reaches, whose activation takes the default route or whose reach
@@ -298,8 +298,9 @@ A confirm line printed before its preview exists (`activate`'s default route,
 the stop command of a running loop, a hint) names the token it needs:
 `--confirm <confirm_token of its preview>`.
 A token of another change exits 4. In your own terminal the plain flag usually
-confirms. A supplied token is checked too. For `kb-order reprepare` the
-printed command always includes the required preview token.
+confirms. A supplied token is checked too. For `kb-order reprepare`,
+`kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
+command always includes the required preview token.
 
 `secrets set` and `secrets delete` are refused under a coding agent, with or
 without `--confirm`, before a value is read or anything is sent
@@ -339,6 +340,16 @@ preview token. The kit checks the profile version, target, scope, server
 confirmation and idempotency key before starting. A conflict requires another
 review. The generic `api` tool requires a person for all preparation POSTs,
 including previews and cancellation.
+
+The same permissions apply to `kb-order reprepare-batch` and
+`kb-order cancel-batch`. The server selects every stale collection when
+the preparation POST omits the UUID. The kit sends a start only after
+explicit selection with `--all` or an exact list of all stale UUIDs. A
+person approves the full preview across all pages, including the profile
+version, scope, server confirmation and retry key. The kit reads the plan
+again after approval. The server checks its confirmation on receipt.
+Cancellation requires a separate approval bound to the profile and batch
+UUID. Only queued members are cancelled. Running steps continue.
 
 For a single external reference, `kb-order preparation`, `kb-order findings`
 and their MCP tools need `knowledge_bases.view` or the
@@ -395,6 +406,8 @@ your requested work; critical previews are presented in the approval step.
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
 | `kb-order reprepare` | `kb_order_reprepare` | starts or resumes one collection at its previewed target | exact preview token and your approval, including in YOLO mode |
+| `kb-order reprepare-batch` | `kb_order_reprepare_batch` | prepares all stale collections of a profile | explicit selection, exact preview token and your approval, including in YOLO mode |
+| `kb-order cancel-batch` | `kb_order_cancel_batch` | cancels only waiting batch members | separate preview token and your approval, including in YOLO mode |
 | `kb-order profile create` | `kb_order_profile_create` | a new KB order profile source systems can order with | Always requires a preview and your yes, in YOLO mode too. Where supported, copies check the source document version at preview and creation. Keep that version and the Idempotency-Key on retries. Older instances warn and refuse an explicit version. |
 | `kb-order profile save` | `kb_order_profile_save` | new collections use the saved profile. Pinned preparation stays unchanged. [Wait for reading to finish](document-processing.md#configure-a-kb-order-profile) on unpinned or unverified collections, even after order completion | schema check, preview, always, and your yes, in YOLO mode too. Version conflicts and busy step locks still apply |
 | `kb-order profile remove` | `kb_order_profile_remove` | removes a KB order profile no collection or open order uses | preview, always, and your yes, in YOLO mode too; sends both versions it read |

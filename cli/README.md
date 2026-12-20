@@ -174,8 +174,10 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb upload <dir> --kb <kb> [-r] [--ext pdf] [--replace] [--dry-run] [--wait]` | changing | Upload documents; returns operation ids. Names files that match an active document; `--replace` replaces those. `--dry-run` also names files identical to an active document. |
 | `kb-order profiles [--brief]` | read-only | List profiles, access, version, usability and available collection and finding counts. |
 | `kb-order collections <slug> [--limit <n>] [--cursor <cursor>]` | read-only | Compare collections with a profile and read document, page and finding counts. |
-| `kb-order preparations <slug> [--operation-id <uuid>] [--limit <n>] [--cursor <cursor>]` | read-only | Inspect changed steps, run progress, batch status and blockers. |
+| `kb-order preparations <slug> [--operation-id <uuid>] [--batch-id <uuid>] [--limit <n>] [--cursor <cursor>]` | read-only | Inspect changed steps, run progress, batch status and blockers. |
 | `kb-order reprepare <slug> <knowledge-base-id> [--idempotency-key <uuid>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Preview one start or resume. A person confirms the exact preview. |
+| `kb-order reprepare-batch <slug> [--all] [--knowledge-base-id <uuid>] [--limit <n>] [--cursor <cursor>] [--idempotency-key <uuid>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Preview all stale collections. Explicitly select all or repeat the ID option for the exact set. |
+| `kb-order cancel-batch <slug> <batch-id> [--confirm <token>]` | changing | Separately approve cancellation of waiting collections. Running steps continue. |
 | `kb-order affected-documents <slug> <knowledge-base-id> [--limit <n>] [--cursor <cursor>]` | read-only | Recheck which documents block preparation. |
 | `kb-order profile <slug> [--output <file>]` | read-only | Show the profile's nine steps and **Use** settings or write a YAML or JSON snapshot in the solution folder. |
 | `kb-order profile create <slug> --access <mode> [--groups <a,b>] [--name <name>] [--copy-of <slug>] [--idempotency-key <uuid>] [--confirm [<token>]]` | changing | Create an empty profile or copy one, choosing who can read new collections. |
@@ -513,6 +515,15 @@ printed command with its key and `--confirm <token>` in your own terminal.
 Add `--wait --timeout 5m` to poll the accepted run. A timeout ends the wait.
 Follow the ID with `kb-order preparations <slug> --operation-id <uuid>`. For a stopped run, resolve
 the reported cause and preview again to resume the accepted target.
+
+Where supported, `kb-order reprepare-batch <slug>` previews every stale
+collection. Review every page. Add `--all` or repeat `--knowledge-base-id`
+for every UUID to obtain a confirmation command. For a subset use
+`kb-order reprepare` per collection. Keep the same key on retry. Check
+`kb-order preparations <slug> --batch-id <uuid>` for individual refusals,
+even if the batch was accepted. The CLI can also wait with `--wait --timeout 5m`.
+Where offered, preview `kb-order cancel-batch <slug> <batch-id>` and approve
+it separately. This cancels only waiting collections.
 
 All `kb-order` changes are live across the tenant. Preview each change without
 `--confirm` first. A person must confirm it, even in YOLO mode. Only a person

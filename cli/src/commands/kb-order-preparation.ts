@@ -10,22 +10,22 @@ import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import { operationsOf } from "./kb-orders.js";
 
-const SLUG = { name: "slug", description: "The profile slug from kb-order profiles.", required: true };
-const ACCESS = "Requires settings.manage (API key scope admin).";
+export const SLUG = { name: "slug", description: "The profile slug from kb-order profiles.", required: true };
+export const ACCESS = "Requires settings.manage (API key scope admin).";
 const REVIEW = "Where supported, kb-order reprepare previews one start or resume.";
 const LIST_HELP = "The instance returns the whole list. The kit pages it locally. Continue with --cursor. " + ACCESS;
-const LIST_OPTIONS = {
+export const LIST_OPTIONS = {
   limit: { type: "string", value: "<n>", description: "Collections per page (default 25, at most 100)." },
   cursor: CURSOR_OPTION,
 } as const;
 
-function profileSlug(input: Input): string {
+export function profileSlug(input: Input): string {
   const slug = positional(input, "slug")!;
   if (!PROFILE_SLUG.test(slug)) throw usageError("Use a profile slug from kb-order profiles.");
   return slug;
 }
 
-function listInput(input: Input) {
+export function listInput(input: Input) {
   const slug = profileSlug(input);
   const limit = intOption(input, "limit", { min: 1, max: 100, fallback: 25 })!;
   const cursor = stringOption(input, "cursor");
@@ -105,7 +105,7 @@ export interface PreparationProgress extends Status {
   completed_documents_by_step: Record<string, number>;
 }
 
-interface Preparation {
+export interface Preparation {
   external_ref: string;
   knowledge_base_id: string;
   changed_steps: string[];
@@ -113,9 +113,10 @@ interface Preparation {
   batch?: Status | null;
 }
 
-function statusLine(label: string, { id, status, reason }: Status): string {
+export function statusLine(label: string, { id, status, reason }: Status): string {
   const affected = reason?.count ? ` (${reason.count} affected documents)` : "";
-  return `${label} ${id} ${status}` + (reason ? ` — ${reason.code}${affected} ${reason.message}` : "");
+  const next = status === "stopped" ? " Review the failed or interrupted step in Admin before previewing a resume." : "";
+  return `${label} ${id} ${status}` + (reason ? ` — ${reason.code}${affected} ${reason.message}` : "") + next;
 }
 
 export function preparationProgress(run?: PreparationProgress | null): string {
@@ -129,6 +130,24 @@ export function preparationProgress(run?: PreparationProgress | null): string {
   ].filter(Boolean).join("\n");
 }
 
+export function cancelHint(slug: string, batchId: string): string {
+  return `Preview cancellation of waiting collections with ${cavelonCommand("kb-order", "cancel-batch", slug, batchId)}. Running steps continue.`;
+}
+
+function statusFilter(input: Input) {
+  const operationId = stringOption(input, "operation-id")?.toLowerCase();
+  const batchId = stringOption(input, "batch-id")?.toLowerCase();
+  if (batchId !== undefined && (operationId !== undefined || !isUuid(batchId))) throw usageError("Use a batch UUID or a run UUID, never both.");
+  if (operationId !== undefined && !isUuid(operationId)) throw usageError("Use the preparation run UUID returned at acceptance.");
+  const flags: string[] = [];
+  if (batchId) flags.push("--batch-id", batchId);
+  if (operationId) flags.push("--operation-id", operationId);
+  const label = batchId ? `Batch ${batchId}` : `Run ${operationId}`;
+  const missing = flags.length ? `${label} is not visible on this page.` : "No preparations on this page.";
+  const matches = (row: Preparation) => (!batchId || row.batch?.id === batchId) && (!operationId || row.progress?.id === operationId);
+  return { operationId, batchId, flags, missing, matches };
+}
+
 export const kbOrderPreparations: CommandSpec = {
   name: "kb-order preparations",
   summary: "List profile differences, preparation runs, batches and reasons for stops or refusals.",
@@ -140,16 +159,25 @@ export const kbOrderPreparations: CommandSpec = {
   positionals: [SLUG],
   options: {
     ...LIST_OPTIONS,
+    "batch-id": { type: "string", value: "<uuid>", description: "Show only members still visible for this batch ID." },
     "operation-id": { type: "string", value: "<uuid>", description: "Show only the accepted run with this ID if still visible." },
   },
   examples: ["cavelon kb-order preparations court-files --json"],
   async run(ctx, input) {
     const { slug, limit, cursor } = listInput(input);
-    const operationId = stringOption(input, "operation-id")?.toLowerCase();
-    if (operationId !== undefined && !isUuid(operationId)) throw usageError("Use the preparation run UUID returned at acceptance.");
+    const { operationId, batchId, flags, missing, matches } = statusFilter(input);
     const rows = await callKbOrder<Preparation[]>(ctx, "preparations.list", { params: { slug: [slug] } });
-    const page = pageOf(operationId ? rows.filter(row => row.progress?.id === operationId) : rows, limit, cursor);
-    const review = reprepareHint(await kbOrderSupport(ctx), slug);
+    const matching = rows.filter(matches);
+    const page = pageOf(matching, limit, cursor);
+    const support = await kbOrderSupport(ctx);
+    const review = [
+      matching.some(row => row.batch?.status === "stopped" || row.progress?.status === "stopped") && "Review the stopped step in Admin before resuming.",
+      reprepareHint(support, slug),
+      !operationId && !batchId && support.batchPreparation && matching.some(row => row.changed_steps.length) &&
+        `Preview all differences with ${cavelonCommand("kb-order", "reprepare-batch", slug)}.`,
+      batchId && support.operations["preparations.cancel"] && matching.some(row => row.batch?.status === "queued") &&
+        cancelHint(slug, batchId),
+    ].filter(Boolean).join(" ");
     const entries = page.items.map((row) => [
       `${row.external_ref} (${row.knowledge_base_id})`,
       `Changed steps: ${row.changed_steps.join(", ") || "none"}`,
@@ -159,8 +187,8 @@ export const kbOrderPreparations: CommandSpec = {
     return {
       data: { profile_slug: slug, ...page, ...(entries.length > 0 && { next: review }) },
       text: (`Profile ${slug}, ${page.total} collections with differences or preparation history\n\n` +
-        (entries.length ? [...entries, review].join("\n\n") : operationId ? `Run ${operationId} is not visible on this page.` : "No preparations on this page.")) +
-        moreHint(page.next_cursor, cavelonCommand("kb-order", "preparations", slug, ...(operationId ? ["--operation-id", operationId] : []), "--limit", String(limit))),
+        (entries.length ? [...entries, review].join("\n\n") : missing)) +
+        moreHint(page.next_cursor, cavelonCommand("kb-order", "preparations", slug, ...flags, "--limit", String(limit))),
     };
   },
 };
@@ -203,7 +231,7 @@ export const kbOrderAffectedDocuments: CommandSpec = {
   },
 };
 
-interface Plan extends Preparation {
+export interface Plan extends Preparation {
   target: string;
   first_step: string | null;
   steps: string[];
@@ -219,22 +247,31 @@ interface Plan extends Preparation {
   };
 }
 
-async function previewOne(ctx: Context, slug: string, id: string) {
+export async function previewPreparation(ctx: Context, slug: string, selection: { knowledge_base_id: string } | Record<string, never>) {
   const params = { slug: [slug] };
-  const response = await callKbOrderResult(ctx, "preparations.start", {
-    params, body: { knowledge_base_id: id }, confirmation: false,
-  });
+  const response = await callKbOrderResult(ctx, "preparations.start", { params, body: selection, confirmation: false });
   const result = response.data as { confirmation: string; collections: Plan[] };
-  const plan = result?.collections?.[0];
-  if (response.status !== 200 || !plan || result.collections.length !== 1 || plan.knowledge_base_id !== id ||
-      !plan.target || !plan.cost || !Number.isSafeInteger(plan.cost.documents) || !Array.isArray(plan.changed_steps) || !Array.isArray(plan.steps) || typeof result.confirmation !== "string" ||
-      !/^[a-f0-9]{64}$/.test(result.confirmation) || (!plan.refusal && (!plan.first_step || plan.steps[0] !== plan.first_step))) {
-    throw new CavelonError(ExitCode.failure, { code: "preparation_response_invalid", message: "Expected a preview for exactly the requested collection. Check its status before continuing." });
+  const plans = result?.collections;
+  const id = selection.knowledge_base_id;
+  if (response.status !== 200 || !Array.isArray(plans) ||
+      typeof result.confirmation !== "string" || !/^[a-f0-9]{64}$/.test(result.confirmation) ||
+      (id && (plans.length !== 1 || plans[0]?.knowledge_base_id !== id)) ||
+      plans.some(plan => !plan || !isUuid(plan.knowledge_base_id) || !plan.target || !plan.cost ||
+        !Number.isSafeInteger(plan.cost.documents) || !Array.isArray(plan.changed_steps) || (!id && !plan.changed_steps.length) ||
+        !Array.isArray(plan.steps) || (!plan.refusal && (!plan.first_step || plan.steps[0] !== plan.first_step))) ||
+      new Set(plans.map(plan => plan.knowledge_base_id.toLowerCase())).size !== plans.length) {
+    throw new CavelonError(ExitCode.failure, { code: "preparation_response_invalid", message: "Expected a preview for the requested selection. Check its status before continuing." });
   }
   const { version } = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params });
   if (!version) throw new CavelonError(ExitCode.failure, { code: "preparation_response_invalid", message: "Cannot confirm without a profile version." });
+  return { slug, profile_version: version, confirmation: result.confirmation, collections: plans };
+}
+
+async function previewOne(ctx: Context, slug: string, id: string) {
+  const result = await previewPreparation(ctx, slug, { knowledge_base_id: id });
+  const plan = result.collections[0]!;
   const change = {
-    slug, knowledge_base_id: id, profile_version: version, confirmation: result.confirmation,
+    slug, knowledge_base_id: id, profile_version: result.profile_version, confirmation: result.confirmation,
     target: plan.target, first_step: plan.first_step, steps: plan.steps, changed_steps: plan.changed_steps,
     external_ref: plan.external_ref, cost: plan.cost, refusal: plan.refusal,
     previous_run: plan.progress?.id, previous_status: plan.progress?.status,
@@ -242,28 +279,41 @@ async function previewOne(ctx: Context, slug: string, id: string) {
   return { plan, change };
 }
 
-async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
+export async function pollPreparations(ctx: Context, slug: string, wait: number, done: (rows: Preparation[]) => boolean) {
   const deadline = ctx.io.now().getTime() + wait;
-  let progress: PreparationProgress | undefined;
+  let rows: Preparation[] = [];
   let unavailable = false;
   do {
     try {
-      const rows = await callKbOrder<Preparation[]>(ctx, "preparations.list", {
+      const current = await callKbOrder<Preparation[]>(ctx, "preparations.list", {
         params: { slug: [slug] }, ...(wait && { timeoutMs: Math.max(1, deadline - ctx.io.now().getTime()) }),
       });
-      // Only the latest run is visible. A new source order or resume can supersede ours.
-      progress = rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId)?.progress ?? undefined;
+      if (!Array.isArray(current) || current.some(row => !row || !isUuid(row.knowledge_base_id))) {
+        throw new CavelonError(ExitCode.failure, { code: "preparation_response_invalid", message: "Expected preparation status by collection." });
+      }
+      rows = current;
     } catch (error) {
       // The write already succeeded. Preserve the accepted ID even if the status read fails.
       unavailable = true;
       ctx.warn(`Could not read the accepted preparation's status. ${error instanceof CavelonError ? error.hint ?? error.message : ""}`);
       break;
     }
-    if (!wait || progress?.status === "completed" || progress?.status === "stopped") break;
+    if (!wait || done(rows)) break;
     await ctx.io.sleep(Math.min(1000, Math.max(0, deadline - ctx.io.now().getTime())));
   } while (ctx.io.now().getTime() < deadline);
+  const timedOut = wait > 0 && !done(rows) && ctx.io.now().getTime() >= deadline;
+  return { rows, timedOut, unavailable };
+}
+
+async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
+  // Only the latest run is visible. A new source order or resume can supersede ours.
+  const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId)?.progress;
+  const { rows, timedOut, unavailable } = await pollPreparations(ctx, slug, wait, current => {
+    const status = find(current)?.status;
+    return status === "completed" || status === "stopped";
+  });
+  const progress = find(rows);
   const stopped = progress?.status === "stopped";
-  const timedOut = wait > 0 && !stopped && progress?.status !== "completed" && ctx.io.now().getTime() >= deadline;
   const next = stopped ? `Review the stop reason, then preview a resume with ${cavelonCommand("kb-order", "reprepare", slug, id)}.`
     : progress?.status === "completed" ? undefined : `Check run ${operationId} with ${cavelonCommand("kb-order", "preparations", slug, "--operation-id", operationId)}.`;
   return {
@@ -271,6 +321,49 @@ async function followRun(ctx: Context, slug: string, id: string, operationId: st
     text: [preparationProgress(progress) || "No matching progress available.", timedOut && "Wait limit reached.", next].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : stopped || unavailable ? ExitCode.needsAction : ExitCode.ok,
   };
+}
+
+export const START_OPTIONS = {
+  "idempotency-key": UUID_KEY_OPTION,
+  confirm: { type: "string", value: "<token>", mcpToken: true, description: "Confirm the exact preview with its token, including in a personal terminal." },
+  wait: { type: "boolean", cliOnly: true, description: "Poll this run until completion, stop or timeout." },
+  timeout: { type: "string", cliOnly: true, value: "<duration>", description: "Limit --wait (default 90s, maximum 1h)." },
+} as const;
+
+export function startOptions(ctx: Context, input: Input) {
+  const timeout = stringOption(input, "timeout");
+  const wait = boolOption(input, "wait") ? timeoutMs(ctx, timeout) : 0;
+  if (wait > 3600000 || (timeout !== undefined && !wait)) throw usageError("Use --timeout with --wait and a duration from 1ms to 1h.");
+  const given = stringOption(input, "idempotency-key") === undefined ? undefined : idempotencyKey(input);
+  return { wait, given };
+}
+
+export async function acceptPreparation(
+  ctx: Context, slug: string, key: string, body: { knowledge_base_id?: string; confirmation: string },
+  preview: string, refresh: () => Promise<unknown>,
+) {
+  let answer;
+  try {
+    answer = await callKbOrderResult(ctx, "preparations.start", {
+      params: { slug: [slug] }, headers: { "Idempotency-Key": key },
+      body,
+    });
+  } catch (error) {
+    if (!(error instanceof CavelonError) || error.status !== 409) throw withRetryKey(error, key);
+    const current = await refresh().catch(() => undefined);
+    throw new CavelonError(ExitCode.conflict, {
+      code: error.code, message: error.message, status: 409,
+      hint: `${error.hint ?? ""} Check ${cavelonCommand("kb-order", "preparations", slug)} and review a new preview with ${preview}.`.trim(),
+      details: { refusal: error.details, current, idempotency_key: key },
+    });
+  }
+  const operationId = (answer.data as { id?: string })?.id;
+  if (answer.status !== 202 || !operationId || !isUuid(operationId)) throw new CavelonError(ExitCode.failure, {
+    code: "preparation_response_invalid", message: "Expected an accepted preparation ID. Check progress before retrying.",
+    details: { idempotency_key: key },
+  });
+  const replayed = answer.headers?.get("idempotent-replayed") === "true";
+  return { operationId, replayed };
 }
 
 export const kbOrderReprepare: CommandSpec = {
@@ -285,21 +378,13 @@ export const kbOrderReprepare: CommandSpec = {
   mcpTool: "kb_order_reprepare",
   operations: operationsOf("preparations.start", "profile.read", "preparations.list"),
   positionals: [SLUG, { name: "knowledge-base-id", description: "The collection UUID from kb-order collections.", required: true }],
-  options: {
-    "idempotency-key": UUID_KEY_OPTION,
-    confirm: { type: "string", value: "<token>", mcpToken: true, description: "Confirm the exact preview with its token, including in a personal terminal." },
-    wait: { type: "boolean", cliOnly: true, description: "Poll this run until completion, stop or timeout." },
-    timeout: { type: "string", cliOnly: true, value: "<duration>", description: "Limit --wait (default 90s, maximum 1h)." },
-  },
+  options: START_OPTIONS,
   examples: ["cavelon kb-order reprepare court-files 12345678-1234-4123-8123-123456789abc --json"],
   async run(ctx, input) {
     const slug = profileSlug(input);
     const id = positional(input, "knowledge-base-id")!.toLowerCase();
     if (!isUuid(id)) throw usageError("Use the knowledge base UUID from kb-order collections.");
-    const timeout = stringOption(input, "timeout");
-    const wait = boolOption(input, "wait") ? timeoutMs(ctx, timeout) : 0;
-    if (wait > 3600000 || (timeout !== undefined && !wait)) throw usageError("Use --timeout with --wait and a duration from 1ms to 1h.");
-    const given = stringOption(input, "idempotency-key") === undefined ? undefined : idempotencyKey(input);
+    const { given, wait } = startOptions(ctx, input);
     const support = await requireKbOrder(ctx, "preparations.start");
     if (!support.singlePreparation) throw new CavelonError(ExitCode.failure, {
       code: "operation_unavailable", message: "This instance does not publish the complete single-collection preparation contract.",
@@ -350,27 +435,11 @@ export const kbOrderReprepare: CommandSpec = {
       code: "preparation_profile_changed", message: "The preparation changed during approval. Nothing was started.",
       hint: `Review a new preview with ${cavelonCommand("kb-order", "reprepare", slug, id)}.`, details: { plan: fresh.plan, profile_version: fresh.change.profile_version, sent: false },
     });
-    let answer;
-    try {
-      answer = await callKbOrderResult(ctx, "preparations.start", {
-        params: { slug: [slug] }, headers: { "Idempotency-Key": key },
-        body: { knowledge_base_id: id, confirmation: change.confirmation },
+    const { operationId, replayed } = await acceptPreparation(ctx, slug, key, { knowledge_base_id: id, confirmation: change.confirmation },
+      cavelonCommand("kb-order", "reprepare", slug, id), async () => {
+        const current = await previewOne(ctx, slug, id);
+        return { plan: current.plan, profile_version: current.change.profile_version };
       });
-    } catch (error) {
-      if (!(error instanceof CavelonError) || error.status !== 409) throw withRetryKey(error, key);
-      const current = await previewOne(ctx, slug, id).catch(() => undefined);
-      throw new CavelonError(ExitCode.conflict, {
-        code: error.code, message: error.message, status: 409,
-        hint: `Check the current run with ${cavelonCommand("kb-order", "preparations", slug)} and review a new preview with ${cavelonCommand("kb-order", "reprepare", slug, id)}.`,
-        details: { refusal: error.details, current: current && { plan: current.plan, profile_version: current.change.profile_version }, idempotency_key: key },
-      });
-    }
-    const operationId = (answer.data as { id?: string })?.id;
-    if (answer.status !== 202 || !operationId || !isUuid(operationId)) throw new CavelonError(ExitCode.failure, {
-      code: "preparation_response_invalid", message: "Expected an accepted preparation ID. Check progress before retrying.",
-      details: { idempotency_key: key },
-    });
-    const replayed = answer.headers?.get("idempotent-replayed") === "true";
     const result = await followRun(ctx, slug, id, operationId, wait);
     return {
       data: { slug, knowledge_base_id: id, resume, idempotency_key: key, replayed, sent: true, changed: !replayed, ...result.data },

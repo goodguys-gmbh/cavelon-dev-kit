@@ -171,6 +171,8 @@ only reads it).
 | `kb_order_collections` | `cavelon kb-order collections` | read-only |
 | `kb_order_preparations` | `cavelon kb-order preparations` | read-only |
 | `kb_order_reprepare` | `cavelon kb-order reprepare` | changing |
+| `kb_order_reprepare_batch` | `cavelon kb-order reprepare-batch` | changing |
+| `kb_order_cancel_batch` | `cavelon kb-order cancel-batch` | changing |
 | `kb_order_affected_documents` | `cavelon kb-order affected-documents` | read-only |
 | `kb_order_profile` | `cavelon kb-order profile` | read-only (may save a snapshot file) |
 | `kb_order_orders` | `cavelon kb-order orders` | read-only |
@@ -378,6 +380,22 @@ approve, including in YOLO mode.
   On acceptance, match `operation_id` to `progress.id` in `kb_order_preparations`.
   The tool returns immediately. A stopped run needs a new preview and approval
   to resume its original target. Older instances return `operation_unavailable`.
+- Where supported, preview `kb_order_reprepare_batch` with just `slug`.
+  Show the target, steps, previous usage, document counts and blockers for
+  every collection. Follow `next_cursor` with `cursor`. Obtain explicit selection
+  with `all: true` or a `knowledge_base_id` array matching the full stale set.
+  Use `kb_order_reprepare` individually for a subset. Approval covers all pages.
+  Follow `needs_person`, keep the same `idempotency_key` for retries and review
+  again if the selection, profile version or server confirmation changes.
+  The tool returns immediately after one status read. Follow `batch_id` with
+  `kb_order_preparations` using `slug` and `batch_id`. Check each `batch.status`
+  and `batch.reason`. A refusal leaves other members eligible. A stopped
+  `preparation_failed` can follow the 45-minute metadata limit. Investigate
+  the step before deciding whether to preview a single resume.
+- Only where offered, `kb_order_cancel_batch` takes `slug` and `batch_id`.
+  Preview and obtain a fresh person's approval via `needs_person`. Only queued
+  members are cancelled. Running steps continue and completed work is kept.
+  Both batch tools require `settings.manage` or API key scope `admin`.
 - `kb_order_preparations` takes the same `slug`. Filter by `operation_id` for a
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
@@ -469,7 +487,8 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
-  the changing `kb_order_*` tools (`kb_order_reprepare`, `kb_order_profile_create`, `kb_order_profile_save`,
+  the changing `kb_order_*` tools (`kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
+  `kb_order_profile_create`, `kb_order_profile_save`,
   `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
   `kb_order_gate_set`, `kb_order_gate_off`),
   `db_query_delete`, `db_query_enable`, `db_query_disable`, `db_query_rename`,
