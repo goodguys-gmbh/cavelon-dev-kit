@@ -216,6 +216,25 @@ function harnessStep(part: J, owned: boolean | undefined): string[] {
   ];
 }
 
+/** Only the instance knows which list definitions the reader can supply. */
+export function profileListLines(raw: unknown): string[] {
+  const limits = obj(raw);
+  const lines: string[] = [];
+  for (const [name, value] of Object.entries(obj(limits.list_sources))) {
+    const producer = obj(value);
+    const source = text(producer.source);
+    const reason = text(producer.reason);
+    if (source) lines.push(`List ${name}: ${source}${reason ? ` (${reason})` : ""}`);
+  }
+  for (const item of list(limits.warnings)) {
+    const warning = obj(item);
+    const columns = list(warning.columns).map(text).filter(Boolean).join(", ");
+    const detail = [text(warning.reason_code), columns, text(warning.message)].filter(Boolean).join(": ");
+    if (detail) lines.push(`Profile warning: ${detail}`);
+  }
+  return lines;
+}
+
 /** One line or a few per step, then `use`: what a person checks at a glance. */
 export function profileView(slug: string, doc: KbOrderProfileDocument): string {
   const profile = obj(doc.profile);
@@ -258,6 +277,7 @@ export function profileView(slug: string, doc: KbOrderProfileDocument): string {
     }
     const none = step === 9 ? "no indexes, merging off" : "platform defaults";
     lines.push(`${String(step).padStart(2)}. ${title}: ${said.length ? said.join("; ") : none}`);
+    if (step === 6) lines.push(...profileListLines(limits).map(line => `    ${line}`));
   }
   const use = obj(profile.use);
   const chat = obj(use.chat);
@@ -313,6 +333,7 @@ export const kbOrderProfile: CommandSpec = {
     "Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json\n" +
     "returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the\n" +
     "solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote.\n" +
+    "Check limits.list_sources for each list's source and reason, and limits.warnings for advice where published.\n" +
     "Needs settings.manage (an API key: the admin scope). " +
     PROFILE_SAVE_GUIDANCE,
   readOnly: true,

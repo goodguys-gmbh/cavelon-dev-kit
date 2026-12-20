@@ -53,6 +53,7 @@ export interface FakeCollection {
   profileComparison?: "older" | "unknown" | "current" | "preparing" | "stopped";
   /** Absent on legacy collections. An empty array is a current pin. */
   changedSteps?: string[];
+  indexLists?: J[];
   pin?: Record<string, string>;
   pages?: number;
   findings?: J[];
@@ -310,6 +311,20 @@ function templateFor(state: KbOrderState, tenantId: string, kbId: string): strin
   return Object.entries(entries(state, tenantId)).filter(([, e]) => e.template === kbId).map(([slug]) => slug).sort();
 }
 
+/** The fake's single document type uses compatible list shapes. */
+function listLimits(reading: J): J {
+  const sources: J = {};
+  const warnings = [];
+  for (const { name, reading_only } of reading.lists) {
+    const reason = !reading.enabled ? "reading_disabled" : reading.lists_read && !reading.lists_read.includes(name) ? "list_not_selected" : undefined;
+    sources[name] = reason ? { source: reading_only ? "none" : "record", reason } : { source: "reading" };
+    if (reason && reading_only) {
+      warnings.push({ reason_code: "profile_list_without_producer", columns: [name], message: "This list has no step that fills it." });
+    }
+  }
+  return { list_sources: sources, ...(warnings.length && { warnings }) };
+}
+
 function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): { profile: J; version: string; limits: J } {
   const entry = entries(state, rc.tenantId)[profile.slug]!;
   const body = profile.body;
@@ -397,6 +412,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     template_storage: dedicated ? "managed" : "shared",
     template_shared_with: owners.filter((s) => s !== profile.slug),
     step_ownership: owned,
+    ...(state.release === "main" && listLimits(doc.reading)),
   };
   const agents = STEPS.map((step) => (bound[step] ? [bound[step], state.agents.get(bound[step]!) ?? null] : null));
   return { profile: doc, version: sha256(pyJson([doc, entry, agents])), limits };
@@ -1563,7 +1579,7 @@ function preparation(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
       condensing: { state: "not_started", enabled: false, counts: { not_started: documents.length } },
       indexes: { state: "not_started", enabled: false, missing: [], fingerprint: null },
       ...(since(state, "m4") ? { image_provenance_unchecked: 0 } : {}),
-      ...(include.includes("indexes") ? { index_details: { lists: [], registers: [] } } : {}),
+      ...(include.includes("indexes") ? { index_details: { lists: collection.indexLists ?? [], registers: [] } } : {}),
     },
     documents: page,
     next_cursor: rest.length > limit ? page.at(-1)!.document_id : null,

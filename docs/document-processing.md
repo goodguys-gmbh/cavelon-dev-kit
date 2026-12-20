@@ -152,6 +152,15 @@ shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
+Check the source of each list before confirming. Where supported, the
+profile's `limits.list_sources` names one producer per list. **Read** fills
+`reading` lists and metadata extraction skips them. A regular list can fall
+back to `record` (metadata). A reading-only list with **Read** disabled or
+the list unselected has source `none`. Review the reported `reason` and
+`limits.warnings` for missing producers, incompatible row shapes and missing
+tags. The save preview shows the proposed sources and warnings in CLI text
+and MCP `warnings`. Leave missing fields unknown on older instances.
+
 Saving starts no preparation. The answering solution still resolves from
 current settings. A profile can serve both pinned and unpinned collections.
 The preview samples at most one reference per open order state. If the
@@ -171,9 +180,12 @@ use it to check each collection before confirming.
 - **Unknown.** If the read fails or the contract does not establish what
   a missing field means, wait for reading to finish before saving.
 
-`older` alone does not prove that results are mixed. An empty save `impact`
-means the compared steps did not change. A pin can still differ, for
-example in conversion settings. Check the comparison again after saving.
+`older` alone does not prove that results are mixed. An empty
+`impact.changed_steps` means the compared steps did not change. A pin can
+still differ, for example in conversion settings. The dry run's
+`plan.older_collections` compares pins or, for unpinned collections,
+recorded reading, condensing and index evidence against the proposed profile.
+Check the comparison again after saving.
 
 Use `cavelon kb-order profile propagate-schema manuals` to preview **Apply
 schema to existing corpora**. Only legacy collections without a preparation
@@ -259,7 +271,10 @@ fetch attempts and `cavelon kb documents --kb <kb>` for document status.
 On a recent instance the preparation API also accepts `include=documents`
 for per-document source, conversion, ingestion, extraction, reading and
 summary-call evidence, and `include=indexes` for list counts and register
-build evidence across the collection. Read
+build evidence across the collection. With `--include indexes`, check each
+list's `source`, optional `source_reason` and `counts_source` where published.
+When the counts come from `reading_index`, a zero count can mean the list
+was never indexed. The metadata record may still contain entries. Read
 `cavelon docs get reference/kb-management-api` under **Preparation state by
 external reference** for the request and response fields.
 
