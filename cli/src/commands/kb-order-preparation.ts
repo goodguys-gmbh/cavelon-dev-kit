@@ -146,10 +146,11 @@ export function statusLine(label: string, run: Status): string {
   const affected = reason?.count ? ` (${reason.count} affected documents)` : "";
   const note = preparationNote(run);
   const message = reason ? ` — ${reason.code}${affected} ${reason.message}` : "";
+  const line = `${label} ${id} ${status}${message}`;
+  if (status !== "stopped") return note ? `${line} ${note}` : line;
   // Current stop messages already include the catalog hint.
-  const next = note && status === "stopped" && reason?.message ? "" : note ??
-    (status === "stopped" ? "Review the interrupted step in Admin before previewing a resume." : "");
-  return [`${label} ${id} ${status}${message}`, next].filter(Boolean).join(" ");
+  if (note && reason?.message) return line;
+  return `${line} ${note ?? "Review the interrupted step in Admin before previewing a resume."}`;
 }
 
 export function preparationProgress(run?: PreparationProgress | null): string {
