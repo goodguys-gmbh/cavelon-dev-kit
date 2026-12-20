@@ -119,6 +119,13 @@ Over MCP, `cavelon` limits it further:
   Each changing tool follows its declared preview and confirmation policy; the
   [table below](#every-changing-command-and-its-guard) lists every changing
   command and its guard.
+- The research guide preview uses POST. The kit treats it as a read only
+  when OpenAPI publishes `x-cavelon-read-only: true` without a conflicting
+  personal or confirmation guard. The dedicated CLI command and MCP tool
+  send only that read. For older instances without the marker, use
+  `cavelon api previewPreparedCollectionResearchGuide agent_id=<uuid> --body @guide.json`
+  or the MCP `api` tool. A coding agent needs personal approval before
+  sending that request, including in YOLO mode.
 - A preview token binds the exact change; the agent holds it and could
   compute it, so it does not prove human consent. A change that reaches live traffic, the whole tenant,
   or cannot be taken back also needs **your own yes**, through a channel the

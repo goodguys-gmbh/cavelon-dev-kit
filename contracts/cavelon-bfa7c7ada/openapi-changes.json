@@ -1,0 +1,47 @@
+{
+  "paths": {
+    "/api/v1/agents/{agent_id}/research-guide/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Preview Research Guide",
+        "operationId": "previewPreparedCollectionResearchGuide",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidePreview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    }
+  },
+  "schemas": {
+    "GuidePreviewResponse": null
+  }
+}

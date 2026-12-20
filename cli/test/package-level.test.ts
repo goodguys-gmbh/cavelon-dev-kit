@@ -1038,14 +1038,24 @@ it.each(["d3172d898", "238f049ae", "m5", "m4"] as const)("blocks marked and unma
   expect((await cli(sb, ["validate"])).code).toBe(0);
   const file = path.join(sb.home, "package", "agents.yaml");
   const rows = parse(readFileSync(file, "utf8"));
-  for (const patch of [{}, { research_guide: {} }, { tool_assignments: [{ tool_slug: "lookup_index", config_overrides: { description_addition: "Check dates." } }] }]) {
+  for (const patch of [{}, { research_guide: null }, { research_guide: {} }, { tool_assignments: [{ tool_slug: "lookup_index", config_overrides: { description_addition: "Check dates." } }] }]) {
     writeFileSync(manifestFile(), stringify({ ...manifest(), format_level: Object.keys(patch).length ? 1 : 11 }));
     writeFileSync(file, stringify([{ ...rows[0], ...patch }]));
+    expect((await cli(sb, ["validate", "--json"])).stdout).toContain("needs package format level 11");
     const result = await cli(sb, ["apply", "--json"]);
     expect(result.stdout).toContain("needs package format level 11");
     expect(result.json()).toMatchObject({ previewed: false });
   }
   expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+});
+
+it("counts a present guide key but ignores empty description edits on a level-10 package", () => {
+  const pkg = { manifest: { format_level: 10 } };
+  const binding = { tool_slug: "lookup_index", config_overrides: { description_addition: "", description_replacement: "" } };
+  expect(requiredPackageLevel({ ...pkg, agents: [{ tool_assignments: [binding] }] })).toBe(10);
+  for (const research_guide of [null, {}]) {
+    expect(requiredPackageLevel({ ...pkg, agents: [{ research_guide }] })).toBe(11);
+  }
 });
 
 it("counts prepared overrides across binding owners and leaves unrelated tool wording alone", () => {

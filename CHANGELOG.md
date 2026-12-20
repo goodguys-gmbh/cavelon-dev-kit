@@ -9,6 +9,11 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Compare standard and effective tool descriptions in the CLI and MCP
+  research guide preview. Older responses warn when binding edits are
+  missing. An unmarked preview POST requires personal approval through
+  `api` when a coding agent calls it.
+
 - Follow automatic metadata continuation under the same KB preparation ID
   and review next steps for `time_limit`, `cleanup_incomplete` and
   `acl_reconciliation_pending`. CLI and MCP show reading pointer counts in

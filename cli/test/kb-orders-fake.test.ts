@@ -23,7 +23,7 @@ let token: string;
 let tenants = 0;
 
 const PROFILES = "/api/v1/knowledge-bases/order-profiles";
-const PERMISSIONS = ["harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
+const PERMISSIONS = ["agents.view", "harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
 
 beforeAll(async () => {
   doc = JSON.parse(openapiSnapshot()) as OpenApiDoc;
@@ -408,20 +408,39 @@ describe("older releases", () => {
     return (await (await fetch(`${server.url}/openapi.json`)).json()) as OpenApiDoc;
   }
 
-  it.each(["main", "e4fd4f90c", "d3172d898", "238f049ae", "m5", "m4"] as const)("serves consistent profile and trace contracts on %s", async release => {
+  it("publishes the read marker and required guide fields only on the latest preview", async () => {
+    const path = "/api/v1/agents/{agent_id}/research-guide/preview";
+    const draft = { settings: {}, bindings: [] };
+    const endpoint = path.replace("{agent_id}", randomUUID());
+    const op = operationAt(doc, "POST", path)!;
+    expect(op).toMatchObject({ operationId: "previewPreparedCollectionResearchGuide", readOnly: true });
+    expect(op.responses["200"]?.content?.["application/json"]?.schema).toEqual({ $ref: "#/components/schemas/GuidePreviewResponse" });
+    const schemas = doc.components!.schemas as J;
+    expect(schemas.GuidePreviewResponse.required.toSorted()).toEqual([
+      "descriptions", "effective_descriptions", "guide", "label_overrides", "labels", "mixed_labels", "new_wording", "profile", "profiles",
+    ]);
+    expect(await ok("POST", endpoint, path, draft)).toMatchObject({ profile: null, effective_descriptions: {} });
+    server.state.kbOrders.release = "bfa7c7ada";
+    const old = await served();
+    expect(operationAt(old, "POST", path)?.readOnly).toBe(false);
+    expect(old.components!.schemas).not.toHaveProperty("GuidePreviewResponse");
+    expect((await call("POST", endpoint, draft)).data).not.toHaveProperty("effective_descriptions");
+  });
+
+  it.each(["main", "bfa7c7ada", "e4fd4f90c", "d3172d898", "238f049ae", "m5", "m4"] as const)("serves consistent profile and trace contracts on %s", async release => {
     server.state.kbOrders.release = release;
     const profile = (await call("GET", PROFILES + "/schema")).data;
     const caps = (await call("GET", "/api/v1/meta/capabilities")).data;
     expect(caps.kb_order_profiles.schema_version).toBe(profile["x-schema-version"]);
-    expect("document_processing_failed" in profile["x-reason-codes"]).toBe(release === "main");
+    expect("document_processing_failed" in profile["x-reason-codes"]).toBe(release === "main" || release === "bfa7c7ada");
     const schemas = (await served()).components!.schemas as J;
     for (const name of ["ConversationTraceSpanResponse", "AgentRunTraceSpanResponse"]) {
       const fields = schemas[name].properties.attributes_json.anyOf[0].properties;
-      expect("search_pointers" in fields).toBe(release === "main");
+      expect("search_pointers" in fields).toBe(release === "main" || release === "bfa7c7ada");
     }
     const catalog = (await call("GET", "/api/v1/meta/error-catalog")).data;
     for (const code of ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"]) {
-      expect(catalog.api_error_codes.some((entry: J) => entry.code === code)).toBe(release === "main");
+      expect(catalog.api_error_codes.some((entry: J) => entry.code === code)).toBe(release === "main" || release === "bfa7c7ada");
     }
   });
 

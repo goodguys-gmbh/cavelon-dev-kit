@@ -21,6 +21,7 @@ import {
   publishesSearchPointers,
   requireKbOrder,
   reprepareHint,
+  warnMissingEffectiveDescriptions,
   type KbOrderKeptHarness,
   type KbOrderProfileDocument,
   type KbOrderProfileListEntry,
@@ -305,7 +306,9 @@ export const kbOrderGuidePreview: CommandSpec = {
   description:
     "Supply settings (the research_guide object), bindings (a list of built-in key and optional overrides), and optionally profile.\n" +
     "The instance chooses an available profile or a neutral example. Requires agents.view (API key scope admin).\n" +
-    "Profile previews also need settings.manage. Use --json for labels, profiles and standard tool descriptions.",
+    "Profile previews also need settings.manage. Compare standard descriptions with effective_descriptions, the text the agent receives.\n" +
+    "Without effective_descriptions, binding additions and replacements are missing. Use --json for the full response.\n" +
+    "Requires a read-only POST. For an unmarked preview, use api previewPreparedCollectionResearchGuide with personal approval.",
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_guide_preview",
@@ -325,10 +328,17 @@ export const kbOrderGuidePreview: CommandSpec = {
       throw usageError("Supply settings, a bindings list of {key, overrides} and optionally profile.");
     }
     const data = await callKbOrder<J>(ctx, "guide.preview", { params: { agent_id: [id] }, body: doc });
+    warnMissingEffectiveDescriptions(ctx, data);
+    const descriptions = (heading: string, value: unknown) => {
+      const rows = keyValues(Object.entries(obj(value)));
+      return rows && `${heading}\n${rows}`;
+    };
     return { data, text: [
       `Profile: ${data.profile ?? "neutral example"}`,
       data.mixed_labels ? "The bindings use different words for collections or documents." : "",
       data.guide || "No guide returned for these settings and bindings.",
+      descriptions("Standard tool descriptions (before binding edits)", data.descriptions),
+      descriptions("Effective tool descriptions (sent to the agent)", data.effective_descriptions),
     ].filter(Boolean).join("\n\n") };
   },
 };

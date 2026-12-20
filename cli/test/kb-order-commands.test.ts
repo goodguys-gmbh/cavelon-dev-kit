@@ -28,6 +28,19 @@ let tenant: string;
 let admin: string;
 let tenants = 0;
 
+const guideOperation = "previewPreparedCollectionResearchGuide";
+const guideDraft = {
+  settings: { replacement: "Check originals" },
+  bindings: [
+    { key: "lookup_index", overrides: { description_addition: "Check dates." } },
+    { key: "read_document", overrides: { description_replacement: "Read originals." } },
+    { key: "web_search", overrides: { description_addition: "Check official sites." } },
+  ],
+};
+const standard = { lookup_index: "Standard text for lookup_index.", read_document: "Standard text for read_document." };
+const effective = { lookup_index: standard.lookup_index + "\n\nCheck dates.", read_document: "Read originals." };
+const oldWarning = expect.stringContaining("Binding additions and replacements are not included");
+
 const PROFILES = "/api/v1/knowledge-bases/order-profiles";
 const PERMISSIONS = ["agents.view", "harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
 
@@ -391,6 +404,43 @@ describe("profile collections and preparations", () => {
     expect((await cli(sb, args)).json()).toMatchObject({ error: { code: "path_outside_solution" } });
   });
 
+  it("separates standard and effective wording and sends only marked previews as reads", async () => {
+    const id = crypto.randomUUID();
+    const file = "guide.json";
+    const body = JSON.stringify(guideDraft);
+    writeFileSync(path.join(sb.home, file), body);
+    const preview = ["kb-order", "guide-preview", id, file];
+    const api = ["api", guideOperation, "agent_id=" + id, "--body", body, "--json"];
+    const agent = { env: { CLAUDECODE: "1" } };
+    const result = await cli(sb, preview);
+    expect(result.stdout).toContain("Standard tool descriptions");
+    expect(result.stdout).toContain(standard.read_document);
+    expect(result.stdout).toContain("Effective tool descriptions");
+    expect(result.stdout).toContain(effective.read_document);
+    for (const args of [[...preview, "--json"], api]) {
+      const data = (await cli(sb, args, agent)).json<J>();
+      expect(data.descriptions).toEqual(standard);
+      expect(data.effective_descriptions).toEqual(effective);
+      expect(data).not.toHaveProperty("warnings");
+    }
+    server.state.kbOrders.release = "bfa7c7ada";
+    server.state.requests.length = 0;
+    expect((await cli(sb, api, agent)).json()).toMatchObject({ sent: false, needs_person: "terminal" });
+    expect((await cli(sb, [...preview, "--json"], agent)).json()).toMatchObject({ error: { code: "operation_for_a_person" } });
+    expect(sent("POST", "/api/v1/agents/")).toHaveLength(0);
+    const old = (await cli(sb, api)).json<J>();
+    expect(old).toMatchObject({ descriptions: standard, warnings: [oldWarning] });
+    expect(old).not.toHaveProperty("effective_descriptions");
+    // A backport can mark the POST before publishing the richer result.
+    server.state.openapiEdit = doc => { doc.paths["/api/v1/agents/{agent_id}/research-guide/preview"].post["x-cavelon-read-only"] = true; };
+    try {
+      expect((await cli(sb, preview)).stderr).toContain("Binding additions and replacements are not included");
+      expect((await cli(sb, [...preview, "--json"])).json()).toMatchObject({ descriptions: standard, warnings: [oldWarning] });
+    } finally {
+      server.state.openapiEdit = null;
+    }
+  });
+
   it("previews the supplied draft, passes the empty card selector and retains an off-page card", async () => {
     seed({ externalRef: "AZ-1", profileSlug: "court" });
     seed({ externalRef: "AZ-2", profileSlug: "court" });
@@ -683,9 +733,24 @@ describe("over MCP", () => {
       const args = { slug: "court", knowledge_base_id: collection.knowledgeBaseId };
       expect(await body("kb_order_collections", { slug: "court" })).toMatchObject({ collections: [{ profile_comparison: "older" }] });
       expect(await body("kb_order_collections", { slug: "court", card_for: "AZ-1" })).toMatchObject({ card: { documents: 2 } });
-      writeFileSync(path.join(sb.home, "guide.json"), JSON.stringify({ settings: { replacement: "Check originals" }, bindings: [] }));
+      writeFileSync(path.join(sb.home, "guide.json"), JSON.stringify(guideDraft));
       const guide = { agent_id: crypto.randomUUID(), file: "guide.json" };
-      expect(await body("kb_order_guide_preview", guide)).toMatchObject({ profile: "court", guide: "Check originals" });
+      const api = { operation: guideOperation, params: ["agent_id=" + guide.agent_id], body: JSON.stringify(guideDraft) };
+      for (const result of [await body("kb_order_guide_preview", guide), await body("api", api)]) {
+        expect(result).toMatchObject({ profile: "court", guide: "Check originals", descriptions: standard });
+        expect(result.effective_descriptions).toEqual(effective);
+      }
+      expect(client.asked).toEqual([]);
+      server.state.kbOrders.release = "bfa7c7ada";
+      server.state.requests.length = 0;
+      expect(await body("kb_order_guide_preview", guide)).toMatchObject({ error: { code: "operation_for_a_person" } });
+      const gate = await body("api", api);
+      expect(gate).toMatchObject({ sent: false, needs_person: "client" });
+      expect(sent("POST", "/api/v1/agents/")).toHaveLength(0);
+      const old = await body("api", { ...api, confirm: gate.confirm_token });
+      expect(client.asked).toHaveLength(1);
+      expect(old).toMatchObject({ descriptions: standard, warnings: [oldWarning] });
+      expect(old).not.toHaveProperty("effective_descriptions");
       server.state.kbOrders.release = "d3172d898";
       expect(await body("kb_order_guide_preview", guide)).toMatchObject({ error: { code: "operation_unavailable" } });
       expect(await body("kb_order_collections", { slug: "court", card_for: "" })).toMatchObject({ error: { code: "operation_unavailable" } });

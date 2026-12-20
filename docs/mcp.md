@@ -398,9 +398,17 @@ approve, including in YOLO mode.
 - `kb_order_guide_preview` takes an answering agent UUID in `agent_id` and a
   solution-relative YAML or JSON `file` with `settings`, `bindings` and optional
   `profile`. The [draft example](concepts.md#research-guides-in-the-package-schema)
-  shows the request. This read-only POST returns the guide, available profiles,
-  labels and standard descriptions. It requires `agents.view` (API key scope
-  `admin`). Profile selection also requires `settings.manage`.
+  shows the request. This tool requires a POST marked `x-cavelon-read-only`,
+  `agents.view` (API key scope `admin`) and, for profile selection,
+  `settings.manage`. It returns the guide, available profiles, selected
+  `profile` (null for a neutral example), labels and two maps keyed by
+  prepared collection or document tool. Compare `descriptions` (standard)
+  with `effective_descriptions` (what the agent receives after binding
+  additions or replacements). Hosted web search has no entry.
+  For an unmarked POST, use `api` with operation
+  `previewPreparedCollectionResearchGuide` and personal approval.
+  If the response lacks `effective_descriptions`, `warnings` explains that
+  binding edits are missing from the standard text.
 - `kb_order_collections` takes a profile `slug`. Pass `card_for` with an external
   reference or an empty string for the initial collection. When available, the
   selected `card` appears at the top level even on another page. An absent

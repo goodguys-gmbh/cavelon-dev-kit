@@ -128,6 +128,7 @@ export interface KbOrderSupport {
   source: "capabilities" | "openapi" | "unpublished";
   operations: Record<KbOrderOperation, boolean>;
   fields: Record<KbOrderField, boolean>;
+  guidePreviewReadOnly: boolean;
   profileListVersion: boolean;
   preparationIncludes: string[];
   preparationPins: boolean;
@@ -196,6 +197,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
     operations,
     fields,
+    guidePreviewReadOnly: route("guide.preview")?.readOnly ?? false,
     profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     preparationIncludes,
     singlePreparation,
@@ -371,9 +373,23 @@ export function kbOrderUnavailable(support: KbOrderSupport, operation: KbOrderOp
 export async function requireKbOrder(ctx: Context, operation: KbOrderOperation, fields: KbOrderField[] = []): Promise<KbOrderSupport> {
   const support = await kbOrderSupport(ctx);
   if (!support.operations[operation]) throw kbOrderUnavailable(support, operation);
+  if (operation === "guide.preview" && !support.guidePreviewReadOnly) {
+    throw new CavelonError(ExitCode.needsAction, {
+      code: "operation_for_a_person",
+      message: "This instance does not mark the guide preview read-only. No draft was sent.",
+      hint: "Use the api operation previewPreparedCollectionResearchGuide with personal approval. Without effective_descriptions, the standard text excludes binding additions and replacements.",
+      details: { operation, sent: false },
+    });
+  }
   const missing = fields.find((field) => !support.fields[field]);
   if (missing) throw kbOrderUnavailable(support, operation, missing);
   return support;
+}
+
+export function warnMissingEffectiveDescriptions(ctx: Context, data: unknown): void {
+  if (data && typeof data === "object" && !("effective_descriptions" in data)) {
+    ctx.warn("This preview only shows standard descriptions. Binding additions and replacements are not included.");
+  }
 }
 
 type KbOrderCall = CallArguments & { query?: Record<string, QueryValue>; fields?: KbOrderField[] };
