@@ -104,6 +104,24 @@ describe("what an instance offers", () => {
     expect(support.fields).toEqual({ renames: true, kb_orders_version: true, copy_of_version: false });
   });
 
+  it("recognizes preparation pins on the personal response even when delivery is listed first", () => {
+    const personal = { $ref: "#/components/schemas/PreparationPage" };
+    const delivery = { $ref: "#/components/schemas/DeliveryPreparationPage" };
+    const publishesPins = (schema: unknown) => {
+      const doc = snapshot();
+      const path = doc.paths[KB_ORDER_OPERATIONS.preparation.path]!;
+      path.get = {
+        ...(path.get as object),
+        responses: { "200": { content: { "application/json": { schema } } } },
+      };
+      return kbOrderSupportFrom(doc, OFFER).preparationPins;
+    };
+    expect(publishesPins(personal)).toBe(true);
+    expect(publishesPins(delivery)).toBe(false);
+    expect(publishesPins({ anyOf: [delivery, personal] })).toBe(true);
+    expect(publishesPins({ anyOf: [delivery, { type: "null" }] })).toBe(false);
+  });
+
   it("requires published M5 routes and fields, even with the preparation_state offer", () => {
     const current = kbOrderSupportFrom(snapshot(), OFFER);
     expect(current).toMatchObject({ preparationPins: true, preparationFindings: true });

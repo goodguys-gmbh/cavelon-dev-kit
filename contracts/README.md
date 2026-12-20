@@ -6,13 +6,14 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
-On 2026-12-20 the Framework API 1.0.0-beta.1 additions were taken offline
-from the published ChatFlow `docs/openapi.json`. The seven new operations
-and their referenced schemas were trimmed with `cli/scripts/trim-openapi.mjs`.
-The three existing order operations use the current base snapshot below
-and gain the shared Framework tag. The service scopes and signed headers in
-`cli/src/framework-access.ts` follow `docs/framework-openapi.json`. On refresh,
-compare each method, path, scope and proof header against that contract.
+The Framework API 1.0.0-beta.1 snapshot uses the complete operation
+selection trimmed offline from ChatFlow `f0bfebc4d` (Framework branch)
+with `cli/scripts/trim-openapi.mjs`. It includes the required Solution user
+header on both result reads, the alternative delivery response schemas
+and the scope bindings in the key list. The service scopes and signed
+headers in `cli/src/framework-access.ts` follow `docs/framework-openapi.json`.
+On refresh, compare each method, path, scope and proof header against that
+contract. The base snapshot below covers the preparation commands.
 
 On 2026-12-20 the kit took the trimmed OpenAPI from ChatFlow
 [`238f049ae`](https://github.com/goodguys-gmbh/ChatFlow/tree/238f049ae)

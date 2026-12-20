@@ -259,7 +259,11 @@ function publishesPreparationPins(doc: OpenApiDoc): boolean {
   const { method, path } = KB_ORDER_OPERATIONS.preparation;
   const schema = operationAt(doc, method, path)?.responses["200"]?.content?.["application/json"]?.schema;
   const properties = (value: unknown) => (deref(doc, value) as { properties?: Record<string, unknown> } | undefined)?.properties;
-  return Object.hasOwn(properties(properties(schema)?.collection) ?? {}, "changed_steps");
+  // A shared endpoint may publish a narrower delivery response alongside the personal one.
+  const page = deref(doc, schema) as { anyOf?: unknown[] } | undefined;
+  return (Array.isArray(page?.anyOf) ? page.anyOf : [page]).some((option) =>
+    Object.hasOwn(properties(properties(option)?.collection) ?? {}, "changed_steps"),
+  );
 }
 
 function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {

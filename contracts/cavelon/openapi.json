@@ -2879,17 +2879,10 @@
           {
             "name": "X-Solution-User-Token",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Solution-User-Token"
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -2961,17 +2954,10 @@
           {
             "name": "X-Solution-User-Token",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Solution-User-Token"
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -4428,7 +4414,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderReport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderReport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveryReport"
+                    }
+                  ],
+                  "title": "Response 200 Get Order By Ref Api V1 Knowledge Bases By Ref  External Ref  Order Get"
                 }
               }
             }
@@ -4665,7 +4659,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderReport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderReport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveryReport"
+                    }
+                  ],
+                  "title": "Response 200 Place Order Api V1 Knowledge Bases By Ref  External Ref  Order Post"
                 }
               }
             }
@@ -4674,7 +4676,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderReport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderReport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveryReport"
+                    }
+                  ],
+                  "title": "Response 202 Place Order Api V1 Knowledge Bases By Ref  External Ref  Order Post"
                 }
               }
             }
@@ -4771,7 +4781,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreparationPage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PreparationPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveryPreparationPage"
+                    }
+                  ],
+                  "title": "Response Get Order Preparation Api V1 Knowledge Bases By Ref  External Ref  Preparation Get"
                 }
               }
             }
@@ -10881,9 +10899,46 @@
     "schemas": {
       "APIKeyListItem": {
         "properties": {
+          "order_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Ids"
+          },
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "name": {
             "type": "string",
@@ -21440,6 +21495,357 @@
         ],
         "title": "DeduplicationReport"
       },
+      "DeliveryCollection": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "indexes": {
+            "$ref": "#/components/schemas/DeliveryIndex"
+          },
+          "index_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryIndexDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "indexes",
+          "index_details"
+        ],
+        "title": "DeliveryCollection"
+      },
+      "DeliveryDetails": {
+        "properties": {
+          "conversion": {
+            "$ref": "#/components/schemas/ConversionCoverage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversion"
+        ],
+        "title": "DeliveryDetails"
+      },
+      "DeliveryDocument": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/DeliveryReading"
+          },
+          "condensing": {
+            "$ref": "#/components/schemas/DeliveryStage"
+          },
+          "indexes": {
+            "$ref": "#/components/schemas/DeliveryStage"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "reading",
+          "condensing",
+          "indexes",
+          "details"
+        ],
+        "title": "DeliveryDocument"
+      },
+      "DeliveryIndex": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "enabled"
+        ],
+        "title": "DeliveryIndex"
+      },
+      "DeliveryIndexDetails": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryListIndex"
+            },
+            "type": "array",
+            "title": "Lists"
+          },
+          "registers": {
+            "items": {
+              "$ref": "#/components/schemas/PreparationRegisterIndex"
+            },
+            "type": "array",
+            "title": "Registers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lists",
+          "registers"
+        ],
+        "title": "DeliveryIndexDetails"
+      },
+      "DeliveryListIndex": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "defined_in_schema": {
+            "type": "boolean",
+            "title": "Defined In Schema"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "verified_entries": {
+            "type": "integer",
+            "title": "Verified Entries"
+          },
+          "unverified_entries": {
+            "type": "integer",
+            "title": "Unverified Entries"
+          },
+          "latest_entry_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Entry At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "defined_in_schema",
+          "entries",
+          "verified_entries",
+          "unverified_entries",
+          "latest_entry_at"
+        ],
+        "title": "DeliveryListIndex"
+      },
+      "DeliveryPreparationPage": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "target_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Fingerprint"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/DeliveryCollection"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "external_ref",
+          "target_fingerprint",
+          "collection",
+          "documents",
+          "next_cursor"
+        ],
+        "title": "DeliveryPreparationPage"
+      },
+      "DeliveryReading": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          },
+          "sections_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Read"
+          },
+          "sections_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "sections_read",
+          "sections_total"
+        ],
+        "title": "DeliveryReading"
+      },
+      "DeliveryReport": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "title": "Order Id"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "in_progress",
+              "completed",
+              "incomplete",
+              "failed",
+              "superseded"
+            ],
+            "title": "State"
+          },
+          "chat_ready": {
+            "type": "boolean",
+            "title": "Chat Ready"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/DifferenceReport"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressReport"
+          },
+          "failed_items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedItemReport"
+            },
+            "type": "array",
+            "title": "Failed Items"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "external_ref",
+          "fingerprint",
+          "state",
+          "chat_ready",
+          "difference",
+          "progress"
+        ],
+        "title": "DeliveryReport"
+      },
+      "DeliveryStage": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "running",
+              "done",
+              "failed",
+              "incomplete"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "DeliveryStage"
+      },
       "DifferenceReport": {
         "properties": {
           "new": {
@@ -29682,6 +30088,49 @@
         ],
         "title": "OperationResultRef"
       },
+      "OrderBinding": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,120}$",
+            "title": "Service"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,120}$",
+            "title": "Source"
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,120}$",
+            "title": "Profile"
+          },
+          "external_refs": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,120}$"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "External Refs"
+          },
+          "allow_removals": {
+            "type": "boolean",
+            "title": "Allow Removals",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "service",
+          "source",
+          "profile",
+          "external_refs"
+        ],
+        "title": "OrderBinding"
+      },
       "OrderBindingOut": {
         "properties": {
           "ordered": {
@@ -30833,14 +31282,6 @@
             "type": "string",
             "title": "External Ref"
           },
-          "knowledge_base_id": {
-            "type": "string",
-            "title": "Knowledge Base Id"
-          },
-          "case_reference": {
-            "type": "string",
-            "title": "Case Reference"
-          },
           "fingerprint": {
             "type": "string",
             "title": "Fingerprint"
@@ -30867,6 +31308,32 @@
           "progress": {
             "$ref": "#/components/schemas/ProgressReport"
           },
+          "failed_items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedItemReport"
+            },
+            "type": "array",
+            "title": "Failed Items"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "case_reference": {
+            "type": "string",
+            "title": "Case Reference"
+          },
           "estimated_completion": {
             "anyOf": [
               {
@@ -30888,24 +31355,6 @@
             ],
             "title": "Estimate Quality",
             "default": "unknown"
-          },
-          "failed_items": {
-            "items": {
-              "$ref": "#/components/schemas/FailedItemReport"
-            },
-            "type": "array",
-            "title": "Failed Items"
-          },
-          "retry_after_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Seconds"
           },
           "profile": {
             "$ref": "#/components/schemas/ProfileReport"
@@ -30956,13 +31405,13 @@
         "required": [
           "order_id",
           "external_ref",
-          "knowledge_base_id",
-          "case_reference",
           "fingerprint",
           "state",
           "chat_ready",
           "difference",
-          "progress"
+          "progress",
+          "knowledge_base_id",
+          "case_reference"
         ],
         "title": "OrderReport"
       },
@@ -32039,34 +32488,6 @@
       },
       "PreparationListIndex": {
         "properties": {
-          "counts_source": {
-            "type": "string",
-            "const": "reading_index",
-            "title": "Counts Source",
-            "default": "reading_index"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "source_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Reason"
-          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -32098,6 +32519,34 @@
               }
             ],
             "title": "Latest Entry At"
+          },
+          "counts_source": {
+            "type": "string",
+            "const": "reading_index",
+            "title": "Counts Source",
+            "default": "reading_index"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "source_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Reason"
           }
         },
         "type": "object",

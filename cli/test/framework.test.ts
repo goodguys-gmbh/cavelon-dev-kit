@@ -398,3 +398,30 @@ it("reports safe Framework diagnostics in CLI and MCP without retrying a refused
   expect(upload.stdout).toContain("get_order_by_ref");
   expect(upload.stdout).not.toContain("order_resource_disabled");
 });
+
+it("describes required Solution user proofs and both order response variants to CLI and MCP callers", async () => {
+  await personal();
+  const client = await connect();
+  try {
+    for (const operation of ["framework_read_run", "framework_read_artifact", "get_order_by_ref", "place_order", "get_order_preparation"]) {
+      const description = await run("api", "describe", operation);
+      expect(description.code).toBe(0);
+      const data = description.json<{ responses: Record<string, { anyOf: { name: string }[] }> }>();
+      const result = await client.callTool({ name: "api_describe", arguments: { operation } });
+      expect(result.isError).not.toBe(true);
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toEqual(data);
+      if (operation.startsWith("framework_read")) {
+        expect(data).toMatchObject({
+          framework: { scope: "framework.runs.read", proof: user },
+          parameters: expect.arrayContaining([expect.objectContaining({ name: user, in: "header", required: true })]),
+        });
+      } else {
+        const types = operation === "get_order_preparation"
+          ? ["PreparationPage", "DeliveryPreparationPage"] : ["OrderReport", "DeliveryReport"];
+        for (const code of operation === "place_order" ? ["200", "202"] : ["200"]) {
+          expect(data.responses[code]?.anyOf?.map(v => v.name)).toEqual(types);
+        }
+      }
+    }
+  } finally { await client.close(); }
+});
