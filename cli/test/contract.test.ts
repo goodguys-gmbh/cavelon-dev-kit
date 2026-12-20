@@ -1,3 +1,4 @@
+import { readJsoncEntry } from "../src/jsonc-config.js";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +18,10 @@ import { seedQueryTool } from "./fake-database.js";
  * other tests prove nothing. Every route it serves is checked against the
  * OpenAPI snapshot's response schema.
  */
+
+it("rejects duplicate OpenAPI keys before JSON.parse can hide a repeated response", () => {
+  expect(readJsoncEntry(openapiSnapshot(), ["openapi"])).not.toHaveProperty("error");
+});
 
 let server: FakeServer;
 let doc: OpenApiDoc;

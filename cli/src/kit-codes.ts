@@ -18,6 +18,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "document_file_for_a_person", area: "cli", message: "This document file is restricted or not agent-readable.", hint: "A person with knowledge_bases.manage_documents opens it in the Admin. The privacy vault and conversion report are never returned to agents." },
   { code: "framework_personal_login_required", area: "cli", message: "Framework metadata requires personal access.", hint: "Run cavelon login with your personal token." },
   { code: "framework_principal_required", area: "cli", message: "Framework credentials require a verified user and tenant.", hint: "Check cavelon whoami and --tenant, then ask the operator about /api/v1/meta/principal." },
+  { code: "framework_keyring_unavailable", area: "cli", message: "Framework credentials require the system keyring.", hint: "Unlock the system keyring and unset CAVELON_CREDENTIAL_STORE=file." },
   { code: "framework_credential_missing", area: "cli", message: "A local Framework credential is missing.", hint: "Check the scope and proof with cavelon api describe and have a person run cavelon framework login for each missing credential." },
   { code: "framework_access_denied", area: "cli", message: "Framework access was denied.", hint: "Verify the tenant grant, service key scope and any signed user proof." },
   { code: "framework_not_found", area: "cli", message: "The Framework resource or route is unavailable.", hint: "Check resource visibility and cavelon api list --tag Framework with the operator." },

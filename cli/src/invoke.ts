@@ -20,7 +20,7 @@ export interface CallArguments {
   /** Values by parameter name, as text; repeated for array parameters. */
   params?: Record<string, string[]>;
   body?: unknown;
-  files?: Array<{ field: string; path: string }>;
+  files?: Array<{ field: string; path: string; content?: Blob }>;
   /** A raw body (application/octet-stream), sent by the caller itself. */
   bytes?: Uint8Array;
   headers?: Record<string, string>;
@@ -131,8 +131,8 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
       }
     }
     for (const file of args.files ?? []) {
-      const content = await fs.readFile(file.path);
-      form.append(file.field, new Blob([content]), path.basename(file.path));
+      const content = file.content ?? new Blob([await fs.readFile(file.path)]);
+      form.append(file.field, content, path.basename(file.path));
     }
   } else if (args.body !== undefined) {
     if (doc) validateBody(doc, op, args.body);

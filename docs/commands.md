@@ -192,7 +192,7 @@ Store one scoped service key or signed proof for your user and tenant.
 cavelon framework login <scope> [options]
 ```
 
-A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.
+Requires an unlocked system keyring. A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.
 
 | Argument | Description |
 |---|---|

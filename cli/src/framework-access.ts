@@ -1,7 +1,7 @@
 import { accessOf, operationAccess } from "./access.js";
 import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
-import { deleteToken, readToken, saveToken } from "./credentials.js";
+import { credentialStores, deleteToken } from "./credentials.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
 import { ApiClient } from "./http.js";
 import { callOperation, type CallArguments } from "./invoke.js";
@@ -58,6 +58,20 @@ async function account(ctx: Context, operation?: string) {
   return { url: client.url, prefix: "framework:" + JSON.stringify([client.url, person.tenant_id, person.user.id]) + ":" };
 }
 
+function keyringUnavailable() {
+  return new CavelonError(ExitCode.needsAction, {
+    code: "framework_keyring_unavailable",
+    message: "Framework credentials require the system keyring. File storage is disabled for these entries.",
+    hint: "Unlock the system keyring and unset CAVELON_CREDENTIAL_STORE=file, then try again.",
+  });
+}
+
+async function frameworkStore(ctx: Context) {
+  const store = (await credentialStores(ctx.io.env)).find(s => s.kind === "keyring");
+  if (!store) throw keyringUnavailable();
+  return store;
+}
+
 async function manage(ctx: Context, input: Input, remove: boolean) {
   refuseForAgent(ctx, "Managing Framework credentials", remove ? "cavelon framework logout <scope>" : "cavelon framework login <scope>");
   const slot = positional(input, "scope")!;
@@ -71,6 +85,7 @@ async function manage(ctx: Context, input: Input, remove: boolean) {
   if (project && within(await realPath(project), await realPath(configDir(ctx.io.env)), true)) {
     throw usageError("Move the private Cavelon config directory outside the repository before storing credentials.");
   }
+  const store = await frameworkStore(ctx);
   const pipe = boolOption(input, "token-stdin");
   if (pipe ? ctx.io.stdin.isTTY : !canAsk(ctx) || !ctx.io.stdin.setRawMode) {
     throw usageError("Use a hidden terminal prompt or pipe a single credential with --token-stdin.");
@@ -78,22 +93,22 @@ async function manage(ctx: Context, input: Input, remove: boolean) {
   const value = (pipe ? await readAll(ctx.io.stdin) : await readHidden(ctx.io, "Framework credential (hidden): ")).trim();
   if (!/^[!-~]+$/.test(value) || value.startsWith("cvpat_")) throw usageError("Supply one service key or signed proof. Keep personal tokens in cavelon login.");
   for (const other of slots) {
-    if (other !== slot && (await readToken(ctx.io.env, prefix + other))?.token === value) {
+    if (other !== slot && await store.get(prefix + other).catch(() => { throw keyringUnavailable(); }) === value) {
       throw usageError("This credential already belongs to another scope or proof. Use a separate credential.");
     }
   }
   try {
-    const store = await saveToken(ctx.io.env, prefix + slot, value);
+    await store.set(prefix + slot, value);
     return { data: { scope: slot, store: store.kind }, text: `Stored ${slot} locally (${store.kind}). Access is checked on use.` };
   } catch {
-    throw usageError("Could not save this credential. Check the system credential store and private config directory.");
+    throw keyringUnavailable();
   }
 }
 
 const positionals = [{ name: "scope", description: slotHelp, required: true }];
 export const frameworkLogin: CommandSpec = {
   name: "framework login", summary: "Store one scoped service key or signed proof for your user and tenant.",
-  description: "A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.",
+  description: "Requires an unlocked system keyring. A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.",
   readOnly: false, mcpTool: false, positionals,
   options: { "token-stdin": { type: "boolean", description: "Read a credential from a pipe instead of prompting." } },
   run: (ctx, input) => manage(ctx, input, false),
@@ -201,12 +216,13 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
   const binding = frameworkBinding(op)!;
   const { scope, proof, route } = binding;
   const { url, prefix } = await account(ctx, route);
+  const store = await frameworkStore(ctx);
   const headers: Record<string, string> = {};
   for (const slot of proof ? [scope, proof] : [scope]) {
-    const stored = await readToken(ctx.io.env, prefix + slot);
+    const stored = await store.get(prefix + slot).catch(() => { throw keyringUnavailable(); });
     if (!stored) throw new CavelonError(ExitCode.needsAction, { code: "framework_credential_missing",
       message: `No local ${slot} for this instance, tenant and user.`, hint: `A person runs cavelon framework login ${slot} in their own terminal.` });
-    headers[slot === scope ? "X-API-Key" : slot] = stored.token;
+    headers[slot === scope ? "X-API-Key" : slot] = stored;
   }
   try {
     // A client with no default bearer, tenant, confirmer or metadata probes.
@@ -214,6 +230,12 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
       ...args, headers, sendTenant: false, timeoutMs: 160000,
       refusal: (status, received, body) => frameworkRefusal(binding, Object.values(headers), status, received, body),
     });
+    // Older catalogs advertised 200 without a response schema. A staged upload
+    // on the beta contract must identify the accepted document before use.
+    if (op.alias === "submit_order_item" && result.status !== 200 &&
+        (result.status !== 202 || typeof (result.data as { document_id?: unknown } | null)?.document_id !== "string")) {
+      throw new Error("Missing upload acceptance");
+    }
     const text = JSON.stringify(result.data) ?? "";
     if (Object.values(headers).some(v => text.includes(v) || (result.bytes && Buffer.from(result.bytes).includes(v)))) {
       throw new Error("Credential reflected");

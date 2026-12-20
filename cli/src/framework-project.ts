@@ -43,6 +43,10 @@ async function exists(file: string) {
 
 // Preflight before a combined init can create a draft. Never adopt an unrelated file.
 export async function planFramework(ctx: Context, root: string) {
+  const directory = await solutionPath(root, path.join(root, "framework"));
+  if (await exists(directory) && !(await fs.stat(directory)).isDirectory()) {
+    throw usageError("A file named framework already exists. Move it aside or choose a separate folder before running cavelon init --framework.");
+  }
   const names = Object.keys(files);
   await solutionPaths(root, names, privateDirs(ctx.io.env));
   const owned = await exists(path.join(root, marker));

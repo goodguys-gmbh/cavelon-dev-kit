@@ -76,8 +76,11 @@ cavelon api --framework framework_doc2md --file file=invoice.docx
 ```
 
 Run login yourself. Enter a key only at the hidden prompt or pipe it from
-a password manager with `--token-stdin`. The kit uses the system credential
-store with the same private file fallback as `cavelon login`. Keep
+a password manager with `--token-stdin`. Framework keys and signed proofs
+require the system keyring. The kit never uses a file fallback for them.
+If the keyring is unavailable, unlock it and unset `CAVELON_CREDENTIAL_STORE=file`.
+Use `framework logout <scope-or-proof>` to remove any legacy entry from the
+private credentials file before signing in again. Keep
 config and cache directories outside the project. Each entry belongs to
 the instance, verified tenant, personal user and named scope or proof.
 Use one dedicated key per scope you need. Storing a key does not test its
@@ -106,7 +109,7 @@ metadata. Only the scoped service request carries the key and any proof.
 | `framework_ocr` | `framework.tools.ocr` | `--file file=scan.png` |
 | `search_knowledge_base` | `framework.search.read` | `kb_id`, JSON query, stored `X-End-User-Token` |
 | `open_framework_passage` | `framework.search.read` | `kb_id`, `doc_id`, `version`, `content_hash`, `text_sha256` from the hit and stored `X-End-User-Token` |
-| `place_order` | `framework.orders.write` | `external_ref` and `--body @manifest.json`, no retrieval credential |
+| `place_order` | `framework.orders.write` | `external_ref` and `--body @manifest.json` with the assigned profile and direct uploads only |
 | `get_order_by_ref` | `framework.orders.write` | `external_ref` |
 | `submit_order_item` | `framework.orders.write` | `external_ref`, `--file content=guide.pdf`, `--body @item.json` containing a `metadata` field |
 | `get_order_preparation` | `framework.orders.write` | `external_ref` and optional paging parameters |
@@ -118,6 +121,26 @@ path. For a delivery, inspect the manifest and check the existing order by
 reference before retrying. For binary responses MCP cannot save files.
 The CLI preserves the bytes with `--output`. The run bridge reads existing
 results only. To start a Solution, use a configured trigger.
+
+### Deliver a collection
+
+Use the exact `external_ref` and profile assigned to your Framework delivery
+key. Supply a full or increment manifest with the assigned `profile`. Send
+items directly. Omit retrieval, callbacks, references, privacy transfer and
+redaction directives. The general catalog also covers personal calls, so its
+schema alone cannot check the key binding. See `guides/framework-orders.md`
+in the [offline handbook](framework-examples.zip) for the complete manifest
+and fingerprint calculation.
+
+On `place_order`, HTTP 202 means the target was accepted or is being
+prepared. HTTP 200 means the target was already reached. Check the report
+for its state and `chat_ready`. For each requested upload, put the entire
+manifest item in the `metadata` field of `item.json`. Include `document_id`,
+`ordnungsnummer`, `version`, `path`, `media_type` and `checksum` (the
+`sha256:` prefix and the hex digest of the exact file bytes). Keep those
+values identical to the accepted manifest. Send the original bytes with
+`--file content=guide.pdf --body @item.json`. An agent's upload preview
+includes the file SHA-256. A changed file requires a new preview.
 
 A successful `submit_order_item` returns HTTP 202 with an
 `OrderItemAccepted` body such as `{"document_id":"Guide"}`. The item is

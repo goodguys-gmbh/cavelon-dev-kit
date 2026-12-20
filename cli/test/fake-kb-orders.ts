@@ -1645,7 +1645,9 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 // --- routes ---------------------------------------------------------------
 
 /** The served OpenAPI of an older release. */
-export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
+export function withKbOrderRelease(doc: J, release: KbOrderRelease, framework = release === "main"): void {
+  // A tenant may publish the latest KB operations without the Framework catalog.
+  if (!framework) restoreOpenApi(doc, "cavelon-pre-framework");
   if (release === "main") return;
   restoreOpenApi(doc, "cavelon-bfa7c7ada");
   if (release === "bfa7c7ada") return;

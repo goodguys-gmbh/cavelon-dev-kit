@@ -43,7 +43,11 @@ operating system's credential store:
 | Windows | Windows Credential Manager |
 | Linux | Secret Service (GNOME Keyring, KWallet) |
 
-Where there is no credential store (a server, a container), the token goes into
+Framework service keys and signed proofs require an unlocked system
+keyring. `framework login` and `api --framework` never fall back to a
+credentials file for these entries.
+
+Where there is no credential store (a server, a container), the personal token goes into
 `credentials.json` in the configuration folder, readable only by you (`0600`),
 and `login` says so. `CAVELON_CREDENTIAL_STORE=file` chooses the file on
 purpose.

@@ -1,9 +1,11 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { FileStore, setKeyringFactoryForTests } from "../src/credentials.js";
+import { buildZip } from "./zip-writer.js";
 import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { invoiceApplication } from "../src/invoice-application.js";
@@ -11,6 +13,7 @@ import { createMcpServer } from "../src/mcp.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
+const keyring = new Map<string, string>();
 let fake: FakeServer, sb: Sandbox, cwd: string, tenant: string;
 beforeAll(async () => {
   fake = await startFakeServer();
@@ -19,11 +22,20 @@ beforeAll(async () => {
 afterAll(() => fake.close());
 beforeEach(() => {
   sb = sandbox();
+  delete sb.env.CAVELON_CREDENTIAL_STORE;
+  keyring.clear();
+  setKeyringFactoryForTests((_, name) => ({
+    getPassword: () => keyring.get(name),
+    setPassword: value => { keyring.set(name, value); },
+    deletePassword: () => keyring.delete(name),
+  }));
   cwd = path.join(sb.home, "project");
   mkdirSync(cwd);
   fake.state.requests.length = 0;
 });
 afterEach(() => {
+  setKeyringFactoryForTests(undefined);
+  fake.state.kbOrders.release = "main";
   vi.restoreAllMocks();
   fake.state.openapiEdit = null;
   fake.state.serveOpenapi = true;
@@ -52,6 +64,11 @@ it("starts offline with B and adds a Solution in the same folder, then repeats w
   expect((await run("init", "--framework")).code).toBe(0);
   expect(readdirSync(cwd)).toEqual(["framework"]);
   expect((await run("validate")).json()).toMatchObject({ valid: true, framework: { invoices: 10 } });
+  expect((await run("validate", "--strict", "--limit", "1")).json()).toMatchObject({
+    valid: true, strict: true, warnings: [], warning_count: 0, errors: 0, error_count: 0,
+    blocking_count: 0, findings: [], more: 0, skipped: [],
+  });
+  expect((await run("validate", "--limit", "abc")).code).toBe(2);
   const result = await run("framework", "test");
   const b = { mode: "B", correct: 10, total: 10, solution_runs: 0 };
   expect(result.json()).toMatchObject({ passed: true, results: [b] });
@@ -96,6 +113,15 @@ it("preserves Solution-only init, pull, validation and preview/confirm, then add
   expect((await run("init", "--framework")).code).toBe(0);
   expect(files.map(read)).toEqual(before);
   expect((await run("framework", "test")).json()).toMatchObject({ passed: true });
+});
+
+it("leaves an existing file named framework in place before combined setup", async () => {
+  write("framework", "customer");
+  const result = await run("init", "--framework", "--harness", "new");
+  expect(result.code).toBe(2);
+  expect(result.stdout).toContain("file named framework");
+  expect(read("framework")).toBe("customer");
+  expect(fake.state.requests).toHaveLength(0);
 });
 
 it("refuses collisions and escapes before combined setup, and detects invalid or mismatched fixture data", async () => {
@@ -181,6 +207,72 @@ async function store(slot: string, value: string) {
   return cli(sb, ["framework", "login", slot, "--token-stdin", "--json"], { cwd, stdin: value });
 }
 
+const source = "# Synthetic guide";
+const digest = (data: string) => "sha256:" + createHash("sha256").update(data).digest("hex");
+const item = { document_id: "Guide", ordnungsnummer: "1", version: "v1", path: "guide.md",
+  media_type: "text/markdown", checksum: digest(source) };
+const identity = [{ checksum: item.checksum, document_id: item.document_id, version: item.version }];
+const order = { kind: "full", external_ref: "library", case_reference: "Library", manifest_version: 1,
+  created_at: "2026-01-01T00:00:00Z", fingerprint: digest(JSON.stringify(identity)), profile: "manuals", items: [item] };
+const itemBody = JSON.stringify({ metadata: item });
+const delivery = { order_id: "example", external_ref: "library", fingerprint: order.fingerprint,
+  state: "accepted", chat_ready: false, difference: { new: 1 }, progress: { done: 0 } };
+
+function writeConverters() {
+  writeFileSync(path.join(cwd, "scan.png"), Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  writeFileSync(path.join(cwd, "invoice.docx"), buildZip([
+    { name: "[Content_Types].xml", content: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+    { name: "_rels/.rels", content: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { name: "word/document.xml", content: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Invoice</w:t></w:r></w:p></w:body></w:document>' },
+  ]));
+}
+
+it("never falls back to a file for Framework keys or proofs when the keyring fails", async () => {
+  await personal();
+  const file = new FileStore(sb.env);
+  const value = randomUUID();
+  for (const slot of [orders, reader]) {
+    expect((await store(slot, randomUUID())).json()).toMatchObject({ store: "keyring" });
+    expect(existsSync(file.file)).toBe(false);
+  }
+  setKeyringFactoryForTests((_, name) => ({
+    getPassword: () => keyring.get(name),
+    setPassword: () => { throw new Error(value); },
+    deletePassword: () => false,
+  }));
+  const failed = await store(user, value);
+  expect(failed.code).toBe(5);
+  expect(failed.stdout).toContain("framework_keyring_unavailable");
+  expect(failed.stdout + failed.stderr).not.toContain(value);
+  // Keep the fake personal login available independently of the failed keyring.
+  sb.env.CAVELON_URL = fake.url;
+  sb.env.CAVELON_TOKEN = fake.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant });
+  setKeyringFactoryForTests(null);
+  expect((await store(reader, value)).code).toBe(5);
+  expect(existsSync(file.file)).toBe(false);
+});
+
+it("ignores legacy file entries on use and still removes them at logout", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const name = [...keyring.keys()].find(k => k.endsWith(":" + orders))!;
+  keyring.delete(name);
+  const file = new FileStore(sb.env);
+  await file.set(name, randomUUID());
+  const args = ["api", "--framework", "get_order_by_ref", "external_ref=library"];
+  expect((await run(...args)).stdout).toContain("framework_credential_missing");
+  sb.env.CAVELON_CREDENTIAL_STORE = "file";
+  sb.env.CAVELON_URL = fake.url;
+  sb.env.CAVELON_TOKEN = fake.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant });
+  expect((await store(user, randomUUID())).stdout).toContain("framework_keyring_unavailable");
+  delete sb.env.CAVELON_CREDENTIAL_STORE;
+  delete sb.env.CAVELON_URL;
+  delete sb.env.CAVELON_TOKEN;
+  expect((await run("framework", "logout", orders)).json()).toMatchObject({ deleted: true });
+  expect(existsSync(file.file)).toBe(false);
+});
+
 it("keeps all ten application requests separate from personal metadata, with exact scoped credentials and proofs", async () => {
   await personal();
   const secrets = new Map<string, string>();
@@ -191,8 +283,9 @@ it("keeps all ten application requests separate from personal metadata, with exa
     expect(saved.code, saved.stdout).toBe(0);
     expect(saved.stdout + saved.stderr).not.toContain(value);
   }
-  write("sample.txt", "synthetic");
+  write(item.path, source);
   const original = globalThis.fetch;
+  writeConverters();
   const seen: string[] = [];
   let metadata = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -213,19 +306,22 @@ it("keeps all ten application requests separate from personal metadata, with exa
       if (!(init?.body instanceof FormData) || !(init.body.get(field) instanceof Blob)) throw new Error("Missing file");
     }
     seen.push(slot);
-    return Response.json({ accepted: true }, { status: String(url).endsWith("/items") ? 202 : 200 });
+    if (String(url).endsWith("/items")) {
+      const form = init!.body as FormData;
+      expect(JSON.parse(String(form.get("metadata")))).toEqual(item);
+      expect(await (form.get("content") as Blob).text()).toBe(source);
+      return Response.json({ document_id: item.document_id }, { status: 202 });
+    }
+    if (String(url).endsWith("/order")) return Response.json(delivery, { status: init?.method === "POST" ? 202 : 200 });
+    return Response.json({ accepted: true });
   });
   const ref = "external_ref=library";
-  const order = { kind: "full", external_ref: "library", case_reference: "Library", manifest_version: 1,
-    created_at: "2026-01-01T00:00:00Z", fingerprint: "sha256:" + "a".repeat(64),
-    retrieval: { base_url: "https://library.invalid/" }, items: [{ document_id: "Guide", ordnungsnummer: "1",
-      version: "2", media_type: "text/plain", checksum: "sha256:" + "b".repeat(64), path: "guide.txt" }] };
   for (const args of [
-    ["framework_doc2md", "--file", "file=sample.txt"], ["framework_ocr", "--file", "file=sample.txt"],
+    ["framework_doc2md", "--file", "file=invoice.docx"], ["framework_ocr", "--file", "file=scan.png"],
     ["search_knowledge_base", "kb_id=test", "--body", '{"query":"test"}'],
     ["open_framework_passage", "kb_id=test", "doc_id=d", "version=1", "content_hash=h", "text_sha256=s"],
     ["place_order", ref, "--body", JSON.stringify(order)], ["get_order_by_ref", ref],
-    ["submit_order_item", ref, "--file", "content=sample.txt", "--body", '{"metadata":{}}'],
+    ["submit_order_item", ref, "--file", "content=guide.md", "--body", itemBody],
     ["get_order_preparation", ref], ["framework_read_run", "harness_id=h", "run_id=r"],
     ["framework_read_artifact", "harness_id=h", "run_id=r", "artifact_id=a", "--output", "result.json"],
   ]) {
@@ -255,7 +351,8 @@ it("keeps credentials out of MCP and preserves personal approval for uploads", a
     };
     await call("init", { framework: true });
     expect(await call("framework_test")).toMatchObject({ passed: true, simulated: true });
-    const args = { operation: "framework_doc2md", framework: true, file: ["file=framework/invoices.json"] };
+    writeConverters();
+    const args = { operation: "framework_doc2md", framework: true, file: ["file=invoice.docx"] };
     const preview = await call("api", args);
     expect(preview).toMatchObject({ sent: false, needs_person: "client" });
     expect(JSON.stringify(preview)).not.toContain(value);
@@ -333,10 +430,13 @@ it("distinguishes accepted Framework uploads from delivery errors in the publish
   }
 });
 
-it.each([202, 200, 404])("handles upload HTTP %i and checks the order by reference through CLI and MCP", async status => {
+it.each([
+  { status: 202, structured: false }, { status: 200, structured: false },
+  { status: 404, structured: true }, { status: 404, structured: false },
+])("handles upload HTTP $status (structured error $structured) and checks status in CLI and MCP", async ({ status, structured }) => {
   await personal();
   await store(orders, randomUUID());
-  write("sample.txt", "synthetic");
+  write(item.path, source);
   if (status === 200) {
     fake.state.openapiEdit = doc => {
       doc.paths["/api/v1/knowledge-bases/by-ref/{external_ref}/items"].post.responses =
@@ -346,17 +446,21 @@ it.each([202, 200, 404])("handles upload HTTP %i and checks the order by referen
   const original = globalThis.fetch;
   const calls: string[] = [];
   const accepted = { document_id: "Guide" };
-  const report = { external_ref: "library", state: "preparing" };
-  const missing = { error: { code: "framework_not_found", status: 404, details: { order_code: "unknown_knowledge_base" } } };
+  const report = delivery;
+  const missing = { error: { code: "framework_not_found", status: 404, ...(structured
+    ? { details: { order_code: "unknown_knowledge_base" } }
+    : { hint: expect.stringContaining("visibility") }) } };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
     calls.push(init?.method + " " + new URL(String(url)).pathname);
-    if (status === 404) return Response.json({ error: { code: "unknown_knowledge_base", message: "private" } }, { status });
+    if (status === 404) return Response.json(structured
+      ? { error: { code: "unknown_knowledge_base", message: "private" } }
+      : { detail: "Not Found" }, { status });
     return String(url).endsWith("/items") ? Response.json(accepted, { status }) : Response.json(report);
   });
   const ref = "external_ref=library";
-  const file = "content=sample.txt";
-  const body = '{"metadata":{}}';
+  const file = "content=guide.md";
+  const body = itemBody;
   const upload = "submit_order_item";
   const check = "get_order_by_ref";
   const client = await connect();
@@ -380,12 +484,96 @@ it.each([202, 200, 404])("handles upload HTTP %i and checks the order by referen
   } finally { await client.close(); }
 });
 
+it("rejects a replaced upload and sends the reviewed bytes even when the file changes during approval", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  write(item.path, source);
+  const original = globalThis.fetch;
+  const sent: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    sent.push(await ((init?.body as FormData).get("content") as Blob).text());
+    return Response.json({ document_id: item.document_id }, { status: 202 });
+  });
+  const client = await connect();
+  try {
+    const call = async (confirm?: string) => {
+      const response = await client.callTool({ name: "api", arguments: {
+        framework: true, operation: "submit_order_item", params: ["external_ref=library"],
+        file: ["content=guide.md"], body: itemBody, confirm,
+      } });
+      return JSON.parse((response.content as { text: string }[])[0]!.text);
+    };
+    const preview = await call();
+    expect(preview.files[0].sha256).toBe(item.checksum.slice(7));
+    write(item.path, "new export");
+    const stale = await call(preview.confirm_token);
+    expect(stale).toMatchObject({ sent: false, token_mismatch: true });
+    expect(stale.confirm_token).not.toBe(preview.confirm_token);
+    expect(client.asked).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    write(item.path, source);
+    vi.spyOn(client.asked, "push").mockImplementation(() => {
+      write(item.path, "changed while approving");
+      return 1;
+    });
+    expect(await call(preview.confirm_token)).toEqual({ document_id: item.document_id });
+    expect(read(item.path)).toBe("changed while approving");
+    expect(sent).toEqual([source]);
+  } finally { await client.close(); }
+});
+
+it.each([200, 202])("returns the published or accepted placement report for HTTP %i", async status => {
+  await personal();
+  await store(orders, randomUUID());
+  const original = globalThis.fetch;
+  const report = status === 200 ? { ...delivery, state: "completed", chat_ready: true, progress: { done: 1 } } : delivery;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    expect(JSON.parse(String(init?.body))).toEqual(order);
+    return Response.json(report, { status });
+  });
+  const result = await run("api", "--framework", "place_order", "external_ref=library", "--body", JSON.stringify(order));
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.json()).toEqual(report);
+});
+
+it("reports refused delivery inputs, unsupported converter formats and malformed acceptance", async () => {
+  await personal();
+  for (const slot of [orders, tools, ocr]) await store(slot, randomUUID());
+  write(item.path, source);
+  const original = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    if (String(url).endsWith("/order")) {
+      const manifest = JSON.parse(String(init?.body));
+      if (manifest.profile !== order.profile || manifest.retrieval) return Response.json({ error: { code: "invalid_delivery" } }, { status: 422 });
+    } else if (String(url).endsWith("/items")) {
+      const metadata = JSON.parse(String((init?.body as FormData).get("metadata")));
+      if (metadata.document_id) return Response.json({}, { status: 202 });
+      return Response.json({ error: { code: "malformed_request" } }, { status: 400 });
+    }
+    return Response.json({ detail: "Unsupported input format" }, { status: 415 });
+  });
+  for (const manifest of [{ ...order, profile: "other" }, { ...order, retrieval: { base_url: "https://example.invalid/" } }]) {
+    const result = await run("api", "--framework", "place_order", "external_ref=library", "--body", JSON.stringify(manifest));
+    expect(result.json()).toMatchObject({ error: { status: 422 } });
+  }
+  for (const name of ["framework_doc2md", "framework_ocr"]) {
+    const result = await run("api", "--framework", name, "--file", "file=guide.md");
+    expect(result.json()).toMatchObject({ error: { status: 415 } });
+  }
+  const upload = (body: string) => run("api", "--framework", "submit_order_item", "external_ref=library", "--file", "content=guide.md", "--body", body);
+  expect((await upload('{"metadata":{}}')).json()).toMatchObject({ error: { status: 400 } });
+  expect((await upload(itemBody)).json()).toMatchObject({ error: { code: "framework_request_failed", hint: expect.stringContaining("get_order_by_ref") } });
+});
+
 it("guides older installations that have an order endpoint without the Framework contract", async () => {
   await personal();
-  fake.state.openapiEdit = doc => {
-    doc.paths["/api/v1/knowledge-bases/by-ref/{external_ref}/order"].get.tags = ["knowledge_bases"];
-    delete doc.paths["/api/v1/framework/tools/doc2md"];
-  };
+  fake.state.kbOrders.release = "d3172d898";
+  expect((await run("api", "list", "--tag", "Framework")).stdout).toContain("no Framework API tag");
+  expect((await run("api", "describe", "get_order_by_ref")).json()).not.toHaveProperty("framework");
+  expect((await run("kb-order", "profiles")).code).toBe(0);
   for (const name of ["get_order_by_ref", "framework_doc2md"]) {
     const result = await run("api", "--framework", name);
     expect(result.stdout).toContain("operation_unavailable");
@@ -453,10 +641,10 @@ it("reports safe Framework diagnostics in CLI and MCP without retrying a refused
   reason = "order_resource_disabled";
   expect(await invoke()).toMatchObject({ details: { reason_code: reason }, hint: expect.stringContaining("read_capabilities") });
   status = 503;
-  write("sample.txt", "synthetic");
+  write(item.path, source);
   const before = calls;
   const upload = await run("api", "--framework", "submit_order_item", "external_ref=library",
-    "--file", "content=sample.txt", "--body", '{"metadata":{}}');
+    "--file", "content=guide.md", "--body", itemBody);
   expect(calls).toBe(before + 1);
   expect(upload.code).toBe(8);
   expect(upload.stdout).toContain("get_order_by_ref");

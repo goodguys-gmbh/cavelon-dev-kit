@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
 import { promises as fs } from "node:fs";
@@ -484,7 +485,13 @@ async function previewUnlessConfirmed(
   const harness = op.path === "/api/v1/harnesses/{harness_id}/clone" ? { id: args.params?.harness_id?.at(-1) ?? "" } : undefined;
   if ((given === undefined || given === false) &&
       (policy === "read" || policy === "routine" && await yoloAllows(ctx, harness))) return undefined;
-  const files = (args.files ?? []).map((f) => ({ field: f.field, file: path.relative(ctx.io.cwd, f.path) || f.path }));
+  // Hold the checked bytes across the approval prompt, even if the source is replaced.
+  const files = [];
+  for (const f of args.files ?? []) {
+    const bytes = await fs.readFile(f.path);
+    f.content = new Blob([bytes]);
+    files.push({ field: f.field, file: path.relative(ctx.io.cwd, f.path) || f.path, sha256: createHash("sha256").update(bytes).digest("hex") });
+  }
   const session = await ctx.session();
   const token = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
   const route = personRoute(ctx, driven);
@@ -515,7 +522,7 @@ async function previewUnlessConfirmed(
   if (Object.keys(request.query).length) lines.push(`Query: ${JSON.stringify(request.query)}`);
   if (Object.keys(request.headers).length) lines.push(`Headers: ${JSON.stringify(request.headers)}`);
   if (request.body !== null) lines.push("Body:", JSON.stringify(request.body, null, 2));
-  for (const f of files) lines.push(`File: ${f.field} = ${f.file}`);
+  for (const f of files) lines.push(`File: ${f.field} = ${f.file} (SHA-256 ${f.sha256})`);
   lines.push(confirm);
   return {
     data: {

@@ -728,11 +728,18 @@ export const validate: CommandSpec = {
     const rows = await frameworkInvoices(ctx, session.project?.root ?? ctx.io.cwd);
     const framework = rows ? { invoices: rows.length } : undefined;
     const frameworkLine = `Valid Framework fixtures (${rows?.length} invoices). Run cavelon framework test.`;
-    if (rows && !session.project) return { data: { valid: true, framework }, text: frameworkLine };
-    const project = requireSolution(session);
-    requireInstance(session);
     const limit = intOption(input, "limit", { min: 1, max: 1000, fallback: 50 })!;
     const strict = boolOption(input, "strict");
+    if (rows && !session.project) {
+      const warnings = ctx.warnings.map(message => ({ code: null, message }));
+      return {
+        data: { valid: true, framework, strict, warnings, warning_count: warnings.length, error_count: 0,
+          errors: 0, blocking_count: 0, findings: [], more: 0, skipped: [] },
+        text: frameworkLine,
+      };
+    }
+    const project = requireSolution(session);
+    requireInstance(session);
     const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
     const pointerNote = hasPointerOverride(disk.package)
       ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
