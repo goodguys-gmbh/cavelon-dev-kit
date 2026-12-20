@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -314,11 +315,11 @@ describe("kb-order profile save", () => {
     collection.changedSteps = ["convert"];
     collection.profileComparison = "older";
     const preview = await cli(sb, ["kb-order", "profile", "save", "court", file]);
-    expect(preview.stdout).toContain("The pin differs from the current profile. Preview re-preparation in Admin.");
+    expect(preview.stdout).toContain("The pin differs from the current profile. Preview a start or resume with `cavelon kb-order reprepare");
     expect(preview.stdout).toContain("No differences in the steps compared by the save. Collection pins can still differ.");
     server.state.kbOrders.collections[0]!.profileComparison = "stopped";
     const stopped = await run(["kb-order", "profile", "save", "court", file]);
-    expect(stopped.json<J>().warnings[0]).toContain("whether to resume");
+    expect(stopped.json<J>().warnings[0]).toContain("kb-order reprepare");
   });
 
   it.each([true, false])("keeps both cases when the contract lacks pins or preparation is unavailable (enabled %s)", async (enabled) => {
@@ -663,6 +664,262 @@ describe("kb-order preparation", () => {
   });
 });
 
+async function staleCollection() {
+  await profile("court");
+  server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+  const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+  collection.changedSteps = ["privacy"];
+  collection.pages = 9;
+  return collection;
+}
+
+describe("kb-order reprepare", () => {
+  const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
+
+  it.each(["main", "m5"] as const)("previews and follows the exact accepted ID on %s and resumes a stop with a new key", async release => {
+    server.state.kbOrders.release = release;
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    expect(preview).toMatchObject({ sent: false, plan: { first_step: "convert", cost: { documents: 2, pages: 9 } } });
+    expect(preview.confirm).toContain(`--idempotency-key ${preview.idempotency_key} --confirm ${preview.confirm_token}`);
+    expect((await run([...args, "--confirm"])).code).toBe(2);
+    expect((await cli(sb, [...args, "--help"])).stdout).not.toContain("the flag alone confirms");
+    expect(starts()).toHaveLength(0);
+    const confirmed = [...args, "--confirm", preview.confirm_token];
+    const accepted = await run([...confirmed, "--wait", "--timeout", "1s"]);
+    expect(accepted.json()).toMatchObject({
+      timed_out: true, operation_id: c.progress?.id, progress: { status: "running", completed_documents_by_step: { convert: 0 } },
+    });
+    expect(accepted.code).toBe(6);
+    expect(starts()[0]!.headers["idempotency-key"]).toBe(preview.idempotency_key);
+    expect((await run(confirmed)).json()).toMatchObject({ sent: false, plan: { refusal: { code: "collection_preparation_running" } } });
+    expect(starts()).toHaveLength(1);
+    const first = c.progress!.id;
+    Object.assign(c.progress!, { status: "stopped", reason: { code: "preparation_failed", message: "Check the step.", count: 0 } });
+    c.changedSteps = [];
+    const resume = (await run(args)).json<J>();
+    expect(resume).toMatchObject({ resume: true, plan: { target: preview.plan.target, progress: { reason: { code: "preparation_failed" } } } });
+    expect(resume.idempotency_key).not.toBe(preview.idempotency_key);
+    expect((await run(confirmed)).code).toBe(4);
+    expect((await run([...args, "--confirm", resume.confirm_token])).json()).toMatchObject({ resume: true, progress: { status: "running" } });
+    expect(c.progress!.id).not.toBe(first);
+    const status = ["kb-order", "preparations", "court", "--operation-id"];
+    expect((await run([...status, first])).json()).toMatchObject({ items: [] });
+    expect((await run([...status, c.progress!.id])).json()).toMatchObject({ items: [{ progress: { id: c.progress!.id } }] });
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("preserves the key on a lost 202 and shows the running preparation on retry", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    const confirm = [...args, "--idempotency-key", preview.idempotency_key, "--confirm", preview.confirm_token];
+    server.state.interruptions = [{ method: "POST", path: /\/preparations$/, mode: "cut", skip: 2 }];
+    const lost = await run(confirm);
+    expect(lost.json<J>().error.details.idempotency_key).toBe(preview.idempotency_key);
+    server.state.interruptions = [];
+    expect((await run(confirm)).json()).toMatchObject({ sent: false, plan: { progress: { id: c.progress?.id, status: "running" } } });
+    expect(starts()).toHaveLength(1);
+  });
+
+  it("binds the scope, profile version and key, and never starts a batch", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    for (const id of ["", "..", "all"]) expect((await run([...args.slice(0, 3), id])).code).toBe(2);
+    const preview = (await run(args)).json<J>();
+    const confirm = [...args, "--confirm", preview.confirm_token];
+    c.pages = 10;
+    expect((await run(confirm)).json()).toMatchObject({ token_mismatch: true });
+    c.pages = 9;
+    expect((await run([...confirm, "--idempotency-key", crypto.randomUUID()])).code).toBe(4);
+    // A profile edit outside the step hashes leaves the server confirmation unchanged.
+    [...server.state.kbOrders.profiles.values()][0]!.body.other.display_order++;
+    expect((await run(confirm)).json()).toMatchObject({ token_mismatch: true });
+    expect(starts()).toHaveLength(0);
+    expect(sent("POST", PROFILES + "/court/preparations").every(r => (r.body as J).knowledge_base_id === c.knowledgeBaseId)).toBe(true);
+  });
+
+  it("refreshes once after a 409 and shows document blockers without offering confirmation", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    server.state.kbOrders.idempotency.set(`${tenant}/preparation/${preview.idempotency_key}`, { digest: "different", status: 202, body: {} });
+    const conflict = await run([...args, "--confirm", preview.confirm_token]);
+    expect(conflict.json()).toMatchObject({ error: { status: 409, code: "idempotency_conflict", details: { current: { plan: { target: preview.plan.target } } } } });
+    expect(starts()).toHaveLength(1);
+    c.blocker = { code: "document_processing_failed", documents: [{ id: crypto.randomUUID(), name: "missing" }] };
+    const blocked = (await run(args)).json<J>();
+    expect(blocked).toMatchObject({ sent: false, next: expect.stringContaining("affected-documents"), plan: { refusal: { code: "document_processing_failed" } } });
+    expect(blocked.confirm_token).toBeUndefined();
+  });
+
+  it.each([[400, "idempotency_key_invalid", "Idempotency-Key"], [422, "request_invalid", "request fields"]] as const)(
+    "explains HTTP %s", async (status, code, hint) => {
+      const c = await staleCollection();
+      server.state.failures.push({ method: "POST", path: /\/preparations$/, status, code, remaining: 1 });
+      expect((await run(["kb-order", "reprepare", "court", c.knowledgeBaseId])).json()).toMatchObject({
+        error: { status, code, hint: expect.stringContaining(hint) },
+      });
+    },
+  );
+
+  it("explains refusals and withholds starts and suggestions on a partial contract or M4", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const reader = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] });
+    expect((await run(args, { CAVELON_URL: server.url, CAVELON_TOKEN: reader })).json()).toMatchObject({
+      error: { status: 403, hint: expect.stringContaining("settings.manage (API key scope admin)") },
+    });
+    expect((await run([...args.slice(0, 3), crypto.randomUUID()])).json()).toMatchObject({ error: { status: 404, code: "ordered_collection_not_found" } });
+    server.state.requests.length = 0;
+    server.state.openapiEdit = doc => { delete doc.paths[PROFILES + "/{slug}/preparations"].get; };
+    for (const release of ["main", "m4"] as const) {
+      server.state.kbOrders.release = release;
+      if (release === "m4") server.state.openapiEdit = null;
+      expect((await run([...args, "--confirm", "a".repeat(12)])).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+      expect((await cli(sb, ["kb-order", "profiles"])).stdout).not.toContain("kb-order reprepare");
+    }
+    expect(sent("POST", PROFILES)).toHaveLength(0);
+  });
+});
+
+function anotherCollection(ref = "AZ-2") {
+  const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: ref, profileSlug: "court" });
+  collection.changedSteps = ["reading"];
+  return collection;
+}
+
+describe("kb-order reprepare-batch and cancel-batch", () => {
+  const base = ["kb-order", "reprepare-batch", "court"];
+  const all = [...base, "--all"];
+  const status = ["kb-order", "preparations", "court", "--batch-id"];
+  const cancel = ["kb-order", "cancel-batch", "court"];
+  const writes = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J)?.confirmation || r.path.endsWith("/cancel"));
+
+  it.each(["main", "m5"] as const)("tracks the batch, preserves partial refusals and only cancels queued members on %s", async release => {
+    server.state.kbOrders.release = release;
+    const c = await staleCollection();
+    const queued = anotherCollection();
+    const blocked = anotherCollection("AZ-3");
+    blocked.blocker = { code: "document_processing_failed", documents: [{ id: crypto.randomUUID(), name: "missing" }] };
+    anotherCollection("AZ-4").changedSteps = [];
+    const read = (await run(base)).json<J>();
+    expect(read).toMatchObject({ sent: false, total: 3, blocked: 1, items: [
+      { knowledge_base_id: c.knowledgeBaseId, target: expect.any(String), steps: expect.any(Array), cost: { pages: 9 } },
+      { knowledge_base_id: queued.knowledgeBaseId }, { refusal: { code: "document_processing_failed", count: 1 } },
+    ] });
+    expect(read.confirm_token).toBeUndefined();
+    const preview = (await run([...all, "--limit", "1"])).json<J>();
+    expect(preview).toMatchObject({ next_cursor: "1", total: 3, sent: false });
+    expect((await run([...base, "--confirm", preview.confirm_token])).code).toBe(2);
+    expect((await run([...all, "--confirm"])).code).toBe(2);
+    expect(writes()).toHaveLength(0);
+    const started = await run([...all, "--confirm", preview.confirm_token]);
+    const id = c.batch!.id;
+    expect(started.code).toBe(0);
+    expect(started.json()).toMatchObject({ batch_id: id, refused: 1, items: [
+      { batch: { status: "queued" } }, { batch: { status: "queued" } }, { batch: { status: "refused", reason: { code: "document_processing_failed" } } },
+    ], next: expect.stringContaining("cancel-batch") });
+    expect(writes()[0]!.body).toEqual({ confirmation: expect.any(String) });
+    expect(writes()[0]!.headers["idempotency-key"]).toBe(preview.idempotency_key);
+    c.batch!.status = "running";
+    const stop = [...cancel, id];
+    const request = (await run(stop)).json<J>();
+    expect(request.effect).toContain("Running steps continue");
+    expect((await run([...stop, "--confirm", preview.confirm_token])).code).toBe(4);
+    expect((await run([...cancel, crypto.randomUUID(), "--confirm", request.confirm_token])).code).toBe(4);
+    expect(writes()).toHaveLength(1);
+    expect((await run([...stop, "--confirm", request.confirm_token])).json()).toMatchObject({ cancelled: 1 });
+    expect((await run([...stop, "--confirm", request.confirm_token])).json()).toMatchObject({ cancelled: 0, changed: false });
+    expect(c.batch!.status).toBe("running");
+    expect(queued.batch!.status).toBe("cancelled");
+    Object.assign(c.batch!, { status: "stopped", reason: { code: "preparation_failed", message: "Failed.", count: 0 } });
+    const check = await cli(sb, [...status, id]);
+    expect(check.stdout).toContain("preparation_failed");
+    expect(check.stdout).toContain("Review the stopped step");
+    expect(check.stdout).not.toContain("cancel-batch");
+    expect((await run([...status, crypto.randomUUID()])).json()).toMatchObject({ total: 0 });
+  });
+
+  it("binds selection, membership, scope, profile version and key across all pages", async () => {
+    const first = await staleCollection();
+    const one = [...base, "--knowledge-base-id", first.knowledgeBaseId];
+    const before = (await run(all)).json<J>();
+    const second = anotherCollection();
+    expect((await run([...all, "--confirm", before.confirm_token])).code).toBe(4);
+    expect((await run(one)).json()).toMatchObject({ sent: false, next: expect.stringContaining("kb-order reprepare court") });
+    expect((await run([...one, "--all"])).code).toBe(2);
+    expect((await run([...one, "--knowledge-base-id", first.knowledgeBaseId])).code).toBe(2);
+    const ids = [...one, "--knowledge-base-id", second.knowledgeBaseId];
+    const preview = (await run([...ids, "--limit", "1"])).json<J>();
+    const confirm = [...ids, "--confirm", preview.confirm_token];
+    expect((await run([...all, "--confirm", preview.confirm_token])).code).toBe(4);
+    expect((await run([...confirm, "--idempotency-key", crypto.randomUUID()])).code).toBe(4);
+    second.documents++;
+    expect((await run(confirm)).code).toBe(4);
+    second.documents--;
+    const profileBody = [...server.state.kbOrders.profiles.values()][0]!.body;
+    profileBody.other.display_order++;
+    expect((await run(confirm)).code).toBe(4);
+    profileBody.other.display_order--;
+    expect(writes()).toHaveLength(0);
+    const result = await run([...confirm, "--wait", "--timeout", "1s"]);
+    expect(result.code).toBe(6);
+    expect(result.json()).toMatchObject({ timed_out: true, batch_id: first.batch!.id });
+    expect(second.batch!.id).toBe(first.batch!.id);
+  });
+
+  it("withholds writes for empty or fully blocked selections and unsupported contracts", async () => {
+    const c = await staleCollection();
+    c.changedSteps = [];
+    expect((await run(all)).json<J>().confirm_token).toBeUndefined();
+    c.changedSteps = ["privacy"];
+    c.blocker = { code: "document_processing_failed", documents: [] };
+    expect((await run(all)).code).toBe(5);
+    server.state.openapiEdit = doc => { delete doc.paths[PROFILES + "/{slug}/preparations/{batch_id}/cancel"]; };
+    const batch = crypto.randomUUID();
+    c.batch = { id: batch, status: "queued" };
+    expect((await cli(sb, [...status, batch])).stdout).not.toContain("cancel-batch");
+    expect((await run([...cancel, batch])).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+    server.state.openapiEdit = doc => { doc.components.schemas.RequestPreparation.required = ["knowledge_base_id"]; };
+    expect((await run(all)).json()).toMatchObject({ error: { code: "operation_unavailable", hint: expect.stringContaining("kb-order reprepare court") } });
+    server.state.openapiEdit = null;
+    server.state.kbOrders.release = "m4";
+    for (const args of [all, [...cancel, batch]]) {
+      const result = (await run(args)).json<J>();
+      expect(result.error.code).toBe("operation_unavailable");
+      expect(result.error.hint).not.toContain("kb-order reprepare");
+    }
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("retains the retry key after a lost acceptance and does not enqueue a second batch", async () => {
+    const c = await staleCollection();
+    const preview = (await run(all)).json<J>();
+    const confirm = [...all, "--idempotency-key", preview.idempotency_key, "--confirm", preview.confirm_token];
+    server.state.interruptions = [{ method: "POST", path: /\/preparations$/, mode: "cut", skip: 2 }];
+    expect((await run(confirm)).json<J>().error.details.idempotency_key).toBe(preview.idempotency_key);
+    server.state.interruptions = [];
+    expect((await run(confirm)).json()).toMatchObject({ sent: false, items: [{ batch: { id: c.batch!.id } }] });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("explains an unknown batch and missing permissions", async () => {
+    await staleCollection();
+    const stop = [...cancel, crypto.randomUUID()];
+    const request = (await run(stop)).json<J>();
+    const confirm = [...stop, "--confirm", request.confirm_token];
+    expect((await run(confirm)).json()).toMatchObject({ error: { status: 404, code: "preparation_batch_not_found", hint: expect.stringContaining("batch UUID") } });
+    const reader = server.addToken({ kind: "key", tenantIds: [tenant], defaultTenant: tenant, scopes: ["knowledge_bases.order"] });
+    for (const args of [all, confirm]) {
+      expect((await run(args, { CAVELON_URL: server.url, CAVELON_TOKEN: reader })).json()).toMatchObject({
+        error: { status: 403, hint: expect.stringContaining("settings.manage (API key scope admin)") },
+      });
+    }
+  });
+});
+
 describe("over MCP", () => {
   async function connect() {
     const mcp = createMcpServer(
@@ -687,6 +944,85 @@ describe("over MCP", () => {
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
     return { client, body };
   }
+
+  it("checks all members again after the person answers the batch prompt", async () => {
+    const c = await staleCollection();
+    const { client, body } = await connect();
+    try {
+      const args = { slug: "court", all: true };
+      const preview = await body("kb_order_reprepare_batch", args);
+      client.setRequestHandler(ElicitRequestSchema, async () => {
+        c.documents++;
+        return { action: "accept", content: { approve: true } };
+      });
+      const result = await body("kb_order_reprepare_batch", { ...args, confirm: preview.confirm_token });
+      expect(result.error).toMatchObject({ code: "preparation_profile_changed", details: { sent: false } });
+      expect(c.batch).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each(["main", "m5", "m4"] as const)("separates batch and queue approvals even in YOLO mode on %s", async release => {
+    server.state.kbOrders.release = release;
+    const c = await staleCollection();
+    const { client, body } = await connect();
+    try {
+      const start = (input: J) => body("kb_order_reprepare_batch", { slug: "court", ...input });
+      const stop = (input: J) => body("kb_order_cancel_batch", { slug: "court", batch_id: c.batch?.id ?? crypto.randomUUID(), ...input });
+      const preview = await start({ all: true });
+      if (release === "m4") {
+        expect(preview.error.code).toBe("operation_unavailable");
+        expect((await stop({})).error.code).toBe("operation_unavailable");
+        expect(sent("POST", PROFILES + "/court/preparations")).toHaveLength(0);
+        return;
+      }
+      expect(await start({})).toMatchObject({ sent: false, total: 1 });
+      expect(preview).toMatchObject({ needs_person: "client", sent: false });
+      expect(await start({ knowledge_base_id: [c.knowledgeBaseId], confirm: preview.confirm_token })).toMatchObject({ token_mismatch: true });
+      expect(client.asked).toHaveLength(0);
+      const accepted = await start({ all: true, confirm: preview.confirm_token });
+      expect(accepted).toMatchObject({ batch_id: c.batch!.id, next: expect.stringContaining("kb_order_cancel_batch") });
+      expect(client.asked[0]).toContain(c.knowledgeBaseId);
+      expect(client.asked[0]).toContain(preview.items[0].target);
+      expect(await body("kb_order_preparations", { slug: "court", batch_id: c.batch!.id })).toMatchObject({ total: 1 });
+      const cancel = await stop({});
+      expect(cancel).toMatchObject({ needs_person: "client", sent: false });
+      expect(await stop({ confirm: preview.confirm_token })).toMatchObject({ token_mismatch: true });
+      expect(client.asked).toHaveLength(1);
+      expect(await stop({ confirm: cancel.confirm_token })).toMatchObject({ cancelled: 1 });
+      expect(client.asked).toHaveLength(2);
+      expect(client.asked[1]).toContain("Running steps continue");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each(["main", "m5", "m4"] as const)("requires a person for one preparation over MCP on %s", async release => {
+    server.state.kbOrders.release = release;
+    const c = await staleCollection();
+    const { client, body } = await connect();
+    try {
+      const prepare = (extra: J) => body("kb_order_reprepare", { slug: "court", knowledge_base_id: c.knowledgeBaseId, ...extra });
+      const preview = await prepare({});
+      if (release === "m4") {
+        expect(preview.error.code).toBe("operation_unavailable");
+        expect(sent("POST", PROFILES + "/court/preparations")).toHaveLength(0);
+        return;
+      }
+      expect(preview).toMatchObject({ needs_person: "client", sent: false });
+      c.documents++;
+      expect(await prepare({ confirm: preview.confirm_token })).toMatchObject({ token_mismatch: true });
+      expect(client.asked).toHaveLength(0);
+      const fresh = await prepare({});
+      expect(await prepare({ confirm: fresh.confirm_token })).toMatchObject({ sent: true, progress: { status: "running" } });
+      expect(client.asked).toHaveLength(1);
+      expect(client.asked[0]).toContain(c.knowledgeBaseId);
+      expect(client.asked[0]).toContain(fresh.plan.target);
+    } finally {
+      await client.close();
+    }
+  });
 
   it("binds the source version and key to the person's confirmation even in YOLO mode", async () => {
     const { version } = await profile("source");
@@ -741,12 +1077,15 @@ describe("over MCP", () => {
     try {
       const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && !t.annotations?.readOnlyHint);
       expect(tools.map((t) => t.name).sort()).toEqual([
+        "kb_order_cancel_batch",
         "kb_order_gate_off",
         "kb_order_gate_set",
         "kb_order_profile_create",
         "kb_order_profile_propagate_schema",
         "kb_order_profile_remove",
         "kb_order_profile_save",
+        "kb_order_reprepare",
+        "kb_order_reprepare_batch",
         "kb_order_settings_set",
       ]);
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");

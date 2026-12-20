@@ -7,6 +7,7 @@ import {
   callKbOrder,
   KB_ORDER_OPERATIONS,
   kbOrderSupport,
+  reprepareHint,
   NO_PREPARATION,
   type KbOrderOperation,
   type KbOrderSupport,
@@ -39,7 +40,7 @@ export function collectionRef(input: Input): string {
 export const findingCountHelp = (field: "counts" | "collection.findings") =>
   `${field}.open includes evidence_check. open_findings counts only confirmed and possible losses.\n` +
   "Acknowledged findings stay open. Harmless and closed findings do not count as open.\n" +
-  "Reader permissions can limit findings and counts. Use Admin to judge findings or review re-preparation.";
+  "Reader permissions can limit findings and counts. Use Admin to judge findings.";
 
 export const findingCounts = (counts: J) => Object.entries(counts).map(([name, count]) => `${name} ${String(count)}`).join(", ");
 
@@ -51,7 +52,7 @@ export const operationsOf = (...names: KbOrderOperation[]) => names.map((name) =
 const SAVE_EFFECTS =
   "Saving starts no preparation. " +
   "collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. " +
-  "For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. " +
+  "For a pin with profile_comparison set to older, review re-preparation. For stopped, check whether to resume. " +
   "An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. " +
   "For legacy collections without a pin, wait until reading finishes even if the order is completed. " +
   "Reading that starts after the save can use the new settings. Previously completed reading keeps its results. " +
@@ -62,7 +63,8 @@ export const PROFILE_SAVE_GUIDANCE =
   "Before saving, check each reference with `cavelon kb-order preparation` if available. " + SAVE_EFFECTS;
 
 export function profileSaveGuidance(support: KbOrderSupport): string {
-  return support.operations.preparation ? PROFILE_SAVE_GUIDANCE : `${NO_PREPARATION} ${SAVE_EFFECTS}`;
+  const advice = support.operations.preparation ? PROFILE_SAVE_GUIDANCE : `${NO_PREPARATION} ${SAVE_EFFECTS}`;
+  return `${advice} ${reprepareHint(support)}`;
 }
 
 const MANAGED_OBJECTS =
@@ -92,7 +94,8 @@ export const kbOrderProfiles: CommandSpec = {
   examples: ["cavelon kb-order profiles", "cavelon kb-order profiles --brief --json"],
   async run(ctx, input) {
     const brief = boolOption(input, "brief");
-    const { profileListVersion } = await kbOrderSupport(ctx);
+    const support = await kbOrderSupport(ctx);
+    const { profileListVersion } = support;
     const entries = await callKbOrder<ProfileListEntry[]>(ctx, "profiles.list", {
       query: { include: profileListVersion && !brief ? "version" : undefined },
     });
@@ -127,7 +130,7 @@ export const kbOrderProfiles: CommandSpec = {
       "answers", "extraction",
     ];
     const review = items.some((item) => item.earlier_profile_collections)
-      ? "\nReview earlier collections in Admin before re-preparing them." : "";
+      ? `\n${reprepareHint(support)}` : "";
     const next = items.length ? `\nRead one: ${cavelonCommand("kb-order", "profile", fill("slug"))}` : "";
     return {
       data: { items, documents_read: documents !== undefined && documents.size > 0 },

@@ -1,0 +1,1022 @@
+{
+  "paths": {
+    "/api/v1/harnesses/{harness_id}": {
+      "get": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Get Harness",
+        "operationId": "get_harness_api_v1_harnesses__harness_id__get",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Delete Harness",
+        "operationId": "delete_harness_api_v1_harnesses__harness_id__delete",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "harnesses"
+        ],
+        "summary": "Update Harness",
+        "operationId": "update_harness_api_v1_harnesses__harness_id__patch",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessResponse"
+                }
+              }
+            }
+          },
+          "403": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResourceConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Judge Order Findings",
+        "operationId": "judge_order_findings_api_v1_knowledge_bases_by_ref__external_ref__findings_judge_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9_-]{1,120}$",
+              "title": "External Ref"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JudgeCollectionFindingsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeCollectionFindingsOut"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeCollectionFindingsOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparationRefusal"
+                    }
+                  ],
+                  "title": "Response 404 Judge Order Findings Api V1 Knowledge Bases By Ref  External Ref  Findings Judge Post"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderProfileRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparationRefusal"
+                    }
+                  ],
+                  "title": "Response 409 Judge Order Findings Api V1 Knowledge Bases By Ref  External Ref  Findings Judge Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Collection Preparations",
+        "operationId": "list_collection_preparations_api_v1_knowledge_bases_order_profiles__slug__preparations_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionItem"
+                  },
+                  "title": "Response List Collection Preparations Api V1 Knowledge Bases Order Profiles  Slug  Preparations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Prepare Order Collections",
+        "operationId": "prepare_order_collections_api_v1_knowledge_bases_order_profiles__slug__preparations_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPreparation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PreparationPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AcceptedPreparation"
+                    }
+                  ],
+                  "title": "Response Prepare Order Collections Api V1 Knowledge Bases Order Profiles  Slug  Preparations Post"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedPreparation"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel": {
+      "post": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "Cancel Queued Preparations",
+        "operationId": "cancel_queued_preparations_api_v1_knowledge_bases_order_profiles__slug__preparations__batch_id__cancel_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelledPreparations"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents": {
+      "get": {
+        "tags": [
+          "knowledge_bases"
+        ],
+        "summary": "List Affected Preparation Documents",
+        "operationId": "list_affected_preparation_documents_api_v1_knowledge_bases_order_profiles__slug__preparations__knowledge_base_id__affected_documents_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "knowledge_base_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Knowledge Base Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffectedDocuments"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}": {
+      "get": {
+        "tags": [
+          "tenants"
+        ],
+        "summary": "Get Tenant Detail",
+        "operationId": "get_tenant_detail_api_v1_tenants__tenant_id__get",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tenant Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "tenants"
+        ],
+        "summary": "Update Tenant",
+        "operationId": "update_tenant_api_v1_tenants__tenant_id__patch",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tenant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "404": {},
+          "409": {},
+          "422": {
+            "x-reason-codes": {
+              "order_settings_secret_conflict": {
+                "code": "order_settings_invalid",
+                "http_status": [
+                  422
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "AcceptedFindingPreparation": null,
+    "CompletenessItemReport": {
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "title": "Document Id"
+        },
+        "ordnungsnummer": {
+          "type": "string",
+          "title": "Ordnungsnummer"
+        },
+        "pages_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pages Complete"
+        },
+        "pages": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pages"
+        },
+        "pages_declared": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pages Declared"
+        },
+        "pages_read": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pages Read"
+        },
+        "pages_missing": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pages Missing"
+        },
+        "empty_pages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Empty Pages"
+        },
+        "unread_image_pages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unread Image Pages"
+        },
+        "tables_failed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tables Failed"
+        },
+        "pictures_failed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pictures Failed"
+        },
+        "steps_failed": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Steps Failed"
+        },
+        "page_map": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PageMapReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contextual_prefix": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PrefixCoverageReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deduplication": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeduplicationReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunks_over_embedding_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chunks Over Embedding Limit"
+        },
+        "extraction_partial": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Extraction Partial"
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ItemReadingReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "document_id",
+        "ordnungsnummer"
+      ],
+      "title": "CompletenessItemReport"
+    },
+    "JudgeCollectionFindingsIn": {
+      "properties": {
+        "finding_ids": {
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": "array",
+          "maxItems": 500,
+          "title": "Finding Ids"
+        },
+        "expected_updated_at": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "format": "uuid"
+              },
+              "type": "object",
+              "maxProperties": 500
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Updated At"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Action"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "title": "JudgeCollectionFindingsIn"
+    },
+    "OrderHarnessDeleteConflict": null,
+    "PreparationListIndex": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "defined_in_schema": {
+          "type": "boolean",
+          "title": "Defined In Schema"
+        },
+        "entries": {
+          "type": "integer",
+          "title": "Entries"
+        },
+        "verified_entries": {
+          "type": "integer",
+          "title": "Verified Entries"
+        },
+        "unverified_entries": {
+          "type": "integer",
+          "title": "Unverified Entries"
+        },
+        "latest_entry_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latest Entry At"
+        }
+      },
+      "type": "object",
+      "required": [
+        "name",
+        "defined_in_schema",
+        "entries",
+        "verified_entries",
+        "unverified_entries",
+        "latest_entry_at"
+      ],
+      "title": "PreparationListIndex"
+    },
+    "Progress": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "stopping",
+            "stopped",
+            "completed"
+          ],
+          "title": "Status"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreparationReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "title": "Started At"
+        },
+        "step": {
+          "type": "string",
+          "title": "Step"
+        },
+        "first_step": {
+          "type": "string",
+          "title": "First Step"
+        },
+        "target_steps": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "title": "Target Steps"
+        },
+        "documents": {
+          "type": "integer",
+          "title": "Documents"
+        },
+        "completed_documents_by_step": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object",
+          "title": "Completed Documents By Step"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "status",
+        "reason",
+        "started_at",
+        "step",
+        "first_step",
+        "target_steps",
+        "documents",
+        "completed_documents_by_step"
+      ],
+      "title": "Progress"
+    }
+  }
+}

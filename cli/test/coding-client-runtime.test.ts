@@ -321,11 +321,13 @@ it.skipIf(!name || !candidate)('runs two native released-client workflows using 
             args = ['--prompt', 'Synthetic scripted local workflow', '--model', 'synthetic-fixture', '--approval-mode', 'yolo', '--output-format', 'stream-json'];
         }
         else {
+            // With the full MCP catalog, OMP can replace even the newest result with a
+            // "[shaken ...]" marker at 64k. The fixture must retain all twelve JSON results.
             await fs.writeFile(path.join(env.PI_CODING_AGENT_DIR, 'models.yml'), JSON.stringify({ providers: { fixture: {
                         baseUrl: url, api: 'openai-completions', apiKey: 'synthetic-fixture-placeholder', models: [{
                                 id: 'synthetic-fixture', name: 'Synthetic fixture', reasoning: false, input: ['text'], cost: {
                                     input: 0, output: 0, cacheRead: 0, cacheWrite: 0
-                                }, contextWindow: 64000, maxTokens: 4096
+                                }, contextWindow: 128000, maxTokens: 4096
                             }]
                     } } }));
             exe = process.env.CAVELON_BUN ?? 'bun';

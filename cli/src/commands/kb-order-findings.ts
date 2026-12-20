@@ -1,7 +1,7 @@
 import { CURSOR_OPTION, intOption, stringOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, preparationHint, requireKbOrder } from "../kb-order-support.js";
+import { callKbOrder, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { collectionRef, findingCountHelp, findingCounts, operationsOf } from "./kb-orders.js";
 
@@ -65,7 +65,7 @@ export const kbOrderFindings: CommandSpec = {
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
     return {
       data: page,
-      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts")].join("\n\n") + moreHint(page.next_cursor, command),
+      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts"), reprepareHint(support)].join("\n\n") + moreHint(page.next_cursor, command),
     };
   },
 };

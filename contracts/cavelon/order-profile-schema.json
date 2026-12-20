@@ -1863,6 +1863,24 @@
     "ProfileLimits": {
       "additionalProperties": false,
       "properties": {
+        "warnings": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "list_sources": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "List Sources",
+          "type": "object"
+        },
         "template_storage": {
           "enum": [
             "managed",
@@ -2069,6 +2087,30 @@
             }
           ],
           "title": "Instruction"
+        },
+        "holds_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tag column for entry lists present in a document.",
+          "title": "Holds Field"
+        },
+        "truncated_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tag column for entry lists with a recorded reading gap.",
+          "title": "Truncated Field"
         },
         "lists": {
           "contains": {
@@ -2653,6 +2695,7 @@
   ],
   "title": "ProfileWrite",
   "type": "object",
+  "description": "The x-reason-codes catalogue covers HTTP refusals. The complete catalogue of preparation stop reasons, including superseded_by_source_order, is published in api_error_codes at GET /api/v1/meta/error-catalog.",
   "x-reason-codes": {
     "RATE_LIMIT_EXCEEDED": {
       "code": "RATE_LIMIT_EXCEEDED",
@@ -2811,6 +2854,12 @@
       ]
     },
     "order_settings_claim_path_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_column_invalid": {
       "code": "order_settings_invalid",
       "http_status": [
         422
@@ -3550,5 +3599,10 @@
       ]
     }
   },
-  "x-schema-version": "63b785c5a3a6ad1f957e172a27f33e8221575190dfa7b0979ad682fcb9a9b39e"
+  "x-warning-codes": {
+    "profile_list_tag_undeclared": "The answering tool names tags the reading step does not supply.",
+    "profile_list_without_producer": "This list has no step that fills it.",
+    "profile_reading_list_shape_differs": "The reading writes a different entry shape from this list's definition."
+  },
+  "x-schema-version": "e6309ebaf2afd0b3f7fa44983f5135340201b3c6d4d0d406c1638f58d2c40109"
 }

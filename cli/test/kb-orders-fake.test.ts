@@ -502,6 +502,29 @@ describe("M5 contracts", () => {
     expect(await ok("GET", plans, template)).toMatchObject([{ external_ref: "B", progress: null, batch: null }]);
   });
 
+  it("serves the corrected preparation response schemas and the earlier M5 contract separately", async () => {
+    const op = operationAt(doc, "POST", template)!;
+    expect(op.responses["200"]?.content?.["application/json"]?.schema).toEqual({ $ref: "#/components/schemas/PreparationPreview" });
+    for (const [body, headers, status] of [
+      [{}, { "Idempotency-Key": "x".repeat(201) }, 400],
+      [{ knowledge_base_id: randomUUID() }, {}, 404],
+      [{ confirmation: "bad" }, {}, 422],
+    ] as const) {
+      const refusal = await call("POST", plans, body, headers);
+      expect(refusal.status).toBe(status);
+      check("POST", template, status, refusal.data);
+    }
+    server.state.kbOrders.release = "m5";
+    const earlier = (await call("GET", "/openapi.json")).data as OpenApiDoc;
+    const responses = operationAt(earlier, "POST", template)!.responses;
+    expect(responses["400"]).toBeUndefined();
+    expect(responses["200"]?.content?.["application/json"]?.schema).toHaveProperty("anyOf");
+    expect((await call("GET", PROFILES + "/schema")).data).not.toHaveProperty("x-warning-codes");
+    const old = await call("POST", plans, { confirmation: "bad" });
+    expect(old.data).toMatchObject({ error: { code: "request_invalid" } });
+    expect(old.data).not.toHaveProperty("reason");
+  });
+
   it("compares pins after saving and rejects an obsolete preview without starting work", async () => {
     collection().changedSteps = [];
     const source = await read("p");
@@ -629,7 +652,8 @@ describe("M5 contracts", () => {
       const result = await ok("POST", judge, route, { action, finding_ids: [f.id] }, action === "prepare_again" ? 202 : 200);
       expect(result.counts.open).toBe(action === "harmless" ? 0 : 1);
       expect(result).not.toHaveProperty("id");
-      expect(result).not.toHaveProperty("operation_id");
+      if (action === "prepare_again") expect(result.operation_id).toBe(c.progress?.id);
+      else expect(result).not.toHaveProperty("operation_id");
     }
     expect(c.progress?.status).toBe("running");
     expect(f.judgement).toBe("unjudged");

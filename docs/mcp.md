@@ -171,6 +171,9 @@ only reads it).
 | `kb_order_profiles` | `cavelon kb-order profiles` | read-only |
 | `kb_order_collections` | `cavelon kb-order collections` | read-only |
 | `kb_order_preparations` | `cavelon kb-order preparations` | read-only |
+| `kb_order_reprepare` | `cavelon kb-order reprepare` | changing |
+| `kb_order_reprepare_batch` | `cavelon kb-order reprepare-batch` | changing |
+| `kb_order_cancel_batch` | `cavelon kb-order cancel-batch` | changing |
 | `kb_order_affected_documents` | `cavelon kb-order affected-documents` | read-only |
 | `kb_order_profile` | `cavelon kb-order profile` | read-only (may save a snapshot file) |
 | `kb_order_orders` | `cavelon kb-order orders` | read-only |
@@ -334,7 +337,7 @@ approve, including in YOLO mode.
   available, check each reference with `kb_order_preparation` before confirming.
   - `collection.changed_steps` (even `[]`) marks a pin. Running and pending
     preparation keep those settings. For `profile_comparison: older`, preview
-    re-preparation in Admin. For `stopped`, check whether to resume.
+    with `kb_order_reprepare` where offered. For `stopped`, check whether to resume.
   - For legacy collections without a pin or when the pin cannot be verified,
     wait until reading finishes, even after order completion. Unpinned
     collections can mix earlier results with new settings and cannot be
@@ -367,15 +370,42 @@ approve, including in YOLO mode.
   `open_findings` counts confirmed and possible losses. `findings.open`
   also counts open evidence checks. The instance may refresh and store
   derived findings for the whole profile during this read.
-- `kb_order_preparations` takes the same `slug`. Its `items` include changed
+- Where offered, `kb_order_reprepare` requires `slug` and `knowledge_base_id`
+  from `kb_order_collections`, with `settings.manage` or key scope `admin`.
+  Preview without `confirm`. Show the person the current profile version,
+  target, steps, documents, pages and historical usage. Resolve any
+  `plan.refusal` before proceeding. Keep the same `idempotency_key` for retries.
+  Follow `needs_person`. For `client`, pass `confirm_token` as `confirm` to ask
+  the person. For `terminal`, hand them the printed command. If the preview
+  changed or a conflict occurred, review again. Never retry a conflict automatically.
+  On acceptance, match `operation_id` to `progress.id` in `kb_order_preparations`.
+  The tool returns immediately. A stopped run needs a new preview and approval
+  to resume its original target. Older instances return `operation_unavailable`.
+- Where supported, preview `kb_order_reprepare_batch` with just `slug`.
+  Show the target, steps, previous usage, document counts and blockers for
+  every collection. Follow `next_cursor` with `cursor`. Obtain explicit selection
+  with `all: true` or a `knowledge_base_id` array matching the full stale set.
+  Use `kb_order_reprepare` individually for a subset. Approval covers all pages.
+  Follow `needs_person`, keep the same `idempotency_key` for retries and review
+  again if the selection, profile version or server confirmation changes.
+  The tool returns immediately after one status read. Follow `batch_id` with
+  `kb_order_preparations` using `slug` and `batch_id`. Check each `batch.status`
+  and `batch.reason`. A refusal leaves other members eligible. A stopped
+  `preparation_failed` can follow the 45-minute metadata limit. Investigate
+  the step before deciding whether to preview a single resume.
+- Only where offered, `kb_order_cancel_batch` takes `slug` and `batch_id`.
+  Preview and obtain a fresh person's approval via `needs_person`. Only queued
+  members are cancelled. Running steps continue and completed work is kept.
+  Both batch tools require `settings.manage` or API key scope `admin`.
+- `kb_order_preparations` takes the same `slug`. Filter by `operation_id` for a
+  specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
   and refusals. Completed runs can appear even when no steps differ.
-  Review re-preparation or resuming a stopped run in Admin.
 - `kb_order_affected_documents` takes `slug` and `knowledge_base_id` and
   rechecks the documents blocking preparation on every page. Read
   `documents` and the full `count`. Other blockers can return a refusal.
 
-  These three tools need `settings.manage` or API key scope `admin`. Pass
+  All four tools need `settings.manage` or API key scope `admin`. For the three lists, pass
   `next_cursor` as `cursor` to continue (default 25 rows, maximum 100).
   The kit pages the first two lists locally. Restart if the list changes.
   On `operation_unavailable`, the hint suggests `kb_order_preparation` only
@@ -411,7 +441,7 @@ approve, including in YOLO mode.
   collection. `counts.open` includes `evidence_check`, while `open_findings`
   counts only confirmed and possible losses. An active `acknowledged`
   finding stays open. Harmless and closed findings do not count as open.
-  Use Admin for judgement or re-preparation. If the route or filter choices
+  Use Admin for judgement. If the route or filter choices
   are missing, use `kb_order_preparation` without `"findings"` for earlier
   evidence only when the `operation_unavailable` hint suggests it.
 
@@ -458,7 +488,8 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
-  the changing `kb_order_*` tools (`kb_order_profile_create`, `kb_order_profile_save`,
+  the changing `kb_order_*` tools (`kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
+  `kb_order_profile_create`, `kb_order_profile_save`,
   `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
   `kb_order_gate_set`, `kb_order_gate_off`),
   `db_query_delete`, `db_query_enable`, `db_query_disable`, `db_query_rename`,

@@ -270,7 +270,7 @@ before each guarded change.
 The commands with a `--confirm` flag are held to the same as their MCP tools:
 `tenant create`, `variables set` (replacing a value), `loop start`,
 `limits set`, `models set-limit`, `loop cancel`, `sandbox seed`,
-the changing `kb-order` commands (`profile create`, `profile save`,
+the changing `kb-order` commands (`reprepare`, `reprepare-batch`, `cancel-batch`, `profile create`, `profile save`,
 `profile remove`, `profile propagate-schema`, `settings set`, `gate set`,
 `gate off`), `trigger identity`, `harness default`, `activate` (of a solution a channel
 or trigger reaches, whose activation takes the default route or whose reach
@@ -278,7 +278,7 @@ or route effect is unknown, or with `--make-default`), `deactivate`,
 `kb upload --replace`, `variables delete` and `apply --confirm <preview-id>`.
 A shell has no dialog in which `cavelon` could ask you, so a change that needs
 your own yes (see above) is yours to confirm in your own terminal: run under a
-coding agent, its preview says `needs_person: "terminal"`, shows no token, and
+coding agent, its preview says `needs_person: "terminal"` and
 ends with the command you run, such as
 `cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
 A bare `--confirm` changes nothing and exits 5, and a token, even the one an
@@ -297,8 +297,10 @@ change (`--confirm <token>`, the same token the MCP tool returns). A bare
 A confirm line printed before its preview exists (`activate`'s default route,
 the stop command of a running loop, a hint) names the token it needs:
 `--confirm <confirm_token of its preview>`.
-A token of another change exits 4. In your own terminal the plain flag
-confirms, as before; a token given there is checked too.
+A token of another change exits 4. In your own terminal the plain flag usually
+confirms. A supplied token is checked too. For `kb-order reprepare`,
+`kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
+command always includes the required preview token.
 
 `secrets set` and `secrets delete` are refused under a coding agent, with or
 without `--confirm`, before a value is read or anything is sent
@@ -329,14 +331,32 @@ The first two fetch all collections or runs for the profile and page
 the output locally. When listing collections, the instance may refresh
 derived findings and save a checkpoint for each collection, even for a
 short page. The third command rechecks blockers for each requested page.
-Use Admin to review or resume preparation. These commands start no work.
+These commands start no work.
+
+Where supported, `kb-order reprepare` uses the same permissions. Its preview
+sends only one collection UUID to the preparation POST. Starting or resuming
+can spend tenant model budget. Even in your own terminal, use the exact
+preview token. The kit checks the profile version, target, scope, server
+confirmation and idempotency key before starting. A conflict requires another
+review. The generic `api` tool requires a person for all preparation POSTs,
+including previews and cancellation.
+
+The same permissions apply to `kb-order reprepare-batch` and
+`kb-order cancel-batch`. The server selects every stale collection when
+the preparation POST omits the UUID. The kit sends a start only after
+explicit selection with `--all` or an exact list of all stale UUIDs. A
+person approves the full preview across all pages, including the profile
+version, scope, server confirmation and retry key. The kit reads the plan
+again after approval. The server checks its confirmation on receipt.
+Cancellation requires a separate approval bound to the profile and batch
+UUID. Only queued members are cancelled. Running steps continue.
 
 For a single external reference, `kb-order preparation`, `kb-order findings`
 and their MCP tools need `knowledge_bases.view` or the
 `knowledge_bases.order` key scope. Reader permissions may limit visible
 findings and counts. During a findings read the instance may refresh
 derived findings and save a checkpoint. The kit sends only a read request.
-Use Admin to judge findings or start re-preparation.
+Use Admin to judge findings.
 On a 403, check the selected tenant and credential. A 404 with
 `order_resource_disabled` means KB orders are off for this tenant.
 
@@ -385,6 +405,9 @@ your requested work; critical previews are presented in the approval step.
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
+| `kb-order reprepare` | `kb_order_reprepare` | starts or resumes one collection at its previewed target | exact preview token and your approval, including in YOLO mode |
+| `kb-order reprepare-batch` | `kb_order_reprepare_batch` | prepares all stale collections of a profile | explicit selection, exact preview token and your approval, including in YOLO mode |
+| `kb-order cancel-batch` | `kb_order_cancel_batch` | cancels only waiting batch members | separate preview token and your approval, including in YOLO mode |
 | `kb-order profile create` | `kb_order_profile_create` | a new KB order profile source systems can order with | Always requires a preview and your yes, in YOLO mode too. Where supported, copies check the source document version at preview and creation. Keep that version and the Idempotency-Key on retries. Older instances warn and refuse an explicit version. |
 | `kb-order profile save` | `kb_order_profile_save` | new collections use the saved profile. Pinned preparation stays unchanged. [Wait for reading to finish](document-processing.md#configure-a-kb-order-profile) on unpinned or unverified collections, even after order completion | schema check, preview, always, and your yes, in YOLO mode too. Version conflicts and busy step locks still apply |
 | `kb-order profile remove` | `kb_order_profile_remove` | removes a KB order profile no collection or open order uses | preview, always, and your yes, in YOLO mode too; sends both versions it read |

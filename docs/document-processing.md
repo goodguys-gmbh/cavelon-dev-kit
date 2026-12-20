@@ -161,7 +161,7 @@ use it to check each collection before confirming.
 - **Pinned.** A list in `collection.changed_steps`, even `[]`, means that
   running and pending preparation and later deliveries to that reference
   keep the pinned settings. If `collection.profile_comparison` is `older`,
-  preview re-preparation in Admin to adopt the current profile. For
+  preview `cavelon kb-order reprepare <slug> <knowledge-base-id>` where offered to adopt the current profile. For
   `stopped`, check whether to resume the run.
 - **Legacy collection without a pin.** An instance that publishes the pin
   field omits it for these collections. Wait until reading finishes, even

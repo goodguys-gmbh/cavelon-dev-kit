@@ -3316,7 +3316,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderResourceConflict"
+                  "$ref": "#/components/schemas/OrderHarnessDeleteConflict"
                 }
               }
             }
@@ -4298,7 +4298,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JudgeCollectionFindingsOut"
+                  "$ref": "#/components/schemas/AcceptedFindingPreparation"
                 }
               }
             }
@@ -5286,7 +5286,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -5341,15 +5341,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/PreparationPreview"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AcceptedPreparation"
-                    }
-                  ],
-                  "title": "Response Prepare Order Collections Api V1 Knowledge Bases Order Profiles  Slug  Preparations Post"
+                  "$ref": "#/components/schemas/PreparationPreview"
                 }
               }
             }
@@ -5359,6 +5351,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AcceptedPreparation"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
                 }
               }
             }
@@ -5376,7 +5377,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreparationRefusal"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PreparationRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderProfileHttpRefusal"
+                    }
+                  ],
+                  "title": "Response 409 Prepare Order Collections Api V1 Knowledge Bases Order Profiles  Slug  Preparations Post"
                 }
               }
             }
@@ -5385,7 +5394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -5440,20 +5449,11 @@
               }
             }
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreparationRefusal"
-                }
-              }
-            }
-          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -5550,7 +5550,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OrderProfileValidationRefusal"
                 }
               }
             }
@@ -9064,6 +9064,31 @@
                   422
                 ]
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderSettingsConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "detail"
+                      ],
+                      "properties": {
+                        "detail": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
             }
           }
         }
@@ -10940,6 +10965,43 @@
           "total"
         ],
         "title": "APIKeyListResponse"
+      },
+      "AcceptedFindingPreparation": {
+        "properties": {
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "knowledge_base_id": {
+            "type": "string",
+            "title": "Knowledge Base Id"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FindingCountsSummary"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionFindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Operation Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "external_ref",
+          "knowledge_base_id",
+          "counts",
+          "findings",
+          "operation_id"
+        ],
+        "title": "AcceptedFindingPreparation"
       },
       "AcceptedPreparation": {
         "properties": {
@@ -16243,6 +16305,13 @@
               }
             ],
             "title": "Extraction Partial"
+          },
+          "extraction_lists_cut": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extraction Lists Cut"
           },
           "reading": {
             "anyOf": [
@@ -25111,6 +25180,7 @@
             },
             "type": "array",
             "maxItems": 500,
+            "minItems": 1,
             "title": "Finding Ids"
           },
           "expected_updated_at": {
@@ -25133,6 +25203,12 @@
           },
           "action": {
             "type": "string",
+            "enum": [
+              "acknowledged",
+              "harmless",
+              "unjudged",
+              "prepare_again"
+            ],
             "maxLength": 40,
             "minLength": 1,
             "title": "Action"
@@ -25146,12 +25222,14 @@
                 "type": "null"
               }
             ],
-            "title": "Note"
+            "title": "Note",
+            "x-max-trimmed-length": 1000
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "finding_ids",
           "action"
         ],
         "title": "JudgeCollectionFindingsIn"
@@ -29912,6 +29990,56 @@
         ],
         "title": "OrderHarnessClaimResponse"
       },
+      "OrderHarnessDeleteConflict": {
+        "properties": {
+          "detail": {
+            "title": "Detail"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "kb_order_managed_harness",
+                  "kb_order_managed_template"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "profile_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Slug"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "ordered_metadata_extractor_in_use"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "OrderHarnessDeleteConflict"
+      },
       "OrderItemOut": {
         "properties": {
           "document_id": {
@@ -31911,6 +32039,34 @@
       },
       "PreparationListIndex": {
         "properties": {
+          "counts_source": {
+            "type": "string",
+            "const": "reading_index",
+            "title": "Counts Source",
+            "default": "reading_index"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "source_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Reason"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -33546,6 +33702,11 @@
             },
             "type": "object",
             "title": "Completed Documents By Step"
+          },
+          "skipped_documents": {
+            "type": "integer",
+            "title": "Skipped Documents",
+            "default": 0
           }
         },
         "type": "object",
