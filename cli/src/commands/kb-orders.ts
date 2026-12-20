@@ -224,7 +224,8 @@ export function profileListLines(raw: unknown): string[] {
     const producer = obj(value);
     const source = text(producer.source);
     const reason = text(producer.reason);
-    if (source) lines.push(`List ${name}: ${source}${reason ? ` (${reason})` : ""}`);
+    const suffix = reason ? ` (${reason})` : "";
+    if (source) lines.push(`List ${name}: ${source}${suffix}`);
   }
   for (const item of list(limits.warnings)) {
     const warning = obj(item);

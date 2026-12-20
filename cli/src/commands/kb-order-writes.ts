@@ -607,10 +607,12 @@ function renameText(renames: KbOrderRenames): string {
 
 function olderCollectionLines(ids: unknown, pins: boolean): string[] {
   if (!Array.isArray(ids)) return [];
-  const sample = ids.slice(0, 5).join(", ");
-  const comparison = pins ? "The preview compares pins or, without a pin, recorded evidence." : "";
+  const sample = ids.slice(0, 5).map(String);
+  if (ids.length > sample.length) sample.push("… see --json");
+  const examples = sample.length ? ` (${sample.join(", ")})` : "";
+  const comparison = pins ? " The preview compares pins or, without a pin, recorded evidence." : "";
   return [
-    `Older collections: ${ids.length}${sample ? ` (${sample}${ids.length > 5 ? ", … see --json" : ""})` : ""}. ${comparison}`.trimEnd(),
+    `Older collections: ${ids.length}${examples}.${comparison}`,
     ...(ids.length ? ["Differences can predate this edit. They do not prove mixed results."] : []),
   ];
 }
