@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Review KB order list sources and profile warnings before saving in the
+  CLI and MCP. Check older collections even when no compared step changed.
+  Where published, `kb-order preparation --include indexes` shows the
+  producer of each list and the source of its counts.
 - Judge selected finding versions with `kb-order judge` or `kb_order_judge`.
   Separately approve preparation of the whole collection without judgement
   with `kb-order reprepare-findings` or `kb_order_reprepare_findings`.

@@ -291,7 +291,10 @@ approve, including in YOLO mode.
   **Steps** tab, from **Fetch** through **Indexes**, followed by **Use**.
   Step 7 (**Verify quotes**) is fixed. With `output` it writes the document,
   its version and the instance's limits to a `.yaml` or `.json` file inside
-  the solution folder.
+  the solution folder. Where available, `limits.list_sources` maps each
+  list to its configured `source` and optional `reason`. Read `limits.warnings`
+  for advisory codes, affected columns and messages. A create preview
+  returns these under `result.limits`.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
@@ -331,6 +334,8 @@ approve, including in YOLO mode.
   profile schema first (`profile_schema_invalid`). Where published, the
   instance's `dry_run` is the full pre-check and also validates rules such as
   case-insensitive uniqueness of outline headings and document type keys.
+  Review the projected list sources and profile warnings in the preview's
+  `warnings` alongside the kit's preparation advice before seeking approval.
   Supply renamed columns, lists and fields with `rename`. Read the profile
   again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
@@ -343,8 +348,10 @@ approve, including in YOLO mode.
     wait until reading finishes, even after order completion. Unpinned
     collections can mix earlier results with new settings and cannot be
     re-prepared in place. If mixed, consider a new reference with the current profile.
-  - `older` alone does not prove mixed results. An empty save `impact` means
-    only that the compared steps are unchanged. Pins can still differ.
+  - `older` alone does not prove mixed results. An empty `impact.changed_steps`
+    means only that the compared steps are unchanged. Check `plan.older_collections`
+    for collection IDs whose pins or, without pins, recorded evidence differ
+    from the proposed profile. Differences can predate the edit.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
 - `kb_order_profile_propagate_schema` previews **Apply schema to existing
@@ -427,7 +434,11 @@ approve, including in YOLO mode.
   On instances that publish detail options, pass `include: ["documents"]`
   for progress and evidence on the requested page, `include: ["indexes"]`
   for reading-list entry counts and register coverage across the collection,
-  or combine them. Where published, `"findings"` adds `open_findings` per
+  or combine them. In `collection.index_details.lists[]`, look for `source`,
+  optional `source_reason` and `counts_source` where published. With
+  `reading_index`, zero indexed entries can coexist with values in the
+  metadata record. Leave missing fields unknown.
+  Where published, `"findings"` adds `open_findings` per
   document and collection plus the breakdown in `collection.findings`.
   Only published values are accepted. See **Preparation state by external reference** in
   `reference/kb-management-api` with `docs_get`.

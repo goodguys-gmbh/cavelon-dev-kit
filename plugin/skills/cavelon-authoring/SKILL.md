@@ -180,6 +180,10 @@ with `cavelon harness default`).
 
 For collections prepared from source-system orders, follow the
 [KB order profile workflow](references/kb-orders.md).
+Before recommending a profile change, check the proposed list sources
+and warnings. A zero in the reading index can still leave values in the
+metadata record. Check the preview's older collections even when no
+compared step changed.
 
 ## Finding out what a section takes
 

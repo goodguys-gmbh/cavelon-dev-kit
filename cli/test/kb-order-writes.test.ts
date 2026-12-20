@@ -89,6 +89,56 @@ async function snapshot(slug: string, edit: (doc: J) => void): Promise<string> {
   return file;
 }
 
+async function listExample(release: "main" | "m5" | "m4") {
+  server.state.kbOrders.release = release;
+  await profile("court");
+  server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+  const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
+  if (release !== "m4") collection.changedSteps = [];
+  const empty = { entries: 0, verified_entries: 0, unverified_entries: 0, latest_entry_at: null };
+  collection.indexLists = [
+    { name: "dates", defined_in_schema: true, ...empty,
+      ...(release === "main" && { source: "record", source_reason: "list_not_selected", counts_source: "reading_index" }) },
+    { name: "missing", defined_in_schema: false, ...empty, ...(release === "main" && { counts_source: "reading_index" }) },
+  ];
+  const file = await snapshot("court", doc => {
+    const reading = doc.profile.reading;
+    Object.assign(reading, { enabled: true, model: "gpt-test", instruction: "Read dates.", lists_read: ["dates"] });
+    reading.lists.push({ ...reading.lists[0], name: "dates", catch_all: false, reading_only: false });
+  });
+  return { file, collection };
+}
+
+it.each(["main", "m5", "m4"] as const)("shows only published producers, warnings and index count sources on %s", async release => {
+  const { file } = await listExample(release);
+  const read = await cli(sb, ["kb-order", "profile", "court"]);
+  const create = await cli(sb, ["kb-order", "profile", "create", "new", "--access", "tenant"]);
+  const save = ["kb-order", "profile", "save", "court", file];
+  const preview = await cli(sb, save);
+  const indexes = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "indexes"]);
+  for (const result of [read, create, preview, indexes]) expect(result.code, result.stderr).toBe(0);
+  expect(preview.stdout).toContain("Preparation steps changed: reading");
+  expect(indexes.stdout).toContain("dates");
+  if (release === "main") {
+    for (const result of [read, create]) expect(result.stdout).toContain("List key_statements: none (reading_disabled)");
+    expect(preview.stdout).toContain("List key_statements: none (list_not_selected)");
+    expect(preview.stdout).toContain("List dates: reading");
+    expect(preview.stdout).not.toContain("reading_disabled");
+    for (const result of [read, create, preview]) {
+      expect(result.stdout).toContain("Profile warning: profile_list_without_producer: key_statements: This list has no step that fills it.");
+    }
+    expect(indexes.stdout).toMatch(/dates\s+record\s+list_not_selected\s+reading_index\s+0/);
+    expect(indexes.stdout).toMatch(/missing\s+reading_index\s+0/);
+    const json = (await run(save)).json<J>();
+    expect(json).not.toHaveProperty("limits");
+    expect(json.warnings).toHaveLength(1);
+    expect(sent("PUT", PROFILES).at(-1)!.body).not.toHaveProperty("limits");
+  } else {
+    for (const result of [read, create, preview]) expect(result.stdout).not.toMatch(/List key_statements:|List dates:|Profile warning:/);
+    expect(indexes.stdout).not.toMatch(/SOURCE|reading_index/);
+  }
+});
+
 describe("kb-order profile create", () => {
   const copy = ["kb-order", "profile", "create", "manuals", "--access", "tenant", "--copy-of", "source"];
 
@@ -317,6 +367,7 @@ describe("kb-order profile save", () => {
     const preview = await cli(sb, ["kb-order", "profile", "save", "court", file]);
     expect(preview.stdout).toContain("The pin differs from the current profile. Preview a start or resume with `cavelon kb-order reprepare");
     expect(preview.stdout).toContain("No differences in the steps compared by the save. Collection pins can still differ.");
+    expect(preview.stdout).toContain(`Older collections: 1 (${collection.knowledgeBaseId}). The preview compares pins`);
     server.state.kbOrders.collections[0]!.profileComparison = "stopped";
     const stopped = await run(["kb-order", "profile", "save", "court", file]);
     expect(stopped.json<J>().warnings[0]).toContain("kb-order reprepare");
@@ -1079,6 +1130,41 @@ describe("over MCP", () => {
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
     return { client, body };
   }
+
+  it.each(["main", "m5", "m4"] as const)("keeps raw list evidence and reports projected advice before approval on %s", async release => {
+    const { file, collection } = await listExample(release);
+    const { client, body } = await connect();
+    try {
+      const read = await body("kb_order_profile", { slug: "court" });
+      const create = await body("kb_order_profile_create", { slug: "new", access: "tenant" });
+      const indexes = await body("kb_order_preparation", { external_ref: "AZ-1", include: ["indexes"] });
+      expect(indexes.collection.index_details.lists).toEqual(collection.indexLists);
+      if (release === "m4") expect(indexes.collection).not.toHaveProperty("changed_steps");
+      else expect(indexes.collection).toMatchObject({ changed_steps: [], first_changed_step: null });
+      const preview = await body("kb_order_profile_save", { slug: "court", file });
+      expect(preview).toMatchObject({ sent: false, impact: { changed_steps: ["reading"] },
+        plan: { older_collections: release === "m4" ? [] : [collection.knowledgeBaseId] } });
+      expect(preview.warnings).toContainEqual(expect.stringContaining("Pins can still differ"));
+      for (const limits of [read.limits, create.result.limits]) {
+        if (release === "main") {
+          expect(limits).toMatchObject({
+            list_sources: { key_statements: { source: "none", reason: "reading_disabled" } },
+            warnings: [{ reason_code: "profile_list_without_producer", columns: ["key_statements"] }],
+          });
+        } else {
+          expect(limits).not.toHaveProperty("list_sources");
+          expect(limits).not.toHaveProperty("warnings");
+        }
+      }
+      if (release === "main") {
+        expect(preview.warnings).toContain("List dates: reading");
+        expect(preview.warnings).toContain("List key_statements: none (list_not_selected)");
+        expect(preview.warnings).toContainEqual(expect.stringContaining("profile_list_without_producer: key_statements"));
+      } else expect(preview.warnings.join(" ")).not.toMatch(/List key_statements:|List dates:|Profile warning:/);
+    } finally {
+      await client.close();
+    }
+  });
 
   it.each(["main", "m5", "m4"] as const)("asks a person separately for each judgement and whole-collection start on %s", async release => {
     server.state.kbOrders.release = release;
