@@ -28,19 +28,26 @@ node cli/scripts/trim-openapi.mjs cli/build/combined-openapi.json cli/build/fram
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
 
-For `docs/framework-examples.zip`, run
+The offline archive `docs/framework-examples.zip` comes from
+[`b7235341c`](https://github.com/goodguys-gmbh/ChatFlow/tree/b7235341c)
+(`Pruefnachweise/b7235341c/framework-examples.zip`). Its SHA-256 is
+`1a60a2bf593d25ed60759cdb933d479450f6bb23bc3ae9063b615f58c6d58a14`.
+This update adds the PDFs to the ZIP and links them from the handbook.
+Both upstream OpenAPI catalogs match `fd1d1b211` byte for byte.
+To reproduce the archive, run
 `python -I -B scripts/package_framework_examples.py --zip framework-examples.zip`
-in a clean export of the same ChatFlow revision with Python 3.11.16 on
-Linux x86_64 and the locked wheels in the offline uv cache. Both outputs
-matched byte for byte.
+in a clean export of `b7235341c` with Python 3.11.16 on Linux x86_64
+and the locked wheels in the offline uv cache. Extract into an empty
+directory and run `python -I -B -S verify.py` there to check all 200 files.
 
-Refresh the Framework snapshot, examples ZIP and both PDF guides together
-from one reviewed ChatFlow revision. For this revision, copy
+The direct downloads
 `Cavelon-Framework-Developer-Guide.pdf` and `Cavelon-Framework-Visual-Guide.pdf`
-unchanged from `Handbuch-fd1d1b211/` into `docs/`. Keep only their two
-lines from the supplied `SHA256SUMS` in `docs/SHA256SUMS`. Verify with
-`(cd docs && sha256sum --strict --check SHA256SUMS)` and update the
-verified hashes in `cli/test/offline-bundle.test.ts` at the same time.
+in `docs/` come from `Handbuch-fd1d1b211/`. They match both the copies in
+`examples/framework/guides/` at `b7235341c` and the ZIP's root entries.
+`docs/SHA256SUMS` contains their two original lines. Verify with
+`(cd docs && sha256sum --strict --check SHA256SUMS)`. Refresh the Framework
+snapshot, ZIP, both PDFs and the hashes in `cli/test/offline-bundle.test.ts`
+together at the next release cut.
 
 Both result reads require the Solution user header. The snapshot keeps the
 key list bindings and personal and delivery variants on shared order routes.
