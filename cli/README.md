@@ -189,7 +189,9 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order status <external-ref>` | read-only | Show a collection's latest order report, including reading state where available. |
 | `kb-order binding <kb>` | read-only | Check whether a knowledge base is an ordered collection or a profile's template. |
 | `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check the pin, run progress, document evidence and index state. Use `--include findings` for counts where offered. |
-| `kb-order findings <external-ref> [--state <state>] [--kind <kind>] [--document <id>] [--limit <n>] [--cursor <cursor>]` | read-only | Read visible preparation findings and counts. Use Admin for judgement. |
+| `kb-order findings <external-ref> [--state <state>] [--kind <kind>] [--document <id>] [--limit <n>] [--cursor <cursor>]` | read-only | Read visible preparation findings and counts. |
+| `kb-order judge <external-ref> <action> --finding-id <uuid> [--cursor <cursor>] [--note <text>] [--confirm <token>]` | changing | Preview a judgement for the selected versions. Repeat the ID option for multiple findings. |
+| `kb-order reprepare-findings <external-ref> --finding-id <uuid> [--cursor <cursor>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Separately approve preparation of the whole collection without judgement. |
 | `kb-order settings show` | read-only | Show retrieval sources, callback targets, defaults and the sign-in gate. |
 | `kb-order settings set [--retrieval-source <name>=<url>] [--remove-retrieval-source <name>] [--callback-target <name>=<url>] [--remove-callback-target <name>] [--default-profile <slug\|none>] [--default-answer <solution\|none>] [--confirm [<token>]]` | changing | Change retrieval sources, callback targets, the default profile or the default answering solution. |
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |
@@ -524,6 +526,16 @@ for every UUID to obtain a confirmation command. For a subset use
 even if the batch was accepted. The CLI can also wait with `--wait --timeout 5m`.
 Where offered, preview `kb-order cancel-batch <slug> <batch-id>` and approve
 it separately. This cancels only waiting collections.
+
+For single and batch starts, the server rejects changed preparation inputs.
+Costs are estimates. Documents added since preview are included at start.
+
+Use `kb-order findings <external-ref>` to select active findings. Where
+offered, preview `kb-order judge <external-ref> acknowledged --finding-id <uuid>`
+or use `harmless` or `unjudged`. Check the IDs and timestamps before confirming.
+A judgement starts no run. Separately, `kb-order reprepare-findings` can
+start or resume the whole collection without judgement. If an older instance
+returns no run ID, check `kb-order preparations <slug>` by reference.
 
 All `kb-order` changes are live across the tenant. Preview each change without
 `--confirm` first. A person must confirm it, even in YOLO mode. Only a person

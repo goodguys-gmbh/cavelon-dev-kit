@@ -182,6 +182,8 @@ only reads it).
 | `kb_order_binding` | `cavelon kb-order binding` | read-only |
 | `kb_order_preparation` | `cavelon kb-order preparation` | read-only |
 | `kb_order_findings` | `cavelon kb-order findings` | read-only |
+| `kb_order_judge` | `cavelon kb-order judge` | changing |
+| `kb_order_reprepare_findings` | `cavelon kb-order reprepare-findings` | changing |
 | `kb_order_profile_create` | `cavelon kb-order profile create` | changing |
 | `kb_order_profile_save` | `cavelon kb-order profile save` | changing |
 | `kb_order_profile_remove` | `cavelon kb-order profile remove` | destructive |
@@ -290,10 +292,29 @@ approve, including in YOLO mode.
   **Steps** tab, from **Fetch** through **Indexes**, followed by **Use**.
   Step 7 (**Verify quotes**) is fixed. With `output` it writes the document,
   its version and the instance's limits to a `.yaml` or `.json` file inside
-  the solution folder.
+  the solution folder. Where available, `limits.list_sources` maps each
+  list to its configured `source` and optional `reason`. Read `limits.warnings`
+  for advisory codes, affected columns and messages. A create preview
+  returns these under `result.limits`.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
+- Check the profile schema for `reading.search_pointers` (boolean, default
+  false, omitted when off). Set it explicitly in the snapshot to change it.
+  `kb_order_profile_save` reports the previous and requested choice in
+  `search_pointers` with `packaged: false`. A switch-only edit affects
+  `impact.changed_steps` at `indexes`. Review `kb_order_preparation` and
+  separately preview `kb_order_reprepare` for older pinned collections.
+  Read per-kind counts in `collection.preparation.search_pointers` or the
+  order report's `completeness.search_pointers` when supplied.
+  The package preview covers `config_overrides.max_pointer_results` on
+  search tool bindings and agent tool assignments (integer, default zero).
+  A positive cap lets checked summaries and verified catch-all entries
+  share the existing result budget. The local profile switch stays out of
+  `apply`. The kit refuses unsupported fields before sending the change.
+  When a chat answer or tool preview carries an explicit marker, look for
+  `reading_pointer_note`. Open the original with `read_document` before
+  citing it. A retrieval span can omit pointer evidence.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
   sent, its retrieval token replaced) and `kb_order_binding` read order
   history and bindings with `knowledge_bases.view` (API-key scope
@@ -330,6 +351,8 @@ approve, including in YOLO mode.
   profile schema first (`profile_schema_invalid`). Where published, the
   instance's `dry_run` is the full pre-check and also validates rules such as
   case-insensitive uniqueness of outline headings and document type keys.
+  Review the projected list sources and profile warnings in the preview's
+  `warnings` alongside the kit's preparation advice before seeking approval.
   Supply renamed columns, lists and fields with `rename`. Read the profile
   again if the save returns `profile_conflict`. `use.chat.harness_id` may name the
   answering solution by slug; a profile's managed step harness cannot answer.
@@ -342,8 +365,10 @@ approve, including in YOLO mode.
     wait until reading finishes, even after order completion. Unpinned
     collections can mix earlier results with new settings and cannot be
     re-prepared in place. If mixed, consider a new reference with the current profile.
-  - `older` alone does not prove mixed results. An empty save `impact` means
-    only that the compared steps are unchanged. Pins can still differ.
+  - `older` alone does not prove mixed results. An empty `impact.changed_steps`
+    means only that the compared steps are unchanged. Check `plan.older_collections`
+    for collection IDs whose pins or, without pins, recorded evidence differ
+    from the proposed profile. Differences can predate the edit.
 - `kb_order_profile_remove` sends the versions it read; a profile in use or
   with a busy step is refused, and the result names the harnesses it kept.
 - `kb_order_profile_propagate_schema` previews **Apply schema to existing
@@ -393,6 +418,10 @@ approve, including in YOLO mode.
   and `batch.reason`. A refusal leaves other members eligible. A stopped
   `preparation_failed` can follow the 45-minute metadata limit. Investigate
   the step before deciding whether to preview a single resume.
+- For single and batch previews, the server rejects changes to preparation
+  inputs, first step or refusal when confirming. The kit also checks the
+  profile version. Costs are estimates. Documents added after preview and
+  present at start are included.
 - Only where offered, `kb_order_cancel_batch` takes `slug` and `batch_id`.
   Preview and obtain a fresh person's approval via `needs_person`. Only queued
   members are cancelled. Running steps continue and completed work is kept.
@@ -422,7 +451,11 @@ approve, including in YOLO mode.
   On instances that publish detail options, pass `include: ["documents"]`
   for progress and evidence on the requested page, `include: ["indexes"]`
   for reading-list entry counts and register coverage across the collection,
-  or combine them. Where published, `"findings"` adds `open_findings` per
+  or combine them. In `collection.index_details.lists[]`, look for `source`,
+  optional `source_reason` and `counts_source` where published. With
+  `reading_index`, zero indexed entries can coexist with values in the
+  metadata record. Leave missing fields unknown.
+  Where published, `"findings"` adds `open_findings` per
   document and collection plus the breakdown in `collection.findings`.
   Only published values are accepted. See **Preparation state by external reference** in
   `reference/kb-management-api` with `docs_get`.
@@ -441,9 +474,31 @@ approve, including in YOLO mode.
   collection. `counts.open` includes `evidence_check`, while `open_findings`
   counts only confirmed and possible losses. An active `acknowledged`
   finding stays open. Harmless and closed findings do not count as open.
-  Use Admin for judgement. If the route or filter choices
+  If the read route or filter choices
   are missing, use `kb_order_preparation` without `"findings"` for earlier
   evidence only when the `operation_unavailable` hint suggests it.
+
+- Where offered, `kb_order_judge` takes `external_ref`, an array `finding_id`
+  of 1–500 distinct visible UUIDs and an `action` of `acknowledged`, `harmless`
+  or `unjudged`. The first two allow a `note` of up to 1,000 characters after
+  trimming. The last clears the judgement and note. A judgement returns
+  updated findings and counts without starting a run.
+- Use `kb_order_reprepare_findings` only on an explicit request to start or
+  resume the **whole collection** without judging it. Supply the same
+  `external_ref` and `finding_id` array. The server checks the findings
+  again and uses the documents present at start. There is no server plan
+  preview or retry key. The tool checks the accepted `operation_id` once.
+  If an older instance omits the ID, inspect `kb_order_preparations` with
+  the returned `slug` and match the external reference before any further
+  action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
+- Both tools read up to ten pages of 500 findings. For later selections pass
+  a `cursor` from `kb_order_findings` with `state: "all"`. Show the person
+  the collection, IDs, timestamps and effect. Both require read access and
+  `settings.manage` or key scope `admin`. Follow `needs_person` even in YOLO
+  mode. The confirmation covers the exact `expected_updated_at` per selected ID.
+  After `finding_changed` or `finding_closed`, review the refreshed selection
+  and request a new approval. Never retry automatically. Without the judgement
+  route, use the available reads only.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not
@@ -488,7 +543,8 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
-  the changing `kb_order_*` tools (`kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
+  the changing `kb_order_*` tools (`kb_order_judge`, `kb_order_reprepare_findings`,
+  `kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
   `kb_order_profile_create`, `kb_order_profile_save`,
   `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
   `kb_order_gate_set`, `kb_order_gate_off`),

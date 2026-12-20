@@ -464,11 +464,12 @@ describe("profile collections and preparations", () => {
     expect(Object.fromEntries(query)).toEqual({ state: "active", limit: "100" });
     const one = await cli(sb, [...args, "--state", "open", "--kind", first.kind, "--document", "doc-1"]);
     for (const value of [first.id, first.updated_at, "Page 1", "active", "acknowledged", "confirmed_loss", "reading_incomplete",
-      "counts.open includes evidence_check", "Admin", "open 2"]) expect(one.stdout).toContain(value);
+      "counts.open includes evidence_check", "kb-order judge AZ-1", "kb-order reprepare-findings AZ-1", "open 2"]) expect(one.stdout).toContain(value);
     expect(one.stdout).toMatch(/Total matching:\s+1/);
     const prep = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "findings"]);
     expect(prep.stdout).toMatch(/Collection open_findings:\s+1/);
     expect(prep.stdout).toMatch(/Collection findings:\s+open 2, .*evidence_check 1/);
+    expect(prep.stdout).toContain("kb-order judge AZ-1");
     expect(prep.stdout).toContain("collection.findings.open includes evidence_check");
     expect(prep.stdout).toMatch(/OPEN_FINDINGS\ndoc-1 .* 1\ndoc-2 .* 0\n/);
     expect(sent("POST", "/api/v1/knowledge-bases/")).toHaveLength(0);

@@ -129,9 +129,11 @@ export interface KbOrderSupport {
   profileListVersion: boolean;
   preparationIncludes: string[];
   preparationPins: boolean;
+  searchPointers: boolean;
   singlePreparation: boolean;
   batchPreparation: boolean;
   preparationFindings: boolean;
+  judgement?: { actions: string[]; min: number; max: number; noteLimit: number; prepareAgain: boolean };
   findingFilters?: { state: string[]; kind: string[] };
   /** Each capability: whether the instance offers it. */
   offers: Record<KbOrderCapability, boolean>;
@@ -186,6 +188,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
   const rows = doc && list ? deref(doc, list) as { items?: unknown } : undefined;
   const row = doc && rows?.items ? deref(doc, rows.items) as { properties?: Record<string, unknown> } : undefined;
   const batchPreparation = Boolean(singlePreparation && !body?.required?.includes("knowledge_base_id") && row?.properties?.batch);
+  const save = route("profile.save");
   const preparationIncludes = doc ? publishedPreparationIncludes(doc) : [];
   return {
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
@@ -195,8 +198,11 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     preparationIncludes,
     singlePreparation,
     batchPreparation,
+    searchPointers: !!doc && !!save && publishesSearchPointers(doc, jsonBodySchema(save)),
     preparationPins: !!doc && publishesPreparationPins(doc),
     preparationFindings: preparationIncludes.includes("findings"),
+    judgement: doc && operations["findings.judge"] && operations["findings.list"]
+      ? publishedJudgement(doc, operations.preparation && operations["preparations.list"]) : undefined,
     findingFilters: doc && operations["findings.list"] ? publishedFindingFilters(doc) : undefined,
     offers,
     ...(offer && offers.document_schema
@@ -206,6 +212,43 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
         : {}),
     ...(offer && "preparation_enabled_for_tenant" in offer ? { ordersEnabled: offer.preparation_enabled_for_tenant ?? null } : {}),
   };
+}
+
+/** Older M5 describes the actions in prose and enforces the other bounds in the service. */
+function publishedJudgement(doc: OpenApiDoc, canFollow: boolean) {
+  const { method, path } = KB_ORDER_OPERATIONS["findings.judge"];
+  const op = operationAt(doc, method, path)!;
+  const schema = (value: unknown) => deref(doc, value) as {
+    properties?: Record<string, unknown>; enum?: unknown[]; description?: string; anyOf?: unknown[];
+    minItems?: number; maxItems?: number; maxProperties?: number; maxLength?: number; "x-max-trimmed-length"?: number;
+  } | undefined;
+  const fields = schema(jsonBodySchema(op))?.properties;
+  const action = schema(fields?.action);
+  const ids = schema(fields?.finding_ids);
+  const versions = schema(fields?.expected_updated_at);
+  if (!action || !ids || !versions) return undefined;
+  const choices = Array.isArray(action.enum) ? action.enum : undefined;
+  const actions = ["acknowledged", "harmless", "unjudged"].filter(value => !choices || choices.includes(value));
+  // 71f504ea2 explicitly offers this action, but its 202 lacks operation_id.
+  const offered = choices ? choices.includes("prepare_again") :
+    action.description === "Judgement action: acknowledged, harmless, unjudged, or prepare_again.";
+  const note = schema(fields?.note);
+  const alternatives = (field: typeof note) => [field, ...(Array.isArray(field?.anyOf) ? field.anyOf.map(schema) : [])];
+  return {
+    actions,
+    min: Math.max(1, ids.minItems ?? 1),
+    max: Math.min(500, ids.maxItems ?? 500, ...alternatives(versions).map(s => s?.maxProperties ?? 500)),
+    noteLimit: note ? Math.min(1000, ...alternatives(note).flatMap(s => [s?.["x-max-trimmed-length"] ?? 1000, s?.maxLength ?? 1000])) : 0,
+    prepareAgain: Boolean(canFollow && offered && op.responses["202"]),
+  };
+}
+
+export function judgementHint(support: KbOrderSupport, ref: string): string {
+  const offer = support.judgement;
+  return [
+    offer?.actions.length ? `Review a judgement with ${cavelonCommand("kb-order", "judge", ref, fill("action"), "--finding-id", fill("uuid"))}.` : "Use Admin to judge findings.",
+    offer?.prepareAgain && `Separately preview whole-collection preparation without judgement with ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}.`,
+  ].filter(Boolean).join(" ");
 }
 
 /** M5 publishes the enums on the result. Prefer narrower query enums if provided. */
@@ -264,6 +307,13 @@ function publishesPreparationPins(doc: OpenApiDoc): boolean {
   return (Array.isArray(page?.anyOf) ? page.anyOf : [page]).some((option) =>
     Object.hasOwn(properties(properties(option)?.collection) ?? {}, "changed_steps"),
   );
+}
+
+/** The OpenAPI inline field and the profile schema's referenced Reading definition share this path. */
+export function publishesSearchPointers(root: object, body: unknown = root): boolean {
+  const field = (node: unknown, key: string) =>
+    (deref(root, node) as { properties?: Record<string, unknown> } | undefined)?.properties?.[key];
+  return Boolean(field(field(field(body, "profile"), "reading"), "search_pointers"));
 }
 
 function capabilityOf(name: KbOrderOperation): KbOrderCapability | undefined {
@@ -368,12 +418,13 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];
   const preparationWrite = operation === "preparations.start" || operation === "preparations.cancel";
+  const write = preparationWrite || operation === "findings.judge";
   const byReference = operation === "preparation" || operation === "findings.list";
-  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || preparationWrite || operation === "profile.read" || byReference)) {
+  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || write || operation === "profile.read" || byReference)) {
     const access = byReference ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
-      hint: `This ${preparationWrite ? "operation" : "read"} requires ${access}. Check the credential in the selected tenant.`,
+      hint: `This ${write ? "operation" : "read"} requires ${access}. Check the credential in the selected tenant.`,
     });
   }
   if (preparationWrite && error.status && [400, 404, 409, 422].includes(error.status)) {

@@ -12,11 +12,13 @@ import { harnessNotFoundError, listHarnesses, lookupHarness } from "../harness-r
 import {
   callKbOrder,
   callKbOrderResult,
+  judgementHint,
   kbOrderSupport,
   kbOrderUnavailable,
   NO_PREPARATION,
   PROFILE_SLUG,
   offersCopySourceVersion,
+  publishesSearchPointers,
   requireKbOrder,
   reprepareHint,
   type KbOrderKeptHarness,
@@ -33,7 +35,7 @@ import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
 import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
-import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, profileSaveGuidance, writeSnapshot, type OrderSummary } from "./kb-orders.js";
+import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, profileListLines, profileSaveGuidance, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
  * Changing KB order profiles, the order settings and the sign-in gate, and
@@ -106,12 +108,10 @@ const DRY_RUN = { dry_run: true } as const;
 function planLines(plan: J): string[] {
   const steps = Object.entries(obj(plan.steps)).map(([step, action]) => `${step} ${String(action)}`);
   const affected = list(plan.affected_collections).length;
-  const older = list(plan.older_collections).length;
   return [
     ...(text(plan.template) ? [`Template knowledge base: ${String(plan.template)}.`] : []),
     ...(steps.length ? [`Step harnesses: ${steps.join(", ")}.`] : []),
     ...(affected ? [`The plan lists ${affected} active collection(s) using this profile.`] : []),
-    ...(older ? [`The instance reports ${older} collection(s) as older. This alone does not prove mixed results.`] : []),
   ];
 }
 
@@ -183,6 +183,7 @@ export const kbOrderProfileCreate: CommandSpec = {
   description:
     "An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an\n" +
     "instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps.\n" +
+    "Review list sources and warnings in the preview's result.limits where available.\n" +
     "Where supported, the preview reads the source version. Keep --copy-of-version and --idempotency-key from the\n" +
     "preview for confirmation and retries. If the source changes, review a fresh preview. Older instances warn instead.\n" +
     `${ACCESS_HELP}\n` +
@@ -262,7 +263,8 @@ export const kbOrderProfileCreate: CommandSpec = {
         what,
         ...(plan ? planLines(plan) : [LOCAL_PREVIEW]),
         plan?.replayed === true ? "This Idempotency-Key created it before: confirming returns that result and creates nothing." : undefined,
-        catchAll.length ? `It starts with the catch-all reading list ${catchAll.join(", ")} (reading is off until a step is switched on).` : undefined,
+        catchAll.length ? `It starts with the catch-all reading list ${catchAll.join(", ")}.` : undefined,
+        ...profileListLines(result?.limits),
         MANAGED_HELP,
       ];
       if (version && gate.fields.needs_person === "client" && gate.fields.confirm_token) {
@@ -287,6 +289,7 @@ export const kbOrderProfileCreate: CommandSpec = {
       text: [
         replayed ? `Profile ${slug} was created by an earlier request with this Idempotency-Key; nothing was created again.` : `Created KB order profile ${slug} (${name}), access ${accessText(access)}.`,
         `Version: ${doc.version}`,
+        ...profileListLines(doc.limits),
         `Edit it: ${cavelonCommand("kb-order", "profile", slug, "--output", fill("file"))}, then ${cavelonCommand("kb-order", "profile", "save", slug, fill("file"))}.`,
         profileSaveGuidance(support),
       ].join("\n"),
@@ -462,6 +465,9 @@ export const kbOrderProfileSave: CommandSpec = {
     "(or --version). When available, the kit checks the document shape against the instance's profile schema. The\n" +
     "instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On\n" +
     "older instances, a local preview only shows what would be sent.\n" +
+    "reading.search_pointers (default false) stays local to the profile. A switch-only change affects indexes.\n" +
+    "Review projected list sources and warnings where offered. Check plan.older_collections even when impact.changed_steps\n" +
+    "is empty. Collection pins can differ from the proposed profile even when the compared steps match.\n" +
     "A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one\n" +
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
@@ -509,8 +515,18 @@ export const kbOrderProfileSave: CommandSpec = {
     const renames = renamesFrom(renameRaw, current.profile);
     const body: J = { version, profile, ...(renames ? { renames } : {}) };
     let checked: "schema" | "none" = "none";
-    if (support.offers.document_schema) {
-      const schema = await callKbOrder<J>(ctx, "profile.schema");
+    const schema = support.offers.document_schema ? await callKbOrder<J>(ctx, "profile.schema") : undefined;
+    const reading = obj(profile.reading);
+    const requested = reading.search_pointers;
+    if (requested !== undefined && !(schema ? publishesSearchPointers(schema) : support.searchPointers)) {
+      throw new CavelonError(ExitCode.validation, {
+        code: "profile_schema_invalid",
+        message: "This instance does not publish reading.search_pointers. Nothing was sent.",
+        hint: "Use a supporting instance or remove the setting from the snapshot.",
+        details: { sent: false },
+      });
+    }
+    if (schema) {
       const errors = schemaErrors(schema, body);
       if (errors.length) {
         throw new CavelonError(ExitCode.validation, {
@@ -523,29 +539,50 @@ export const kbOrderProfileSave: CommandSpec = {
       checked = "schema";
     }
     const params = { slug: [slug] };
-    const parts = changedParts(current.profile, profile);
+    const wasOn = obj(current.profile.reading).search_pointers === true;
+    // Omission preserves a stored true. A GET omits false. Compare their effective
+    // values without synthesizing a setting in the file or the request.
+    const pointerChange = typeof requested === "boolean" && requested !== wasOn;
+    const pointerAdvice = pointerChange
+      ? [`reading.search_pointers=${requested} stays local to this profile. Saving starts no preparation. Review pinned collections separately. Re-preparing after this change alone refreshes the pointer index from retained reading.`]
+      : [];
+    const pointerData = typeof requested === "boolean" ? { search_pointers: { previous: wasOn, requested, packaged: false } } : {};
+    const parts = changedParts(
+      { ...current.profile, reading: { search_pointers: false, ...obj(current.profile.reading) } },
+      { ...profile, reading: { search_pointers: wasOn, ...reading } },
+    );
     const words: Word[] = ["kb-order", "profile", "save", slug, raw, ...renameRaw.flatMap((r) => ["--rename", r]), ...(stringOption(input, "version") ? ["--version", version] : []), "--confirm"];
-    const what = `Save KB order profile ${slug} from ${raw}: ${parts.length ? `changes ${parts.join(", ")}` : "no setting changes"}${renames ? `; renames ${renameText(renames)}` : ""}.`;
+    const summary = `Save KB order profile ${slug} from ${raw}: ${parts.length ? `changes ${parts.join(", ")}` : "no setting changes"}${renames ? `; renames ${renameText(renames)}` : ""}.`;
+    const what = [summary, ...pointerAdvice].join(" ");
     const gate = await confirmation(ctx, input, "kb_order_profile_save", { slug, body }, { person: { what, words } });
     if (!gate.confirmed) {
       let plan: J | undefined;
       let impact: J | undefined;
+      let advice: string[] = [];
       if (support.offers.preview_update) {
         const preview = await callKbOrder<J>(ctx, "profile.save", { params, query: DRY_RUN, body });
         plan = obj(preview.plan);
-        impact = obj(obj(preview.result).impact);
+        const result = obj(preview.result);
+        impact = obj(result.impact);
+        advice = profileListLines(result.limits);
+        // MCP sends only JSON. Keep the save preview shape and its existing guidance.
+        if (ctx.mode === "mcp") {
+          for (const line of advice) ctx.warn(line);
+        }
       }
       const warnings = await saveWarnings(ctx, support, slug);
       const lines = [
         what,
         ...(impact ? impactLines(impact) : [LOCAL_PREVIEW]),
         ...(plan ? planLines(plan) : []),
+        ...olderCollectionLines(plan?.older_collections, support.preparationPins),
+        ...advice,
         ...(checked === "schema" ? ["The file matches the instance's profile schema."] : []),
         plan ? "The instance completed the full save validation in its dry run." : "The instance runs full save validation on confirmation.",
         ...warnings,
       ];
       return previewResult(
-        { slug, version, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings },
+        { slug, version, ...pointerData, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings: [...warnings, ...pointerAdvice] },
         lines,
         gate,
         cavelonCommand(...words),
@@ -570,10 +607,12 @@ export const kbOrderProfileSave: CommandSpec = {
       written = true;
     }
     return {
-      data: { slug, version: saved.version, previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
+      data: { slug, version: saved.version, ...pointerData, previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
       text: [
         saved.version === version ? `Profile ${slug} already had these settings; nothing changed.` : `Saved KB order profile ${slug}: version ${short(version)} → ${short(saved.version)}.`,
         ...impactLines(saved.impact as unknown as J),
+        ...pointerAdvice,
+        ...profileListLines(saved.limits),
         ...keptLines(saved.impact.kept_managed_harnesses),
         ...(written ? [`Updated ${raw} to version ${saved.version}.`] : [`The next save from ${raw} needs version ${saved.version}.`]),
         guidance,
@@ -591,13 +630,26 @@ function renameText(renames: KbOrderRenames): string {
   ].join(", ");
 }
 
+function olderCollectionLines(ids: unknown, pins: boolean): string[] {
+  if (!Array.isArray(ids)) return [];
+  const sample = ids.slice(0, 5).map(String);
+  if (ids.length > sample.length) sample.push("… see --json");
+  const examples = sample.length ? ` (${sample.join(", ")})` : "";
+  const comparison = pins ? " The preview compares pins or, without a pin, recorded evidence." : "";
+  return [
+    `Older collections: ${ids.length}${examples}.${comparison}`,
+    ...(ids.length ? ["Differences can predate this edit. They do not prove mixed results."] : []),
+  ];
+}
+
 function impactLines(impact: J): string[] {
-  const steps = list(impact.changed_steps).map(String);
+  const steps = Array.isArray(impact.changed_steps) ? impact.changed_steps.map(String) : undefined;
   const collections = Number(impact.collections ?? 0);
   const documents = Number(impact.documents ?? 0);
   const access = Number(impact.collections_with_different_access ?? 0);
   return [
-    steps.length ? `Preparation steps changed: ${steps.join(", ")}.` : "No differences in the steps compared by the save. Collection pins can still differ.",
+    ...(steps?.length ? [`Preparation steps changed: ${steps.join(", ")}.`] : []),
+    ...(steps?.length === 0 ? ["No differences in the steps compared by the save. Collection pins can still differ."] : []),
     ...(collections ? [`The save impact counts ${collections} collection(s) with ${documents} document(s).`] : []),
     ...(access ? [`${access} collection(s) have other reader groups than the profile now names; they keep theirs.`] : []),
   ];
@@ -1169,6 +1221,7 @@ export const kbOrderPreparation: CommandSpec = {
     "where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile.\n" +
     "With --include documents, request document progress and reading evidence for this page. With --include indexes, request\n" +
     "entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details.\n" +
+    "Where published, source and source_reason describe the list producer. counts_source identifies what was counted.\n" +
     "Where offered, --include findings adds finding counts. Review changed steps and any stopped run.\n" +
     "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope\n" +
     `knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
@@ -1224,7 +1277,9 @@ export const kbOrderPreparation: CommandSpec = {
     ]);
     const documents = preparationTable(list(page.documents), include);
     const coverage = obj(collection.index_details);
-    const listCoverage = table(list(coverage.lists).map(obj), ["name", "entries", "verified_entries", "unverified_entries"]);
+    const lists = list(coverage.lists).map(obj);
+    const provenance = ["source", "source_reason", "counts_source"].filter(key => lists.some(row => text(row[key])));
+    const listCoverage = table(lists, ["name", ...provenance, "entries", "verified_entries", "unverified_entries"]);
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
     const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
@@ -1232,7 +1287,8 @@ export const kbOrderPreparation: CommandSpec = {
     return {
       data: page,
       text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
-        include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
+        include.includes("findings") && findingCountHelp("collection.findings"),
+        include.includes("findings") && judgementHint(support, ref)].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
         (include.length ? "\nFull evidence is in --json." : readingHint),
     };

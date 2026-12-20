@@ -635,7 +635,7 @@ describe("M5 contracts", () => {
     });
   });
 
-  it("checks all selections before judging and returns the findings without a run ID on prepare_again", async () => {
+  it("checks all selections before judging and returns a run ID only on prepare_again", async () => {
     const c = collection();
     c.changedSteps = ["reading"];
     const f = finding();

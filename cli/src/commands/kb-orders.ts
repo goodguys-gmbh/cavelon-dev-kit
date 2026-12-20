@@ -40,7 +40,7 @@ export function collectionRef(input: Input): string {
 export const findingCountHelp = (field: "counts" | "collection.findings") =>
   `${field}.open includes evidence_check. open_findings counts only confirmed and possible losses.\n` +
   "Acknowledged findings stay open. Harmless and closed findings do not count as open.\n" +
-  "Reader permissions can limit findings and counts. Use Admin to judge findings.";
+  "Reader permissions can limit findings and counts.";
 
 export const findingCounts = (counts: J) => Object.entries(counts).map(([name, count]) => `${name} ${String(count)}`).join(", ");
 
@@ -180,7 +180,7 @@ export const PROFILE_STEPS: ReadonlyArray<{ step: number; title: string; parts: 
 ];
 
 /** Shown by a step of its own or by `use`; everything else of a part is a setting. */
-const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read"]);
+const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read", "search_pointers"]);
 
 function value(v: unknown): string {
   if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",");
@@ -214,6 +214,26 @@ function harnessStep(part: J, owned: boolean | undefined): string[] {
     ...(owner ? [owner] : []),
     ...(instruction ? [`instruction: ${clip(instruction.split("\n")[0]!.trim(), 80)}`] : []),
   ];
+}
+
+/** Only the instance knows which list definitions the reader can supply. */
+export function profileListLines(raw: unknown): string[] {
+  const limits = obj(raw);
+  const lines: string[] = [];
+  for (const [name, value] of Object.entries(obj(limits.list_sources))) {
+    const producer = obj(value);
+    const source = text(producer.source);
+    const reason = text(producer.reason);
+    const suffix = reason ? ` (${reason})` : "";
+    if (source) lines.push(`List ${name}: ${source}${suffix}`);
+  }
+  for (const item of list(limits.warnings)) {
+    const warning = obj(item);
+    const columns = list(warning.columns).map(text).filter(Boolean).join(", ");
+    const detail = [text(warning.reason_code), columns, text(warning.message)].filter(Boolean).join(": ");
+    if (detail) lines.push(`Profile warning: ${detail}`);
+  }
+  return lines;
 }
 
 /** One line or a few per step, then `use`: what a person checks at a glance. */
@@ -258,6 +278,7 @@ export function profileView(slug: string, doc: KbOrderProfileDocument): string {
     }
     const none = step === 9 ? "no indexes, merging off" : "platform defaults";
     lines.push(`${String(step).padStart(2)}. ${title}: ${said.length ? said.join("; ") : none}`);
+    if (step === 6) lines.push(...profileListLines(limits).map(line => `    ${line}`));
   }
   const use = obj(profile.use);
   const chat = obj(use.chat);
@@ -313,6 +334,7 @@ export const kbOrderProfile: CommandSpec = {
     "Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json\n" +
     "returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the\n" +
     "solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote.\n" +
+    "Check limits.list_sources for each list's source and reason, and limits.warnings for advice where published.\n" +
     "Needs settings.manage (an API key: the admin scope). " +
     PROFILE_SAVE_GUIDANCE,
   readOnly: true,
@@ -326,16 +348,20 @@ export const kbOrderProfile: CommandSpec = {
     const output = stringOption(input, "output");
     const target = output ? await snapshotTarget(ctx, output) : undefined;
     const doc = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [slug] } });
-    const guidance = profileSaveGuidance(await kbOrderSupport(ctx));
+    const support = await kbOrderSupport(ctx);
+    const guidance = profileSaveGuidance(support);
     const data: J = { slug, version: doc.version, profile: doc.profile, limits: doc.limits };
     if (target) {
       await writeSnapshot(ctx, target, slug, doc, guidance);
       data.written = output;
     }
-    data.note = guidance;
+    const pointerNote = support.searchPointers || obj(doc.profile.reading).search_pointers === true
+      ? `reading.search_pointers=${obj(doc.profile.reading).search_pointers === true} (local profile setting, omitted when off). Showing pointers also requires a positive max_pointer_results on the search tool.`
+      : undefined;
+    data.note = [pointerNote, guidance].filter(Boolean).join(" ");
     return {
       data,
-      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), guidance].join("\n\n"),
+      text: [profileView(slug, doc), ...(pointerNote ? [pointerNote] : []), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), guidance].join("\n\n"),
     };
   },
 };
@@ -475,6 +501,16 @@ export function readingSummary(report: J): { reported: number; states: Record<st
   return { reported: readings.filter((r) => r !== null).length, states, summary_missing: missing };
 }
 
+export function pointerCounts(raw: unknown): string | undefined {
+  const result = obj(raw);
+  if (typeof result.complete !== "boolean") return undefined;
+  const counts = Object.entries(obj(result.kinds)).slice(0, 4).map(([kind, value]) => {
+    const row = obj(value);
+    return `${kind} ${String(row.stored ?? "?")}/${String(row.enumerated ?? "?")} stored, ${String(row.failed ?? "?")} failed`;
+  });
+  return [result.complete ? "complete" : "incomplete", ...counts].join(", ");
+}
+
 function reportLines(report: J): string[] {
   if (!Object.keys(report).length) return [];
   const failed = list(report.failed_items).map(obj);
@@ -484,6 +520,7 @@ function reportLines(report: J): string[] {
   const reading = readingSummary(report);
   const out = [
     keyValues([
+      ["Reading pointers", pointerCounts(completeness.search_pointers)],
       ["Difference", Object.keys(difference).length ? Object.entries(difference).map(([k, v]) => `${k} ${String(v)}`).join(", ") : undefined],
       ["Estimated completion", report.estimated_completion ?? undefined],
       ["Extraction", text(profile.extraction) ? `${profile.extraction as string}${text(profile.extraction_skipped_reason) ? ` (${profile.extraction_skipped_reason as string})` : ""}` : undefined],

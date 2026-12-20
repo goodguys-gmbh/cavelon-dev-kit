@@ -190,6 +190,16 @@ with `cavelon harness default`).
 
 For collections prepared from source-system orders, follow the
 [KB order profile workflow](references/kb-orders.md).
+For broad questions across long documents, consider checked summaries and
+verified catch-all entries as leads. Enable `reading.search_pointers`
+(default false) locally on the destination profile and set a small positive
+`config_overrides.max_pointer_results` (default 0) on `search_documents`.
+Check each schema first. Keep passage-only search for exact quotations.
+Give the agent `read_document` to verify every lead in the original.
+Before recommending a profile change, check the proposed list sources
+and warnings. A zero in the reading index can still leave values in the
+metadata record. Check the preview's older collections even when no
+compared step changed.
 
 ## Finding out what a section takes
 

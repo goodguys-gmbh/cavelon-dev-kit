@@ -72,8 +72,10 @@ guides published by the connected instance. Pass these page IDs to
    The kit checks the document shape against the instance's profile schema
    when available. Use the instance's dry run as the full pre-check. It also
    checks rules such as case-insensitive outline heading and document type
-   key uniqueness. Review step changes and effects on collections in its
-   result. On older instances a local preview only describes the request.
+   key uniqueness. Review [list sources and warnings](#templates-lists-and-indexes)
+   with the person before approval. Use the projected values in the preview
+   over those in the snapshot. On older instances a local preview only
+   describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
    The preview samples open orders. Before confirming, check each collection
    with `cavelon kb-order preparation <external_ref> --json` where offered. Follow
@@ -111,7 +113,13 @@ guides published by the connected instance. Pass these page IDs to
 On instances that publish detail options, pass `--include documents` for source-attempt,
 conversion, ingestion, extraction, reading and summary-call evidence on
 the requested page. `--include indexes` adds collection-wide reading-list
-counts and register build evidence. Use both flags together to request both
+counts and register build evidence. In `collection.index_details.lists[]`,
+`source` identifies the configured producer and `source_reason` explains a
+fallback or incompatible shape. With `counts_source: reading_index`, the
+counts cover indexed reading entries. A `record` list can have values even
+when the count is zero. A list absent from the schema may have counts
+without a producer. Leave missing fields unknown.
+Use both flags together to request both
 sets of evidence and `--json` to see the full response. Read
 `cavelon docs get reference/kb-management-api` under **Preparation state by
 external reference** for both options.
@@ -135,9 +143,32 @@ derived findings while serving the list.
   `counts.open` includes `evidence_check`. `open_findings` counts only confirmed
   and possible losses. Acknowledged findings stay open. Harmless and closed
   findings do not count as open.
-- Use Admin to judge findings. If the route or
+- If the read route or
   enums are missing, use `kb-order preparation <external-ref>` for the
   available evidence only when the `operation_unavailable` hint suggests it.
+
+Where supported, preview `kb-order judge <external-ref> <action> --finding-id <uuid>`
+(`kb_order_judge`). Repeat the flag for 1–500 distinct visible IDs (MCP
+`finding_id` array). Use `acknowledged` or `harmless` with an optional
+`--note` of up to 1,000 characters after trimming. Use `unjudged` to clear
+the judgement and note. A judgement starts no preparation. Without the
+judgement route, stay read-only.
+
+Only on explicit request, preview `kb-order reprepare-findings <external-ref>
+--finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. Explain
+that this starts or resumes the **whole collection** without judgement.
+The server checks the findings again and includes documents present at
+start. There is no server plan preview or retry key. Follow the returned
+`operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
+If the ID is absent, inspect `kb-order preparations <slug>` by reference.
+Never restart automatically. If the action is unavailable, use the single
+collection preview below where offered.
+
+Both changes require read access and `settings.manage` or key scope `admin`.
+Show the person the action, IDs, timestamps, note and effect. Follow
+`needs_person` even in YOLO mode. The preview scans ten pages at most.
+Use `--cursor` from `findings --state all` for later selections. If a finding
+changes or closes, review the refreshed findings and obtain a fresh approval.
 
 ## Access and existing collections
 
@@ -187,6 +218,11 @@ repeat the review on any change. Follow `batch_id` with
 `kb-order preparations <slug> --batch-id <uuid>`. Check each refusal.
 A 45-minute metadata stop may appear as `preparation_failed`. Investigate
 before previewing a resume. Never promise automatic continuation.
+For single and batch previews, the server rejects changed preparation inputs,
+first steps or refusals on confirmation. The kit also checks the profile
+version. Explain that costs are estimates and documents added after preview
+are included if present at start.
+
 Only if offered, preview `kb-order cancel-batch <slug> <batch-id>`
 (`kb_order_cancel_batch`) and get separate approval. This cancels only
 queued collections. Running steps continue.
@@ -197,8 +233,12 @@ queued collections. Running steps continue.
   pending preparation and later deliveries keep the pinned settings.
   If `collection.profile_comparison` is `older`, preview re-preparation
   where supported. For `stopped`, check whether to resume. Never infer mixed results
-  from `older` alone or matching pins from an empty save `impact`. The save
-  compares only some steps.
+  from `older` alone. With `changed_steps: []`, `first_changed_step` can be null.
+- Compare `impact.changed_steps` (stored versus proposed profile) with
+  `plan.older_collections` (active collections versus the proposal). Even
+  with an empty impact, pins can differ on other inputs such as conversion.
+  Without a pin, the comparison uses recorded reading, condensing and
+  index evidence. Differences can predate the edit.
 - For legacy collections without a pin, wait until reading finishes even
   after order completion. New reads can use changed settings while earlier
   results remain. These collections cannot be re-prepared in place. If
@@ -249,9 +289,25 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
 
 - Use `metadata.columns` for scalar fields and `reading.lists` for structured
   lists. A list's `items` describes its rows in JSON Schema. Use `merge_key`
-  to identify repeated entries where applicable. `reading_only: true` keeps
-  a list out of metadata extraction. `reading.lists_read` selects which
-  lists the reader fills (`null` selects all).
+  to identify repeated entries where applicable. `reading.lists_read`
+  selects lists for **Read** (`null` selects all).
+- Check `limits.list_sources` on a profile read or `result.limits.list_sources`
+  in a create preview. The save preview shows projected advice in CLI text
+  and MCP `warnings`. Each list has one configured source. For `reading`,
+  **Read** supplies the entries and metadata extraction skips that list.
+  Unverified entries may lack a verified quote or location.
+- If **Read** is off, the list is unselected or the definition is incompatible,
+  a regular list falls back to `record` (metadata). A `reading_only` list has
+  source `none` when disabled or unselected. If selected with an incompatible
+  shape, it stays with `reading`. Check `reason` on the producer. Never infer
+  the source from selection alone or fill in missing fields on older instances.
+- Review each `limits.warnings` entry's `reason_code`, `columns` and `message`.
+  For `profile_list_without_producer`, check whether to enable **Read** and
+  select the list. For `profile_reading_list_shape_differs`, check the item
+  schema against actual reading output. For `profile_list_tag_undeclared`,
+  align the answering tool's `holds_field` and `truncated_field` with the
+  reading settings. These are advisories. The instance's profile schema
+  lists supported codes under `x-warning-codes` where available.
 - A new empty profile includes the editable **Key statements**
   (`key_statements`) catch-all preset on instances that support it. **Read**
   starts disabled. Mark at most one list with `catch_all: true`. The reader
@@ -259,6 +315,25 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   `filter_description` should ask for factual claims or positions that fit
   none of the other lists, with verbatim quotes. If no catch-all exists,
   claims outside the configured lists have no list to go into.
+- For questions that span sections or documents, try search pointers when
+  passage search misses relevant context. With **Read** enabled, set
+  `profile.reading.search_pointers: true` in the profile snapshot if the
+  profile schema offers it. It defaults to false. The API omits it when off
+  and preserves the previous choice on omission during save. Send false
+  explicitly to turn it off. This setting stays local even for a tenant
+  import. The package schema describes it at
+  `PackageKbOrderProfile.x-local-settings.reading`. Keep it out of `package/`.
+- Review the save preview. A change to this switch alone shows `indexes` in
+  `impact.changed_steps`. Saving starts no preparation. Check older pins and
+  preview re-preparation separately to rebuild from retained reading. Check
+  `collection.preparation.search_pointers` and the order report's
+  `completeness.search_pointers` for stored, excluded and failed units by kind.
+- In the package, check for `config_overrides.max_pointer_results` on the
+  `search_documents` entry in `tool_bindings` or `agents[].tool_assignments`.
+  It defaults to 0. Start with 1 or 2 for discovery. The positive integer
+  cap fits inside the existing result count. Set 0 for passage-only search.
+  Ensure the agent can open originals with `read_document`. Test with
+  representative questions and compare how often it finds a supporting passage.
 - Configure Step 9 **Indexes** to build collection-wide registers from
   eligible published, current reading entries. A row groups entries whose
   normalized `key` and `split` values match. Rows that share a `key` and have

@@ -121,6 +121,26 @@ export function spanAttributes(value: unknown): Record<string, unknown> | undefi
   return record(current);
 }
 
+// The trace can retain just the beginning of a tool result. Never infer a
+// pointer count from the number of blocks left in the preview.
+export function readingPointerNote(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const incomplete = value.includes("reading pointer index is incomplete.");
+  const ranked = /ranked passages and (\d{1,9}) of \d{1,9} ranked reading pointers\./.exec(value);
+  const marker = /(?:^|\n)Reading pointer \((document|group|collection|catch_all)\):/.exec(value);
+  if (!incomplete && !ranked && !marker) return undefined;
+  return [
+    ...(ranked ? [`Reading pointers shown: ${ranked[1]}.`] : []),
+    ...(incomplete ? ["The reading pointer index is incomplete."] : []),
+    "Reading pointers lead to checked summaries or verified catch-all entries. Open the original with read_document before using or citing a fact.",
+  ].join(" ");
+}
+
+export function toolPointerNote(output: unknown): string | undefined {
+  const result = record(output);
+  return readingPointerNote(result?.output_preview) ?? readingPointerNote(record(result?.output_data)?.preview);
+}
+
 /** One hit of a knowledge search, as the retrieval span records it. */
 export interface RetrievalHit {
   rank: number | null;

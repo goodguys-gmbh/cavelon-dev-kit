@@ -1949,7 +1949,7 @@ to retain when replacing those maps.
 | `kb_orders.profiles` | Slug → an object with `template`, optional `answer_harness`, `access` (`mode` and optional `groups`), and optional `reading` (legacy entries may still be a bare template UUID string). An empty template KB bound only to profiles is hidden from **Knowledge Bases**, free of the knowledge-base quota, and locked against direct edits/uploads/deletes (`409` pointing to **Settings › KB Order**); edit it through the profile document instead. An existing ordinary KB with documents or an order binding stays visible, counted, and editable as a shared template (`limits.template_storage: "shared"`), and deleting it is refused while a profile points at it. | An order naming an unconfigured slug is refused with `422 profile_unknown`. |
 | `kb_orders.profiles[].access` | Explicit access choice for new collections (`mode`: `source_system`, `groups`, or `tenant`; `groups`: 1–100 non-reserved group names when `mode` is `groups`). | Existing entries without `access` report `mode_chosen: false` and inherit `source_system` when `chat_external_ref_claim` is set or `tenant` otherwise; new profiles created via `POST /order-profiles` or the UI must choose a mode. |
 | `kb_orders.profiles[].answer_harness` | Id of the solution that answers questions about corpora of this kind. Optional. | Answering falls back to `default_answer_harness`, then to the tenant's default harness. Each profile row in settings identifies the selection and availability. Order reports expose the current selection in `profile.answer_harness_source` (`profile`, `tenant_default`, `tenant_harness`); callback reports retain it at event creation. This is not the selection at order acceptance or proof of availability. See the [report contract](/docs/reference/kb-order-roundtrip#reports-and-publication-states). |
-| `kb_orders.profiles[].reading` | The reading, condensing, register, and person-matching settings for collections of this profile: `read_harness` (required when on), `condense_harness`, `lists` (entry list names, `null` for all), `max_tokens`, `parallelism`, `registers` (declared indexes), `match_harness`, and `max_match_calls`. | Absent or `null`: documents of this profile's collections are not read. On `PATCH /tenants/{tenant_id}`, sending a profile without `reading` keeps the stored reading part; send `"reading": null` to switch it off (existing readings stay). Renaming a slug drops its reading unless sent under the new slug. |
+| `kb_orders.profiles[].reading` | The reading, condensing, register, and person-matching settings for collections of this profile: `read_harness` (required when on), `condense_harness`, `lists` (entry list names, `null` for all), `max_tokens`, `parallelism`, `registers` (declared indexes), `match_harness`, and `max_match_calls`. | Absent or `null`: documents of this profile's collections are not read. On `PATCH /tenants/{tenant_id}`, sending a profile without `reading` keeps the stored reading part. The optional boolean `reading.search_pointers` enables semantic discovery of verified catch-all entries and checked summaries. It defaults to false. Packages omit this setting and preserve its destination value. Send `"reading": null` to switch it off (existing readings stay). Renaming a slug drops its reading unless sent under the new slug. |
 | `kb_orders.chat_external_ref_claim` | Optional path to the single ordered-corpus reference in a verified end-user JWT. Applies to every chat key, provider and profile on this tenant, including follow-up turns. When set, every profile with a chosen mode must use `source_system`. See [signed corpus selection](/docs/tutorials/ordered-corpus-integration-examples#bind-each-chat-turn-to-one-signed-corpus). | Unconfigured tenants allow mixing `tenant` and `groups` profiles and support unscoped and multi-corpus chat. Omitting this field preserves its value. Send `null` to disable it (switching compatible profiles in the same write) and start fresh sessions for unbound turns. Package transfers omit the local claim field. |
 | `kb_orders.default_answer_harness` | Id of a solution, used when a profile names none of its own. | Answering falls back to the tenant's default harness. |
 | `kb_orders.default_profile` | One of the slugs above, used to create a collection when a full order names no `profile` of its own. | Creating an unknown collection without either choice returns `422 profile_required`. An existing collection uses its stored profile. |
@@ -1957,6 +1957,25 @@ to retain when replacing those maps.
 | `kb_orders.callback_targets` | Name → https URL. An order's `callback.target` is one of these **names**. | An order naming a callback is refused with `422 callback_target_unknown`. |
 | `webhook_secrets["kb_order_callback:<name>"]` | The HMAC-SHA256 key the delivery to that target is signed with. Prefer setting it via `callback_secrets` on `PATCH /api/v1/knowledge-bases/order-settings`. | The order still succeeds, and the notification is never delivered: the outbox records `no signing secret stored for callback target …`. |
 | `rate_limits.kb_orders` | Requests per minute against the order resource. Optional, and it only lowers: orders are also charged to the tenant's admin write limit, so a higher value has no effect. To raise order throughput, raise the admin write limit. Set it with `PATCH /api/v1/tenants/current/rate-limits`. | The tenant's admin write limit applies. |
+
+With `reading.search_pointers` enabled, a search binding may set `max_pointer_results`
+to a positive integer. Its value limits reading pointers within the existing result
+count. Missing or zero keeps passage-only search. A pointer names a document and
+gives the page range or offset accepted by `read_document`. Open the original
+before using or citing a fact. The preparation result reports checked units,
+exclusions and failures by kind. Section prose remains available in the overview.
+Changing only this switch rebuilds the pointer index from the retained reading.
+The profile API omits `reading.search_pointers` when it is off. A search that
+reaches the pointer scan limit or its deadline marks the pointer index incomplete
+and preserves the passage results. A recheck awaiting redaction or recovery
+withholds pointers that depend on the affected document.
+The private preparation report exposes `collection.preparation.search_pointers`
+to a caller with access to the whole collection. A stopped pointer rebuild reports
+the counts it stored and failed for each kind. Existing checked pointers can
+still appear alongside the original passages. The completed source order keeps
+its previous result until replay completes. Initial preparation and successful
+replay expose the pointer counts in `completeness.search_pointers`.
+
 
 **A changed profile and the collections already created from it.** Saving a
 profile queues no preparation. A collection copies template settings (such as

@@ -3134,6 +3134,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "search_pointer_index_incomplete",
+      "area": "knowledge_base",
+      "message": "The reading pointer index is incomplete.",
+      "hint": "Review the pointer counts and resume preparation.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "secret_needs_a_person",
       "area": "secrets",
       "message": "A personal access token or an API key cannot set or delete a secret value.",

@@ -401,6 +401,15 @@ then `cavelon kb-order preparation <ref>` for the collection. Recheck the
 answer once preparation finishes. Prose can include the notice directly.
 For structured answers, read `notices` alongside `response` in JSON or MCP.
 
+Check `reading_pointer_note` when the chat answer or the search tool span
+shows a reading pointer. A `Reading pointer (kind)` block leads from a
+checked summary or verified catch-all entry to a document and page range
+or offset. Verify a subsequent `read_document` call and cite only the
+opened original. A pointer has no citation number. A truncated tool preview
+or the retrieval span alone can omit this evidence. An incomplete pointer
+index can still return leads. Check preparation before interpreting a miss.
+Compare broad questions with passage-only searches and exact quotes.
+
 A knowledge search's retrieval span (`--span <span-id>`) shows the query, its
 `knowledge_outcome` and the hits as a table (rank, title, score, whether it
 may be cited, document id); `retrieval` in `--json`. Its tool span shows the
