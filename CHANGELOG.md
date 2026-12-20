@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Configure search for checked summaries and verified catch-all entries.
+  Preview the local KB order profile switch separately from packaged search
+  tool limits. Review pointer counts and visible search hints in CLI and MCP.
+
 - Review KB order list sources and profile warnings before saving in the
   CLI and MCP. Check older collections even when no compared step changed.
   Where published, `kb-order preparation --include indexes` shows the

@@ -1,6 +1,6 @@
 import { stringify } from "yaml";
 import { boolOption, positional, type CommandSpec } from "../command.js";
-import type { OpenApiDoc, PackageSchema } from "../contracts.js";
+import type { PackageSchema } from "../contracts.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, keyValues, table } from "../format.js";
 import { deref, schemaTypes } from "../openapi.js";
@@ -22,7 +22,7 @@ type Node = Record<string, unknown>;
 const EXAMPLE_DEPTH = 4;
 
 function resolve(schema: PackageSchema, node: unknown): Node {
-  return (deref(schema as unknown as OpenApiDoc, node) ?? {}) as Node;
+  return (deref(schema, node) ?? {}) as Node;
 }
 
 /** The branch of an `anyOf`/`oneOf` that is not `null`, as a nullable field writes it. */
@@ -136,7 +136,15 @@ function minimal(schema: PackageSchema, entry: Node, depth = 0): Record<string, 
 function variants(schema: PackageSchema, raw: Node, depth = 0): Array<{ name?: string; node: Node }> {
   const resolved = resolve(schema, raw);
   const list = (resolved.anyOf ?? resolved.oneOf) as Node[] | undefined;
-  if (Array.isArray(list) && depth < 10) return list.flatMap((b) => variants(schema, b, depth + 1));
+  if (Array.isArray(list) && depth < 10) {
+    const branches = list.flatMap((b) => variants(schema, b, depth + 1));
+    // A nullable object can declare fields beside anyOf, including tool overrides.
+    if (resolved.properties && branches.length === 1 && branches[0]!.node.type === "object") {
+      const branch = branches[0]!;
+      return [{ ...branch, node: { ...branch.node, properties: { ...resolved.properties as Node, ...branch.node.properties as Node } } }];
+    }
+    return branches;
+  }
   return resolved.type === "null" ? [] : [{ name: refName(raw), node: resolved }];
 }
 
@@ -311,6 +319,7 @@ function targetData(schema: PackageSchema, target: Target, context: { used: Sche
     file: unused ? null : fileOf(context.layout, top),
     entry: entry ?? null,
     fields: one ? fieldsOf(schema, one.node) : [],
+    ...(one?.node["x-local-settings"] ? { local_settings: one.node["x-local-settings"] } : {}),
     example: minimalOne === undefined ? null : wrap(minimalOne),
     ...(fullDiffers ? { nested_example: wrap(fullOne) } : {}),
     nested: one ? nestedOf(schema, one.node, target.at) : [],
@@ -362,6 +371,7 @@ function fieldLines(data: TargetData): string[] {
     empty ? "No field is required; the smallest entry is empty:" : "Minimal example (required fields only):",
     yamlOf(data.example),
   ];
+  if (data.local_settings) lines.push("", "Local settings stay on the destination and are excluded from the package.", yamlOf(data.local_settings));
   if (data.nested_example) lines.push("", "With one entry of each nested list:", yamlOf(data.nested_example));
   if (data.nested.length) {
     const rows = data.nested.map((n) => ({ command: cavelonCommand("schema", n.path), type: n.type }));

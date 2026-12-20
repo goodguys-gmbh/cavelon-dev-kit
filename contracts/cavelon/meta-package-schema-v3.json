@@ -796,6 +796,13 @@
             }
           ],
           "default": null,
+          "properties": {
+            "max_pointer_results": {
+              "default": 0,
+              "description": "Limit how many reading pointers document search can show, with zero disabling pointers.",
+              "type": "integer"
+            }
+          },
           "title": "Config Overrides"
         },
         "is_active": {
@@ -1286,6 +1293,18 @@
       ],
       "title": "PackageKbOrderProfile",
       "type": "object",
+      "x-local-settings": {
+        "reading": {
+          "properties": {
+            "search_pointers": {
+              "default": false,
+              "description": "Make checked summaries and verified catch-all entries discoverable as pointers to original passages.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
       "x-warning-codes": [
         "profile_reading_not_packaged"
       ]
@@ -3840,6 +3859,13 @@
             }
           ],
           "default": null,
+          "properties": {
+            "max_pointer_results": {
+              "default": 0,
+              "description": "Limit how many reading pointers document search can show, with zero disabling pointers.",
+              "type": "integer"
+            }
+          },
           "title": "Config Overrides"
         },
         "secret_refs": {
@@ -13232,5 +13258,5 @@
     "v3"
   ],
   "x-format-level": 10,
-  "x-schema-version": "4f7fc5bd392f76b22d461ba7b4471f8faabe4bf11592b0d7445087e0790a4784"
+  "x-schema-version": "31f36325c2012192efcbe487bc89e1c026a3402eefc769887c294ea665acda68"
 }

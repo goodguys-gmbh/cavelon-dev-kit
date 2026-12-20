@@ -1729,6 +1729,53 @@ describe("apply", () => {
     return dir;
   }
 
+  it.each(["main", "238f049ae", "m5", "m4"] as const)("checks both reading pointer caps against the %s package schema", async release => {
+    server.state.kbOrders.release = release;
+    const env = { ...sb.env, CAVELON_CONTRACT_TTL_SECONDS: "0" };
+    try {
+      const dir = await pulled();
+      const agentsFile = path.join(dir, "package", "agents.yaml");
+      const agents = parse(read(agentsFile));
+      const binding = (limit: unknown) => ({ tool_slug: "search_documents", config_overrides: { max_pointer_results: limit } });
+      const write = (value: unknown) => {
+        agents[0].tool_assignments = [binding(value)];
+        writeFileSync(agentsFile, stringify(agents));
+        writeFileSync(path.join(dir, "package", "tool_bindings.yaml"), stringify([binding(value)]));
+      };
+      const check = (command: string) => cli(sb, [command, "--json"], { cwd: dir, env });
+      write(2);
+      const preview = await check("apply");
+      if (release !== "main") {
+        expect(preview.json()).toMatchObject({ previewed: false });
+        expect(preview.stdout.match(/does not publish max_pointer_results/g)).toHaveLength(2);
+        return;
+      }
+      expect(preview.code, preview.stdout).toBe(0);
+      expect(preview.stdout).toContain("reading.search_pointers stays on the destination profile");
+      const stored = JSON.parse(read(path.join(dir, ".cavelon", "previews", preview.json<{ preview_id: string }>().preview_id + ".json")));
+      expect(stored.request.package.tool_bindings).toEqual([binding(2)]);
+      expect(stored.request.package.agents[0].tool_assignments).toEqual([binding(2)]);
+      write(0);
+      expect((await check("validate")).code).toBe(0);
+      write(-1);
+      const disabled = await check("validate");
+      expect(disabled.code).toBe(0);
+      expect(disabled.stdout).toContain("negative max_pointer_results disables reading pointers");
+      write(1.5);
+      const invalid = await check("validate");
+      expect(invalid.stdout).toContain("must be integer");
+      expect(invalid.stdout).toContain("tool_bindings[0].config_overrides.max_pointer_results");
+      expect(invalid.stdout).toContain("agents[0].tool_assignments[0].config_overrides.max_pointer_results");
+      write(0);
+      writeFileSync(path.join(dir, "package", "kb_orders.yaml"), stringify({
+        profiles: { court: { template_knowledge_base: "Handbook", reading: { search_pointers: false } } },
+      }));
+      expect((await check("apply")).stdout).toContain("Packages cannot transfer reading.search_pointers");
+    } finally {
+      server.state.kbOrders.release = "main";
+    }
+  });
+
   it("previews, stores the preview, and imports exactly it on --confirm", async () => {
     const dir = await pulled();
     server.state.previewExtras = {

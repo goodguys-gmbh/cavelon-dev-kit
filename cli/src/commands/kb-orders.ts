@@ -180,7 +180,7 @@ export const PROFILE_STEPS: ReadonlyArray<{ step: number; title: string; parts: 
 ];
 
 /** Shown by a step of its own or by `use`; everything else of a part is a setting. */
-const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read"]);
+const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read", "search_pointers"]);
 
 function value(v: unknown): string {
   if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",");
@@ -348,16 +348,20 @@ export const kbOrderProfile: CommandSpec = {
     const output = stringOption(input, "output");
     const target = output ? await snapshotTarget(ctx, output) : undefined;
     const doc = await callKbOrder<KbOrderProfileDocument>(ctx, "profile.read", { params: { slug: [slug] } });
-    const guidance = profileSaveGuidance(await kbOrderSupport(ctx));
+    const support = await kbOrderSupport(ctx);
+    const guidance = profileSaveGuidance(support);
     const data: J = { slug, version: doc.version, profile: doc.profile, limits: doc.limits };
     if (target) {
       await writeSnapshot(ctx, target, slug, doc, guidance);
       data.written = output;
     }
-    data.note = guidance;
+    const pointerNote = support.searchPointers || obj(doc.profile.reading).search_pointers === true
+      ? `reading.search_pointers=${obj(doc.profile.reading).search_pointers === true} (local profile setting, omitted when off). Showing pointers also requires a positive max_pointer_results on the search tool.`
+      : undefined;
+    data.note = [pointerNote, guidance].filter(Boolean).join(" ");
     return {
       data,
-      text: [profileView(slug, doc), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), guidance].join("\n\n"),
+      text: [profileView(slug, doc), ...(pointerNote ? [pointerNote] : []), ...(output ? [`Wrote ${output} (a snapshot; apply does not read it).`] : []), guidance].join("\n\n"),
     };
   },
 };
@@ -497,6 +501,16 @@ export function readingSummary(report: J): { reported: number; states: Record<st
   return { reported: readings.filter((r) => r !== null).length, states, summary_missing: missing };
 }
 
+export function pointerCounts(raw: unknown): string | undefined {
+  const result = obj(raw);
+  if (typeof result.complete !== "boolean") return undefined;
+  const counts = Object.entries(obj(result.kinds)).slice(0, 4).map(([kind, value]) => {
+    const row = obj(value);
+    return `${kind} ${String(row.stored ?? "?")}/${String(row.enumerated ?? "?")} stored, ${String(row.failed ?? "?")} failed`;
+  });
+  return [result.complete ? "complete" : "incomplete", ...counts].join(", ");
+}
+
 function reportLines(report: J): string[] {
   if (!Object.keys(report).length) return [];
   const failed = list(report.failed_items).map(obj);
@@ -506,6 +520,7 @@ function reportLines(report: J): string[] {
   const reading = readingSummary(report);
   const out = [
     keyValues([
+      ["Reading pointers", pointerCounts(completeness.search_pointers)],
       ["Difference", Object.keys(difference).length ? Object.entries(difference).map(([k, v]) => `${k} ${String(v)}`).join(", ") : undefined],
       ["Estimated completion", report.estimated_completion ?? undefined],
       ["Extraction", text(profile.extraction) ? `${profile.extraction as string}${text(profile.extraction_skipped_reason) ? ` (${profile.extraction_skipped_reason as string})` : ""}` : undefined],

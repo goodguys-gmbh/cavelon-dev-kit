@@ -21,6 +21,16 @@ afterAll(async () => {
 });
 
 describe("schema", () => {
+  it("shows nullable tool override fields and keeps local profile settings separate", async () => {
+    for (const name of ["tool_bindings", "agents.tool_assignments"]) {
+      const result = await cli(sb, ["schema", name + ".config_overrides", "--json"]);
+      expect(result.json()).toMatchObject({ fields: [{ name: "max_pointer_results", type: "integer", default: 0 }] });
+    }
+    const result = await cli(sb, ["schema", "PackageKbOrderProfile", "--json"]);
+    expect(result.json()).toMatchObject({ local_settings: { reading: { properties: { search_pointers: { default: false } } } } });
+    expect(result.json<{ example: object }>().example).not.toHaveProperty("reading");
+  });
+
   it("lists the sections the published schema holds, with the file each is kept in", async () => {
     const result = await cli(sb, ["schema", "--json"]);
     expect(result.code, result.stderr).toBe(0);

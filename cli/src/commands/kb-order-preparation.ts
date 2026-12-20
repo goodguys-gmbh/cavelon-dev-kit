@@ -8,7 +8,7 @@ import { keyValues, moreHint, table } from "../format.js";
 import { callKbOrder, callKbOrderResult, kbOrderSupport, type KbOrderProfileDocument, preparationHint, PROFILE_SLUG, reprepareHint, requireKbOrder } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
-import { operationsOf } from "./kb-orders.js";
+import { operationsOf, pointerCounts } from "./kb-orders.js";
 
 export const SLUG = { name: "slug", description: "The profile slug from kb-order profiles.", required: true };
 export const ACCESS = "Requires settings.manage (API key scope admin).";
@@ -97,6 +97,7 @@ interface Status {
 }
 
 export interface PreparationProgress extends Status {
+  search_pointers?: unknown;
   skipped_documents?: number;
   started_at: string;
   first_step: string;
@@ -121,9 +122,11 @@ export function statusLine(label: string, { id, status, reason }: Status): strin
 
 export function preparationProgress(run?: PreparationProgress | null): string {
   if (!run) return "";
+  const pointers = pointerCounts(run.search_pointers);
   const counts = Object.entries(run.completed_documents_by_step ?? {}).map(([step, count]) => `${step} ${count}/${run.documents}`);
   return [
     statusLine("Run", run),
+    pointers ? `Reading pointers: ${pointers}` : "",
     `Started ${run.started_at} at ${run.first_step}, current step ${run.step}`,
     run.skipped_documents ? `Skipped documents: ${run.skipped_documents}` : "",
     counts.length ? `Completed documents by step: ${counts.join(", ")}` : "",

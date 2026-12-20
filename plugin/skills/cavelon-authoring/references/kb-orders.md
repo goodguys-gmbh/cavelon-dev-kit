@@ -315,6 +315,25 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   `filter_description` should ask for factual claims or positions that fit
   none of the other lists, with verbatim quotes. If no catch-all exists,
   claims outside the configured lists have no list to go into.
+- For questions that span sections or documents, try search pointers when
+  passage search misses relevant context. With **Read** enabled, set
+  `profile.reading.search_pointers: true` in the profile snapshot if the
+  profile schema offers it. It defaults to false. The API omits it when off
+  and preserves the previous choice on omission during save. Send false
+  explicitly to turn it off. This setting stays local even for a tenant
+  import. The package schema describes it at
+  `PackageKbOrderProfile.x-local-settings.reading`. Keep it out of `package/`.
+- Review the save preview. A change to this switch alone shows `indexes` in
+  `impact.changed_steps`. Saving starts no preparation. Check older pins and
+  preview re-preparation separately to rebuild from retained reading. Check
+  `collection.preparation.search_pointers` and the order report's
+  `completeness.search_pointers` for stored, excluded and failed units by kind.
+- In the package, check for `config_overrides.max_pointer_results` on the
+  `search_documents` entry in `tool_bindings` or `agents[].tool_assignments`.
+  It defaults to 0. Start with 1 or 2 for discovery. The positive integer
+  cap fits inside the existing result count. Set 0 for passage-only search.
+  Ensure the agent can open originals with `read_document`. Test with
+  representative questions and compare how often it finds a supporting passage.
 - Configure Step 9 **Indexes** to build collection-wide registers from
   eligible published, current reading entries. A row groups entries whose
   normalized `key` and `split` values match. Rows that share a `key` and have

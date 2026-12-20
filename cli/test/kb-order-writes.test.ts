@@ -139,6 +139,60 @@ it.each(["main", "m5", "m4"] as const)("shows only published producers, warnings
   }
 });
 
+async function pointerSnapshot() {
+  const created = await profile("court");
+  Object.assign(created.profile.reading, { enabled: true, model: "gpt-test", instruction: "Read dates." });
+  await call("PUT", `${PROFILES}/court/document`, { version: created.version, profile: created.profile });
+  return snapshot("court", doc => { doc.profile.reading.search_pointers = true; });
+}
+
+it("rejects a non-boolean pointer switch against the instance profile schema", async () => {
+  await profile("court");
+  const file = await snapshot("court", doc => { doc.profile.reading.search_pointers = "true"; });
+  const result = await run(["kb-order", "profile", "save", "court", file]);
+  expect(result.json()).toMatchObject({ error: { code: "profile_schema_invalid",
+    message: expect.stringContaining("profile.reading.search_pointers: must be boolean") } });
+  expect(sent("PUT", PROFILES)).toHaveLength(0);
+});
+
+it("previews and saves the local reading pointer switch as an index change", async () => {
+  const file = await pointerSnapshot();
+  server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+  const { collection } = seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "PTR", profileSlug: "court" });
+  collection.changedSteps = [];
+  const read = ["kb-order", "profile", "court"];
+  expect((await cli(sb, read)).stdout).toContain("reading.search_pointers=false");
+  const save = ["kb-order", "profile", "save", "court", file];
+  const preview = await cli(sb, save);
+  expect(preview.stdout).toContain("reading.search_pointers=true");
+  expect(preview.stdout).toContain("retained reading");
+  const saved = await run([...save, "--confirm"]);
+  expect(saved.json()).toMatchObject({ sent: true, search_pointers: { previous: false, requested: true, packaged: false },
+    impact: { changed_steps: ["indexes"] } });
+  expect((await run(read)).json<J>().profile.reading.search_pointers).toBe(true);
+  // The fake restores a cloned state after a dry run.
+  const pinned = server.state.kbOrders.collections.find(c => c.externalRef === "PTR")!;
+  expect(pinned.changedSteps).toEqual(["indexes"]);
+  pinned.progress = { id: "run", status: "stopped", step: "indexes", first_step: "indexes", documents: 2,
+    search_pointers: { complete: false, kinds: { document: { enumerated: 2, stored: 1, failed: 1, left_out: {} } } } };
+  const report = await cli(sb, ["kb-order", "preparation", "PTR"]);
+  expect(report.stdout, report.stderr).toContain("Reading pointers: incomplete, document 1/2 stored, 1 failed");
+  await snapshot("court", doc => { delete doc.profile.reading.search_pointers; });
+  expect((await run(save)).json()).toMatchObject({ changed_parts: [], impact: { changed_steps: [] } });
+  await snapshot("court", doc => { doc.profile.reading.search_pointers = false; });
+  expect((await run([...save, "--confirm"])).json()).toMatchObject({ impact: { changed_steps: ["indexes"] } });
+  expect((await run(read)).json<J>().profile.reading).not.toHaveProperty("search_pointers");
+});
+
+it.each(["238f049ae", "m5", "m4", "m2"] as const)("refuses reading pointers before sending a save on %s", async release => {
+  server.state.kbOrders.release = release;
+  const file = await pointerSnapshot();
+  server.state.requests.length = 0;
+  const preview = await run(["kb-order", "profile", "save", "court", file]);
+  expect(preview.json()).toMatchObject({ error: { code: "profile_schema_invalid", message: expect.stringContaining("does not publish reading.search_pointers") } });
+  expect(sent("PUT", PROFILES)).toHaveLength(0);
+});
+
 describe("kb-order profile create", () => {
   const copy = ["kb-order", "profile", "create", "manuals", "--access", "tenant", "--copy-of", "source"];
 
@@ -1330,6 +1384,26 @@ describe("over MCP", () => {
       expect(client.asked[1]).toContain(fresh.copy_of_version);
       source().body.condensing = { levels: true };
       expect(await create(approved)).toMatchObject({ replayed: true, changed: false });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each(["main", "238f049ae"] as const)("handles reading pointer previews over MCP on %s", async release => {
+    server.state.kbOrders.release = release;
+    const file = await pointerSnapshot();
+    const { client, body } = await connect();
+    try {
+      const args = { slug: "court", file };
+      const preview = await body("kb_order_profile_save", args);
+      if (release !== "main") {
+        expect(preview.error.message).toContain("does not publish reading.search_pointers");
+        return;
+      }
+      expect(preview).toMatchObject({ search_pointers: { requested: true, packaged: false }, impact: { changed_steps: ["indexes"] } });
+      expect(preview.warnings).toContainEqual(expect.stringContaining("retained reading"));
+      expect(await body("kb_order_profile_save", { ...args, confirm: preview.confirm_token })).toMatchObject({ sent: true });
+      expect((await body("kb_order_profile", { slug: "court" })).profile.reading.search_pointers).toBe(true);
     } finally {
       await client.close();
     }

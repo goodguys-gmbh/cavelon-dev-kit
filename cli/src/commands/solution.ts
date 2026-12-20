@@ -40,7 +40,7 @@ import {
   type RetiredPreview,
   type StoredPreview,
 } from "../local-state.js";
-import { catalogEntry, checkPackage, formatLevelProblem, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
+import { catalogEntry, checkPackage, formatLevelProblem, hasLocalPointers, LOCAL_POINTER_NOTE, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -692,6 +692,7 @@ export const validate: CommandSpec = {
   name: "validate",
   summary: "Check the package files against the instance's published package schema.",
   description:
+    "Checks max_pointer_results in search tool config_overrides where published. reading.search_pointers is local to the profile.\n" +
     "Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development\n" +
     "build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema\n" +
     "changes, so its copy is read again after a minute (CAVELON_CONTRACT_TTL_SECONDS), or checked with the ETag the instance\n" +
@@ -1505,6 +1506,11 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
     Array.isArray(preview.impact?.active_harnesses));
 }
 
+function hasPointerOverride(pkg: Record<string, unknown>): boolean {
+  const bound = (rows: unknown) => Array.isArray(rows) && rows.some(row => row?.config_overrides?.max_pointer_results !== undefined);
+  return bound(pkg.tool_bindings) || (Array.isArray(pkg.agents) && pkg.agents.some(agent => bound(agent?.tool_assignments)));
+}
+
 const SHARED_ROWS = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings", "web_sources"] as const;
 
 /** A recent active-solution report follows skills, guardrails, bindings, workflow steps and web sources. */
@@ -1589,7 +1595,8 @@ export const apply: CommandSpec = {
     "A solution's import leaves the package's tenant-wide sections (tenant_settings, model_registry, …) out; --include-tenant-wide\n" +
     "imports them, for every solution of the tenant. An instance that does not publish include_tenant_wide imports them with\n" +
     "every solution's package, and apply says so. The instance does not apply kb_orders in an import into one solution:\n" +
-    "a solution's apply leaves it out, also with --include-tenant-wide, and says so.",
+    "a solution's apply leaves it out, also with --include-tenant-wide, and says so.\n" +
+    LOCAL_POINTER_NOTE,
   readOnly: false,
   destructive: true,
   mcpTool: "apply",
@@ -1659,6 +1666,7 @@ export const apply: CommandSpec = {
 
     // What cavelon.yaml leaves to the Admin stays out of the import, so the instance keeps it.
     const sent = packageToSend(disk.package, project.managed, schema);
+    if (hasLocalPointers(schema) && ("kb_orders" in disk.package || hasPointerOverride(sent.package))) ctx.warn(LOCAL_POINTER_NOTE);
     for (const warning of managedWarnings(sent)) ctx.warn(warning);
     const request: ImportRequest = { package: sent.package, mode };
     if (harness) request.harness_id = harness.id;

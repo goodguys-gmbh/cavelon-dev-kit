@@ -214,6 +214,18 @@ describe("test results and traces", () => {
     }
   });
 
+  it("summarizes the tool preview separately from the original passages", async () => {
+    const trace = traceFixture(traceId, conversation, { retrievalAttributes: { source_count: 0 }, failedSearch: false });
+    Object.assign(trace.spans[2]!, { output_json: { output_preview:
+      "The reading pointer index is incomplete.\nShowing 0 of 0 ranked passages and 1 of 3 ranked reading pointers.\nReading pointer (document): Prices" } });
+    server.state.traces.set(`conversation:${conversation}`, [trace]);
+    const args = ["trace", conversation, "--kind", "conversation", "--trace", traceId];
+    expect((await cli(sb, args)).stdout).toContain("Reading pointers shown: 1");
+    const tool = await cli(sb, [...args, "--span", `${traceId}-span-3`, "--json"]);
+    expect(tool.json()).toMatchObject({ reading_pointer_note: expect.stringContaining("index is incomplete") });
+    expect((await cli(sb, [...args, "--span", `${traceId}-span-4`])).stdout).not.toContain("Reading pointers");
+  });
+
   it("reads a retrieval span's attributes even when encoded twice, and shows the query and the hits as a table", async () => {
     const attributes = {
       query: "family ticket price",
