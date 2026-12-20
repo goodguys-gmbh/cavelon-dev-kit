@@ -1,5 +1,10 @@
 # Framework API
 
+Start with the [Visual Guide (PDF)](Cavelon-Framework-Visual-Guide.pdf?raw=1)
+for the architecture and request flows. The
+[Developer Guide (PDF)](Cavelon-Framework-Developer-Guide.pdf?raw=1)
+covers authentication, API operations and worked examples.
+
 The dev-kit bundle includes the [Framework developer package](framework-examples.zip).
 Extract it into an empty folder, open `index.html` and run `python3 -I -B -S verify.py`
 with Python 3.11 or newer. This checks the included examples offline. For calls

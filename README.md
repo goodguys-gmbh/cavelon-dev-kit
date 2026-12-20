@@ -69,6 +69,11 @@ and projects that also use Solutions. The instance hosts the API and controls
 access. The [offline handbook and examples](docs/framework-examples.zip)
 are also included in the offline bundle. Extract the ZIP and open `index.html`.
 
+Download the [Visual Guide (PDF)](docs/Cavelon-Framework-Visual-Guide.pdf?raw=1)
+for an overview of the architecture or the
+[Developer Guide (PDF)](docs/Cavelon-Framework-Developer-Guide.pdf?raw=1)
+for integration instructions and examples.
+
 With the CLI installed, try ten synthetic invoices in an empty folder or
 alongside an existing Solution. No login is needed for the standalone example.
 

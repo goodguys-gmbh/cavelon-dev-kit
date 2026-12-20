@@ -14,6 +14,11 @@ The Framework API client, the project commands and the developer package
 ship together. Open `docs/framework-api.md` in the bundle to get started.
 The included `docs/framework-examples.zip` contains the offline handbook,
 OpenAPI reference and runnable examples. Each instance hosts the API itself.
+The [Developer Guide](Cavelon-Framework-Developer-Guide.pdf) and
+[Visual Guide](Cavelon-Framework-Visual-Guide.pdf) are in `docs/` as PDFs.
+Their SHA-256 digests appear in the bundle manifest. The same PDFs are
+available separately on the GitHub release with entries in `checksums.txt`
+and GitHub build provenance.
 
 ## The release files
 

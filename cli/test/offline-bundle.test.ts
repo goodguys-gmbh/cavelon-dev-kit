@@ -75,10 +75,17 @@ function readTar(gz: Buffer): TarEntry[] {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
+// Handbuch-fd1d1b211/SHA256SUMS, reviewed alongside the Framework snapshot and ZIP.
+const guides = [
+  ["Cavelon-Framework-Developer-Guide.pdf", "5e78d9ea65731872cd4820b130b0bc1f432ff3ecd6a578044893cf86712a4ead"],
+  ["Cavelon-Framework-Visual-Guide.pdf", "a2b0283a3f716ec42b3a53e15bb0f40283229ddf34987074be69af5066f6bb35"],
+] as const;
+
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md", "docs/framework-api.md", "docs/framework-examples.zip"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md",
+    "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -124,9 +131,26 @@ describe("the offline bundle", () => {
     const guide = "docs/framework-api.md";
     expect(file("README.md")!.content.toString()).toContain(`](${guide})`);
     const content = file(guide)!.content.toString();
-    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8"));
+    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8").replaceAll("?raw=1", ""));
     for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
       if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
+    }
+  });
+
+  it("ships the verified PDF guides as direct GitHub downloads and local bundle links", () => {
+    const sums = guides.map(([name, hash]) => `${hash}  ${name}\n`).join("");
+    expect(readFileSync(path.join(ROOT, "docs/SHA256SUMS"), "utf8")).toBe(sums);
+    expect(file("docs/SHA256SUMS")!.content.toString()).toBe(sums);
+    for (const [name, hash] of guides) {
+      const relative = `docs/${name}`;
+      expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${relative}?raw=1)`);
+      expect(readFileSync(path.join(ROOT, "docs/framework-api.md"), "utf8")).toContain(`](${name}?raw=1)`);
+      expect(file("README.md")!.content.toString()).toContain(`](${relative})`);
+      expect(file("docs/framework-api.md")!.content.toString()).toContain(`](${name})`);
+      const bytes = file(relative)!.content;
+      expect(bytes.equals(readFileSync(path.join(ROOT, relative)))).toBe(true);
+      expect(sha256(bytes)).toBe(hash);
+      expect(bundle.manifest.files).toContainEqual({ path: relative, size: bytes.length, sha256: hash });
     }
   });
 

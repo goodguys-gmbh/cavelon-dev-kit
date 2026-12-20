@@ -34,6 +34,14 @@ in a clean export of the same ChatFlow revision with Python 3.11.16 on
 Linux x86_64 and the locked wheels in the offline uv cache. Both outputs
 matched byte for byte.
 
+Refresh the Framework snapshot, examples ZIP and both PDF guides together
+from one reviewed ChatFlow revision. For this revision, copy
+`Cavelon-Framework-Developer-Guide.pdf` and `Cavelon-Framework-Visual-Guide.pdf`
+unchanged from `Handbuch-fd1d1b211/` into `docs/`. Keep only their two
+lines from the supplied `SHA256SUMS` in `docs/SHA256SUMS`. Verify with
+`(cd docs && sha256sum --strict --check SHA256SUMS)` and update the
+verified hashes in `cli/test/offline-bundle.test.ts` at the same time.
+
 Both result reads require the Solution user header. The snapshot keeps the
 key list bindings and personal and delivery variants on shared order routes.
 Upload returns 202 with `OrderItemAccepted`. The order, status and upload

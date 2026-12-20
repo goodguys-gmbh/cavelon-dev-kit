@@ -12,7 +12,8 @@ CLI, the skills and the plugin.
 - Create standalone or mixed projects with `init --framework`, validate
   them and run the offline invoice examples with `framework test`. Use
   scoped Framework access in CLI and MCP, including staged order uploads.
-  The offline bundle includes the Framework guide and examples.
+  The offline bundle includes the Framework examples and both PDF guides.
+  The Developer Guide and Visual Guide are also separate GitHub release assets.
 
 ## [0.4.0] - 2026-12-21
 

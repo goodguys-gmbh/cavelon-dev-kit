@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,34 @@ import { parse } from "yaml";
 import { expect, it } from "vitest";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+// Run only the local file preparation step from the Ubuntu release job.
+it.runIf(process.platform === "linux")("includes both verified Framework PDFs in the attested release and rejects changed bytes", () => {
+  const workflow = parse(readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8"));
+  const steps = workflow.jobs.attest.steps;
+  const prepare = steps.find((step: any) => step.name === "The release's files and checksums.txt");
+  expect(steps.find((step: any) => step.uses?.startsWith("actions/attest-build-provenance@")).with["subject-path"]).toBe("release/*");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "cavelon-release-assets-"));
+  try {
+    mkdirSync(path.join(dir, "release"));
+    writeFileSync(path.join(dir, "release/cavelon-linux-x64"), "executable");
+    const developer = "docs/Cavelon-Framework-Developer-Guide.pdf";
+    for (const name of [developer, "docs/Cavelon-Framework-Visual-Guide.pdf", "docs/SHA256SUMS", "install.sh", "install.ps1"]) {
+      cpSync(path.join(root, name), path.join(dir, name));
+    }
+    const run = () => spawnSync("bash", ["-e", "-c", prepare.run], { cwd: dir, encoding: "utf8" });
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const checksums = readFileSync(path.join(dir, "release/checksums.txt"), "utf8").trim().split("\n");
+    for (const line of readFileSync(path.join(dir, "docs/SHA256SUMS"), "utf8").trim().split("\n")) {
+      expect(checksums).toContain(line);
+    }
+    writeFileSync(path.join(dir, developer), "changed");
+    expect(run().status).not.toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function signingStep(): { run: string } {
   const workflow = parse(readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8"));

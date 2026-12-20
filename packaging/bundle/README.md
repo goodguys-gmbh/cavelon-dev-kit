@@ -14,6 +14,8 @@ in the dev-kit's repository.
 | Path | What |
 |---|---|
 | [Framework API](docs/framework-api.md) | Start with a local application, add a Solution and choose credentials for each operation |
+| [Framework Visual Guide (PDF)](docs/Cavelon-Framework-Visual-Guide.pdf) | Follow the architecture and request flows |
+| [Framework Developer Guide (PDF)](docs/Cavelon-Framework-Developer-Guide.pdf) | Read the integration instructions and examples |
 | [Framework developer package](docs/framework-examples.zip) | Extract into an empty folder. Open `index.html` for the handbook, API contract and runnable examples. |
 | `manifest.json` | the files, their sizes and SHA-256, the version and the instance contract versions |
 | `bin/` | `cavelon-<os>-<arch>[.exe]`, `checksums.txt`, `install.sh` and `install.ps1` |
