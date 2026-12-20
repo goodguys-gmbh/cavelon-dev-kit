@@ -134,6 +134,20 @@ export function cancelHint(slug: string, batchId: string): string {
   return `Preview cancellation of waiting collections with ${cavelonCommand("kb-order", "cancel-batch", slug, batchId)}. Running steps continue.`;
 }
 
+function statusFilter(input: Input) {
+  const operationId = stringOption(input, "operation-id")?.toLowerCase();
+  const batchId = stringOption(input, "batch-id")?.toLowerCase();
+  if (batchId !== undefined && (operationId !== undefined || !isUuid(batchId))) throw usageError("Use a batch UUID or a run UUID, never both.");
+  if (operationId !== undefined && !isUuid(operationId)) throw usageError("Use the preparation run UUID returned at acceptance.");
+  const flags: string[] = [];
+  if (batchId) flags.push("--batch-id", batchId);
+  if (operationId) flags.push("--operation-id", operationId);
+  const label = batchId ? `Batch ${batchId}` : `Run ${operationId}`;
+  const missing = flags.length ? `${label} is not visible on this page.` : "No preparations on this page.";
+  const matches = (row: Preparation) => (!batchId || row.batch?.id === batchId) && (!operationId || row.progress?.id === operationId);
+  return { operationId, batchId, flags, missing, matches };
+}
+
 export const kbOrderPreparations: CommandSpec = {
   name: "kb-order preparations",
   summary: "List profile differences, preparation runs, batches and reasons for stops or refusals.",
@@ -151,13 +165,9 @@ export const kbOrderPreparations: CommandSpec = {
   examples: ["cavelon kb-order preparations court-files --json"],
   async run(ctx, input) {
     const { slug, limit, cursor } = listInput(input);
-    const operationId = stringOption(input, "operation-id")?.toLowerCase();
-    const batchId = stringOption(input, "batch-id")?.toLowerCase();
-    if (batchId !== undefined && (operationId !== undefined || !isUuid(batchId))) throw usageError("Use a batch UUID or a run UUID, never both.");
-    if (operationId !== undefined && !isUuid(operationId)) throw usageError("Use the preparation run UUID returned at acceptance.");
+    const { operationId, batchId, flags, missing, matches } = statusFilter(input);
     const rows = await callKbOrder<Preparation[]>(ctx, "preparations.list", { params: { slug: [slug] } });
-    const matching = batchId ? rows.filter(row => row.batch?.id === batchId)
-      : operationId ? rows.filter(row => row.progress?.id === operationId) : rows;
+    const matching = rows.filter(matches);
     const page = pageOf(matching, limit, cursor);
     const support = await kbOrderSupport(ctx);
     const review = [
@@ -168,8 +178,6 @@ export const kbOrderPreparations: CommandSpec = {
       batchId && support.operations["preparations.cancel"] && matching.some(row => row.batch?.status === "queued") &&
         cancelHint(slug, batchId),
     ].filter(Boolean).join(" ");
-    const missing = batchId ? `Batch ${batchId} is not visible on this page.`
-      : operationId ? `Run ${operationId} is not visible on this page.` : "No preparations on this page.";
     const entries = page.items.map((row) => [
       `${row.external_ref} (${row.knowledge_base_id})`,
       `Changed steps: ${row.changed_steps.join(", ") || "none"}`,
@@ -180,7 +188,7 @@ export const kbOrderPreparations: CommandSpec = {
       data: { profile_slug: slug, ...page, ...(entries.length > 0 && { next: review }) },
       text: (`Profile ${slug}, ${page.total} collections with differences or preparation history\n\n` +
         (entries.length ? [...entries, review].join("\n\n") : missing)) +
-        moreHint(page.next_cursor, cavelonCommand("kb-order", "preparations", slug, ...(batchId ? ["--batch-id", batchId] : operationId ? ["--operation-id", operationId] : []), "--limit", String(limit))),
+        moreHint(page.next_cursor, cavelonCommand("kb-order", "preparations", slug, ...flags, "--limit", String(limit))),
     };
   },
 };

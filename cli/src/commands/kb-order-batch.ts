@@ -1,9 +1,9 @@
 import { boolOption, listOption, pageOf, positional, type CommandSpec, type Context, type Input } from "../command.js";
 import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
-import { CavelonError, ExitCode, usageError } from "../errors.js";
+import { CavelonError, ExitCode, type ExitCodeValue, usageError } from "../errors.js";
 import { stableKey } from "../features.js";
 import { moreHint } from "../format.js";
-import { callKbOrderResult, kbOrderSupport, reprepareHint, requireKbOrder } from "../kb-order-support.js";
+import { callKbOrderResult, kbOrderSupport, type KbOrderSupport, reprepareHint, requireKbOrder } from "../kb-order-support.js";
 import { canonical } from "../package-format.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
@@ -15,7 +15,7 @@ import { operationsOf } from "./kb-orders.js";
 
 function selectionOf(input: Input) {
   const all = boolOption(input, "all");
-  const ids = listOption(input, "knowledge-base-id").map(id => id.toLowerCase()).sort();
+  const ids = listOption(input, "knowledge-base-id").map(id => id.toLowerCase()).sort((a, b) => a.localeCompare(b, "en"));
   if ((all && ids.length) || !ids.every(isUuid) || new Set(ids).size !== ids.length) {
     throw usageError("Select --all or distinct collection UUIDs with --knowledge-base-id.");
   }
@@ -55,15 +55,34 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
     stopped && "Review the stopped step in Admin before previewing a single resume.",
     canCancel && results.some(row => row.batch?.status === "queued") && cancelHint(slug, id),
   ].filter(Boolean).join(" ");
+  const outcome = stopped || unavailable || missing || refused === results.length ? ExitCode.needsAction : ExitCode.ok;
   return {
     data: { batch_id: id, ...page, refused, timed_out: timedOut, next },
     text: [
-      ...page.items.map(row => `${row.external_ref} (${row.knowledge_base_id}): ` +
-        (row.batch ? statusLine("Batch", row.batch) : row.refusal ? `Blocked: ${row.refusal.code} — ${row.refusal.message}` : "Status unavailable.")),
+      ...page.items.map(row => {
+        const fallback = row.refusal ? `Blocked: ${row.refusal.code} — ${row.refusal.message}` : "Status unavailable.";
+        return `${row.external_ref} (${row.knowledge_base_id}): ${row.batch ? statusLine("Batch", row.batch) : fallback}`;
+      }),
       `${refused} of ${page.total} refused.`, timedOut && "Wait limit reached.", next,
     ].filter(Boolean).join("\n"),
-    exitCode: timedOut ? ExitCode.timeout : stopped || unavailable || missing || refused === results.length ? ExitCode.needsAction : ExitCode.ok,
+    exitCode: timedOut ? ExitCode.timeout : outcome,
   };
+}
+
+function previewOnly(
+  { slug, collections }: { slug: string; collections: Plan[] }, ids: string[], all: boolean, blocked: number, support: KbOrderSupport,
+): { next: string; exitCode: ExitCodeValue } | undefined {
+  const actual = new Set(collections.map(row => row.knowledge_base_id.toLowerCase()));
+  if (ids.length && (actual.size !== ids.length || ids.some(id => !actual.has(id)))) {
+    const next = `The IDs must match the full stale set. ${reprepareHint(support, slug, ids.find(id => actual.has(id)))}`;
+    return { next, exitCode: ExitCode.conflict };
+  }
+  if (!actual.size) return { next: "No stale collections.", exitCode: ExitCode.ok };
+  if (blocked === actual.size) return { next: "Review blockers in Admin before trying again.", exitCode: ExitCode.needsAction };
+  if (!all && !ids.length) {
+    const select = cavelonCommand("kb-order", "reprepare-batch", slug, "--all");
+    return { next: `Review all pages, then explicitly select all with ${select} or specify every collection UUID.`, exitCode: ExitCode.ok };
+  }
 }
 
 export const kbOrderReprepareBatch: CommandSpec = {
@@ -105,18 +124,11 @@ export const kbOrderReprepareBatch: CommandSpec = {
     const lines = [summary, ...page.items.map(describe)];
     const base = ["kb-order", "reprepare-batch", slug];
     const more = moreHint(page.next_cursor, cavelonCommand(...base, ...flags, "--limit", String(limit)));
-    const actual = new Set(plan.collections.map(row => row.knowledge_base_id.toLowerCase()));
-    if (ids.length && (actual.size !== ids.length || ids.some(id => !actual.has(id)))) {
-      const next = `The IDs must match the full stale set. ${reprepareHint(support, slug, ids.find(id => actual.has(id)))}`;
-      return { data: { ...preview, next }, text: [...lines, next].join("\n") + more, exitCode: ExitCode.conflict };
-    }
-    const allBlocked = page.total > 0 && blocked === page.total;
-    if (!page.total || allBlocked || !flags.length) {
-      const next = !page.total ? "No stale collections." : allBlocked ? "Review blockers in Admin before trying again."
-        : `Review all pages, then explicitly select all with ${cavelonCommand(...base, "--all")} or specify every collection UUID.`;
+    const stop = previewOnly(plan, ids, all, blocked, support);
+    if (stop) {
       return {
-        data: { ...preview, next }, text: [...lines, next].join("\n") + more,
-        exitCode: input.options.confirm ? ExitCode.conflict : allBlocked ? ExitCode.needsAction : ExitCode.ok,
+        data: { ...preview, next: stop.next }, text: [...lines, stop.next].join("\n") + more,
+        exitCode: input.options.confirm ? ExitCode.conflict : stop.exitCode,
       };
     }
 

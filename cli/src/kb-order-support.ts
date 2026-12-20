@@ -373,13 +373,7 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
     });
   }
   if (preparationWrite && error.status && [400, 404, 409, 422].includes(error.status)) {
-    const hint = error.code === "document_processing_failed" || reason === "document_processing_failed"
-      ? "No documents could be processed. Check the original files and document errors in Admin before trying again."
-      : operation === "preparations.cancel" ? "Check the tenant, profile slug and batch UUID. Review the current queue before trying again."
-      : error.status === 409 ? "Check current preparations and review a new preview before confirming."
-      : error.status === 400 ? "Check the Idempotency-Key. Use the UUID from the preview."
-      : error.status === 404 ? "Check the tenant, profile slug and collection UUID."
-      : "Check the request fields and preview the collection again before confirming.";
+    const hint = preparationWriteHint(operation, error.status, reason ?? error.code);
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs, hint,
     });
@@ -409,6 +403,15 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
     details: { ...details, ...(slug ? { slug } : {}) },
     blockers: error.blockers,
   });
+}
+
+function preparationWriteHint(operation: KbOrderOperation, status: number, code: string) {
+  if (code === "document_processing_failed") return "No documents could be processed. Check the original files and document errors in Admin before trying again.";
+  if (operation === "preparations.cancel") return "Check the tenant, profile slug and batch UUID. Review the current queue before trying again.";
+  if (status === 409) return "Check current preparations and review a new preview before confirming.";
+  if (status === 400) return "Check the Idempotency-Key. Use the UUID from the preview.";
+  if (status === 404) return "Check the tenant, profile slug and collection UUID.";
+  return "Check the request fields and preview the collection again before confirming.";
 }
 
 /** Primary codes whose own explanation fits every reason they carry. */
