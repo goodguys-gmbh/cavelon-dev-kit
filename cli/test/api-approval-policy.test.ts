@@ -20,6 +20,8 @@ const operation = (path: string, method = "POST") => operationAt(snapshot, metho
 
 describe("known API effects", () => {
   it.each([
+    ...["acknowledged", "harmless", "unjudged", "prepare_again"].map(action =>
+      ["/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge", { body: { action, finding_ids: [resourceId] } }, "person"]),
     ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations", { body: {} }, "person"],
     ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations", { body: { knowledge_base_id: resourceId } }, "person"],
     ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations", { body: { confirmation: "a".repeat(64) } }, "person"],

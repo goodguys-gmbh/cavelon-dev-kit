@@ -673,6 +673,141 @@ async function staleCollection() {
   return collection;
 }
 
+async function selectedFindings() {
+  const collection = await staleCollection();
+  const findings = Array.from({ length: 2 }, (_, index) => ({
+    id: crypto.randomUUID(), kind: "reading_incomplete", category: "confirmed_loss", document_id: "doc-1",
+    lifecycle: "active", judgement: "unjudged", short_place: "Page 1", updated_at: `2026-12-17T10:00:0${index}Z`,
+  }));
+  collection.findings = findings;
+  const ids = findings.map(f => f.id);
+  const versions = Object.fromEntries(findings.map(f => [f.id, f.updated_at]));
+  const flags = ids.flatMap(id => ["--finding-id", id]);
+  const judge = ["kb-order", "judge", "AZ-1", "acknowledged", ...flags];
+  return { collection, findings, ids, versions, judge, prepare: ["kb-order", "reprepare-findings", "AZ-1", ...flags] };
+}
+
+const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
+const judgements = () => sent("POST", findingsPath + "/judge");
+
+describe("kb-order judge and reprepare-findings", () => {
+  it.each(["main", "m5"] as const)("binds the judgement to the exact visible versions, action and note on %s", async release => {
+    server.state.kbOrders.release = release;
+    const { collection, findings, ids, versions, judge, prepare } = await selectedFindings();
+    const args = [...judge, "--note", "  Reviewed  "];
+    const preview = (await run(args)).json<J>();
+    expect(preview).toMatchObject({ sent: false, expected_updated_at: versions, note: "Reviewed", confirm_token: expect.any(String) });
+    expect((await run([...args, "--confirm"])).code).toBe(2);
+    const confirm = ["--confirm", preview.confirm_token];
+    for (const other of [prepare, judge, args.map(v => v === "acknowledged" ? "harmless" : v)]) {
+      expect((await run([...other, ...confirm])).code).toBe(4);
+    }
+    findings[0]!.updated_at = "2026-12-17T11:00:00Z";
+    const fresh = await run([...args, ...confirm]);
+    expect(fresh.json()).toMatchObject({ token_mismatch: true, sent: false });
+    expect(judgements()).toHaveLength(0);
+    const current = fresh.json<J>();
+    const result = (await run([...args, "--confirm", current.confirm_token])).json<J>();
+    expect(result).toMatchObject({ sent: true, counts: { acknowledged: 2, open: 2 } });
+    expect(result).not.toHaveProperty("operation_id");
+    expect(judgements().map(r => r.body)).toEqual([{
+      action: "acknowledged", finding_ids: ids, expected_updated_at: current.expected_updated_at, note: "Reviewed",
+    }]);
+    expect(collection.progress).toBeUndefined();
+  });
+
+  it.each(["main", "m5"] as const)("follows only the returned ID or hands off the legacy status read on %s", async release => {
+    server.state.kbOrders.release = release;
+    const { collection, prepare, versions, ids } = await selectedFindings();
+    const preview = (await run(prepare)).json<J>();
+    expect(preview).toMatchObject({ effect: expect.stringContaining("whole collection without judgement"), sent: false });
+    expect(judgements()).toHaveLength(0);
+    const result = await run([...prepare, "--confirm", preview.confirm_token, "--wait", "--timeout", "1s"]);
+    expect(judgements().map(r => r.body)).toEqual([{ action: "prepare_again", finding_ids: ids, expected_updated_at: versions }]);
+    expect(collection.findings?.every(f => f.judgement === "unjudged")).toBe(true);
+    expect(collection.progress?.status).toBe("running");
+    if (release === "main") {
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({ operation_id: collection.progress?.id, progress: { id: collection.progress?.id }, timed_out: true });
+    } else {
+      expect(result.code).toBe(5);
+      expect(result.json()).toMatchObject({ sent: true, next: expect.stringContaining("kb-order preparations court") });
+      expect(result.json()).not.toHaveProperty("operation_id");
+      expect(sent("GET", PROFILES + "/court/preparations")).toHaveLength(0);
+    }
+  });
+
+  it("checks bounds, Unicode notes, publication and active versions before posting", async () => {
+    const { judge, prepare, findings } = await selectedFindings();
+    const action = judge.slice(0, 4);
+    for (const args of [action, [...judge, "--finding-id", findings[0]!.id], [...action, "--finding-id", "invalid"],
+      judge.map(v => v === "acknowledged" ? "prepare_again" : v), [...judge, "--note", "a".repeat(1001)],
+      [...action, ...Array.from({ length: 501 }, () => ["--finding-id", crypto.randomUUID()]).flat()]]) {
+      expect((await run(args)).code).toBe(2);
+    }
+    expect((await run([...judge, "--note", "  " + "🦊".repeat(1000) + "  "])).code).toBe(0);
+    server.state.openapiEdit = doc => {
+      const fields = doc.components.schemas.JudgeCollectionFindingsIn.properties;
+      fields.action.enum = ["acknowledged"];
+      fields.finding_ids.minItems = fields.finding_ids.maxItems = 2;
+      fields.note["x-max-trimmed-length"] = 3;
+    };
+    for (const args of [judge.slice(0, 6), [...judge, "--note", "long"], judge.map(v => v === "acknowledged" ? "harmless" : v)]) {
+      expect((await run(args)).code).toBe(2);
+    }
+    expect((await run(prepare)).json()).toMatchObject({ error: { code: "operation_unavailable", hint: expect.stringContaining("kb-order reprepare ") } });
+    server.state.openapiEdit = doc => { delete doc.components.schemas.JudgeCollectionFindingsIn.properties.action.enum; };
+    expect((await run(prepare)).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+    server.state.openapiEdit = doc => { delete doc.components.schemas.JudgeCollectionFindingsIn.properties.expected_updated_at; };
+    expect((await run(judge)).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+    server.state.openapiEdit = null;
+    findings[0]!.lifecycle = "closed";
+    expect((await run(judge)).json()).toMatchObject({ error: { code: "finding_closed" } });
+    findings[0]!.lifecycle = "active";
+    findings[0]!.updated_at = "";
+    expect((await run(judge)).code).toBe(4);
+    expect(judgements()).toHaveLength(0);
+  });
+
+  it("keeps a partial instance read-only and refuses both writes on M4", async () => {
+    const { judge, prepare } = await selectedFindings();
+    server.state.openapiEdit = doc => { delete doc.paths["/api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge"]; };
+    const read = await cli(sb, ["kb-order", "findings", "AZ-1"]);
+    expect(read.stdout).toContain("Use Admin");
+    expect(read.stdout).not.toContain("kb-order judge");
+    for (const release of ["main", "m4"] as const) {
+      server.state.kbOrders.release = release;
+      for (const args of [judge, prepare]) expect((await run(args)).json()).toMatchObject({ error: { code: "operation_unavailable" } });
+    }
+    expect(judgements()).toHaveLength(0);
+  });
+
+  it("reads across pages without approving hidden or unselected IDs", async () => {
+    const { collection, findings, versions, judge } = await selectedFindings();
+    findings[1]!.document_id = "doc-3";
+    collection.findings = [...findings, ...Array.from({ length: 499 }, () => ({
+      ...findings[0]!, id: crypto.randomUUID(), document_id: "doc-2",
+    }))];
+    const preview = (await run(judge)).json<J>();
+    expect(preview.expected_updated_at).toEqual(versions);
+    expect(sent("GET", findingsPath)).toHaveLength(2);
+    expect((await run([...judge, "--finding-id", crypto.randomUUID()])).json()).toMatchObject({
+      error: { code: "finding_not_found", details: { sent: false } },
+    });
+    expect(judgements()).toHaveLength(0);
+  });
+
+  it("explains the extra permission for judgement", async () => {
+    const { judge } = await selectedFindings();
+    const reader = server.addToken({ kind: "key", tenantIds: [tenant], scopes: ["knowledge_bases.order"] });
+    const env = { CAVELON_URL: server.url, CAVELON_TOKEN: reader };
+    const preview = (await run(judge, env)).json<J>();
+    expect((await run([...judge, "--confirm", preview.confirm_token], env)).json()).toMatchObject({
+      error: { status: 403, hint: expect.stringContaining("settings.manage (API key scope admin)") },
+    });
+  });
+});
+
 describe("kb-order reprepare", () => {
   const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
 
@@ -945,6 +1080,64 @@ describe("over MCP", () => {
     return { client, body };
   }
 
+  it.each(["main", "m5", "m4"] as const)("asks a person separately for each judgement and whole-collection start on %s", async release => {
+    server.state.kbOrders.release = release;
+    const { collection, ids } = await selectedFindings();
+    const { client, body } = await connect();
+    try {
+      const selection = { external_ref: "AZ-1", finding_id: ids };
+      for (const action of ["harmless", "unjudged", "prepare_again"]) {
+        const tool = action === "prepare_again" ? "kb_order_reprepare_findings" : "kb_order_judge";
+        const args = action === "prepare_again" ? selection : { ...selection, action };
+        const preview = await body(tool, args);
+        if (release === "m4") {
+          expect(preview.error.code).toBe("operation_unavailable");
+          expect(judgements()).toHaveLength(0);
+          continue;
+        }
+        expect(preview).toMatchObject({ needs_person: "client", sent: false });
+        const result = await body(tool, { ...args, confirm: preview.confirm_token });
+        expect(client.asked.at(-1)).toContain(ids[0]);
+        if (action === "prepare_again") {
+          expect(client.asked.at(-1)).toContain("whole collection without judgement");
+          if (release === "main") expect(result.progress.id).toBe(collection.progress!.id);
+          else expect(result.next).toContain("kb_order_preparations");
+        } else {
+          expect(result.findings[0].judgement).toBe(action);
+          expect(collection.progress).toBeUndefined();
+        }
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each(["finding_changed", "finding_closed", "finding_not_found"])("rereads conflicts without resending after %s", async reason => {
+    const { findings, ids, collection } = await selectedFindings();
+    const { client, body } = await connect();
+    try {
+      const args = { external_ref: "AZ-1", finding_id: ids, action: "acknowledged" };
+      const preview = await body("kb_order_judge", args);
+      client.setRequestHandler(ElicitRequestSchema, async () => {
+        if (reason === "finding_changed") findings[0]!.updated_at = "2026-12-18T10:00:00Z";
+        else if (reason === "finding_closed") findings[0]!.lifecycle = "closed";
+        else collection.findings = [];
+        return { action: "accept", content: { approve: true } };
+      });
+      const result = await body("kb_order_judge", { ...args, confirm: preview.confirm_token });
+      expect(result.error.details.reason_code).toBe(reason);
+      expect(judgements()).toHaveLength(1);
+      if (reason === "finding_not_found") expect(result.error.hint).toContain("collection reference");
+      else {
+        expect(result.error.details.current.findings[0]).toMatchObject(findings[0]!);
+        expect(result.error.hint).toContain("fresh preview");
+        expect(sent("GET", findingsPath)).toHaveLength(3);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   it("checks all members again after the person answers the batch prompt", async () => {
     const c = await staleCollection();
     const { client, body } = await connect();
@@ -1080,12 +1273,14 @@ describe("over MCP", () => {
         "kb_order_cancel_batch",
         "kb_order_gate_off",
         "kb_order_gate_set",
+        "kb_order_judge",
         "kb_order_profile_create",
         "kb_order_profile_propagate_schema",
         "kb_order_profile_remove",
         "kb_order_profile_save",
         "kb_order_reprepare",
         "kb_order_reprepare_batch",
+        "kb_order_reprepare_findings",
         "kb_order_settings_set",
       ]);
       expect(tools.find((t) => t.name === "kb_order_profile_save")?.description).toContain("`kb_order_preparation`");

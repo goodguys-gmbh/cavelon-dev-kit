@@ -9,6 +9,9 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Judge selected finding versions with `kb-order judge` or `kb_order_judge`.
+  Separately approve preparation of the whole collection without judgement
+  with `kb-order reprepare-findings` or `kb_order_reprepare_findings`.
 - Preview stale collections with `kb-order reprepare-batch` or
   `kb_order_reprepare_batch`. A person approves the full selection. Follow
   the batch ID, inspect refusals per collection and separately approve

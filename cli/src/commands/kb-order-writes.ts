@@ -12,6 +12,7 @@ import { harnessNotFoundError, listHarnesses, lookupHarness } from "../harness-r
 import {
   callKbOrder,
   callKbOrderResult,
+  judgementHint,
   kbOrderSupport,
   kbOrderUnavailable,
   NO_PREPARATION,
@@ -1232,7 +1233,8 @@ export const kbOrderPreparation: CommandSpec = {
     return {
       data: page,
       text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
-        include.includes("findings") && findingCountHelp("collection.findings")].filter(Boolean).join("\n\n") +
+        include.includes("findings") && findingCountHelp("collection.findings"),
+        include.includes("findings") && judgementHint(support, ref)].filter(Boolean).join("\n\n") +
         moreHint(next, cavelonCommand("kb-order", "preparation", ref, ...include.flatMap((part) => ["--include", part]))) +
         (include.length ? "\nFull evidence is in --json." : readingHint),
     };
