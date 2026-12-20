@@ -862,7 +862,7 @@ function operationView(op: FakeOperation, advance: boolean) {
 export async function startFakeServer(): Promise<FakeServer> {
   function releaseContract(name: string): string {
     const previous = path.join(CONTRACTS, "../cavelon-m4", name);
-    return state.kbOrders.release !== "m5" && existsSync(previous) ? readFileSync(previous, "utf8") : readContract(name);
+    return !since(state.kbOrders, "m5") && existsSync(previous) ? readFileSync(previous, "utf8") : readContract(name);
   }
 
   const state: FakeState = {
@@ -1023,7 +1023,7 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (p === "/openapi.json" || (p === "/api/v1/openapi.json" && !state.rootPathsReachApi)) {
       res.writeHead(200, { "content-type": "application/json" });
       let snapshot = openapiSnapshot();
-      if (state.kbOrders.release !== "m5") {
+      if (state.kbOrders.release !== "main") {
         const previous = JSON.parse(snapshot);
         withKbOrderRelease(previous, state.kbOrders.release);
         snapshot = JSON.stringify(previous);
@@ -2694,6 +2694,10 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+    if (state.kbOrders.release === "m5") {
+      const defs = (schema as { $defs?: Record<string, Record<string, unknown>> }).$defs;
+      delete defs?.PackageKbOrderProfile?.["x-warning-codes"];
+    }
     if (!since(state.kbOrders, "m4")) delete (schema.properties.kb_orders as Record<string, unknown>)["x-cavelon-requires-no-target-solution"];
     if (!state.responseRules) {
       const defs = (schema as unknown as { $defs: Record<string, { properties: Record<string, unknown> }> }).$defs;

@@ -267,6 +267,7 @@ describe("cavelon mcp", () => {
         "kb_order_profile_remove",
         "kb_order_profile_save",
         "kb_order_profiles",
+        "kb_order_reprepare",
         "kb_order_settings",
         "kb_order_settings_set",
         "kb_order_status",

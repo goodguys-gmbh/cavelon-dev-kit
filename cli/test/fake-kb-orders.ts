@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5"];
+export type KbOrderRelease = "main" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -113,7 +113,7 @@ export interface KbOrderState {
 
 export function kbOrderState(): KbOrderState {
   return {
-    release: "m5",
+    release: "main",
     settings: new Map(),
     callbackSecrets: new Map(),
     profiles: new Map(),
@@ -1628,15 +1628,25 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
+  if (release === "main") return;
+  restoreOpenApi(doc, "cavelon-71f504ea2");
   if (release === "m5") return;
-  const previous = JSON.parse(readFileSync(new URL("../../contracts/cavelon-m4/openapi-changes.json", import.meta.url), "utf8"));
+  restoreOpenApi(doc, "cavelon-m4");
+  if (release === "m4") return;
+  olderOrders(doc, release);
+}
+
+function restoreOpenApi(doc: J, folder: string) {
+  const previous = JSON.parse(readFileSync(new URL(`../../contracts/${folder}/openapi-changes.json`, import.meta.url), "utf8"));
   for (const [target, changes] of [[doc.paths, previous.paths], [doc.components.schemas, previous.schemas]]) {
     for (const [name, shape] of Object.entries(changes)) {
       if (shape === null) delete target[name];
       else target[name] = shape;
     }
   }
-  if (release === "m4") return;
+}
+
+function olderOrders(doc: J, release: KbOrderRelease) {
   const profiles = "/api/v1/knowledge-bases/order-profiles";
   const preparation = "/api/v1/knowledge-bases/by-ref/{external_ref}/preparation";
   for (const route of [profiles, preparation]) {
@@ -1694,7 +1704,7 @@ const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
 const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
-  const contract = release === "m5" ? "cavelon" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
+  const contract = release === "main" ? "cavelon" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   return JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
 }
 
@@ -2180,8 +2190,8 @@ function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {
   if (selected.some((f) => f.lifecycle === "closed")) findingError("finding_closed", "Closed findings represent losses that no longer exist and cannot be judged.");
   if (expected && selected.some((f) => expected[f.id] !== f.updated_at)) findingError("finding_changed", "A selected finding has changed.");
   if (start) {
-    startRun(rc, state, c);
-    return [202, findingResult(c, selected)];
+    const operation_id = startRun(rc, state, c);
+    return [202, { ...findingResult(c, selected), ...(state.release === "main" && { operation_id }) }];
   }
   const now = new Date().toISOString();
   for (const f of selected) {

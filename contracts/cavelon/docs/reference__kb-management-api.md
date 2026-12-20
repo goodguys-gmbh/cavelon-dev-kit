@@ -270,7 +270,7 @@ Runs the knowledge base's saved extractor over the cached text of its documents 
 
 In each mode the extractor receives the base's name and the resolved document type's fields and allowed values before the document blocks. See [Metadata, schema, and facets](/docs/concepts/documents#metadata-schema-and-facets).
 
-A run stops after 45 minutes. While it makes progress, the next run continues with the documents it did not reach, without another request, until every document has had its turn, a run makes no progress, or the tenant's ingestion budget is spent. `GET /knowledge-bases/{kb_id}/metadata-schema` reports it: `metadata_reextract_in_progress`, and in `metadata_schema.reextract_progress` the run's counts, its `status` (`running`, `continuing`, `finished`, `timed_out`, `stopped`) and `chain` (`run`, `total`, and `done`, the documents earlier runs processed). A document whose extraction takes longer than two minutes is counted as failed, named in `last_reextract.timed_out_documents`, and retried once at the end. The response also carries `extracted_documents_by_type`, the number of documents a schema change for that type would re-extract.
+Admission closes at 45 minutes. Admitted calls finish and record their usage. The next run resumes from the saved section, part or attempt and includes documents waiting for capacity, without another request, until every document has had its turn, a run makes no progress, or the tenant's ingestion budget is spent. `GET /knowledge-bases/{kb_id}/metadata-schema` reports it: `metadata_reextract_in_progress`, and in `metadata_schema.reextract_progress` the run's counts, its `status` (`running`, `continuing`, `finished`, `timed_out`, `stopped`) and `chain` (`run`, `total`, and `done`, the documents earlier runs processed). Each section or split part has up to three attempts, with a default timeout of 120 seconds per attempt. A document that exhausts those attempts is counted as failed, named in `last_reextract.timed_out_documents`, and retried once at the end. The response also carries `extracted_documents_by_type`, the number of documents a schema change for that type would re-extract.
 
 ```http
 POST /knowledge-bases/{kb_id}/metadata-schema/reextract/stop
@@ -1148,16 +1148,23 @@ own permissions as shown in the table below.
 | Method and path | Purpose | Dry run | Auth (JWT / API key) |
 |---|---|---|---|
 | `GET /api/v1/meta/capabilities` | Announces `kb_order_profiles` (`schema_version`, `schema_path`, `operations`, `preparation_enabled_for_tenant`) | — | any authenticated user / `knowledge_base` or `admin` |
-| `GET /api/v1/knowledge-bases/order-profiles/schema` | Published JSON Schema of the profile PUT body (`x-schema-version`) plus the `x-reason-codes` discovery catalog | — | `settings.manage` / `admin` |
+| `GET /api/v1/knowledge-bases/order-profiles/schema` | Published JSON Schema of the profile PUT body (`x-schema-version`) with HTTP refusal and profile warning codes | — | `settings.manage` / `admin` |
 | `GET /api/v1/knowledge-bases/order-profiles` | List configured profiles with usability, extraction, answering, access, and collection information. Add `?include=version` for document versions | — | `settings.manage` / `knowledge_base` |
 | `POST /api/v1/knowledge-bases/order-profiles` | Create an empty profile or copy an existing profile using `copy_of` and an optional `copy_of_version`. Supports `Idempotency-Key` | `?dry_run=true` | `settings.manage` / `admin` |
 | `GET /api/v1/knowledge-bases/order-profiles/{slug}/document` | Read the whole profile (`profile`, `version`, read-only `limits`) as one JSON document | — | `settings.manage` / `admin` |
 | `PUT /api/v1/knowledge-bases/order-profiles/{slug}/document` | Atomically validate and save the whole profile and its managed step harnesses. Queues no preparation | `?dry_run=true` | `settings.manage` / `admin` |
 | `DELETE /api/v1/knowledge-bases/order-profiles/{slug}` | Remove a profile entry, delete its unreferenced sole dedicated template and unreferenced managed step harnesses, or release harnesses with live consumers to Solutions | `?dry_run=true` | `settings.manage` / `admin` |
-| `POST /api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema` | Preview or push the profile's metadata schema onto existing ordered collections | body `{"dry_run": true}` (default) | `settings.manage` + `knowledge_bases.manage` / `knowledge_base` |
+| `POST /api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema` | Preview or apply the profile's metadata schema to ordered collections without a preparation pin | body `{"dry_run": true}` (default) | `settings.manage` + `knowledge_bases.manage` / `knowledge_base` |
+| `GET /api/v1/knowledge-bases/order-profiles/{slug}/collections` | List collections, profile comparisons and open finding counts | — | `settings.manage` / `admin` |
+| `GET /api/v1/knowledge-bases/order-profiles/{slug}/preparations` | List collections with a changed pin or recorded preparation progress or batch status | — | `settings.manage` / `admin` |
+| `POST /api/v1/knowledge-bases/order-profiles/{slug}/preparations` | Preview preparation or confirm the preview to start or resume it | omit `confirmation` | `settings.manage` / `admin` |
+| `GET /api/v1/knowledge-bases/order-profiles/{slug}/preparations/{knowledge_base_id}/affected-documents` | Page through documents blocking preparation | — | `settings.manage` / `admin` |
+| `POST /api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel` | Cancel collections still waiting in a batch | — | `settings.manage` / `admin` |
 | `GET /api/v1/knowledge-bases/order-settings` | Read `kb_orders_version`, connection/default settings, and boolean `callback_secrets_set`. The response omits secret values and unrelated tenant settings | — | `settings.manage` / `admin` |
 | `PATCH /api/v1/knowledge-bases/order-settings` | Update retrieval sources, callback targets, write-only `callback_secrets`, defaults, and the tenant sign-in gate (with `profile_access`) | `?dry_run=true` | `settings.manage` / `admin` |
-| `GET /api/v1/knowledge-bases/by-ref/{external_ref}/preparation` | Paginated reading, condensing, and index preparation evidence for the accepted target manifest | — | `knowledge_bases.view` / `knowledge_bases.order` |
+| `GET /api/v1/knowledge-bases/by-ref/{external_ref}/preparation` | Paginated reading, condensing, and index preparation evidence for the accepted target manifest. Add `?include=findings` for finding counts | — | `knowledge_bases.view` / `knowledge_bases.order` |
+| `GET /api/v1/knowledge-bases/by-ref/{external_ref}/findings` | Filter and page through visible preparation findings | — | `knowledge_bases.view` / `knowledge_bases.order` |
+| `POST /api/v1/knowledge-bases/by-ref/{external_ref}/findings/judge` | Judge visible findings or start preparation for their collection | — | `settings.manage` / `admin` |
 
 ### Listing profiles and resolving managed resources
 
@@ -1238,6 +1245,10 @@ Returns the JSON Schema of the `PUT /order-profiles/{slug}/document` payload
   `kb_order_profiles.schema_version` in `/api/v1/meta/capabilities`).
 - `x-reason-codes` — discovery map from published machine-readable
   `reason_code` values to `{"code": "<wire code>", "http_status": [<status>, ...]}`.
+- `x-warning-codes` — advisory codes for list ownership, incompatible entry shapes and computed tags.
+
+The profile document reports each list’s configured producer (`reading`, `record` or `none`) in
+`limits.list_sources`. Applicable warnings appear in `limits.warnings`.
 
 Start with the `GET` document and preserve the read-only profile fields,
 including bindings, access projections, and server-derived values under
@@ -1282,6 +1293,10 @@ present.
   `/by-ref/{external_ref}/order` and `/items` also emit order-specific
   `error.code` values (such as `fingerprint_not_derivable` or
   `base_fingerprint_mismatch`) without a `reason_code`.
+- Find the complete catalogue of preparation stop reasons, including
+  `superseded_by_source_order`, in `api_error_codes` from
+  `GET /api/v1/meta/error-catalog`. Read the reason code from preparation
+  progress or batch status.
 - **Framework errors.** On profile-interface routes, including order settings
   and preparation, normalized framework errors include top-level `detail`,
   `code`, and `message` plus the nested `error` object. Order and handover
@@ -1487,11 +1502,10 @@ response with `limits` unchanged), plus optional `renames` (`columns`, `lists`,
   `version`, `limits`, and `impact`: `changed_steps`, `collections`,
   `documents`, `collections_with_different_access`, and optional
   `kept_managed_harnesses` when a disabled step's harness had live consumers
-  and was released to Solutions). Note that `impact.changed_steps` only tracks
-  the five computed preparation fingerprints (`metadata`, `reading`,
-  `condensing`, `indexes`, `merging`) — edits to fetch, convert, privacy,
-  search, or access are not listed in `changed_steps` (access drift is counted
-  in `collections_with_different_access`). Saving queues no preparation.
+  and was released to Solutions). `impact.changed_steps` compares the stored
+  and proposed profile's `metadata`, `reading`, `condensing`, `indexes`,
+  and `merging` fingerprints. Access differences are counted in
+  `collections_with_different_access`. Saving queues no preparation.
 - `?dry_run=true` rolls back the transaction and returns `200 OK` with
   `ProfilePreview` (non-replayed `PUT` previews omit `plan.replayed`). The
   excerpt below shows the shape with `result.profile` and `result.limits`
@@ -1521,6 +1535,15 @@ response with `limits` unchanged), plus optional `renames` (`columns`, `lists`,
   }
 }
 ```
+
+When any of those five fingerprints changes, `plan.affected_collections`
+lists all active, non-emptied collections of the profile. A preparation pin
+covers additional inputs, including conversion, so an empty save impact can
+still coincide with a pin difference. Before saving, use
+`plan.older_collections` to warn about collections that differ from the
+proposed profile. The comparison uses each collection's pin or, for collections
+without a pin, recorded reading, condensing, and index evidence. It can include
+differences that already existed before the edit.
 
 ### Configure condensing and outlines
 
@@ -1754,15 +1777,19 @@ on a two-document collection (with illustrative SHA-256 digests):
 
 How to interpret preparation evidence:
 
+- In a “Prepare again” run, the optional `collection.preparation.skipped_documents`
+  counts unavailable documents visible to this reader. Each skipped document has an
+  `item_unavailable` finding and contributes zero to every `completed_documents_by_step`
+  count. A completed run with a positive skipped count prepared the available documents
+  and left the collection incomplete. If every document is unavailable when the run
+  is requested, admission refuses it and keeps the previous preparation.
 - Stage states are `not_started`, `running`, `done`, `failed`, and `incomplete`.
-- `collection.profile_comparison` compares recorded reading, condensing, and
-  index fingerprints against the profile's current fingerprints: `current`,
-  `older` (recorded evidence differs from the profile's current fingerprints —
-  this signals a mismatch, not proof of when the profile was edited), or
-  `unknown` (no documents yet, missing fingerprint evidence, or the profile was
-  removed). An administrative replay reports `preparing` or `stopped` until
-  it completes. Its progress, target and latest stop reason are available in
-  the preparation response.
+- `collection.profile_comparison` compares the current profile against the
+  preparation pin, or against recorded reading, condensing, and index evidence
+  for collections without a pin. It reports `current`, `older` for a difference,
+  or `unknown` when the comparison is unavailable. An administrative replay
+  reports `preparing` or `stopped` until it completes. Its progress, target and
+  latest stop reason are available in the preparation response.
 - `documents[].reading.image_provenance_unchecked` flags a stored reading
   section whose recorded runs include a read without a source map.
   `collection.image_provenance_unchecked` counts flagged manifest items across
@@ -1788,7 +1815,7 @@ How to interpret preparation evidence:
   `indexes.scope` on each document row is `"collection"`. A stored build
   can report `document_readings` or `current_build` under `indexes.missing`
   when it has reading gaps or is behind. `live_build_status_unavailable`
-  means the runtime could not check Redis for an in-progress build.
+  means the runtime could not check Valkey for an in-progress build.
 - Treat stage `done` and `profile_comparison: "current"` separately from order
   `chat_ready` (on `GET …/order`) and from OCR/page or entry completeness: a
   collection can be `chat_ready: true` while reading/condensing/indexes are
@@ -1810,7 +1837,10 @@ the latest entry update. The verified count is for document-text evidence.
 Entries whose quotes come wholly or partly from an image description count as
 unverified. A list named by the profile but absent from the
 collection schema has `defined_in_schema: false`. Zero entries can also mean no
-list was built.
+list was built. Each list has `counts_source: "reading_index"`. Where the schema
+defines a producer, `source` names it and `source_reason` explains any fallback or
+unsupported definition. A record-backed list can therefore have zero indexed entries
+even when the metadata record contains values.
 Registers show the last recorded build, whether it is current, the number of
 rows and the counts of verified and unverified entry references. The verified
 count uses the current document-text evidence behind those references. Every
@@ -1819,8 +1849,10 @@ register can have zero rows after a successful build, and the same entry can
 be referenced by more than one row. Both verified counts use the same
 document-evidence rule as the register tools.
 
-Repeat the query parameter to request both sets of details:
-`?include=documents&include=indexes`. With either option, the response keeps
+Use `include=findings` to add `collection.findings` and `open_findings` counts
+at collection and document level. Repeat the query parameter to combine
+options, for example `?include=documents&include=indexes&include=findings`.
+With the document or index options, the response keeps
 public diagnostic messages and filters raw reading and summary error text.
 Index details cover the collection on every page. Stage fingerprints indicate
 whether the recorded evidence matches current settings. The response has no
@@ -1828,6 +1860,47 @@ historical full-profile version.
 The two detail fields are omitted by default. A register with no recorded
 build has null reference counts. Counts can also be null if a rebuild
 replaces the recorded build during the request.
+
+### Preview preparation and review findings
+
+POST to the profile's `/preparations` route with `knowledge_base_id` for one
+collection or `{}` to preview all collections with a changed pin. HTTP 200
+returns `confirmation` and `collections`, with each collection's target,
+steps, previous cost evidence and any refusal. Repeat the selection with its
+`confirmation` to start or resume. HTTP 202 returns `id` for the collection
+run or batch. Use the profile's GET `/preparations` route to follow
+`progress` and `batch`. To cancel waiting collections use
+`POST /preparations/{batch_id}/cancel`, which returns `cancelled`. To page
+through blocking documents use `GET /preparations/{knowledge_base_id}/affected-documents`
+with `after` and `limit` (defaults to 25, maximum 100). The response contains
+`documents`, `count`, and `next_cursor`.
+
+The start request accepts an optional `Idempotency-Key` of 1–200 printable
+ASCII characters without spaces. A replay returns the same HTTP 202 and
+`id` with `Idempotent-Replayed: true`. A malformed key returns HTTP 400 with
+`error.reason_code: idempotency_key_invalid`. HTTP 409
+can report `idempotency_conflict` or `idempotency_request_in_progress`.
+Preparation refusals also include `reason` with `code`, `message`, `count`
+and `documents`. Invalid request fields return HTTP 422 with
+`error.reason_code: request_invalid`.
+
+GET the collection's `/findings` route to page through visible findings.
+Filter by `state` (defaults to `active`), `kind`, or `document`. Continue with
+`after=next_cursor` and set `limit` up to 500 (defaults to 100). The page
+contains `counts`, `total`, `findings`, and `next_cursor`.
+
+POST to `/findings/judge` with 1–500 `finding_ids` and an `action`.
+`acknowledged`, `harmless`, and `unjudged` return HTTP 200 with
+`external_ref`, `knowledge_base_id`, `counts`, and `findings`.
+`prepare_again` starts or resumes preparation for the whole collection and
+returns HTTP 202 with those fields plus the run's `operation_id`. Send
+`expected_updated_at` keyed by finding ID to judge the version displayed.
+An optional `note` can contain up to 1,000 characters after trimming.
+
+Check the OpenAPI paths and methods for route support, the preparation
+`include` enum for `findings`, and the Judge HTTP 202 schema for
+`operation_id`. The `kb_order_profiles.schema_version` capability matches
+the profile schema's `x-schema-version`.
 
 ### Configure a tenant for orders
 
@@ -1889,17 +1962,18 @@ to retain when replacing those maps.
 profile queues no preparation. A collection copies template settings (such as
 conversion, redaction, chunking, retrieval, language, and initial ACLs) once
 when the first full order creates it; later orders on that collection do **not**
-automatically refresh those copied settings. However, Step 6 (**Read**), Step 8
-(**Condense**), Step 9 (**Indexes**), and answering-solution resolution read
-the profile's current bindings for existing collections too. To push a changed
-metadata schema onto existing collections, use **Apply schema to existing
-corpora** on the profile, backed by
+automatically refresh those copied settings. Step 6 (**Read**), Step 8
+(**Condense**), and Step 9 (**Indexes**) use the collection's preparation pin
+when present. Collections without a pin use the profile's current bindings.
+Answering-solution resolution uses the current bindings for all collections.
+To push a changed metadata schema onto collections without a pin, use
+**Apply schema to existing corpora** on the profile, backed by
 `POST /api/v1/knowledge-bases/order-profiles/{slug}/propagate-schema` with
 `{"dry_run": true}` (reports the plan) or `{"dry_run": false}` (applies it).
 The JSON body is required and `{}` defaults to preview. It copies the
 profile's **metadata schema** — facet columns, document types, and extractor
-binding — onto every collection created from that slug and template, bumps each
-collection's schema version, and triggers Step 5 (**Metadata**) re-extraction
+binding — onto collections without a pin created from that slug and template,
+bumps each changed collection's schema version, and triggers Step 5 (**Metadata**) re-extraction
 from cached text (without touching conversion, chunking, or language). When
 metadata re-extraction completes, its completion hook queues a reading sweep;
 if the profile's reading fingerprint changed, that sweep can re-read documents.

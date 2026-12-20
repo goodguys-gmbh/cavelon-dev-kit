@@ -1,0 +1,3554 @@
+{
+  "$defs": {
+    "Access": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "tenant",
+            "groups",
+            "source_system"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "mode_chosen": {
+          "title": "Mode Chosen",
+          "type": "boolean"
+        },
+        "groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "visible_to": {
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true,
+          "title": "Visible To",
+          "type": "array"
+        },
+        "new_documents_readable_by": {
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true,
+          "title": "New Documents Readable By",
+          "type": "array"
+        },
+        "sign_in_claim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Sign In Claim"
+        },
+        "sign_in_claim_scope": {
+          "const": "tenant",
+          "readOnly": true,
+          "title": "Sign In Claim Scope",
+          "type": "string"
+        },
+        "other": {
+          "$ref": "#/$defs/TemplateAccess"
+        }
+      },
+      "required": [
+        "mode",
+        "mode_chosen",
+        "groups",
+        "visible_to",
+        "new_documents_readable_by",
+        "sign_in_claim",
+        "sign_in_claim_scope",
+        "other"
+      ],
+      "title": "Access",
+      "type": "object"
+    },
+    "AgentSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "model_settings_extra": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "context_management": {},
+                "extra_body": {},
+                "frequency_penalty": {},
+                "include_usage": {},
+                "metadata": {},
+                "parallel_tool_calls": {},
+                "presence_penalty": {},
+                "preserve_raw_usage": {},
+                "prompt_cache_options": {},
+                "prompt_cache_retention": {},
+                "reasoning": {},
+                "reasoning_effort": {},
+                "response_include": {},
+                "store": {},
+                "temperature": {},
+                "timeout": {},
+                "tool_choice": {},
+                "top_logprobs": {},
+                "top_p": {},
+                "truncation": {},
+                "user": {},
+                "verbosity": {}
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Settings Extra"
+        },
+        "response_rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Rules"
+        }
+      },
+      "title": "AgentSettings",
+      "type": "object"
+    },
+    "Chat": {
+      "additionalProperties": false,
+      "properties": {
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Harness Id"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Name"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "profile",
+                "tenant_default",
+                "tenant_harness"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Source"
+        },
+        "unavailable_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Unavailable Reason"
+        }
+      },
+      "required": [
+        "harness_id",
+        "name",
+        "source"
+      ],
+      "title": "Chat",
+      "type": "object"
+    },
+    "Column": {
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Type",
+          "x-allowed-values": [
+            "bool",
+            "boolean",
+            "date",
+            "datetime",
+            "decimal",
+            "float",
+            "integer",
+            "json",
+            "number",
+            "string"
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role",
+          "x-allowed-values": [
+            "categorical",
+            "hidden",
+            "id",
+            "numeric",
+            "searchable",
+            "source_url",
+            "tags",
+            "title"
+          ]
+        },
+        "distinct_values": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distinct Values"
+        },
+        "source_field": {
+          "enum": [
+            "ordnungsnummer",
+            "ordner",
+            "dokumentart",
+            "seiten",
+            "aktenzeichen"
+          ],
+          "title": "Source Field",
+          "type": "string"
+        },
+        "match": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Match",
+          "type": "string"
+        },
+        "date_format": {
+          "const": "yyyymmdd",
+          "title": "Date Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Column",
+      "type": "object"
+    },
+    "CondenseOutline": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "collection": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "collection"
+          ]
+        },
+        {
+          "properties": {
+            "default": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "default"
+          ]
+        },
+        {
+          "properties": {
+            "document_types": {
+              "minProperties": 1,
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "document_types"
+          ]
+        }
+      ],
+      "properties": {
+        "collection": {
+          "anyOf": [
+            {
+              "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+              "items": {
+                "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fixed headings in order for upper-level collection and group structured summaries, or null to let the model choose headings.",
+          "title": "Collection"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+              "items": {
+                "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default fixed headings in order for document structured summaries when the document's type has no entry in document_types, or null to let the model choose headings.",
+          "title": "Default"
+        },
+        "document_types": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "description": "Ordered list of 1-32 fixed headings for structured summaries; headings with nothing to report are omitted.",
+                "items": {
+                  "description": "Non-empty heading title (1-200 characters), unique case-insensitively within its list.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Map from non-empty document type name (1-200 characters) to its ordered list of 1-32 fixed structured-summary headings.",
+          "title": "Document Types"
+        }
+      },
+      "title": "CondenseOutline",
+      "type": "object"
+    },
+    "Condensing": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Harness Id"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomHarness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "other": {
+          "$ref": "#/$defs/OutputSettings"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "levels": {
+          "description": "Build multi-level summaries (collection, group, document, and section) and expose upper-level and section summary views in the index tools. Requires condensing.enabled. Omitting preserves the stored value.",
+          "title": "Levels",
+          "type": "boolean"
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Field used to group documents for group-level summaries: 'document_type', the name of a scalar column in metadata.columns (1-120 characters, trimmed), or null for consecutive index-order groups. Requires condensing.levels to be true.",
+          "title": "Group By"
+        },
+        "outline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CondenseOutline"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fixed heading lists for structured summaries at collection/group and document levels, or null to let the model choose headings. At least one heading list must be declared when non-null. Requires condensing.enabled. PUT with dry_run=true is the complete pre-check, including heading and document type uniqueness after whitespace normalization and case folding."
+        }
+      },
+      "required": [
+        "enabled",
+        "harness_id",
+        "custom",
+        "model",
+        "other",
+        "instruction"
+      ],
+      "title": "Condensing",
+      "type": "object"
+    },
+    "Convert": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Language"
+        },
+        "engine": {
+          "anyOf": [
+            {
+              "pattern": "^\\s*(?:[aA][uU][tT][oO]|[dD][oO][cC][lL][iI][nN][gG])\\s*$",
+              "type": "string",
+              "x-allowed-values": [
+                "auto",
+                "docling"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Engine"
+        },
+        "ocr": {
+          "anyOf": [
+            {
+              "pattern": "^\\s*(?:[aA][uU][tT][oO]|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|[oO][nN]|[oO][fF][fF]|0|1)\\s*$",
+              "type": "string",
+              "x-allowed-values": [
+                "auto",
+                "true",
+                "false",
+                "yes",
+                "no",
+                "on",
+                "off",
+                "0",
+                "1"
+              ]
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                0,
+                1
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ocr"
+        },
+        "ocr_engine": {
+          "anyOf": [
+            {
+              "pattern": "^\\s*(?:[aA][uU][tT][oO]|[rR][aA][pP][iI][dD][oO][cC][rR]|[tT][eE][sS][sS][eE][rR][aA][cC][tT])\\s*$",
+              "type": "string",
+              "x-allowed-values": [
+                "auto",
+                "rapidocr",
+                "tesseract"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ocr Engine"
+        },
+        "ocr_languages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ocr Languages"
+        },
+        "force_full_page_ocr": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Force Full Page Ocr"
+        },
+        "code_enrichment": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Code Enrichment"
+        },
+        "formula_enrichment": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Formula Enrichment"
+        },
+        "other": {
+          "additionalProperties": true,
+          "title": "Other",
+          "type": "object"
+        }
+      },
+      "required": [
+        "language",
+        "engine",
+        "ocr",
+        "ocr_engine",
+        "ocr_languages",
+        "force_full_page_ocr",
+        "code_enrichment",
+        "formula_enrichment",
+        "other"
+      ],
+      "title": "Convert",
+      "type": "object"
+    },
+    "CustomHarness": {
+      "additionalProperties": false,
+      "properties": {
+        "harness_id": {
+          "title": "Harness Id",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "harness_id",
+        "reasons"
+      ],
+      "title": "CustomHarness",
+      "type": "object"
+    },
+    "EntryList": {
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Type",
+          "x-allowed-values": [
+            "bool",
+            "boolean",
+            "date",
+            "datetime",
+            "decimal",
+            "float",
+            "integer",
+            "json",
+            "number",
+            "string"
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role",
+          "x-allowed-values": [
+            "categorical",
+            "hidden",
+            "id",
+            "numeric",
+            "searchable",
+            "source_url",
+            "tags",
+            "title"
+          ]
+        },
+        "distinct_values": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distinct Values"
+        },
+        "source_field": {
+          "enum": [
+            "ordnungsnummer",
+            "ordner",
+            "dokumentart",
+            "seiten",
+            "aktenzeichen"
+          ],
+          "title": "Source Field",
+          "type": "string"
+        },
+        "match": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Match",
+          "type": "string"
+        },
+        "date_format": {
+          "const": "yyyymmdd",
+          "title": "Date Format",
+          "type": "string"
+        },
+        "items": {
+          "additionalProperties": true,
+          "title": "Items",
+          "type": "object"
+        },
+        "schema": {
+          "additionalProperties": true,
+          "title": "Schema",
+          "type": "object"
+        },
+        "merge_key": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Merge Key",
+          "type": "array"
+        },
+        "passage_key": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Passage Key",
+          "type": "array"
+        },
+        "place_key": {
+          "title": "Place Key",
+          "type": "string"
+        },
+        "unknown_values": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unknown Values",
+          "type": "array"
+        },
+        "reading_only": {
+          "title": "Reading Only",
+          "type": "boolean"
+        },
+        "catch_all": {
+          "description": "Fill this list last with statements the other lists do not take. At most one distinct list in the profile may be marked, and all document types declaring that list must agree. Omitting the marker is equivalent to false.",
+          "title": "Catch All",
+          "type": "boolean"
+        },
+        "max_entries_per_call": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Entries Per Call",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "EntryList",
+      "type": "object"
+    },
+    "Fetch": {
+      "additionalProperties": false,
+      "properties": {
+        "max_file_mb": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max File Mb"
+        },
+        "allowed_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allowed Types"
+        },
+        "other": {
+          "additionalProperties": true,
+          "title": "Other",
+          "type": "object"
+        }
+      },
+      "required": [
+        "max_file_mb",
+        "allowed_types",
+        "other"
+      ],
+      "title": "Fetch",
+      "type": "object"
+    },
+    "ImageOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "picture_description_timeout": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Picture Description Timeout"
+        },
+        "classification_min_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Classification Min Confidence"
+        },
+        "picture_area_threshold": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Picture Area Threshold"
+        }
+      },
+      "title": "ImageOptions",
+      "type": "object"
+    },
+    "Images": {
+      "additionalProperties": false,
+      "properties": {
+        "extract": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Extract"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scale"
+        },
+        "describe": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Describe"
+        },
+        "vision_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Vision Model"
+        },
+        "skip_kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skip Kinds"
+        },
+        "description_language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description Language"
+        },
+        "concurrency": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Concurrency"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "two_part": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Two Part"
+        },
+        "other": {
+          "$ref": "#/$defs/ImageOptions"
+        }
+      },
+      "required": [
+        "extract",
+        "scale",
+        "describe",
+        "vision_model",
+        "skip_kinds",
+        "description_language",
+        "concurrency",
+        "instruction",
+        "two_part",
+        "other"
+      ],
+      "title": "Images",
+      "type": "object"
+    },
+    "Index": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "order": {
+          "enum": [
+            "date",
+            "title"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/IndexSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "sources"
+      ],
+      "title": "Index",
+      "type": "object"
+    },
+    "IndexSource": {
+      "additionalProperties": false,
+      "properties": {
+        "list": {
+          "title": "List",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "split": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Split"
+        },
+        "match": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Match"
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Compare"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        }
+      },
+      "required": [
+        "list"
+      ],
+      "title": "IndexSource",
+      "type": "object"
+    },
+    "KnowledgeBaseCount": {
+      "additionalProperties": false,
+      "properties": {
+        "used": {
+          "title": "Used",
+          "type": "integer"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limit"
+        }
+      },
+      "required": [
+        "used",
+        "limit"
+      ],
+      "title": "KnowledgeBaseCount",
+      "type": "object"
+    },
+    "MergeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "model_settings_extra": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "context_management": {},
+                "extra_body": {},
+                "frequency_penalty": {},
+                "include_usage": {},
+                "metadata": {},
+                "parallel_tool_calls": {},
+                "presence_penalty": {},
+                "preserve_raw_usage": {},
+                "prompt_cache_options": {},
+                "prompt_cache_retention": {},
+                "reasoning": {},
+                "reasoning_effort": {},
+                "response_include": {},
+                "store": {},
+                "temperature": {},
+                "timeout": {},
+                "tool_choice": {},
+                "top_logprobs": {},
+                "top_p": {},
+                "truncation": {},
+                "user": {},
+                "verbosity": {}
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Settings Extra"
+        },
+        "response_rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Rules"
+        },
+        "output_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Mode"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Schema"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        }
+      },
+      "title": "MergeSettings",
+      "type": "object"
+    },
+    "Merging": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Harness Id"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomHarness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "other": {
+          "$ref": "#/$defs/MergeSettings"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "max_calls": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Calls"
+        }
+      },
+      "required": [
+        "enabled",
+        "harness_id",
+        "custom",
+        "model",
+        "other",
+        "max_calls"
+      ],
+      "title": "Merging",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Harness Id"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomHarness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "other": {
+          "$ref": "#/$defs/MetadataOther"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "skipped_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Skipped Reason"
+        },
+        "document_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Document Type"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/Column",
+            "not": {
+              "required": [
+                "catch_all"
+              ]
+            }
+          },
+          "title": "Columns",
+          "type": "array"
+        },
+        "column_order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Column Order",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "harness_id",
+        "custom",
+        "model",
+        "other",
+        "instruction",
+        "skipped_reason",
+        "document_type",
+        "columns",
+        "column_order"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "MetadataOther": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/OutputSettings"
+        },
+        "document_type": {
+          "additionalProperties": true,
+          "title": "Document Type",
+          "type": "object"
+        },
+        "schema": {
+          "additionalProperties": true,
+          "title": "Schema",
+          "type": "object"
+        }
+      },
+      "required": [
+        "agent",
+        "document_type",
+        "schema"
+      ],
+      "title": "MetadataOther",
+      "type": "object"
+    },
+    "OrderProfileRenamesIn": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "lists": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Lists",
+          "type": "object"
+        },
+        "fields": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Fields",
+          "type": "object"
+        }
+      },
+      "title": "OrderProfileRenamesIn",
+      "type": "object"
+    },
+    "OutputSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Output Tokens"
+        },
+        "model_settings_extra": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "context_management": {},
+                "extra_body": {},
+                "frequency_penalty": {},
+                "include_usage": {},
+                "metadata": {},
+                "parallel_tool_calls": {},
+                "presence_penalty": {},
+                "preserve_raw_usage": {},
+                "prompt_cache_options": {},
+                "prompt_cache_retention": {},
+                "reasoning": {},
+                "reasoning_effort": {},
+                "response_include": {},
+                "store": {},
+                "temperature": {},
+                "timeout": {},
+                "tool_choice": {},
+                "top_logprobs": {},
+                "top_p": {},
+                "truncation": {},
+                "user": {},
+                "verbosity": {}
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Settings Extra"
+        },
+        "response_rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Rules"
+        },
+        "output_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Mode"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Schema"
+        }
+      },
+      "title": "OutputSettings",
+      "type": "object"
+    },
+    "Privacy": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "anonymize",
+                "pseudonymize"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Document"
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Outputs"
+        },
+        "word_file": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Word File"
+        },
+        "names_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Names Model"
+        },
+        "unclean": {
+          "anyOf": [
+            {
+              "pattern": "^\\s*(?:[hH][oO][lL][dD]|[rR][eE][lL][eE][aA][sS][eE])\\s*$",
+              "type": "string",
+              "x-allowed-values": [
+                "hold",
+                "release"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unclean"
+        },
+        "other": {
+          "$ref": "#/$defs/PrivacyOptions"
+        }
+      },
+      "required": [
+        "mode",
+        "document",
+        "outputs",
+        "word_file",
+        "names_model",
+        "unclean",
+        "other"
+      ],
+      "title": "Privacy",
+      "type": "object"
+    },
+    "PrivacyOptions": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "PrivacyOptions",
+      "type": "object"
+    },
+    "Profile": {
+      "additionalProperties": false,
+      "properties": {
+        "slug": {
+          "readOnly": true,
+          "title": "Slug",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "fetch": {
+          "$ref": "#/$defs/Fetch"
+        },
+        "convert": {
+          "$ref": "#/$defs/Convert"
+        },
+        "tables": {
+          "$ref": "#/$defs/Tables"
+        },
+        "images": {
+          "$ref": "#/$defs/Images"
+        },
+        "privacy": {
+          "$ref": "#/$defs/Privacy"
+        },
+        "search": {
+          "$ref": "#/$defs/Search"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "reading": {
+          "$ref": "#/$defs/Reading"
+        },
+        "condensing": {
+          "$ref": "#/$defs/Condensing"
+        },
+        "indexes": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Index"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Indexes"
+        },
+        "merging": {
+          "$ref": "#/$defs/Merging"
+        },
+        "use": {
+          "$ref": "#/$defs/Use"
+        },
+        "other": {
+          "$ref": "#/$defs/ProfileOther"
+        }
+      },
+      "required": [
+        "slug",
+        "name",
+        "fetch",
+        "convert",
+        "tables",
+        "images",
+        "privacy",
+        "search",
+        "metadata",
+        "reading",
+        "condensing",
+        "indexes",
+        "merging",
+        "use",
+        "other"
+      ],
+      "title": "Profile",
+      "type": "object"
+    },
+    "ProfileLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "template_storage": {
+          "enum": [
+            "managed",
+            "shared"
+          ],
+          "title": "Template Storage",
+          "type": "string"
+        },
+        "template_shared_with": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Template Shared With",
+          "type": "array"
+        },
+        "step_ownership": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Step Ownership",
+          "type": "object"
+        },
+        "pages_per_document": {
+          "title": "Pages Per Document",
+          "type": "integer"
+        },
+        "largest_file_mb": {
+          "title": "Largest File Mb",
+          "type": "integer"
+        },
+        "tenant_max_file_mb": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tenant Max File Mb"
+        },
+        "allowed_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Types",
+          "type": "array"
+        },
+        "knowledge_bases": {
+          "$ref": "#/$defs/KnowledgeBaseCount"
+        },
+        "metadata_bytes_per_document": {
+          "title": "Metadata Bytes Per Document",
+          "type": "integer"
+        },
+        "queue_ceiling_items": {
+          "title": "Queue Ceiling Items",
+          "type": "integer"
+        },
+        "no_progress_hours": {
+          "title": "No Progress Hours",
+          "type": "number"
+        },
+        "fetch_record_retention_days": {
+          "title": "Fetch Record Retention Days",
+          "type": "integer"
+        },
+        "incomplete_on_missing_pages": {
+          "title": "Incomplete On Missing Pages",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "template_storage",
+        "template_shared_with",
+        "step_ownership",
+        "pages_per_document",
+        "largest_file_mb",
+        "tenant_max_file_mb",
+        "allowed_types",
+        "knowledge_bases",
+        "metadata_bytes_per_document",
+        "queue_ceiling_items",
+        "no_progress_hours",
+        "fetch_record_retention_days",
+        "incomplete_on_missing_pages"
+      ],
+      "title": "ProfileLimits",
+      "type": "object"
+    },
+    "ProfileOther": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "scraping_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scraping Config"
+        },
+        "sync_interval_hours": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sync Interval Hours"
+        },
+        "display_order": {
+          "maximum": 2147483647,
+          "minimum": -2147483647,
+          "title": "Display Order",
+          "type": "integer"
+        },
+        "metadata_schema_version": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Metadata Schema Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "description",
+        "scraping_config",
+        "sync_interval_hours",
+        "display_order",
+        "metadata_schema_version"
+      ],
+      "title": "ProfileOther",
+      "type": "object"
+    },
+    "Reading": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harness_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Harness Id"
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomHarness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "other": {
+          "$ref": "#/$defs/AgentSettings"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "lists": {
+          "contains": {
+            "properties": {
+              "catch_all": {
+                "const": true
+              }
+            },
+            "required": [
+              "catch_all"
+            ],
+            "type": "object"
+          },
+          "items": {
+            "$ref": "#/$defs/EntryList"
+          },
+          "maxContains": 1,
+          "minContains": 0,
+          "title": "Lists",
+          "type": "array"
+        },
+        "lists_read": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lists Read"
+        },
+        "parallelism": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parallelism"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Tokens"
+        }
+      },
+      "required": [
+        "enabled",
+        "harness_id",
+        "custom",
+        "model",
+        "other",
+        "instruction",
+        "lists",
+        "lists_read",
+        "parallelism",
+        "max_tokens"
+      ],
+      "title": "Reading",
+      "type": "object"
+    },
+    "ResponseRules": {
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "enum": [
+            "off",
+            "inherit"
+          ],
+          "title": "Identity",
+          "type": "string"
+        },
+        "citations": {
+          "enum": [
+            "off",
+            "inherit"
+          ],
+          "title": "Citations",
+          "type": "string"
+        },
+        "images": {
+          "enum": [
+            "off",
+            "inherit"
+          ],
+          "title": "Images",
+          "type": "string"
+        },
+        "action_buttons": {
+          "enum": [
+            "off",
+            "inherit"
+          ],
+          "title": "Action Buttons",
+          "type": "string"
+        },
+        "plain_language": {
+          "enum": [
+            "off",
+            "inherit",
+            "on_request",
+            "auto",
+            "lay",
+            "expert"
+          ],
+          "title": "Plain Language",
+          "type": "string"
+        },
+        "response_style": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "inherit"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/StylePreset"
+            }
+          ],
+          "title": "Response Style"
+        },
+        "language_hint": {
+          "title": "Language Hint",
+          "type": "string"
+        }
+      },
+      "title": "ResponseRules",
+      "type": "object"
+    },
+    "Retrieval": {
+      "additionalProperties": false,
+      "properties": {
+        "citation": {
+          "anyOf": [
+            {
+              "enum": [
+                "document",
+                "source_url",
+                "source_url_only"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Citation"
+        },
+        "top_k": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Top K"
+        },
+        "rerank_candidates": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rerank Candidates"
+        },
+        "rerank_top_k": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rerank Top K"
+        },
+        "score_threshold": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score Threshold"
+        },
+        "rerank_score_threshold": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rerank Score Threshold"
+        },
+        "context_token_limit": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Token Limit"
+        },
+        "past_dated": {
+          "anyOf": [
+            {
+              "enum": [
+                "mark",
+                "demote",
+                "exclude"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Past Dated"
+        },
+        "recency_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recency Date Column"
+        },
+        "recency_weight": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recency Weight"
+        },
+        "valid_from_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Valid From Field"
+        },
+        "valid_until_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Valid Until Field"
+        },
+        "other": {
+          "$ref": "#/$defs/RetrievalOther"
+        }
+      },
+      "required": [
+        "citation",
+        "top_k",
+        "rerank_candidates",
+        "rerank_top_k",
+        "score_threshold",
+        "rerank_score_threshold",
+        "context_token_limit",
+        "past_dated",
+        "recency_date_column",
+        "recency_weight",
+        "valid_from_field",
+        "valid_until_field",
+        "other"
+      ],
+      "title": "Retrieval",
+      "type": "object"
+    },
+    "RetrievalOther": {
+      "additionalProperties": true,
+      "properties": {
+        "context_source_limits": {
+          "readOnly": true,
+          "title": "Context Source Limits"
+        },
+        "_normalization_notes": {
+          "readOnly": true,
+          "title": "Normalization Notes"
+        },
+        "_resolved_context_source_limits": {
+          "readOnly": true,
+          "title": "Resolved Context Source Limits"
+        }
+      },
+      "title": "RetrievalOther",
+      "type": "object"
+    },
+    "Search": {
+      "additionalProperties": false,
+      "properties": {
+        "chunk_tokens": {
+          "anyOf": [
+            {
+              "maximum": 1024,
+              "minimum": 128,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chunk Tokens"
+        },
+        "chunk_overlap_tokens": {
+          "anyOf": [
+            {
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chunk Overlap Tokens"
+        },
+        "remove_near_duplicates": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remove Near Duplicates"
+        },
+        "other": {
+          "additionalProperties": true,
+          "title": "Other",
+          "type": "object"
+        }
+      },
+      "required": [
+        "chunk_tokens",
+        "chunk_overlap_tokens",
+        "remove_near_duplicates",
+        "other"
+      ],
+      "title": "Search",
+      "type": "object"
+    },
+    "StylePreset": {
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "enum": [
+            "concise",
+            "balanced",
+            "detailed",
+            "conversational",
+            "formal"
+          ],
+          "title": "Preset",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preset"
+      ],
+      "title": "StylePreset",
+      "type": "object"
+    },
+    "Tables": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "pattern": "^\\s*(?:[aA][cC][cC][uU][rR][aA][tT][eE]|[fF][aA][sS][tT])\\s*$",
+              "type": "string",
+              "x-allowed-values": [
+                "accurate",
+                "fast"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "optimizer": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Optimizer"
+        },
+        "export_xlsx": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Export Xlsx"
+        }
+      },
+      "required": [
+        "mode",
+        "optimizer",
+        "export_xlsx"
+      ],
+      "title": "Tables",
+      "type": "object"
+    },
+    "TemplateAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "acl_groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Acl Groups",
+          "type": "array"
+        },
+        "default_acl_groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Default Acl Groups",
+          "type": "array"
+        },
+        "filing_access": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Filing Access"
+        },
+        "accepts_email_attachments": {
+          "title": "Accepts Email Attachments",
+          "type": "boolean"
+        },
+        "reason": {
+          "readOnly": true,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "acl_groups",
+        "default_acl_groups",
+        "filing_access",
+        "accepts_email_attachments"
+      ],
+      "title": "TemplateAccess",
+      "type": "object"
+    },
+    "Use": {
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/Chat"
+        },
+        "also": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "readOnly": true,
+          "title": "Also",
+          "type": "array"
+        },
+        "access": {
+          "$ref": "#/$defs/Access"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/Retrieval"
+        }
+      },
+      "required": [
+        "chat",
+        "also",
+        "access",
+        "retrieval"
+      ],
+      "title": "Use",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "$ref": "#/$defs/Profile"
+    },
+    "version": {
+      "readOnly": true,
+      "title": "Version",
+      "type": "string"
+    },
+    "limits": {
+      "$ref": "#/$defs/ProfileLimits",
+      "readOnly": true
+    },
+    "renames": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OrderProfileRenamesIn"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "profile",
+    "version"
+  ],
+  "title": "ProfileWrite",
+  "type": "object",
+  "x-reason-codes": {
+    "RATE_LIMIT_EXCEEDED": {
+      "code": "RATE_LIMIT_EXCEEDED",
+      "http_status": [
+        429
+      ]
+    },
+    "collection_has_no_preparation_pin": {
+      "code": "collection_has_no_preparation_pin",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_busy": {
+      "code": "collection_preparation_busy",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_running": {
+      "code": "collection_preparation_running",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_profile_current": {
+      "code": "collection_profile_current",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_changed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_closed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_cursor_invalid": {
+      "code": "malformed_request",
+      "http_status": [
+        400
+      ]
+    },
+    "finding_filter_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_judgement_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_not_found": {
+      "code": "not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "forbidden": {
+      "code": "forbidden",
+      "http_status": [
+        403
+      ]
+    },
+    "idempotency_conflict": {
+      "code": "idempotency_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "idempotency_key_invalid": {
+      "code": "idempotency_key_invalid",
+      "http_status": [
+        400
+      ]
+    },
+    "idempotency_request_in_progress": {
+      "code": "idempotency_request_in_progress",
+      "http_status": [
+        409
+      ]
+    },
+    "kb_order_profile_not_found": {
+      "code": "profile_unknown",
+      "http_status": [
+        404
+      ]
+    },
+    "kb_order_profile_unknown": {
+      "code": "profile_unknown",
+      "http_status": [
+        422
+      ]
+    },
+    "knowledge_base_exists": {
+      "code": "knowledge_base_exists",
+      "http_status": [
+        409
+      ]
+    },
+    "malformed_request": {
+      "code": "malformed_request",
+      "http_status": [
+        400
+      ]
+    },
+    "mfa_enrollment_required": {
+      "code": "mfa_enrollment_required",
+      "http_status": [
+        403
+      ]
+    },
+    "not_found": {
+      "code": "not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "order_resource_disabled": {
+      "code": "unknown_knowledge_base",
+      "http_status": [
+        404
+      ]
+    },
+    "order_settings_access_mode_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_answer_is_evaluator": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_answer_is_managed": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_callback_target_unknown": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_claim_path_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_group_by_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_outline_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_default_slug_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_default_unknown": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_destination_name_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_destination_url_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_gate_access_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_group_names_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_groups_disallowed": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_groups_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_index_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_reserved_group": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_is_ciphertext": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_name_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_value_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_sign_in_claim_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_source_sign_in_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_step_in_sandbox": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_version_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "ordered_collection_not_found": {
+      "code": "ordered_collection_not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "password_change_required": {
+      "code": "password_change_required",
+      "http_status": [
+        403
+      ]
+    },
+    "preparation_batch_active": {
+      "code": "preparation_batch_active",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_batch_not_found": {
+      "code": "preparation_batch_not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "preparation_collection_changed": {
+      "code": "preparation_collection_changed",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_collection_queued": {
+      "code": "preparation_collection_queued",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_incompatible": {
+      "code": "preparation_incompatible",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_outside_profile": {
+      "code": "preparation_original_outside_profile",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unavailable": {
+      "code": "preparation_original_unavailable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unverifiable": {
+      "code": "preparation_original_unverifiable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mappings_would_remain": {
+      "code": "preparation_privacy_mappings_would_remain",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mode_switch_required": {
+      "code": "preparation_privacy_mode_switch_required",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_profile_changed": {
+      "code": "preparation_profile_changed",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_access_choice_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_access_mode_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_answer_harness_unavailable": {
+      "code": "profile_answer_harness_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_budget_exceeded": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_multiple": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_requires_list": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_type_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_chat_binding_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_claim_path_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_list_mismatch": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_name_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_order_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_group_by_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_outline_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_copy_source_version_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_custom_step": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_default_slug_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_default_unknown": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_destination_name_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_destination_url_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_document_type_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_document_type_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_exists": {
+      "code": "profile_exists",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_extractor_unavailable": {
+      "code": "profile_extractor_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_group_names_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_groups_disallowed": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_groups_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_in_use": {
+      "code": "profile_in_use",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_index_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_no_longer_resolves": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_privacy_mode_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_privacy_scope_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_processing_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_reading_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_readonly_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_source_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_target_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_target_repeated": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_required": {
+      "code": "profile_required",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_required_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_reserved_group": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_retrieval_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_setting_duplicated": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_settings_tenant_gone": {
+      "code": "profile_unknown",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_shared_step_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_sign_in_claim_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_source_sign_in_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_agent_settings_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_busy": {
+      "code": "profile_step_busy",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_step_configuration_ineffective": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_disable_and_edit": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_instruction_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_model_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_sandbox_binding": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_tool_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_binding_changed": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_template_binding_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_in_use": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_template_inactive": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_name_in_use": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_wrong_type": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_unknown_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_upload_owner_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_uploads_disabled": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_vision_model_unavailable": {
+      "code": "profile_vision_model_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "request_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        400,
+        422
+      ]
+    },
+    "restored_work_held": {
+      "code": "restored_work_held",
+      "http_status": [
+        409
+      ]
+    },
+    "restored_work_review_required": {
+      "code": "restored_work_review_required",
+      "http_status": [
+        409
+      ]
+    },
+    "source_order_running": {
+      "code": "source_order_running",
+      "http_status": [
+        409
+      ]
+    },
+    "sso_mfa_required": {
+      "code": "sso_mfa_required",
+      "http_status": [
+        403
+      ]
+    },
+    "sso_session_other_tenant": {
+      "code": "sso_session_other_tenant",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_capacity_exhausted": {
+      "code": "tenant_capacity_exhausted",
+      "http_status": [
+        409
+      ]
+    },
+    "tenant_inactive": {
+      "code": "tenant_inactive",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_not_selected": {
+      "code": "tenant_not_selected",
+      "http_status": [
+        400
+      ]
+    },
+    "tenant_requires_sso": {
+      "code": "tenant_requires_sso",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_suspended": {
+      "code": "tenant_suspended",
+      "http_status": [
+        403
+      ]
+    },
+    "unauthenticated": {
+      "code": "unauthenticated",
+      "http_status": [
+        401
+      ]
+    },
+    "unknown_knowledge_base": {
+      "code": "unknown_knowledge_base",
+      "http_status": [
+        404
+      ]
+    }
+  },
+  "x-schema-version": "63b785c5a3a6ad1f957e172a27f33e8221575190dfa7b0979ad682fcb9a9b39e"
+}

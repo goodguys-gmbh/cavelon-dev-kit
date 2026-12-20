@@ -1285,7 +1285,10 @@
         "template_knowledge_base"
       ],
       "title": "PackageKbOrderProfile",
-      "type": "object"
+      "type": "object",
+      "x-warning-codes": [
+        "profile_reading_not_packaged"
+      ]
     },
     "PackageKbOrderSettings": {
       "description": "What this tenant's knowledge-base orders may select from.\n\nAbsent from a package means the target's configuration stays as it is;\npresent, it replaces it.",

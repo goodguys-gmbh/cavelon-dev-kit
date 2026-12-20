@@ -417,6 +417,13 @@ document summaries, summaries of groups of documents and one summary for
 the collection. Document, group and collection summaries can each have a
 single sentence, a paragraph and a structured form under headings.
 
+A profile can enable group and whole-file summaries. Assistants with the
+register tools use the overview to find the relevant group, document and
+page, then cite the original passage. Assistants without those tools cannot
+access the upper summaries. In one measurement on a file of 155 documents,
+preparing the upper levels added about three quarters of the reading time and
+one third of the reading tokens.
+
 **Group documents by** can use `document_type` or one eligible scalar column
 from Step 5. Values are matched without regard to case or repeated spaces,
 and documents without a usable value go in a separate group. With no
@@ -445,27 +452,46 @@ available page range. It has no per-sentence entry references. Cite the
 passage of the document itself. A summary is a signpost and yields no source
 credit.
 
-The upper-level cross-read checks detected numbers, dates and names against
-the fields or quotes of verified document-text entries behind the cited
-groups or documents. For each detected detail, one entry must carry the
-whole detail. A recognized image-description entry cannot provide that
-support. References that carry no checked detail for the sentence are
-removed when a detail is checked. Sentences that fail the check get one
-repair attempt for that pass and are dropped if repair fails. A sentence
-without a checkable detail may survive with a document or group reference
-but no verified entry or page. The check cannot establish that the text
-supports the meaning of the whole sentence. Document summaries use the
-document cross-read described above, and reading-section summaries are
-stored from the reading calls.
+The upper-level cross-read independently checks the claims in each
+sentence against existing verified document-text quotes. The checker
+returns verbatim spans of the sentence, and the platform checks that the
+spans account for its wording, allowing uncovered whitespace and
+punctuation. Any uncovered wording or unsupported claim prevents the
+sentence from being verified. Each name, date or quantity checked in a
+claim must appear in one of that claim's own quotes. The checker may
+attach existing entries or document pointers, or split the sentence and
+account for each part separately. In the same reply, the checker returns
+one `sentence_verdicts` row per checked sentence or split part. A sentence
+becomes covered only if the checker confirms that it follows as written
+from the quotes assigned to its claim spans together.
+
+The optional upper-level reference field `coverage` reports `covered`,
+`partly_covered` or `uncovered`. A covered sentence can be followed to
+its entry quotes for citation. Partly covered and uncovered sentences
+remain signposts at every stage, including when a claim can only point
+to a document summary or when the checker response is unusable. Failed
+checks retain the sentence and record a gap. Older references without a
+coverage verdict are served with `verified: false`. Document summaries
+use the document cross-read described above, and reading-section
+summaries are stored from the reading calls.
+
+A check has a fixed budget for candidate quotes. When the check cannot
+include all eligible quotes, the `evidence_candidate_limit` gap identifies
+the sentences that remain unverified. Their coverage verdicts still
+describe the evidence the checker saw.
 
 Group and collection summaries use published documents and may be partial,
 missing or behind the current readings. In the tool output, check gaps,
 freshness and coverage. Documents in scope, documents used as input and
 documents named by the surviving sentences are different counts. A
 completed order or a current profile comparison does not imply complete
-summary coverage. Staging, processing budgets and size limits can leave
-gaps or empty summary forms. An interrupted collection reduction can
-repeat its intermediate work on a later run while reusing completed groups.
+summary coverage. Staging and processing budgets can leave gaps. A size
+rewrite must retain every document and entry reference of the checked
+form. Each accepted rewrite adds a `size_rewrite` note to the summary gaps
+with the form and its sentence and character counts before and after the rewrite.
+If the rewrite fails, the leading checked sentences that fit are
+kept and the size gap counts the rest. An interrupted collection reduction
+can repeat its intermediate work on a later run while reusing completed groups.
 See [order limits](/docs/reference/limits-and-quotas#knowledge-base-order-limits).
 
 When re-redaction changes the stored text, the old document reading and

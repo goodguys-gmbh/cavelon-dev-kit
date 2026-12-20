@@ -20,6 +20,9 @@ const operation = (path: string, method = "POST") => operationAt(snapshot, metho
 
 describe("known API effects", () => {
   it.each([
+    ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations", { body: { knowledge_base_id: resourceId } }, "person"],
+    ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations", { body: { confirmation: "a".repeat(64) } }, "person"],
+    ["/api/v1/knowledge-bases/order-profiles/{slug}/preparations/{batch_id}/cancel", {}, "person"],
     ["/api/v1/harnesses", { body: draftBody }, "routine"],
     ["/api/v1/harnesses/{harness_id}/clone", { params: { harness_id: [resourceId] }, body: { slug: "copy", include_triggers: false } }, "routine"],
     ["/api/v1/agent-graph/import/preview", { body: { package: {}, mode: "replace", include_tenant_wide: true } }, "read"],

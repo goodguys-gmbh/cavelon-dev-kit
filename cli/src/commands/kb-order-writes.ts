@@ -18,6 +18,7 @@ import {
   PROFILE_SLUG,
   offersCopySourceVersion,
   requireKbOrder,
+  reprepareHint,
   type KbOrderKeptHarness,
   type KbOrderProfileDocument,
   type KbOrderProfileListEntry,
@@ -405,9 +406,9 @@ function preparationAdvice(collection: J, support: KbOrderSupport): string {
   if (Array.isArray(collection.changed_steps)) {
     const pinned = "Pinned. Saving leaves running and pending preparation unchanged.";
     switch (collection.profile_comparison) {
-      case "older": return `${pinned} The pin differs from the current profile. Preview re-preparation in Admin.`;
-      case "preparing": return `${pinned} Follow the run in Admin.`;
-      case "stopped": return `${pinned} Check in Admin whether to resume the stopped preparation.`;
+      case "older": return `${pinned} The pin differs from the current profile. ${reprepareHint(support)}`;
+      case "preparing": return `${pinned} Follow the run in ${support.operations["preparations.list"] ? "kb-order preparations" : "Admin"}.`;
+      case "stopped": return `${pinned} ${reprepareHint(support)}`;
       default: return pinned;
     }
   }
@@ -1168,7 +1169,7 @@ export const kbOrderPreparation: CommandSpec = {
     "where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile.\n" +
     "With --include documents, request document progress and reading evidence for this page. With --include indexes, request\n" +
     "entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details.\n" +
-    "Where offered, --include findings adds finding counts. Review changed steps and any stopped run in Admin.\n" +
+    "Where offered, --include findings adds finding counts. Review changed steps and any stopped run.\n" +
     "Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope\n" +
     `knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. ${DOCS_POINTER}`,
   readOnly: true,

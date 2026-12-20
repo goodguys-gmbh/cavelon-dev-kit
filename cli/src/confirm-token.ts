@@ -69,9 +69,11 @@ export function withToken(printed: string, token: string): string {
  * through a channel the agent cannot answer: over MCP the client asks the
  * person (elicitation) once the agent confirms with the token; a client that
  * cannot ask, and an agent's shell, leave the confirm to the person's own
- * terminal. A person's terminal confirms as before.
+ * terminal. A person's terminal can also require the token for a server-selected scope.
  */
 export interface PersonChange {
+  /** Require the exact preview even in a person's own terminal when the server chooses the scope. */
+  requireToken?: boolean;
   /** One line saying what would change, which the person approves. */
   what: string;
   /** The confirming command's words (with `--confirm`), as the person runs it in their own terminal. */
@@ -90,7 +92,7 @@ export type PersonRoute = "client" | "terminal";
 
 /**
  * Whether a changing command was confirmed. In a person's terminal
- * `--confirm` is enough: whoever runs the command typed the change. Over MCP
+ * `--confirm` is enough unless the change sets `requireToken`. Normally, whoever runs the command typed the change. Over MCP
  * `confirm` takes the `confirm_token` the tool's preview returned for exactly
  * this change, so an agent cannot skip the preview or confirm another change
  * than the one it showed; `true` is refused, never taken as yes. A coding
@@ -139,7 +141,7 @@ async function gateOf(
   const approve = () => {
     if (!driven) ctx.approved = { guarded: Boolean(options.person) };
   };
-  if (!driven && !tokenGiven) {
+  if (!driven && !tokenGiven && !options.person?.requireToken) {
     if (given === true) approve();
     return { confirmed: given === true, fields: {}, confirm: (command) => command };
   }
@@ -148,7 +150,7 @@ async function gateOf(
   const token = confirmToken({ url: session.url, tenant: session.tenant }, tool, change);
   const person = driven && options.person ? { ...options.person, route: personRoute(ctx, driven) } : undefined;
   if (person) {
-    const command = personCommand(...person.words);
+    const command = personCommand(...person.words, ...(person.requireToken ? [token] : []));
     const confirm = () => (person.route === "client" ? confirmThroughClient(tool, token) : confirmInTerminal(command));
     const fields = { ...(person.route === "client" ? { confirm_token: token } : {}), needs_person: person.route };
     if (given === true || given === "") {
@@ -173,13 +175,13 @@ async function gateOf(
       exitCode: ExitCode.conflict,
     };
   }
-  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven ? withToken(command, token) : command);
-  if (given === true && driven?.by === "agent") {
+  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven || options.person?.requireToken ? withToken(command, token) : command);
+  if (given === true && (driven?.by === "agent" || options.person?.requireToken)) {
     return {
       confirmed: false,
       fields: { confirm_token: token, token_required: true },
       confirm,
-      mismatch: `--confirm alone does not confirm when a coding agent runs cavelon. Nothing was changed: review this preview against the requested work, then run the command below, which carries this change's token.`,
+      mismatch: !driven ? "Review this preview and use its token with --confirm." : `--confirm alone does not confirm when a coding agent runs cavelon. Nothing was changed: review this preview against the requested work, then run the command below, which carries this change's token.`,
       exitCode: ExitCode.needsAction,
     };
   }
