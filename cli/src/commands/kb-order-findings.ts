@@ -1,17 +1,27 @@
-import { CURSOR_OPTION, intOption, stringOption, type CommandSpec } from "../command.js";
+import { CURSOR_OPTION, intOption, listOption, positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
+import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
+import { callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, PROFILE_SLUG, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
+import { isUuid } from "../session.js";
+import { ACCESS, followRun, START_OPTIONS, startOptions } from "./kb-order-preparation.js";
 import { collectionRef, findingCountHelp, findingCounts, operationsOf } from "./kb-orders.js";
 
-interface FindingsPage {
+interface FindingResult {
   external_ref: string;
+  knowledge_base_id: string;
   counts: Record<string, number>;
+  findings: Finding[];
+  operation_id?: string;
+}
+
+interface FindingsPage extends FindingResult {
   total: number;
-  findings: Array<Record<string, unknown>>;
   next_cursor?: string | null;
 }
+
+const REF = { name: "external-ref", description: "The collection's external reference.", required: true };
 
 export const kbOrderFindings: CommandSpec = {
   name: "kb-order findings",
@@ -24,7 +34,7 @@ export const kbOrderFindings: CommandSpec = {
   idempotent: true,
   mcpTool: "kb_order_findings",
   operations: operationsOf("findings.list"),
-  positionals: [{ name: "external-ref", description: "The collection's external reference.", required: true }],
+  positionals: [REF],
   options: {
     state: { type: "string", value: "<state>", description: "active (default, includes harmless), open, unjudged, acknowledged, harmless, closed or all." },
     kind: { type: "string", value: "<kind>", description: "A finding kind published by the instance, for example reading_incomplete." },
@@ -65,7 +75,185 @@ export const kbOrderFindings: CommandSpec = {
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
     return {
       data: page,
-      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts"), reprepareHint(support)].join("\n\n") + moreHint(page.next_cursor, command),
+      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].join("\n\n") + moreHint(page.next_cursor, command),
     };
   },
 };
+
+const SELECTION = {
+  "finding-id": { type: "string", multiple: true, value: "<uuid>", description: "Visible finding UUID from kb-order findings. Repeat for 1 to 500 distinct findings." },
+  cursor: { ...CURSOR_OPTION, description: "Start selection at this cursor from kb-order findings --state all." },
+  confirm: START_OPTIONS.confirm,
+} as const;
+const REVIEW = "The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values.\n" +
+  "If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order).\n" +
+  ACCESS + "\n" + PERSON_CONFIRMS_HELP;
+const EXAMPLE_ID = "12345678-1234-4123-8123-123456789abc";
+
+export const kbOrderJudge: CommandSpec = {
+  name: "kb-order judge",
+  summary: "Preview and confirm a tenant-wide judgement of selected findings. Starts no preparation.",
+  description: "Acknowledged findings stay open. Harmless findings leave the open count. Unjudged clears the judgement.\n" + REVIEW,
+  readOnly: false,
+  mcpTool: "kb_order_judge",
+  operations: operationsOf("findings.list", "findings.judge"),
+  positionals: [REF, { name: "action", description: "acknowledged, harmless or unjudged.", required: true }],
+  options: {
+    ...SELECTION,
+    note: { type: "string", value: "<text>", description: "Administrator note for acknowledged or harmless, up to 1,000 characters after trimming." },
+  },
+  examples: [`cavelon kb-order judge AZ-2026-17 acknowledged --finding-id ${EXAMPLE_ID} --note Reviewed`],
+  run: (ctx, input) => reviewFindings(ctx, input, false),
+};
+
+export const kbOrderReprepareFindings: CommandSpec = {
+  name: "kb-order reprepare-findings",
+  summary: "Preview and confirm preparation of the whole collection from selected findings, without judgement.",
+  description: "Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget.\n" +
+    "There is no server preview or retry key. Check kb-order preparations before retrying.\n" + REVIEW,
+  readOnly: false,
+  mcpTool: "kb_order_reprepare_findings",
+  operations: operationsOf("findings.list", "findings.judge", "preparation", "preparations.list"),
+  positionals: [REF],
+  options: { ...SELECTION, wait: START_OPTIONS.wait, timeout: START_OPTIONS.timeout },
+  examples: [`cavelon kb-order reprepare-findings AZ-2026-17 --finding-id ${EXAMPLE_ID}`],
+  run: (ctx, input) => reviewFindings(ctx, input, true),
+};
+
+type Finding = {
+  id: string;
+  updated_at: string;
+  lifecycle: string;
+  judgement: string;
+  kind: string;
+  category: string;
+  document_id: string;
+  short_place: string;
+};
+
+/** Keep only the selected evidence and never combine pages from different collections. */
+async function readSelection(ctx: Context, ref: string, ids: string[], after?: string) {
+  const selected = new Map<string, Finding>();
+  const wanted = new Set(ids);
+  let kb: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const current = await callKbOrder<FindingsPage>(ctx, "findings.list", {
+      params: { external_ref: [ref] }, query: { state: "all", limit: 500, after },
+    });
+    if (current.external_ref !== ref || !isUuid(current.knowledge_base_id) || (kb && kb !== current.knowledge_base_id)) {
+      throw new CavelonError(ExitCode.conflict, { code: "finding_changed", message: "The collection changed. Read the findings again." });
+    }
+    kb = current.knowledge_base_id;
+    for (const row of current.findings) {
+      const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place } = row;
+      if (wanted.has(id)) selected.set(id, { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place });
+    }
+    if (selected.size === wanted.size || !current.next_cursor) break;
+    after = current.next_cursor;
+  }
+  return { knowledge_base_id: kb!, findings: ids.flatMap(id => selected.get(id) ?? []) };
+}
+
+async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
+  const ref = collectionRef(input);
+  const support = await kbOrderSupport(ctx);
+  const offer = support.judgement;
+  const list = cavelonCommand("kb-order", "findings", ref, "--state", "all");
+  if (!offer || (prepare ? !offer.prepareAgain : !offer.actions.length)) throw new CavelonError(ExitCode.failure, {
+    code: "operation_unavailable",
+    message: `The instance does not publish ${prepare ? "prepare_again with preparation status" : "judgement of visible finding versions"}.`,
+    hint: prepare ? reprepareHint(support) : support.operations["findings.list"] ? `Read with ${list}.` : preparationHint(support, ref),
+    details: { operation: "findings.judge", sent: false },
+  });
+  const action = prepare ? "prepare_again" : positional(input, "action")!;
+  if (!prepare && !offer.actions.includes(action)) throw usageError(`Use one of: ${offer.actions.join(", ")}.`);
+  const note = stringOption(input, "note")?.trim();
+  if (note && (action === "unjudged" || [...note].length > offer.noteLimit)) {
+    throw usageError(`Use a note only for acknowledged or harmless, up to ${offer.noteLimit} characters after trimming.`);
+  }
+  const ids = listOption(input, "finding-id").map(id => id.toLowerCase());
+  if (ids.length < offer.min || ids.length > offer.max || !ids.every(isUuid) || new Set(ids).size !== ids.length) {
+    throw usageError(`Use --finding-id for ${offer.min} to ${offer.max} distinct finding UUIDs.`);
+  }
+  const cursor = stringOption(input, "cursor");
+  if (cursor !== undefined && (!cursor || [...cursor].length > 4096)) throw usageError("Use the next_cursor from findings --state all.");
+  const wait = prepare ? startOptions(ctx, input).wait : 0;
+  const read = () => readSelection(ctx, ref, ids, cursor);
+  const current = await read();
+  const { findings, knowledge_base_id: kb } = current;
+  const missing = findings.length !== ids.length;
+  const closed = findings.some(f => f.lifecycle === "closed");
+  if (missing || findings.some(f => f.lifecycle !== "active" || typeof f.updated_at !== "string" || !f.updated_at.trim())) {
+    throw new CavelonError(ExitCode.conflict, {
+      code: missing ? "finding_not_found" : closed ? "finding_closed" : "finding_changed",
+      message: missing ? "Some selected IDs were not visible within ten pages." : "Only active findings with updated_at can be selected.",
+      hint: `Review ${list}. For later pages, select with the corresponding cursor.`, details: { current, sent: false },
+    });
+  }
+  const params = { external_ref: [ref] };
+  let slug: string | undefined;
+  if (prepare) {
+    // The findings page has no profile slug. Resolve it before approval so the accepted run can be followed.
+    const page = await callKbOrder<{ profile_slug: string }>(ctx, "preparation", { params, query: { limit: 1 } });
+    slug = page.profile_slug;
+    if (!slug || !PROFILE_SLUG.test(slug)) throw new CavelonError(ExitCode.failure, {
+      code: "preparation_response_invalid", message: "Cannot follow preparation without a valid profile slug.", details: { sent: false },
+    });
+  }
+  const expected_updated_at = Object.fromEntries(findings.map(f => [f.id, f.updated_at]));
+  const body = { action, finding_ids: ids, expected_updated_at, ...(note && { note }) };
+  const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body };
+  const effect = prepare ? "Prepare or resume the whole collection without judgement. This can spend tenant model budget. Documents added before start are included."
+    : `Set the tenant-wide judgement to ${action}. No preparation will start.${note ? ` Note: ${JSON.stringify(note)}` : ""}`;
+  const what = `${ref} (${kb}). ${effect}`;
+  const command = prepare ? "reprepare-findings" : "judge";
+  const words = ["kb-order", command, ref, ...(prepare ? [] : [action]), ...ids.flatMap(id => ["--finding-id", id]),
+    ...(cursor ? [`--cursor=${cursor}`] : []), ...(note ? [`--note=${note}`] : []), "--confirm"];
+  const gate = await confirmation(ctx, input, prepare ? "kb_order_reprepare_findings" : "kb_order_judge", change, {
+    person: { what: `${what} Selected versions: ${JSON.stringify(expected_updated_at)}`, words, requireToken: true },
+  });
+  if (!gate.confirmed) {
+    const confirm = gate.confirm(cavelonCommand(...words));
+    return {
+      data: { ...change, findings, effect, sent: false, changed: false, confirm, ...gate.fields },
+      text: [what, table(findings, ["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"]), gate.where, gate.mismatch,
+        `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
+      exitCode: gate.exitCode,
+    };
+  }
+  let response;
+  try {
+    response = await callKbOrderResult(ctx, "findings.judge", { params, body });
+  } catch (error) {
+    if (!(error instanceof CavelonError) || error.status !== 409) throw error;
+    const reason = (error.details as { reason_code?: string })?.reason_code ?? error.code;
+    if (reason !== "finding_changed" && reason !== "finding_closed") throw error;
+    const latest = await read().catch(() => undefined);
+    throw new CavelonError(ExitCode.conflict, {
+      code: error.code, message: error.message, status: 409,
+      hint: `Review ${list} and present a fresh preview for approval. Do not retry automatically.`,
+      details: { reason_code: reason, current: latest },
+    });
+  }
+  const result = response.data as FindingResult;
+  if (response.status !== (prepare ? 202 : 200) || result?.knowledge_base_id !== kb || result.external_ref !== ref ||
+      !Array.isArray(result.findings) || !result.counts || (!prepare && result.operation_id !== undefined)) {
+    throw new CavelonError(ExitCode.failure, {
+      code: "preparation_response_invalid", message: "Unexpected judgement response. Check findings and preparation status before retrying.",
+    });
+  }
+  const data = { ...result, action, sent: true, changed: true };
+  if (!slug) return {
+    data, text: [findingCounts(result.counts), table(result.findings, ["id", "judgement", "updated_at"])].join("\n"),
+  };
+  if (!result.operation_id || !isUuid(result.operation_id)) {
+    const next = `Accepted without a usable operation_id. Check ${ref} with ${cavelonCommand("kb-order", "preparations", slug)} before retrying.`;
+    return { data: { ...data, slug, next }, text: next, exitCode: ExitCode.needsAction };
+  }
+  const status = await followRun(ctx, slug, kb, result.operation_id, wait);
+  return {
+    data: { ...data, slug, ...status.data },
+    text: `Accepted preparation ${result.operation_id} for ${ref} without judgement.\n${status.text}`,
+    exitCode: status.exitCode,
+  };
+}

@@ -270,7 +270,7 @@ before each guarded change.
 The commands with a `--confirm` flag are held to the same as their MCP tools:
 `tenant create`, `variables set` (replacing a value), `loop start`,
 `limits set`, `models set-limit`, `loop cancel`, `sandbox seed`,
-the changing `kb-order` commands (`reprepare`, `reprepare-batch`, `cancel-batch`, `profile create`, `profile save`,
+the changing `kb-order` commands (`judge`, `reprepare-findings`, `reprepare`, `reprepare-batch`, `cancel-batch`, `profile create`, `profile save`,
 `profile remove`, `profile propagate-schema`, `settings set`, `gate set`,
 `gate off`), `trigger identity`, `harness default`, `activate` (of a solution a channel
 or trigger reaches, whose activation takes the default route or whose reach
@@ -298,7 +298,8 @@ A confirm line printed before its preview exists (`activate`'s default route,
 the stop command of a running loop, a hint) names the token it needs:
 `--confirm <confirm_token of its preview>`.
 A token of another change exits 4. In your own terminal the plain flag usually
-confirms. A supplied token is checked too. For `kb-order reprepare`,
+confirms. A supplied token is checked too. For `kb-order judge`,
+`kb-order reprepare-findings`, `kb-order reprepare`,
 `kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
 command always includes the required preview token.
 
@@ -347,7 +348,11 @@ the preparation POST omits the UUID. The kit sends a start only after
 explicit selection with `--all` or an exact list of all stale UUIDs. A
 person approves the full preview across all pages, including the profile
 version, scope, server confirmation and retry key. The kit reads the plan
-again after approval. The server checks its confirmation on receipt.
+again after approval. For single and batch starts, the
+server replans under the profile lock and rejects changes to each collection's
+preparation inputs, first step or refusal. The kit also checks the profile
+version. Costs are estimates. The run includes documents present at start,
+including those added after the preview.
 Cancellation requires a separate approval bound to the profile and batch
 UUID. Only queued members are cancelled. Running steps continue.
 
@@ -356,7 +361,18 @@ and their MCP tools need `knowledge_bases.view` or the
 `knowledge_bases.order` key scope. Reader permissions may limit visible
 findings and counts. During a findings read the instance may refresh
 derived findings and save a checkpoint. The kit sends only a read request.
-Use Admin to judge findings.
+Where offered, `kb-order judge` changes the selected findings across the
+tenant. Even clearing a judgement or marking a finding harmless requires
+personal approval. `kb-order reprepare-findings` separately starts or resumes
+the whole collection without judging it. This can spend model budget.
+The server rechecks the selected findings and uses the documents present
+at start. This route has no server plan preview or retry key.
+
+Both commands also require `settings.manage` or API key scope `admin`.
+The preview binds the collection, action, selected IDs, timestamps and any
+note. If a finding changes or closes, review the current findings and approve
+a new preview. The generic `api` command requires a person for every
+`findings/judge` POST. Without that route, use the available reads only.
 On a 403, check the selected tenant and credential. A 404 with
 `order_resource_disabled` means KB orders are off for this tenant.
 
@@ -405,6 +421,8 @@ your requested work; critical previews are presented in the approval step.
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
+| `kb-order judge` | `kb_order_judge` | changes the selected findings across the tenant | exact preview token and your approval, including in YOLO mode |
+| `kb-order reprepare-findings` | `kb_order_reprepare_findings` | starts or resumes the whole collection without judgement | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare` | `kb_order_reprepare` | starts or resumes one collection at its previewed target | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare-batch` | `kb_order_reprepare_batch` | prepares all stale collections of a profile | explicit selection, exact preview token and your approval, including in YOLO mode |
 | `kb-order cancel-batch` | `kb_order_cancel_batch` | cancels only waiting batch members | separate preview token and your approval, including in YOLO mode |

@@ -40,7 +40,7 @@ export function collectionRef(input: Input): string {
 export const findingCountHelp = (field: "counts" | "collection.findings") =>
   `${field}.open includes evidence_check. open_findings counts only confirmed and possible losses.\n` +
   "Acknowledged findings stay open. Harmless and closed findings do not count as open.\n" +
-  "Reader permissions can limit findings and counts. Use Admin to judge findings.";
+  "Reader permissions can limit findings and counts.";
 
 export const findingCounts = (counts: J) => Object.entries(counts).map(([name, count]) => `${name} ${String(count)}`).join(", ");
 

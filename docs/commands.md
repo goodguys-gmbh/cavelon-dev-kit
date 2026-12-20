@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order reprepare-batch`](#cavelon-kb-order-reprepare-batch), [`kb-order cancel-batch`](#cavelon-kb-order-cancel-batch), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order reprepare-batch`](#cavelon-kb-order-reprepare-batch), [`kb-order cancel-batch`](#cavelon-kb-order-cancel-batch), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order judge`](#cavelon-kb-order-judge), [`kb-order reprepare-findings`](#cavelon-kb-order-reprepare-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2742,7 +2742,7 @@ Read a page of preparation findings for an ordered collection by external refere
 cavelon kb-order findings <external-ref> [options]
 ```
 
-Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. Use Admin to judge findings. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2761,6 +2761,66 @@ Examples:
 ```bash
 cavelon kb-order findings AZ-2026-17 --state open --limit 25
 cavelon kb-order findings AZ-2026-17 --document doc-1 --json
+```
+
+### cavelon kb-order judge
+
+Preview and confirm a tenant-wide judgement of selected findings. Starts no preparation.
+
+**changing** · MCP tool: `kb_order_judge`
+
+```text
+cavelon kb-order judge <external-ref> <action> [options]
+```
+
+Acknowledged findings stay open. Harmless findings leave the open count. Unjudged clears the judgement. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `external-ref` | The collection's external reference. Required. |
+| `action` | acknowledged, harmless or unjudged. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--finding-id <uuid>` | Visible finding UUID from kb-order findings. Repeat for 1 to 500 distinct findings. Repeatable. | yes |
+| `--cursor <cursor>` | Start selection at this cursor from kb-order findings --state all. | yes |
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
+| `--note <text>` | Administrator note for acknowledged or harmless, up to 1,000 characters after trimming. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order judge AZ-2026-17 acknowledged --finding-id 12345678-1234-4123-8123-123456789abc --note Reviewed
+```
+
+### cavelon kb-order reprepare-findings
+
+Preview and confirm preparation of the whole collection from selected findings, without judgement.
+
+**changing** · MCP tool: `kb_order_reprepare_findings`
+
+```text
+cavelon kb-order reprepare-findings <external-ref> [options]
+```
+
+Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget. There is no server preview or retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `external-ref` | The collection's external reference. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--finding-id <uuid>` | Visible finding UUID from kb-order findings. Repeat for 1 to 500 distinct findings. Repeatable. | yes |
+| `--cursor <cursor>` | Start selection at this cursor from kb-order findings --state all. | yes |
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
+| `--wait` | Poll this run until completion, stop or timeout. | CLI only |
+| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+
+Examples:
+
+```bash
+cavelon kb-order reprepare-findings AZ-2026-17 --finding-id 12345678-1234-4123-8123-123456789abc
 ```
 
 ### cavelon kb-order profile create

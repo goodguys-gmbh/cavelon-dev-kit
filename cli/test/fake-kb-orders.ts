@@ -1630,7 +1630,12 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
   if (release === "main") return;
   restoreOpenApi(doc, "cavelon-71f504ea2");
-  if (release === "m5") return;
+  if (release === "m5") {
+    // Restore the published action list stripped as prose by trim-openapi.
+    doc.components.schemas.JudgeCollectionFindingsIn.properties.action.description =
+      "Judgement action: acknowledged, harmless, unjudged, or prepare_again.";
+    return;
+  }
   restoreOpenApi(doc, "cavelon-m4");
   if (release === "m4") return;
   olderOrders(doc, release);

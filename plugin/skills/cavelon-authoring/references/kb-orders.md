@@ -135,9 +135,32 @@ derived findings while serving the list.
   `counts.open` includes `evidence_check`. `open_findings` counts only confirmed
   and possible losses. Acknowledged findings stay open. Harmless and closed
   findings do not count as open.
-- Use Admin to judge findings. If the route or
+- If the read route or
   enums are missing, use `kb-order preparation <external-ref>` for the
   available evidence only when the `operation_unavailable` hint suggests it.
+
+Where supported, preview `kb-order judge <external-ref> <action> --finding-id <uuid>`
+(`kb_order_judge`). Repeat the flag for 1–500 distinct visible IDs (MCP
+`finding_id` array). Use `acknowledged` or `harmless` with an optional
+`--note` of up to 1,000 characters after trimming. Use `unjudged` to clear
+the judgement and note. A judgement starts no preparation. Without the
+judgement route, stay read-only.
+
+Only on explicit request, preview `kb-order reprepare-findings <external-ref>
+--finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. Explain
+that this starts or resumes the **whole collection** without judgement.
+The server checks the findings again and includes documents present at
+start. There is no server plan preview or retry key. Follow the returned
+`operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
+If the ID is absent, inspect `kb-order preparations <slug>` by reference.
+Never restart automatically. If the action is unavailable, use the single
+collection preview below where offered.
+
+Both changes require read access and `settings.manage` or key scope `admin`.
+Show the person the action, IDs, timestamps, note and effect. Follow
+`needs_person` even in YOLO mode. The preview scans ten pages at most.
+Use `--cursor` from `findings --state all` for later selections. If a finding
+changes or closes, review the refreshed findings and obtain a fresh approval.
 
 ## Access and existing collections
 
@@ -187,6 +210,11 @@ repeat the review on any change. Follow `batch_id` with
 `kb-order preparations <slug> --batch-id <uuid>`. Check each refusal.
 A 45-minute metadata stop may appear as `preparation_failed`. Investigate
 before previewing a resume. Never promise automatic continuation.
+For single and batch previews, the server rejects changed preparation inputs,
+first steps or refusals on confirmation. The kit also checks the profile
+version. Explain that costs are estimates and documents added after preview
+are included if present at start.
+
 Only if offered, preview `kb-order cancel-batch <slug> <batch-id>`
 (`kb_order_cancel_batch`) and get separate approval. This cancels only
 queued collections. Running steps continue.

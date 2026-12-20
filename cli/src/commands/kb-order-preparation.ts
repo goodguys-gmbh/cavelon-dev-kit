@@ -305,7 +305,7 @@ export async function pollPreparations(ctx: Context, slug: string, wait: number,
   return { rows, timedOut, unavailable };
 }
 
-async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
+export async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
   // Only the latest run is visible. A new source order or resume can supersede ours.
   const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId)?.progress;
   const { rows, timedOut, unavailable } = await pollPreparations(ctx, slug, wait, current => {

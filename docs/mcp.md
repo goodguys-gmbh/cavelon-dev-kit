@@ -181,6 +181,8 @@ only reads it).
 | `kb_order_binding` | `cavelon kb-order binding` | read-only |
 | `kb_order_preparation` | `cavelon kb-order preparation` | read-only |
 | `kb_order_findings` | `cavelon kb-order findings` | read-only |
+| `kb_order_judge` | `cavelon kb-order judge` | changing |
+| `kb_order_reprepare_findings` | `cavelon kb-order reprepare-findings` | changing |
 | `kb_order_profile_create` | `cavelon kb-order profile create` | changing |
 | `kb_order_profile_save` | `cavelon kb-order profile save` | changing |
 | `kb_order_profile_remove` | `cavelon kb-order profile remove` | destructive |
@@ -392,6 +394,10 @@ approve, including in YOLO mode.
   and `batch.reason`. A refusal leaves other members eligible. A stopped
   `preparation_failed` can follow the 45-minute metadata limit. Investigate
   the step before deciding whether to preview a single resume.
+- For single and batch previews, the server rejects changes to preparation
+  inputs, first step or refusal when confirming. The kit also checks the
+  profile version. Costs are estimates. Documents added after preview and
+  present at start are included.
 - Only where offered, `kb_order_cancel_batch` takes `slug` and `batch_id`.
   Preview and obtain a fresh person's approval via `needs_person`. Only queued
   members are cancelled. Running steps continue and completed work is kept.
@@ -440,9 +446,31 @@ approve, including in YOLO mode.
   collection. `counts.open` includes `evidence_check`, while `open_findings`
   counts only confirmed and possible losses. An active `acknowledged`
   finding stays open. Harmless and closed findings do not count as open.
-  Use Admin for judgement. If the route or filter choices
+  If the read route or filter choices
   are missing, use `kb_order_preparation` without `"findings"` for earlier
   evidence only when the `operation_unavailable` hint suggests it.
+
+- Where offered, `kb_order_judge` takes `external_ref`, an array `finding_id`
+  of 1–500 distinct visible UUIDs and an `action` of `acknowledged`, `harmless`
+  or `unjudged`. The first two allow a `note` of up to 1,000 characters after
+  trimming. The last clears the judgement and note. A judgement returns
+  updated findings and counts without starting a run.
+- Use `kb_order_reprepare_findings` only on an explicit request to start or
+  resume the **whole collection** without judging it. Supply the same
+  `external_ref` and `finding_id` array. The server checks the findings
+  again and uses the documents present at start. There is no server plan
+  preview or retry key. The tool checks the accepted `operation_id` once.
+  If an older instance omits the ID, inspect `kb_order_preparations` with
+  the returned `slug` and match the external reference before any further
+  action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
+- Both tools read up to ten pages of 500 findings. For later selections pass
+  a `cursor` from `kb_order_findings` with `state: "all"`. Show the person
+  the collection, IDs, timestamps and effect. Both require read access and
+  `settings.manage` or key scope `admin`. Follow `needs_person` even in YOLO
+  mode. The confirmation covers the exact `expected_updated_at` per selected ID.
+  After `finding_changed` or `finding_closed`, review the refreshed selection
+  and request a new approval. Never retry automatically. Without the judgement
+  route, use the available reads only.
 
 - Where the instance publishes no preview (`dry_run`), the preview shows what
   would be sent; the kit never sends `dry_run` to an instance that did not
@@ -487,7 +515,8 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
-  the changing `kb_order_*` tools (`kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
+  the changing `kb_order_*` tools (`kb_order_judge`, `kb_order_reprepare_findings`,
+  `kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
   `kb_order_profile_create`, `kb_order_profile_save`,
   `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
   `kb_order_gate_set`, `kb_order_gate_off`),
