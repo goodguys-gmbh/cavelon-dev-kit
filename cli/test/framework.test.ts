@@ -424,10 +424,15 @@ it("distinguishes accepted Framework uploads from delivery errors in the publish
   expect(upload["202"]?.content["application/json"].schema.$ref).toBe("#/components/schemas/OrderItemAccepted");
   expect(upload).not.toHaveProperty("200");
   for (const responses of [upload, order.get.responses, order.post.responses]) {
-    for (const status of ["400", "404", "422"]) {
+    expect(responses["404"].content["application/json"].schema.anyOf).toEqual([
+      { $ref: "#/components/schemas/OrderError" }, { $ref: "#/components/schemas/OrderReferenceNotFound" },
+    ]);
+    for (const status of ["400", "422"]) {
       expect(responses[status].content["application/json"].schema.$ref).toBe("#/components/schemas/OrderError");
     }
   }
+  expect(paths[base + "/preparation"].get.responses["404"].content["application/json"].schema)
+    .toEqual({ $ref: "#/components/schemas/OrderError" });
 });
 
 it.each([
@@ -449,13 +454,13 @@ it.each([
   const report = delivery;
   const missing = { error: { code: "framework_not_found", status: 404, ...(structured
     ? { details: { order_code: "unknown_knowledge_base" } }
-    : { hint: expect.stringContaining("visibility") }) } };
+    : { hint: expect.stringContaining("delivery key binding") }) } };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
     calls.push(init?.method + " " + new URL(String(url)).pathname);
     if (status === 404) return Response.json(structured
       ? { error: { code: "unknown_knowledge_base", message: "private" } }
-      : { detail: "Not Found" }, { status });
+      : { detail: "Collection not found" }, { status });
     return String(url).endsWith("/items") ? Response.json(accepted, { status }) : Response.json(report);
   });
   const ref = "external_ref=library";
@@ -482,6 +487,32 @@ it.each([
     const pair = ["POST " + base + "/items", "GET " + base + "/order"];
     expect(calls).toEqual([...pair, ...pair]);
   } finally { await client.close(); }
+});
+
+it("distinguishes neutral placement refusals, profile errors and unrecognized legacy 404s", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const original = globalThis.fetch;
+  let older = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    const detail = "Collection not found";
+    const error = { code: "not_found", reason_code: "not_found", message: detail };
+    if (older) return Response.json({ detail: "private diagnostic" }, { status: 404 });
+    return Response.json(String(url).endsWith("/preparation") ? { detail, error } : { detail }, { status: 404 });
+  });
+  const place = () => run("api", "--framework", "place_order", "external_ref=library", "--body", JSON.stringify(order));
+  expect((await place()).json()).toMatchObject({
+    error: { status: 404, code: "framework_not_found", hint: expect.stringContaining("delivery key binding") },
+  });
+  const preparation = await run("api", "--framework", "get_order_preparation", "external_ref=library");
+  expect(preparation.json()).toMatchObject({ error: {
+    status: 404, details: { reason_code: "not_found" }, hint: expect.stringContaining("assigned profile"),
+  } });
+  older = true;
+  const legacy = await place();
+  expect(legacy.stdout).toContain("resource visibility");
+  expect(legacy.stdout).not.toContain("private diagnostic");
 });
 
 it("rejects a replaced upload and sends the reviewed bytes even when the file changes during approval", async () => {

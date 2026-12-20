@@ -7,18 +7,28 @@ and the fake server in `cli/test/` serves them.
 ## `cavelon/`
 
 The Framework API 1.0.0-beta.1 additions use ChatFlow
-[`a39a6b3f0`](https://github.com/goodguys-gmbh/ChatFlow/tree/a39a6b3f0).
-Run the kit's `cli/scripts/trim-openapi.mjs` on that revision's
-`docs/openapi.json`. To reproduce `docs/framework-examples.zip`, run
-`python scripts/package_framework_examples.py --zip framework-examples.zip`
-in that ChatFlow revision with Python 3.11.16 on Linux x86_64 and the locked
-wheels in the offline uv cache. Both outputs matched byte for byte.
+[`318be7177`](https://github.com/goodguys-gmbh/ChatFlow/tree/318be7177).
+To reproduce the trimmed snapshot from the kit root (with `CHATFLOW`
+pointing to the ChatFlow repository), use the following commands.
+
+```sh
+mkdir -p cli/build
+git -C "$CHATFLOW" show 318be7177:docs/openapi.json > cli/build/framework-openapi-source.json
+node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
+cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
+```
+
+For `docs/framework-examples.zip`, run
+`python -I -B scripts/package_framework_examples.py --zip framework-examples.zip`
+in a clean export of the same ChatFlow revision with Python 3.11.16 on
+Linux x86_64 and the locked wheels in the offline uv cache. Both outputs
+matched byte for byte.
 
 Both result reads require the Solution user header. The snapshot keeps the
 key list bindings and personal and delivery variants on shared order routes.
 Upload returns 202 with `OrderItemAccepted`. The order, status and upload
-routes describe 400, 404 and 422 refusals with `OrderError`. An ownership
-check can also return a plain 404. On refresh compare methods, paths, scopes
+routes describe 404 with `OrderError` or `OrderReferenceNotFound`. Preparation
+uses `OrderError` with the profile fields. On refresh compare methods, paths, scopes
 and proofs with `docs/framework-openapi.json` in ChatFlow and
 `cli/src/framework-access.ts` in the kit. To simulate a pre-Framework
 instance, restore `cavelon-pre-framework/openapi-changes.json` before applying

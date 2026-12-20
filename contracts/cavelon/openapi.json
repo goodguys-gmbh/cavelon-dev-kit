@@ -4433,7 +4433,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderReferenceNotFound"
+                    }
+                  ],
+                  "title": "Response 404 Submit Order Item Api V1 Knowledge Bases By Ref  External Ref  Items Post"
                 }
               }
             }
@@ -4503,7 +4511,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderReferenceNotFound"
+                    }
+                  ],
+                  "title": "Response 404 Get Order By Ref Api V1 Knowledge Bases By Ref  External Ref  Order Get"
                 }
               }
             }
@@ -4783,7 +4799,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderReferenceNotFound"
+                    }
+                  ],
+                  "title": "Response 404 Place Order Api V1 Knowledge Bases By Ref  External Ref  Order Post"
                 }
               }
             }
@@ -31622,6 +31646,19 @@
           "error"
         ],
         "title": "OrderProfileValidationRefusal"
+      },
+      "OrderReferenceNotFound": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "OrderReferenceNotFound"
       },
       "OrderReport": {
         "properties": {

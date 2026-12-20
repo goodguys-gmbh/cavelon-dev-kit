@@ -534,6 +534,7 @@
     "KBSearchResultItem": null,
     "OrderBinding": null,
     "OrderItemAccepted": null,
+    "OrderReferenceNotFound": null,
     "OrderReport": {
       "properties": {
         "order_id": {

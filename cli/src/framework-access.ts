@@ -165,10 +165,15 @@ class FrameworkRefusal extends CavelonError {}
 function frameworkRefusal(binding: Binding, credentials: string[], status: number, headers: Headers, body: unknown) {
   const { scope, proof } = binding;
   const delivery = scope === "framework.orders.write";
-  const error = (body as { error?: { code?: unknown; reason_code?: unknown } } | null)?.error;
+  const refusal = body as { detail?: unknown; error?: { code?: unknown; reason_code?: unknown } } | null;
+  const error = refusal?.error;
   const reason = error?.reason_code;
-  const unknownOrder = delivery && status === 404 && error?.code === "unknown_knowledge_base";
-  const disabled = delivery && status === 404 && reason === "order_resource_disabled";
+  const missingDelivery = delivery && status === 404;
+  const unknownOrder = missingDelivery && error?.code === "unknown_knowledge_base";
+  const disabled = missingDelivery && reason === "order_resource_disabled";
+  const preparation = binding.route.endsWith("/preparation");
+  const missingProfile = missingDelivery && preparation && reason === "not_found";
+  const neutral = missingDelivery && !preparation && !error && refusal?.detail === "Collection not found";
   const id = headers.get("x-request-id") ?? "";
   const delay = headers.get("retry-after") ?? "";
   const safe = (value: string) => !credentials.some(c => value.toLowerCase().includes(c.toLowerCase()));
@@ -178,6 +183,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     ...(request && { request_id: id }),
     ...(wait && { retry_after_seconds: Number(delay) }),
     ...(unknownOrder && { order_code: "unknown_knowledge_base" }),
+    ...(missingProfile && { reason_code: "not_found" }),
     ...(disabled && { reason_code: "order_resource_disabled" }),
   };
   const denied = status === 401 || status === 403;
@@ -191,6 +197,10 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     hint = "Delivery is disabled for this tenant. Check kb_order_profiles.preparation_enabled_for_tenant with cavelon api read_capabilities --json.";
   } else if (unknownOrder) {
     hint = "Check the external reference, key binding and whether the first order was accepted.";
+  } else if (missingProfile) {
+    hint = "Check preparation visibility, the assigned profile and the exact reference with the tenant administrator.";
+  } else if (neutral) {
+    hint = "Check the exact external reference and the delivery key binding. This response does not establish whether the collection exists.";
   } else if (missing) {
     hint = "Check resource visibility, the ID and the published route. This response does not establish whether the resource exists.";
   } else if (status === 409) {

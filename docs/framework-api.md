@@ -149,7 +149,11 @@ Check progress with `cavelon api --framework get_order_by_ref external_ref=libra
 or MCP `api` with `{"framework":true,"operation":"get_order_by_ref","params":["external_ref=library"]}`.
 Use the same reference as the upload. A 404 with `unknown_knowledge_base`
 appears as `framework_not_found` with `error.details.order_code` in both clients.
-A plain 404 can also mean that the key cannot see the collection.
+An unbound reference can return only `{"detail":"Collection not found"}`
+on placement, status or upload. Check the key binding and exact reference
+without assuming that the collection exists. Preparation adds the profile
+error with `error.reason_code` set to `not_found`. CLI and MCP expose this
+known value as `error.details.reason_code` and omit private server messages.
 
 ## MCP
 
