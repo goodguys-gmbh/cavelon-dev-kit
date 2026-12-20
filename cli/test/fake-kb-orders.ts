@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "main"];
+export type KbOrderRelease = "main" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -1647,6 +1647,8 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
   if (release === "main") return;
+  restoreOpenApi(doc, "cavelon-e4fd4f90c");
+  if (release === "e4fd4f90c") return;
   restoreOpenApi(doc, "cavelon-d3172d898");
   if (release === "d3172d898") return;
   restoreOpenApi(doc, "cavelon-238f049ae");
@@ -1732,7 +1734,12 @@ const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
-  return JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
+  const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
+  if (contract === "cavelon" && release !== "main") {
+    delete schema["x-reason-codes"].document_processing_failed;
+    schema["x-schema-version"] = "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356";
+  }
+  return schema;
 }
 
 /** Answers a KB order route, a tenant PATCH or a locked write; false for any other request. */
@@ -1774,7 +1781,7 @@ function needAdminKey(rc: KbOrderRoute): void {
 function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<string, string>?] | undefined {
   const { method } = rc;
   if (method === "POST" && /^\/api\/v1\/agents\/[^/]+\/research-guide\/preview$/.test(rc.path)) {
-    if (state.release !== "main") return [404, { detail: "Not Found" }];
+    if (!since(state, "e4fd4f90c")) return [404, { detail: "Not Found" }];
     need(rc, "agents.view");
     needAdminKey(rc);
     const draft = rc.json as J;

@@ -692,7 +692,7 @@ export const validate: CommandSpec = {
   name: "validate",
   summary: "Check the package files against the instance's published package schema.",
   description:
-    "Checks max_pointer_results in search tool config_overrides where published. reading.search_pointers is local to the profile.\n" +
+    "Checks published max_pointer_results bounds on bindings and agent and skill tool assignments. reading.search_pointers is local to the profile.\n" +
     "Uses the schema and error catalog cached by init, pull or apply; fetches them only when none is cached or a development\n" +
     "build's copy is past its time-to-live, and never with --offline. A development build keeps one version while its schema\n" +
     "changes, so its copy is read again after a minute (CAVELON_CONTRACT_TTL_SECONDS), or checked with the ETag the instance\n" +
@@ -1508,7 +1508,7 @@ function graphDraftTarget(preview: Preview, harness: Harness | undefined): boole
 
 function hasPointerOverride(pkg: Record<string, unknown>): boolean {
   const bound = (rows: unknown) => Array.isArray(rows) && rows.some(row => row?.config_overrides?.max_pointer_results !== undefined);
-  return bound(pkg.tool_bindings) || (Array.isArray(pkg.agents) && pkg.agents.some(agent => bound(agent?.tool_assignments)));
+  return bound(pkg.tool_bindings) || [pkg.agents, pkg.skills].some(rows => Array.isArray(rows) && rows.some(row => bound(row?.tool_assignments)));
 }
 
 const SHARED_ROWS = ["skills", "guardrails", "tools", "knowledge_bases", "tool_bindings", "web_sources"] as const;

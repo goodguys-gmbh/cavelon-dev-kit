@@ -202,6 +202,7 @@ export interface RetrievalHit {
 
 /** What a knowledge search asked and found, from its retrieval span. */
 export interface RetrievalView {
+  search_pointers?: { ranked?: number; shown?: number; incomplete?: boolean };
   query: string | null;
   knowledge_outcome: string | null;
   source_count: number | null;
@@ -213,12 +214,25 @@ export interface RetrievalView {
 
 const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
+export function searchPointers(attributes: Record<string, unknown> | undefined) {
+  const raw = record(attributes?.search_pointers);
+  if (!raw) return undefined;
+  const stats: NonNullable<RetrievalView["search_pointers"]> = {};
+  for (const key of ["ranked", "shown"] as const) {
+    const count = raw[key];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) stats[key] = count;
+  }
+  if (typeof raw.incomplete === "boolean") stats.incomplete = raw.incomplete;
+  return Object.keys(stats).length ? stats : undefined;
+}
+
 /** The search a retrieval span records; undefined for a span without one. */
 export function retrievalView(attributes: Record<string, unknown> | undefined): RetrievalView | undefined {
   if (!attributes) return undefined;
   const sources = Array.isArray(attributes.sources) ? attributes.sources : [];
   const query = text(attributes.query) ?? text(record(attributes.pipeline_metadata)?.query);
-  if (!query && !sources.length && !("knowledge_outcome" in attributes) && !("source_count" in attributes)) return undefined;
+  const pointers = searchPointers(attributes);
+  if (!pointers && !query && !sources.length && !("knowledge_outcome" in attributes) && !("source_count" in attributes)) return undefined;
   const hits: RetrievalHit[] = sources
     .map((raw, index): RetrievalHit | undefined => {
       const s = record(raw);
@@ -237,6 +251,7 @@ export function retrievalView(attributes: Record<string, unknown> | undefined): 
   const status = text(attributes.retrieval_status) ?? text(record(attributes.pipeline_metadata)?.retrieval_status);
   return {
     query,
+    ...(pointers && { search_pointers: pointers }),
     knowledge_outcome: text(attributes.knowledge_outcome),
     source_count: num(attributes.source_count) ?? (hits.length ? hits.length : null),
     sources: hits,

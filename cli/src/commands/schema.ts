@@ -51,6 +51,8 @@ interface FieldRow {
   type: string;
   required: boolean;
   description: string | null;
+  minimum?: number;
+  maximum?: number;
   enum?: unknown[];
   const?: unknown;
   default?: unknown;
@@ -101,6 +103,8 @@ function fieldsOf(schema: PackageSchema, entry: Node): FieldRow[] {
       type: typeOf(schema, raw),
       required: required.has(name),
       description: description ? clip(description, 160) : null,
+      ...(typeof node.minimum === "number" && { minimum: node.minimum }),
+      ...(typeof node.maximum === "number" && { maximum: node.maximum }),
       ...(Array.isArray(node.enum) ? { enum: node.enum as unknown[] } : {}),
       ...(node.const !== undefined ? { const: node.const } : {}),
       ...(node.default !== undefined && node.default !== null ? { default: node.default } : {}),
@@ -245,7 +249,14 @@ function fieldRows(fields: FieldRow[]) {
     field: f.name,
     type: f.type,
     required: f.required ? "yes" : "",
-    notes: [f.enum ? `one of ${f.enum.map(String).join(", ")}` : "", f.const !== undefined ? `always ${JSON.stringify(f.const)}` : "", f.default !== undefined ? `default ${JSON.stringify(f.default)}` : "", f.description ?? ""]
+    notes: [
+      f.minimum !== undefined ? `minimum ${f.minimum}` : "",
+      f.maximum !== undefined ? `maximum ${f.maximum}` : "",
+      f.enum ? `one of ${f.enum.map(String).join(", ")}` : "",
+      f.const !== undefined ? `always ${JSON.stringify(f.const)}` : "",
+      f.default !== undefined ? `default ${JSON.stringify(f.default)}` : "",
+      f.description ?? "",
+    ]
       .filter(Boolean)
       .join("; "),
   }));

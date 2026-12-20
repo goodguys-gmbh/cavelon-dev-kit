@@ -2231,6 +2231,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "acl_reconciliation_pending",
+      "area": "knowledge_base",
+      "message": "Document permissions are being reconciled.",
+      "hint": "Wait for reconciliation to finish, then resume preparation.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "activation_changed",
       "area": "solution",
       "message": "The solution changed while it was being activated; nothing was activated.",
@@ -2291,6 +2298,13 @@
       "area": "solution",
       "message": "This workspace has no live solution answering chat yet.",
       "hint": "Activate a solution (`cavelon activate`, or Solutions in the dashboard): while the default route serves nothing a person wrote, the activated solution becomes it. Or send the `harness_id` of an active solution.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "cleanup_incomplete",
+      "area": "knowledge_base",
+      "message": "The previous document artifacts could not all be removed.",
+      "hint": "Resume preparation when cleanup storage is available.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -3321,6 +3335,13 @@
       "message": "The background test run failed.",
       "hint": "Read the operation's error.message and the run's results. If the message names model resolution, check the tenant's active test_evaluator role and the suite's registered settings.evaluator_model override. For unexpected worker errors or correct model configuration, report the run id and failure time to the instance operator for diagnosis.",
       "docs": "/docs/concepts/regression-testing#when-a-test-run-fails"
+    },
+    {
+      "code": "time_limit",
+      "area": "knowledge_base",
+      "message": "Metadata extraction reached its time limit before this step finished.",
+      "hint": "Preview resume to continue from saved progress.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
       "code": "token_activation_refused",

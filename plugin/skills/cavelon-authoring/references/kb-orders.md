@@ -203,10 +203,14 @@ run the printed command with its token in their terminal. After a conflict,
 read again and present a fresh preview. Never start automatically.
 Match the accepted ID to `progress.id` in `kb-order preparations`. The CLI
 can also poll with `--wait --timeout 5m`. Reaching the wait limit leaves the
-run alone. Metadata extraction can stop accepting calls after 45 minutes.
-Check the reported status. If stopped, review the cause and preview again
-to resume the accepted target with a new approval. A completed run can
-still have `skipped_documents`.
+run alone. After 45 minutes metadata extraction closes admission to new
+calls. Admitted calls can finish. On supporting instances progress or a
+capacity wait allows automatic continuation from saved work. Follow the
+same `running` ID. A `stopped` run with `time_limit` needs a resume preview.
+For `cleanup_incomplete` wait for cleanup storage. For
+`acl_reconciliation_pending` wait for permission updates to finish.
+Check `cavelon explain <code>` and get fresh approval to resume the accepted
+target. A completed run can still have `skipped_documents`.
 
 Where supported, use `kb-order reprepare-batch <slug>`
 (`kb_order_reprepare_batch`) to preview every stale collection. Show the
@@ -216,8 +220,8 @@ complete set (MCP `all: true` or `knowledge_base_id` array). Use single
 previews for subsets. Follow `needs_person`, reuse the key on retry and
 repeat the review on any change. Follow `batch_id` with
 `kb-order preparations <slug> --batch-id <uuid>`. Check each refusal.
-A 45-minute metadata stop may appear as `preparation_failed`. Investigate
-before previewing a resume. Never promise automatic continuation.
+Older instances can report a generic `preparation_failed`. Investigate the
+step before previewing a single resume.
 For single and batch previews, the server rejects changed preparation inputs,
 first steps or refusals on confirmation. The kit also checks the profile
 version. Explain that costs are estimates and documents added after preview
@@ -329,9 +333,11 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   `collection.preparation.search_pointers` and the order report's
   `completeness.search_pointers` for stored, excluded and failed units by kind.
 - In the package, check for `config_overrides.max_pointer_results` on the
-  `search_documents` entry in `tool_bindings` or `agents[].tool_assignments`.
-  It defaults to 0. Start with 1 or 2 for discovery. The positive integer
-  cap fits inside the existing result count. Set 0 for passage-only search.
+  `search_documents` entry in `tool_bindings`, `agents[].tool_assignments`
+  or `skills[].tool_assignments`. Check each schema separately. New instances
+  publish integer bounds of 0 to 50. Older ones can omit the bounds or field.
+  Start with 1 or 2 for discovery. The effective cap fits inside `max_results`
+  on that binding. Zero (the default) gives passage-only search.
   Ensure the agent can open originals with `read_document`. Test with
   representative questions and compare how often it finds a supporting passage.
 - Configure Step 9 **Indexes** to build collection-wide registers from
@@ -362,7 +368,9 @@ guide, including its rules for verification and incomplete results.
 Each accepts 8000 characters of plain text. Set agent-wide
 `collection_label` and `document_label` in the guide (64 characters each).
 When inheriting older binding words, check the overview first, then lookup.
-Keep a plural with its singular. In the binding's `config_overrides`, use
+Keep a plural with its singular. In `config_overrides` on a binding or an
+agent or skill tool assignment, leave `levels_enabled` and
+`guide_page_thresholds` to the platform. Use
 `description_addition` to extend standard wording. Only use
 `description_replacement` when you can maintain the entire description.
 It misses future improvements. Each accepts 4000 plain-text characters.

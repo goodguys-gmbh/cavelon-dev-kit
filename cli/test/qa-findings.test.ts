@@ -134,6 +134,43 @@ describe("MCP tool arguments", () => {
   }
   const payload = (result: Awaited<ReturnType<Client["callTool"]>>) => JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, any>;
 
+  it.each(["main", "e4fd4f90c"] as const)("keeps optional retrieval pointer evidence separate from tool output on %s", async release => {
+    server.state.kbOrders.release = release;
+    const run = randomUUID();
+    const trace = randomUUID();
+    const stats = { ranked: 3, shown: 0, incomplete: false };
+    const retrievalAttributes = release === "main" ? { search_pointers: stats } : { source_count: 2 };
+    server.state.traces.set(`conversation:${run}`, [traceFixture(trace, run, { retrievalAttributes })]);
+    const args = ["trace", run, "--kind", "conversation", "--trace", trace];
+    const c = await client(sb.home);
+    try {
+      const call = async (span?: string) => payload(await c.callTool({ name: "trace", arguments: { run, kind: "conversation", trace, span } }));
+      const page = await call();
+      const span = page.spans.items[3];
+      const detail = await call(span.span_id);
+      const summary = await cli(sb, args);
+      const text = await cli(sb, [...args, "--span", span.span_id]);
+      if (release === "main") {
+        expect(span.search_pointers).toEqual(stats);
+        expect(detail.retrieval.search_pointers).toEqual(stats);
+        expect(summary.stdout).toContain("ranked 3, shown 0, incomplete false");
+        expect(text.stdout).toContain("ranked 3, shown 0, incomplete false");
+        expect(text.stdout).not.toContain("hits:");
+        server.state.traces.set(`conversation:${run}`, [traceFixture(trace, run, {
+          retrievalAttributes: { search_pointers: { incomplete: true, shown: -1, ranked: "3" } },
+        })]);
+        expect((await call()).spans.items[3].search_pointers).toEqual({ incomplete: true });
+      } else {
+        expect(span).not.toHaveProperty("search_pointers");
+        expect(detail.retrieval).not.toHaveProperty("search_pointers");
+        expect(summary.stdout + text.stdout).not.toContain("Reading pointers");
+      }
+    } finally {
+      server.state.kbOrders.release = "main";
+      await c.close();
+    }
+  });
+
   it("are spelled in snake_case, and refuse the CLI's spelling or an unknown one naming the closest, doing nothing", async () => {
     const dir = await initSolution();
     const c = await client(dir);

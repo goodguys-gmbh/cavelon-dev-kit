@@ -433,13 +433,12 @@ and coverage separately. Only wholly readable collections yield a card.
 
 ### Reading pointers in the package schema
 
-On supporting instances, `PackageToolBinding` and
-`PackageAgentToolAssignment` publish `config_overrides.max_pointer_results`.
-Run `cavelon schema tool_bindings.config_overrides` or
-`cavelon schema agents.tool_assignments.config_overrides` to check support.
-Use a positive integer on the `search_documents` binding in
-`package/tool_bindings.yaml` or on an agent's `tool_assignments` entry in
-`package/agents.yaml`. For example, an entry in either list can be
+Check `config_overrides.max_pointer_results` on each `search_documents`
+binding or tool assignment. Run `cavelon schema tool_bindings.config_overrides`,
+`cavelon schema agents.tool_assignments.config_overrides` or
+`cavelon schema skills.tool_assignments.config_overrides`. The last path
+checks `PackageSkillToolAssignment` in the instance's package schema.
+An entry in any supported list can look like this
 
 ```yaml
 - tool_slug: search_documents
@@ -449,8 +448,10 @@ Use a positive integer on the `search_documents` binding in
 
 The effective limit defaults to zero. A direct assignment can override an
 inherited value. Zero disables pointers. Positive values reserve no extra
-slots and are capped by the search result limit. The current schema gives
-no minimum or maximum. Negative values also disable pointers.
+slots. The effective limit is capped by `max_results` on the same binding.
+The current schema accepts integers from 0 to 50. Older schemas may omit
+the bounds or the field itself. With an unbounded integer field, validation
+warns that negative values disable pointers.
 
 The package diff can show that limit. The profile side stays local even in a
 tenant import. `PackageKbOrderProfile.x-local-settings.reading` describes

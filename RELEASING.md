@@ -49,7 +49,9 @@ The CLI, the skills and the plugin share one version.
    ```
 
    Before tagging, follow the [contributor live-check guide](docs/contributing/live-checks.md)
-   for the release's live acceptance checks. Attach the target, candidate and
+   for the release's live acceptance checks. For the KB order changes, complete
+   the [level 11 and reading pointer checklist](docs/contributing/live-checks.md#kb-order-writes-on-test)
+   on Test once the platform candidate is deployed. Attach the target, candidate and
    deployment provenance, results and any blocked checks to the release issue.
 
 3. **Tag that commit.** Only repository admins may create `v*` tags:

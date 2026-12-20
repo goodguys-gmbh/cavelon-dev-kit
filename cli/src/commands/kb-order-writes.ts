@@ -34,7 +34,7 @@ import { canonical } from "../package-format.js";
 import { confinedPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
-import { preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
+import { preparationNote, preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
 import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, profileListLines, profileSaveGuidance, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
@@ -1318,10 +1318,11 @@ export const kbOrderPreparation: CommandSpec = {
     const listCoverage = table(lists, ["name", ...provenance, "entries", "verified_entries", "unverified_entries"]);
     const registerCoverage = table(list(coverage.registers).map(obj), ["name", "built", "current", "rows", "verified_entry_references", "unverified_entry_references"]);
     const next = text(page.next_cursor) ?? null;
-    const progress = preparationProgress(collection.preparation as PreparationProgress | undefined);
+    const run = collection.preparation as PreparationProgress | undefined;
+    const progress = preparationProgress(run);
     const readingHint = documents ? "\nReading gaps and fingerprints are in --json." : "";
     return {
-      data: page,
+      data: { ...page, preparation_note: preparationNote(run) },
       text: [head, progress, documents || "No documents in the accepted order yet.", listCoverage, registerCoverage,
         include.includes("findings") && findingCountHelp("collection.findings"),
         include.includes("findings") && judgementHint(support, ref)].filter(Boolean).join("\n\n") +

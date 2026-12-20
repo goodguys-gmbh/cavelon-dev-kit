@@ -811,7 +811,9 @@
           "properties": {
             "max_pointer_results": {
               "default": 0,
-              "description": "Limit how many reading pointers document search can show, with zero disabling pointers.",
+              "description": "Limit how many reading pointers document search can show. Zero disables pointers. The effective limit is capped by max_results on the same binding.",
+              "maximum": 50,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -2859,6 +2861,15 @@
           ],
           "default": null,
           "description": "For prepared collection and document tools, description_addition appends plain text to the standard description. description_replacement substitutes a local description. Each accepts up to 4000 characters. levels_enabled and guide_page_thresholds are computed by the platform.",
+          "properties": {
+            "max_pointer_results": {
+              "default": 0,
+              "description": "Limit how many reading pointers document search can show. Zero disables pointers. The effective limit is capped by max_results on the same binding.",
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
           "title": "Config Overrides"
         },
         "is_active": {
@@ -3876,7 +3887,9 @@
           "properties": {
             "max_pointer_results": {
               "default": 0,
-              "description": "Limit how many reading pointers document search can show, with zero disabling pointers.",
+              "description": "Limit how many reading pointers document search can show. Zero disables pointers. The effective limit is capped by max_results on the same binding.",
+              "maximum": 50,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -13334,5 +13347,5 @@
     "v3"
   ],
   "x-format-level": 11,
-  "x-schema-version": "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6"
+  "x-schema-version": "a70ef3484d585cd356f41aacbfd9ea23b350c3f599ce49f1c8def211afae8f83"
 }

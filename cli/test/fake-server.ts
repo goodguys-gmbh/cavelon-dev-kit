@@ -861,9 +861,11 @@ function operationView(op: FakeOperation, advance: boolean) {
 
 export async function startFakeServer(): Promise<FakeServer> {
   function releaseContract(name: string): string {
-    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "d3172d898")) {
+    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
       const catalog = JSON.parse(readContract(name));
-      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => entry.code !== "search_pointer_index_incomplete");
+      const absent = ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
+      if (!since(state.kbOrders, "d3172d898")) absent.push("search_pointer_index_incomplete");
+      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code));
       return JSON.stringify(catalog);
     }
     const previous = path.join(CONTRACTS, "../cavelon-m4", name);
@@ -2143,7 +2145,7 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
     const caps = JSON.parse(releaseContract("meta-capabilities.json"));
-    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") caps.contracts.package_versions.format_level = 10;
+    if (since(state.kbOrders, "m5") && !since(state.kbOrders, "e4fd4f90c")) caps.contracts.package_versions.format_level = 10;
     caps.features = { ...caps.features, ...state.features };
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
     if (state.confirmations) caps.confirmations = { ...caps.confirmations, enforced: state.confirmations.enforced };
@@ -2701,6 +2703,17 @@ export async function startFakeServer(): Promise<FakeServer> {
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
     if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      const previous = schema as Record<string, any>;
+      previous["x-schema-version"] = "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6";
+      delete previous.$defs.PackageSkillToolAssignment.properties.config_overrides.properties;
+      for (const name of ["PackageAgentToolAssignment", "PackageToolBinding"]) {
+        const limit = previous.$defs[name].properties.config_overrides.properties.max_pointer_results;
+        delete limit.minimum;
+        delete limit.maximum;
+        limit.description = "Limit how many reading pointers document search can show, with zero disabling pointers.";
+      }
+    }
+    if (since(state.kbOrders, "m5") && !since(state.kbOrders, "e4fd4f90c")) {
       const previous = schema as Record<string, any>;
       previous["x-schema-version"] = "31f36325c2012192efcbe487bc89e1c026a3402eefc769887c294ea665acda68";
       previous["x-format-level"] = 10;

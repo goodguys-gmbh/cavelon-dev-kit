@@ -114,7 +114,7 @@ optional); step 7 is fixed by the platform.
 | 3 | **Redact personal data** | Mode (`off`, `pseudonymize`, or `anonymize`), whether to redact the document PDF (`document`), text outputs (`outputs`), or also export a redacted Word file (`word_file`), the installation-local `names_model`, and the `unclean` policy (`release` or `hold`). |
 | 4 | **Make searchable** | Chunk size (`chunk_tokens`, 128–1024), chunk overlap (`chunk_overlap_tokens`, 0–128), and near-duplicate chunk removal (`remove_near_duplicates`). Embedding, reranker, and context-prefix models are set tenant-wide under **Settings › Models & retrieval**. |
 | 5 | **Metadata** | Optional per-document structured extraction: `document_type`, simple facet/metadata columns (`metadata.columns`), model, and instruction. Supplied manifest source facts override model guesses where applicable (see below). |
-| 6 | **Read** | Optional unsampled traversal of each document's available stored extracted text: model, instruction, `parallelism`, per-document `max_tokens` threshold, entry lists (`reading.lists`), and which lists reading fills (`reading.lists_read`; `null` reads every list). |
+| 6 | **Read** | Optional unsampled traversal of each document's available stored extracted text: model, instruction, `parallelism`, per-document `max_tokens` threshold, entry lists (`reading.lists`), and which lists reading considers (`reading.lists_read`; `null` considers all lists). |
 | 7 | **Verify quotes** | **Fixed — nothing to configure.** Whenever Step 6 is on, each proposed quote is checked against its originating text window (which may be a split part) and given a matched place, candidate pages if ambiguous, or an unverified verdict. Cannot be switched off. |
 | 8 | **Condense** | Optional per-document summarization (requires Step 6): model and instruction. Targets three forms per document (one sentence, one paragraph, and a structured summary under headings), sentence references and a mechanical cross-read heuristic (missing or rejected sentences can leave a form empty). Optionally add group and collection summaries and a fixed outline. |
 | 9 | **Indexes** | Optional collection-wide registers (`indexes`, requires Step 6) merged mechanically from eligible published/current entries across documents, plus optional model-assisted person matching (`merging`: model, instruction, and per-run `max_calls`). |
@@ -253,18 +253,19 @@ Structured knowledge extracted from ordered collections has three layers:
    document (`json` columns whose `items` describe object entries, such as
    `torque_specs`, `safety_warnings`, `parties`, or `deadlines`). The profile
    document's `reading.lists` edits the lists on the profile's **first**
-   document type; during Step 6, the reading worker picks the first `json`
-   column of each list name across the stored document types (if no matching
-   `json` column exists, that list is skipped). Each list has its own
-   `reading_only` setting:
-   - **`reading_only: true`** — filled only by Step 6 (**Read**), stored in the
-     reading tables, and reached by agents through `collection_overview` and
-     `lookup_index`. It is skipped by Step 5 (**Metadata**) and does not appear
-     in `list_documents` entry mode.
-   - **`reading_only: false` (or absent)** — filled by Step 5 (**Metadata**) as
-     well as Step 6 (**Read**, unless excluded by `reading.lists_read`).
-   `reading.lists_read` selects which lists Step 6 reads (`null` reads every
-   declared entry list).
+   document type. Each list has one configured source, shown in
+   `limits.list_sources` in the profile document:
+   - **`reading`** — Step 6 (**Read**) produces the list and Step 5
+     (**Metadata**) leaves it out. Reading entries are stored in the reading
+     tables and are available through `collection_overview` and `lookup_index`.
+     `reading.lists_read` selects the lists to consider (`null` considers all
+     lists). The reader requires compatible object entry definitions.
+   - **`record`** — Step 5 produces the list when it has a record-backed
+     definition and reading is off, leaves it out, or cannot use the definition.
+   - **`none`** — A list marked `reading_only: true` in every document type
+     that declares it has no producer when reading is off or excludes it.
+     Incompatible reading-only definitions stay assigned to reading and report
+     a warning in the profile document.
 3. **Registers (`indexes`):** Collection-wide views built in Step 9
    (**Indexes**) by mechanically merging eligible published, current reading
    entries from one or more entry lists across the collection. Entries whose
@@ -538,7 +539,7 @@ orchestration pipeline graph. Each call builds the harness and invokes its
 
 | Role | Invoked when | Reads | Returns |
 |---|---|---|---|
-| Metadata (Step 5) | per document with stored text (or on schema propagation) | fits in one window (`min(12,000, ceiling / 2)` tokens), or sections capped at `METADATA_REEXTRACT_MAX_SECTIONS_PER_DOCUMENT` (default 256, enlarging sections and sampling only oversized sections; splitting in halves up to twice if cut off or if a list hits its per-call cap) | structured JSON — the document's metadata facets and non-`reading_only` lists |
+| Metadata (Step 5) | per document with stored text (or on schema propagation) | fits in one window (`min(12,000, ceiling / 2)` tokens), or sections capped at `METADATA_REEXTRACT_MAX_SECTIONS_PER_DOCUMENT` (default 256, enlarging sections and sampling only oversized sections; splitting in halves up to twice if cut off or if a list hits its per-call cap) | structured JSON — the document's metadata facets and lists assigned to `record` |
 | Read (Step 6) | per document with stored text (documents without stored text are skipped) | unsampled traversal of available stored text (~16,000-character sections), with preceding context and automatic half-splitting when cut off or full, subject to per-document `max_tokens` (checked before each call) and tenant ingestion budgets | section summaries and structured entries with proposed quotes (verified in Step 7); sections can fail or stay unread, and a read ends `failed` if no section produced usable output |
 | Condense (Step 8) | per read document | section summaries and entries, grouped targeting 12 parts / ~120,000 characters (at most 5 stages; an oversized part still enters a group and the final call can exceed 120,000 characters) | up to three summary forms per document (sentence, paragraph, structured), passed through the cross-read heuristic |
 | Merging (Step 9, optional) | after readings settle, up to `max_calls` pairs per run (later runs can decide remaining pairs) | candidate pairs of register rows with matching names | derived match verdicts (`same` / `different` / `unclear`), never citable |
@@ -701,6 +702,8 @@ In **Admin › Settings › KB Order**, select the profile, then choose **Previe
 The preview shows the first step, the steps that follow, the document count, and how many documents have a recorded page count. Time and tokens come from the collection's previous preparation where measurements exist. Call durations can overlap. They measure processing effort and do not predict when the collection will finish. Missing measurements appear as **not recorded**.
 
 Choose **Confirm preparation** to start. Existing conversations keep their collection. The platform uses the stored originals or, for later steps, its stored text and entries. Until preparation finishes, indexes and summaries can be incomplete. The page and preparation report show progress, and answers that use the collection carry a notice. A stopped preparation keeps that notice. Choose **Preview resume** after correcting the cause. When the saved preparation shows that only the reading pointer step is still unfinished in a stopped run, the private report shows its counts and an enabled document search identifies the incomplete pointer index. Answers over the originals keep their usual presentation.
+
+Metadata extraction stops admitting new calls after 45 minutes. Calls already admitted can finish. When the run has made progress or is waiting for capacity, the preparation continues automatically from saved work.
 
 In **Collections and findings**, choose **Prepare collection again** on one or more findings to request preparation of that collection. The same permission and input checks apply. The audit log records the judgement when preparation is accepted. Findings stay open until the underlying gaps are resolved. Reconciliation waits for preparation to finish, including when a run is stopped partway through cleanup.
 

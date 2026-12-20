@@ -102,6 +102,43 @@ flag and the run's `observed_experience` stamp. A missing observation appears
 as `null`. These fields support the separate #376 acceptance decision. A timeout can leave a run in progress. Inspect that run's
 history with the owner before spending another start.
 
+## KB order writes on Test
+
+Run these manual checks after Hub confirms the candidate on Test. The
+Experience suite runner above does not cover these writes. Use the verified
+Dev-Kit Tests target, explicit instance and tenant, a fresh cache, and an
+owner-approved disposable profile, collection and draft answering solution.
+Agree the model budget, retention and restoration plan first. Keep other
+fixtures idle. Record the kit commit and served contracts with each result.
+
+- [ ] Verify format level 11 in capabilities, package schema and export.
+  Pull a baseline. Check the profile schema for `reading.search_pointers`
+  and the binding, agent and skill assignment schemas for
+  `config_overrides.max_pointer_results`. Validate 0 and 50 and check that
+  -1 and 51 fail locally where these bounds are published.
+- [ ] Run `kb-order guide-preview` on a representative profile. Compare the
+  standard guide with a draft `research_guide` addition. Check that the
+  preview leaves the draft unchanged. Validate and preview the level-11
+  package with the guide and `description_addition`. Test
+  `description_replacement` separately. Review scope and warnings, get
+  approval for each exact write, apply to the fixture and pull again.
+  Verify the saved guide and tool wording in a draft chat. Compare a
+  separate level-10 export and its `manifest.left_out` with the baseline.
+- [ ] On a profile with reading enabled, preview and confirm the local
+  `reading.search_pointers` switch. Check the index impact, verify that
+  saving starts no work and confirm the switch stays out of exports.
+  Preview and separately approve re-preparation of the pinned collection.
+  Follow the accepted ID in CLI and MCP. If metadata crosses the admission
+  limit, check for continued progress under that ID. Record actual stops
+  and reasons. Avoid restarting a running job.
+- [ ] Compare passage-only search with a separately approved positive
+  pointer cap on `search_documents`. Check the stored index counts, trace
+  `search_pointers` where present and a subsequent `read_document` on the
+  original. Verify the citation against that original.
+- [ ] Restore the baseline package and local profile with reviewed previews
+  and approvals. Check the pin and restore the collection index if needed.
+  Record results, skipped or blocked checks and cleanup with the owner.
+
 ## Release evidence and rollout
 
 When a check needs a build ahead of Test, give the Hub owner the required
