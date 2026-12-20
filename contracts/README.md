@@ -6,6 +6,17 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-20 the kit took the trimmed OpenAPI from ChatFlow
+[`238f049ae`](https://github.com/goodguys-gmbh/ChatFlow/tree/238f049ae)
+(unchanged on main at `5872e66a8`), the profile publisher's schema and
+capabilities version, the package profile warning and the updated KB order,
+KB Management API, limits and configuration pages. The error catalog and
+operation selection are unchanged. The preparation POST now documents 200
+for previews, 202 for acceptance and the structured refusals separately.
+The judge returns an operation ID on 202. `cavelon-71f504ea2/` preserves
+the earlier M5 profile and OpenAPI differences. Apply these before the M4
+replacements when reconstructing M4.
+
 On 2026-12-18 the M5 snapshot was generated offline from ChatFlow
 [`71f504ea2`](https://github.com/goodguys-gmbh/ChatFlow/tree/71f504ea2).
 The checked-in `docs/openapi.json` was trimmed to the kit operations.

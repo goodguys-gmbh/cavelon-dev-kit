@@ -35,7 +35,7 @@ Provider credentials and secrets are set the same way but are intentionally not 
 | `DEPLOYMENT_MODE` | `hosted` | RBAC operating model: `hosted` for Goodguys-operated SaaS, `customer_managed` for customer-operated cloud/on-prem instances. Controls role labels, vendor roles, and Break-glass support access (hidden in the Admin and refused by the API unless `customer_managed`) |
 | `LOG_LEVEL` | `INFO` | Structured-log verbosity |
 | `DATABASE_URL` | `postgresql+asyncpg://chatbot:chatbot@localhost:5432/chatbot_platform` | PostgreSQL connection string (async driver) |
-| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection string (task queue, caches, rate limiting) |
+| `REDIS_URL` | `redis://localhost:6379/0` | Valkey connection string (task queue, caches, rate limiting) |
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant vector database endpoint |
 | `MONGODB_URL` | `mongodb://chatbot:chatbot@localhost:27017/chatbot_platform?authSource=admin` | MongoDB connection string (document ground truth) |
 | `MONGODB_DATABASE` | `chatbot_platform` | MongoDB database name |

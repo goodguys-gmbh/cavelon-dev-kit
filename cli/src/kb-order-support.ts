@@ -129,6 +129,7 @@ export interface KbOrderSupport {
   profileListVersion: boolean;
   preparationIncludes: string[];
   preparationPins: boolean;
+  singlePreparation: boolean;
   preparationFindings: boolean;
   findingFilters?: { state: string[]; kind: string[] };
   /** Each capability: whether the instance offers it. */
@@ -173,6 +174,12 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
   const fields = Object.fromEntries(
     (Object.keys(KB_ORDER_FIELDS) as KbOrderField[]).map((field) => [field, doc ? publishesField(doc, field) : field !== "copy_of_version"]),
   ) as Record<KbOrderField, boolean>;
+  // Omitting the collection selects a batch. Only offer the single-target workflow with its full contract.
+  const start = route("preparations.start");
+  const body = doc && start ? deref(doc, jsonBodySchema(start)) as { properties?: Record<string, unknown> } : undefined;
+  const singlePreparation = Boolean(operations["profile.read"] && operations["preparations.list"] &&
+    body?.properties?.knowledge_base_id && body.properties.confirmation &&
+    start?.parameters.some(p => p.in === "header" && p.name.toLowerCase() === "idempotency-key"));
   const preparationIncludes = doc ? publishedPreparationIncludes(doc) : [];
   return {
     source: offer ? "capabilities" : doc ? "openapi" : "unpublished",
@@ -180,6 +187,7 @@ export function kbOrderSupportFrom(doc: OpenApiDoc | undefined, offer?: KbOrderO
     fields,
     profileListVersion: route("profiles.list")?.parameters.some((p) => p.in === "query" && p.name === "include") ?? false,
     preparationIncludes,
+    singlePreparation,
     preparationPins: !!doc && publishesPreparationPins(doc),
     preparationFindings: preparationIncludes.includes("findings"),
     findingFilters: doc && operations["findings.list"] ? publishedFindingFilters(doc) : undefined,
@@ -269,6 +277,12 @@ const PROFILE_COLLECTION_READS = new Set<KbOrderOperation>(["profile.collections
 
 export const NO_PREPARATION = "This instance does not publish preparation information by external reference through its API.";
 
+export function reprepareHint(support: KbOrderSupport, slug?: string, id?: string): string {
+  return support.singlePreparation
+    ? `Preview a start or resume with \`${cavelonCommand("kb-order", "reprepare", slug ?? fill("slug"), id ?? fill("knowledge-base-id"))}\`.`
+    : "Use Admin to review re-preparation or resume a stopped run.";
+}
+
 export function preparationHint(support: KbOrderSupport, ref?: string): string {
   if (!support.operations.preparation) return NO_PREPARATION;
   return `Read the available evidence with \`${cavelonCommand("kb-order", "preparation", ref ?? fill("external-ref"))}\`.`;
@@ -286,7 +300,7 @@ export function kbOrderUnavailable(support: KbOrderSupport, operation: KbOrderOp
   return new CavelonError(ExitCode.failure, {
     code: "operation_unavailable",
     message,
-    hint: PROFILE_COLLECTION_READS.has(operation) || operation === "findings.list"
+    hint: PROFILE_COLLECTION_READS.has(operation) || operation === "preparations.start" || operation === "findings.list"
       ? preparationHint(support)
       : `The instance is older than this feature; \`${cavelonCommand("status")}\` shows its version.`,
     details: { operation, ...(field ? { field } : {}), ...(capability && !field ? { capability } : {}), sent: false },
@@ -343,11 +357,19 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];
   const byReference = operation === "preparation" || operation === "findings.list";
-  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || byReference)) {
+  if (error.status === 403 && (PROFILE_COLLECTION_READS.has(operation) || operation === "preparations.start" || operation === "profile.read" || byReference)) {
     const access = byReference ? "knowledge_bases.view (API key scope knowledge_bases.order)" : "settings.manage (API key scope admin)";
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
-      hint: `This read requires ${access}. Check the credential in the selected tenant.`,
+      hint: `This ${operation === "preparations.start" ? "operation" : "read"} requires ${access}. Check the credential in the selected tenant.`,
+    });
+  }
+  if (operation === "preparations.start" && error.status && [400, 404, 422].includes(error.status)) {
+    const hint = error.status === 400 ? "Check the Idempotency-Key. Use the UUID from the preview."
+      : error.status === 404 ? "Check the tenant, profile slug and collection UUID."
+      : "Check the request fields and preview the collection again before confirming.";
+    return new CavelonError(error.exitCode, {
+      code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs, hint,
     });
   }
   if (reason === KB_ORDER_PROFILE_NOT_FOUND || (error.code === KB_ORDER_PROFILE_CODES.unknown &&

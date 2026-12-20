@@ -135,7 +135,7 @@ derived findings while serving the list.
   `counts.open` includes `evidence_check`. `open_findings` counts only confirmed
   and possible losses. Acknowledged findings stay open. Harmless and closed
   findings do not count as open.
-- Use Admin to judge findings or start re-preparation. If the route or
+- Use Admin to judge findings. If the route or
   enums are missing, use `kb-order preparation <external-ref>` for the
   available evidence only when the `operation_unavailable` hint suggests it.
 
@@ -160,14 +160,29 @@ On older instances use `kb-order preparation <external-ref>` where offered
 route is missing too, the API provides no preparation information by
 external reference. Where the read is available, check
 `collection.first_changed_step` and `collection.preparation` for the first
-difference and progress. Follow a `preparing` run in Admin.
+difference and progress. Follow a `preparing` run with the available reads.
+
+Where supported, preview one collection with
+`kb-order reprepare <slug> <knowledge-base-id>` (`kb_order_reprepare`).
+Use the collection UUID from `kb-order collections`. Show the person the
+target, current profile version, steps, document and page counts, historical
+usage and blockers. Keep the key for retries. Follow `needs_person` even in
+YOLO mode. Only the person can approve the exact preview in the client or
+run the printed command with its token in their terminal. After a conflict,
+read again and present a fresh preview. Never start automatically.
+Match the accepted ID to `progress.id` in `kb-order preparations`. The CLI
+can also poll with `--wait --timeout 5m`. Reaching the wait limit leaves the
+run alone. Metadata extraction can stop accepting calls after 45 minutes.
+Check the reported status. If stopped, review the cause and preview again
+to resume the accepted target with a new approval. A completed run can
+still have `skipped_documents`.
 
 - Saving starts no preparation. The answering solution still resolves from
   current settings. Check each reference separately, including completed orders.
 - A list in `collection.changed_steps`, even `[]`, marks a pin. Running and
   pending preparation and later deliveries keep the pinned settings.
-  If `collection.profile_comparison` is `older`, preview re-preparation in
-  Admin. For `stopped`, check whether to resume. Never infer mixed results
+  If `collection.profile_comparison` is `older`, preview re-preparation
+  where supported. For `stopped`, check whether to resume. Never infer mixed results
   from `older` alone or matching pins from an empty save `impact`. The save
   compares only some steps.
 - For legacy collections without a pin, wait until reading finishes even

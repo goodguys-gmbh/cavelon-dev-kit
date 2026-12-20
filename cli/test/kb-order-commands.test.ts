@@ -390,7 +390,7 @@ describe("profile collections and preparations", () => {
     const first = await cli(sb, args);
     expect(first.stdout).toContain(collection.knowledgeBaseId);
     expect(first.stdout).toMatch(/2\s+12\s+older\s+1\s+open 2/);
-    expect(first.stdout).toContain("Admin");
+    expect(first.stdout).toContain("kb-order reprepare court");
     expect(first.stdout).toContain("More: cavelon kb-order collections court --limit 1 --cursor 1");
     expect(first.stdout).not.toContain("AZ-1");
     expect((await cli(sb, [...args, "--cursor", "1", "--json"])).json()).toMatchObject({
@@ -426,7 +426,7 @@ describe("profile collections and preparations", () => {
       expect(result.stdout).toContain("stopped");
       expect(result.stdout).toContain("superseded_by_source_order");
       expect(result.stdout).toContain("convert 2/2, reading 1/2");
-      expect(result.stdout).toContain("Admin");
+      expect(result.stdout).toContain("kb-order reprepare");
     }
     expect(one.stdout).toMatch(/Changed steps:\s+none/);
     expect(one.stdout).toContain("Pinned.");

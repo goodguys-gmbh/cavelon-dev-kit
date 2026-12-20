@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2413,7 +2413,7 @@ List a profile's collections with document and page counts, profile comparison a
 cavelon kb-order collections <slug> [options]
 ```
 
-Totals cover the whole profile. The instance may refresh and store derived findings during this read. Check run status separately with kb-order preparations. Use Admin to review re-preparation or resume a stopped run. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
+Totals cover the whole profile. The instance may refresh and store derived findings during this read. Check run status separately with kb-order preparations. Where supported, kb-order reprepare previews one start or resume. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
 
 | Argument | Description |
 |---|---|
@@ -2440,7 +2440,7 @@ List profile differences, preparation runs, batches and reasons for stops or ref
 cavelon kb-order preparations <slug> [options]
 ```
 
-Includes collections with run or batch history even when no steps differ. Use Admin to review re-preparation or resume a stopped run. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
+Includes collections with run or batch history even when no steps differ. Where supported, kb-order reprepare previews one start or resume. The instance returns the whole list. The kit pages it locally. Continue with --cursor. Requires settings.manage (API key scope admin).
 
 | Argument | Description |
 |---|---|
@@ -2450,11 +2450,42 @@ Includes collections with run or batch history even when no steps differ. Use Ad
 |---|---|---|
 | `--limit <n>` | Collections per page (default 25, at most 100). | yes |
 | `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+| `--operation-id <uuid>` | Show only the accepted run with this ID if still visible. | yes |
 
 Examples:
 
 ```bash
 cavelon kb-order preparations court-files --json
+```
+
+### cavelon kb-order reprepare
+
+Preview, start or resume preparation of one ordered collection (a person confirms).
+
+**changing** · MCP tool: `kb_order_reprepare`
+
+```text
+cavelon kb-order reprepare <slug> <knowledge-base-id> [options]
+```
+
+Use the profile slug and collection UUID from kb-order collections. A stopped run keeps its accepted target. Review the steps and historical costs. Reuse the preview token and Idempotency-Key for this exact change. A bare --confirm cannot start work. A changed plan requires a fresh review. Check progress with kb-order preparations. The change is tenant-wide and can spend model budget. A person confirms even in YOLO mode. Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+| `knowledge-base-id` | The collection UUID from kb-order collections. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
+| `--wait` | Poll this run until completion, stop or timeout. | CLI only |
+| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+
+Examples:
+
+```bash
+cavelon kb-order reprepare court-files 12345678-1234-4123-8123-123456789abc --json
 ```
 
 ### cavelon kb-order affected-documents
@@ -2495,7 +2526,7 @@ Read a KB order profile: its nine steps and use, or save it as a snapshot file i
 cavelon kb-order profile <slug> [options]
 ```
 
-Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote. Needs settings.manage (an API key: the admin scope). Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish.
+Without --output it shows each step in the profile page's order (1 Fetch … 9 Indexes, then Use) with what is set; --json returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote. Needs settings.manage (an API key: the admin scope). Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, review re-preparation. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish.
 
 | Argument | Description |
 |---|---|
@@ -2620,7 +2651,7 @@ Read preparation evidence: reading and condensing per document, and indexes for 
 cavelon kb-order preparation <external-ref> [options]
 ```
 
-One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile. With --include documents, request document progress and reading evidence for this page. With --include indexes, request entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details. Where offered, --include findings adds finding counts. Review changed steps and any stopped run in Admin. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
+One page of the accepted order's documents (in document_id order) with reading and condensing states and reasons where recorded. The summary compares the pin or, for unpinned collections, recorded results with the current profile. With --include documents, request document progress and reading evidence for this page. With --include indexes, request entry counts and register coverage for the collection. Repeat --include for multiple parts. Use --json for details. Where offered, --include findings adds finding counts. Review changed steps and any stopped run. Continue with --cursor. If the order changes between pages, start again. Needs knowledge_bases.view (API key scope knowledge_bases.order). Use kb-order order for fetch attempts and kb documents for document status. The instance's documentation explains profiles and orders: `cavelon docs search "KB order"`.
 
 | Argument | Description |
 |---|---|
@@ -2649,7 +2680,7 @@ Read a page of preparation findings for an ordered collection by external refere
 cavelon kb-order findings <external-ref> [options]
 ```
 
-Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. Use Admin to judge findings or review re-preparation. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. Use Admin to judge findings. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2680,7 +2711,7 @@ Create a KB order profile, empty or as a copy, with its access mode (preview fir
 cavelon kb-order profile create <slug> [options]
 ```
 
-An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps. Where supported, the preview reads the source version. Keep --copy-of-version and --idempotency-key from the preview for confirmation and retries. If the source changes, review a fresh preview. Older instances warn instead. Choose access for new collections: source_system (the source system's signed claim, with the KB order sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). Existing collections keep their stored groups. On instances with reader assignment on KB routes, key-only reads retain the route's key access. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+An empty profile starts on the platform's defaults with reading off and the catch-all list key_statements (on an instance that has it). --copy-of copies a profile with group and collection summaries off, cloning only its managed steps. Where supported, the preview reads the source version. Keep --copy-of-version and --idempotency-key from the preview for confirmation and retries. If the source changes, review a fresh preview. Older instances warn instead. Choose access for new collections: source_system (the source system's signed claim, with the KB order sign-in gate), tenant (everyone in the tenant) or groups (named reader groups). Existing collections keep their stored groups. On instances with reader assignment on KB routes, key-only reads retain the route's key access. With --confirm a retry after a timeout sends the same Idempotency-Key where the instance offers it, so the profile is not created twice. Then edit it with kb-order profile &lt;slug&gt; --output &lt;file&gt; and kb-order profile save. Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, review re-preparation. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -2713,7 +2744,7 @@ Save a KB order profile from a file, with the version it was read at (preview fi
 cavelon kb-order profile save <slug> <file> [options]
 ```
 
-The file is what kb-order profile &lt;slug&gt; --output wrote, edited: the whole document under profile, with its version (or --version). When available, the kit checks the document shape against the instance's profile schema. The instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On older instances, a local preview only shows what would be sent. A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does. A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering solution by its slug. After the save a snapshot file the kit wrote takes the new version. Where readable, the preview checks preparation for one example per open order state. This sample can miss collections. Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, preview re-preparation in Admin. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish. A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+The file is what kb-order profile &lt;slug&gt; --output wrote, edited: the whole document under profile, with its version (or --version). When available, the kit checks the document shape against the instance's profile schema. The instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On older instances, a local preview only shows what would be sent. A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does. A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering solution by its slug. After the save a snapshot file the kit wrote takes the new version. Where readable, the preview checks preparation for one example per open order state. This sample can miss collections. Before saving, check each reference with `cavelon kb-order preparation` if available. Saving starts no preparation. collection.changed_steps (even []) marks a pin. Running and pending preparation keep the pinned settings. For a pin with profile_comparison set to older, review re-preparation. For stopped, check whether to resume. An older profile alone does not prove mixed results. An empty save impact covers only the compared steps. Pins can still differ. For legacy collections without a pin, wait until reading finishes even if the order is completed. Reading that starts after the save can use the new settings. Previously completed reading keeps its results. If results are mixed, consider a new reference with the current profile. Unpinned collections cannot be re-prepared in place. If you cannot verify the pin, wait for reading to finish. A profile's template knowledge base and its step harnesses change only through the profile, never in Solutions. The change is tenant-wide and live, so a person confirms it, in YOLO mode too. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|

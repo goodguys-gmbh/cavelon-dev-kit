@@ -7,6 +7,12 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- Preview, start or resume one ordered collection with `kb-order reprepare`
+  or `kb_order_reprepare`. A person approves the exact preview. Follow the
+  accepted run by ID and step, with an optional bounded wait in the CLI.
+
 ## [0.3.1] - 2026-12-19
 
 ### Added

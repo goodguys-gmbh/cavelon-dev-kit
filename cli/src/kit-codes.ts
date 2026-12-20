@@ -109,6 +109,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   // Tests, traces, loops and Sandboxes.
   { code: "no_suites", area: "cli", message: "The solution (or tenant) has no test suites.", hint: "Write one in tests/ and apply it; the cavelon-testing skill shows how." },
   { code: "profile_unknown", area: "cli", message: "A suite named with --suite has no run profile of that key; nothing was sent.", hint: "`cavelon api list_suites` lists each suite's profiles; a suite defines them under settings.profiles." },
+  { code: "preparation_response_invalid", area: "cli", message: "The instance returned an incomplete or unexpected preparation response.", hint: "Check the collection's latest run before retrying and report the instance version to the operator." },
   { code: "kb_order_profile_unknown", area: "cli", message: "A KB order route answered profile_unknown: the tenant has no order profile of that slug. This is an order profile, not a test suite's run profile.", hint: "`cavelon kb-order profiles` lists the tenant's order profiles." },
   { code: "kb_order_profile_not_found", area: "cli", message: "The tenant has no KB order profile at the requested slug.", hint: "`cavelon kb-order profiles` lists the tenant's order profiles." },
   { code: "kb_order_managed_harness", area: "cli", message: "A KB order profile manages this preparation step.", hint: "Change the step through its owning profile. The refusal supplies the slug when the credential may read it." },
@@ -204,6 +205,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "order_settings_answer_is_evaluator", area: "cli", message: "An evaluator cannot be the default answering solution.", hint: "Choose an active Chat solution with --default-answer." },
   { code: "order_settings_callback_target_unknown", area: "cli", message: "The signing secret names a callback target that is not configured.", hint: "Pass the target as name=URL to `cavelon kb-order settings set --callback-target <target>`. A person then sets the signing secret in the Admin." },
   { code: "order_settings_claim_path_invalid", area: "cli", message: "The sign-in claim path is invalid.", hint: "Use a claim path such as record.ref with `cavelon kb-order gate set`, or use `cavelon kb-order gate off`." },
+  { code: "order_settings_column_invalid", area: "cli", message: "A stored profile's column is invalid.", hint: "Check the named profile's columns against the profile schema." },
   { code: "order_settings_condensing_group_by_invalid", area: "cli", message: "A stored profile's summary grouping field is invalid.", hint: "Check the named profile's grouping column, or clear the grouping in that profile." },
   { code: "order_settings_condensing_levels_invalid", area: "cli", message: "A stored profile's group and collection summary flag is invalid.", hint: "Correct the flag in the named profile. Use false to keep upper-level summaries off." },
   { code: "order_settings_condensing_levels_required", area: "cli", message: "A stored profile groups summaries with upper-level summaries off.", hint: "Clear the grouping in the named profile." },
