@@ -41,7 +41,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Sandboxes:** [`sandbox list`](#cavelon-sandbox-list), [`sandbox validate`](#cavelon-sandbox-validate), [`sandbox files`](#cavelon-sandbox-files), [`sandbox cat`](#cavelon-sandbox-cat), [`sandbox activity`](#cavelon-sandbox-activity), [`sandbox logs`](#cavelon-sandbox-logs), [`sandbox receipt`](#cavelon-sandbox-receipt), [`sandbox seed`](#cavelon-sandbox-seed), [`sandbox refresh`](#cavelon-sandbox-refresh), [`artifacts export`](#cavelon-artifacts-export)
 - **API and docs:** [`api list`](#cavelon-api-list), [`api describe`](#cavelon-api-describe), [`api`](#cavelon-api), [`docs search`](#cavelon-docs-search), [`docs get`](#cavelon-docs-get)
 - **For agents:** [`commands`](#cavelon-commands), [`mcp`](#cavelon-mcp)
-- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
+- **Other commands:** [`deactivate`](#cavelon-deactivate), [`chat`](#cavelon-chat), [`engagement preview`](#cavelon-engagement-preview), [`client-certificates list`](#cavelon-client-certificates-list), [`client-certificates get`](#cavelon-client-certificates-get), [`kb-order profiles`](#cavelon-kb-order-profiles), [`kb-order collections`](#cavelon-kb-order-collections), [`kb-order preparations`](#cavelon-kb-order-preparations), [`kb-order reprepare`](#cavelon-kb-order-reprepare), [`kb-order reprepare-batch`](#cavelon-kb-order-reprepare-batch), [`kb-order cancel-batch`](#cavelon-kb-order-cancel-batch), [`kb-order affected-documents`](#cavelon-kb-order-affected-documents), [`kb-order profile`](#cavelon-kb-order-profile), [`kb-order orders`](#cavelon-kb-order-orders), [`kb-order order`](#cavelon-kb-order-order), [`kb-order status`](#cavelon-kb-order-status), [`kb-order binding`](#cavelon-kb-order-binding), [`kb-order preparation`](#cavelon-kb-order-preparation), [`kb-order findings`](#cavelon-kb-order-findings), [`kb-order profile create`](#cavelon-kb-order-profile-create), [`kb-order profile save`](#cavelon-kb-order-profile-save), [`kb-order profile remove`](#cavelon-kb-order-profile-remove), [`kb-order profile propagate-schema`](#cavelon-kb-order-profile-propagate-schema), [`kb-order settings show`](#cavelon-kb-order-settings-show), [`kb-order settings set`](#cavelon-kb-order-settings-set), [`kb-order gate set`](#cavelon-kb-order-gate-set), [`kb-order gate off`](#cavelon-kb-order-gate-off)
 
 ## Session
 
@@ -2450,6 +2450,7 @@ Includes collections with run or batch history even when no steps differ. Where 
 |---|---|---|
 | `--limit <n>` | Collections per page (default 25, at most 100). | yes |
 | `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+| `--batch-id <uuid>` | Show only members still visible for this batch ID. | yes |
 | `--operation-id <uuid>` | Show only the accepted run with this ID if still visible. | yes |
 
 Examples:
@@ -2486,6 +2487,67 @@ Examples:
 
 ```bash
 cavelon kb-order reprepare court-files 12345678-1234-4123-8123-123456789abc --json
+```
+
+### cavelon kb-order reprepare-batch
+
+Preview all stale collections of a profile and start a batch with explicit selection and a person's approval.
+
+**changing** · MCP tool: `kb_order_reprepare_batch`
+
+```text
+cavelon kb-order reprepare-batch <slug> [options]
+```
+
+Without selection this only previews. Review every page. Select --all or repeat --knowledge-base-id for the complete set. For a subset, use kb-order reprepare separately. Blocked members can be refused while other members proceed. Approval covers the whole batch, including other pages. It can spend tenant model budget. Reuse the key on retry. Check the accepted batch with kb-order preparations --batch-id. Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--all` | Select all stale collections of this profile explicitly. | yes |
+| `--knowledge-base-id <uuid>` | Require this exact set of stale collection UUIDs instead of --all. Repeatable. | yes |
+| `--limit <n>` | Collections per page (default 25, at most 100). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+| `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
+| `--wait` | Poll this batch until all members finish or the wait times out. | CLI only |
+| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+
+Examples:
+
+```bash
+cavelon kb-order reprepare-batch court-files
+cavelon kb-order reprepare-batch court-files --all --json
+```
+
+### cavelon kb-order cancel-batch
+
+Cancel waiting collections in a preparation batch with separate approval from a person.
+
+**changing** · MCP tool: `kb_order_cancel_batch`
+
+```text
+cavelon kb-order cancel-batch <slug> <batch-id> [options]
+```
+
+Only collections still queued at cancellation are removed from the queue. Running steps continue. Completed work is kept. Use the batch UUID from kb-order preparations. Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+
+| Argument | Description |
+|---|---|
+| `slug` | The profile slug from kb-order profiles. Required. |
+| `batch-id` | The batch UUID returned at acceptance. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
+
+Examples:
+
+```bash
+cavelon kb-order cancel-batch court-files 12345678-1234-4123-8123-123456789abc
 ```
 
 ### cavelon kb-order affected-documents

@@ -30,6 +30,7 @@ import {
   kbOrderSettingsSet,
   kbOrderSettingsShow,
 } from "./kb-order-writes.js";
+import { kbOrderCancelBatch, kbOrderReprepareBatch } from "./kb-order-batch.js";
 import { kbOrderAffectedDocuments, kbOrderCollections, kbOrderPreparations, kbOrderReprepare } from "./kb-order-preparation.js";
 import { kbOrderFindings } from "./kb-order-findings.js";
 import { kbOrderBinding, kbOrderOrder, kbOrderOrders, kbOrderProfile, kbOrderProfiles, kbOrderStatus } from "./kb-orders.js";
@@ -155,6 +156,8 @@ export const COMMANDS: CommandSpec[] = [
   kbOrderCollections,
   kbOrderPreparations,
   kbOrderReprepare,
+  kbOrderReprepareBatch,
+  kbOrderCancelBatch,
   kbOrderAffectedDocuments,
   kbOrderProfile,
   kbOrderOrders,

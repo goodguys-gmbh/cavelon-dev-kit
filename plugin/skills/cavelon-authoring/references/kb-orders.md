@@ -177,6 +177,20 @@ Check the reported status. If stopped, review the cause and preview again
 to resume the accepted target with a new approval. A completed run can
 still have `skipped_documents`.
 
+Where supported, use `kb-order reprepare-batch <slug>`
+(`kb_order_reprepare_batch`) to preview every stale collection. Show the
+target, scope, steps and blockers for each member across all pages. Require
+explicit selection with `--all` or repeat `--knowledge-base-id` for the
+complete set (MCP `all: true` or `knowledge_base_id` array). Use single
+previews for subsets. Follow `needs_person`, reuse the key on retry and
+repeat the review on any change. Follow `batch_id` with
+`kb-order preparations <slug> --batch-id <uuid>`. Check each refusal.
+A 45-minute metadata stop may appear as `preparation_failed`. Investigate
+before previewing a resume. Never promise automatic continuation.
+Only if offered, preview `kb-order cancel-batch <slug> <batch-id>`
+(`kb_order_cancel_batch`) and get separate approval. This cancels only
+queued collections. Running steps continue.
+
 - Saving starts no preparation. The answering solution still resolves from
   current settings. Check each reference separately, including completed orders.
 - A list in `collection.changed_steps`, even `[]`, marks a pin. Running and

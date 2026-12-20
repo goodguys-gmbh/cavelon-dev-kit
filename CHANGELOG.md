@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Preview stale collections with `kb-order reprepare-batch` or
+  `kb_order_reprepare_batch`. A person approves the full selection. Follow
+  the batch ID, inspect refusals per collection and separately approve
+  `kb-order cancel-batch` or `kb_order_cancel_batch` to cancel waiting work.
 - Preview, start or resume one ordered collection with `kb-order reprepare`
   or `kb_order_reprepare`. A person approves the exact preview. Follow the
   accepted run by ID and step, with an optional bounded wait in the CLI.
