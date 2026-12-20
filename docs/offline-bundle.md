@@ -10,6 +10,11 @@ skills from it without a network.
 This page describes the bundle's format, how to verify it, and how to install
 from it. The bundle exists for releases after 0.1.12.
 
+The Framework API client, the project commands and the developer package
+ship together. Open `docs/framework-api.md` in the bundle to get started.
+The included `docs/framework-examples.zip` contains the offline handbook,
+OpenAPI reference and runnable examples. Each instance hosts the API itself.
+
 ## The release files
 
 | Release file | What |

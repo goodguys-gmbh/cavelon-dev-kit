@@ -78,7 +78,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md", "docs/framework-api.md"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md", "docs/framework-api.md", "docs/framework-examples.zip"]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -128,6 +128,19 @@ describe("the offline bundle", () => {
     for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
       if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
     }
+  });
+
+  it("always includes the complete Framework developer package with the kit", () => {
+    const archive = "docs/framework-examples.zip";
+    const bytes = file(archive)?.content;
+    expect(bytes, archive).toBeDefined();
+    expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
+    expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
+    expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
+    expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
+    const incomplete = sourceTree("no-framework");
+    rmSync(path.join(incomplete, archive));
+    expect(() => buildBundle({ ...options, root: incomplete })).toThrow(/framework-examples\.zip/);
   });
 
   it("has a manifest that validates against contracts/offline-bundle-manifest.schema.json", () => {

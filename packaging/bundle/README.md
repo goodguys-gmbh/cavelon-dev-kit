@@ -14,6 +14,7 @@ in the dev-kit's repository.
 | Path | What |
 |---|---|
 | [Framework API](docs/framework-api.md) | Start with a local application, add a Solution and choose credentials for each operation |
+| [Framework developer package](docs/framework-examples.zip) | Extract into an empty folder. Open `index.html` for the handbook, API contract and runnable examples. |
 | `manifest.json` | the files, their sizes and SHA-256, the version and the instance contract versions |
 | `bin/` | `cavelon-<os>-<arch>[.exe]`, `checksums.txt`, `install.sh` and `install.ps1` |
 | `plugin/` | the plugin for Claude Code and Codex; its MCP entry starts the `cavelon` on your PATH |

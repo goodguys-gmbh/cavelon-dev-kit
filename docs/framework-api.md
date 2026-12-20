@@ -1,5 +1,10 @@
 # Framework API
 
+The dev-kit bundle includes the [Framework developer package](framework-examples.zip).
+Extract it into an empty folder, open `index.html` and run `python3 -I -B -S verify.py`
+with Python 3.11 or newer. This checks the included examples offline. For calls
+to a specific instance, check its published operations and use its matching guide.
+
 ## Try the invoice example offline
 
 In the root of an empty project or an existing Solution, use the installed CLI.

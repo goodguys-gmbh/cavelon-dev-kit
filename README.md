@@ -62,6 +62,11 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 
 ## Framework API
 
+Every dev-kit includes the Framework API client for standalone applications
+and projects that also use Solutions. The instance hosts the API and controls
+access. The [offline handbook and examples](docs/framework-examples.zip)
+are also included in the offline bundle. Extract the ZIP and open `index.html`.
+
 With the CLI installed, try ten synthetic invoices in an empty folder or
 alongside an existing Solution. No login is needed for the standalone example.
 
