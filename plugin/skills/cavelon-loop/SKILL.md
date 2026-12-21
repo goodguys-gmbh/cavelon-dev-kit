@@ -1,6 +1,6 @@
 ---
 name: cavelon-loop
-description: The development loop for a Cavelon solution kept in a repository - init or pull, edit, validate, apply (preview, then confirm), seed, wait, test, trace, fix. Use when the user wants to build, change, deploy or promote a Cavelon solution (harness, agents, tools, knowledge bases), when the folder has a cavelon.yaml, or when they mention the cavelon CLI.
+description: Framework API projects, mixed projects and the development loop for a Cavelon solution kept in a repository - init or pull, edit, validate, apply (preview, then confirm), seed, wait, test, trace, fix. Use when the user wants to build, change, deploy or promote a Cavelon solution (harness, agents, tools, knowledge bases), when the folder has a cavelon.yaml, or when they mention the cavelon CLI.
 license: Apache-2.0
 ---
 
@@ -10,6 +10,21 @@ A Cavelon solution lives in two places: the **instance** runs it, and the
 **repository** holds its blueprint (`cavelon.yaml`, `package/`, `tests/`,
 `env/`). The `cavelon` CLI moves it between them. Every command takes `--json`;
 use it when you parse the result.
+
+## Framework API
+
+Start a local project with `cavelon init --framework` (MCP `init` with
+`framework: true`). Run `validate` and `framework_test` in the same folder.
+This needs no instance. Only add a Solution when requested. A person using
+`cavelon init --harness <slug>` can create a draft for an unknown name.
+MCP init keeps draft creation separate.
+
+For instance work, inspect `api_list` with tag `Framework` and `api_describe`
+under the personal login. Use `api` with `framework: true` for service calls.
+A person stores each required scope and signed proof through `cavelon framework login`
+in their own terminal. Never collect credentials or substitute another login.
+Respect previews and personal approval. On 403 check the grant and proof.
+On a missing route ask the operator about the published contract.
 
 ## Before anything
 

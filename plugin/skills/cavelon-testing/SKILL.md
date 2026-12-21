@@ -17,6 +17,16 @@ CLI fallback and check its `whoami` too; never claim tests ran without their
 successful instance results. Loaded skills alone do not prove connectivity.
 An intentionally CLI-only setup checks `cavelon whoami --json` directly.
 
+## Framework API
+
+Use `cavelon framework test --json` or MCP `framework_test` for the
+offline invoice comparison after `init --framework`. B expects ten correct
+decisions with zero simulated Solution runs. In a mixed project A expects
+ten runs and C six, including three missing amounts. Validate the package
+separately. The simulation never executes project code or a real webhook.
+Test the backend with mocked HTTP responses too. An ambiguous delivery
+requires reconciliation under the original event ID before a retry.
+
 ## Canvas debug readiness
 
 For a newly authored ordinary chat/trigger solution, check its connected

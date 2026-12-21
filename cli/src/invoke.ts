@@ -20,7 +20,7 @@ export interface CallArguments {
   /** Values by parameter name, as text; repeated for array parameters. */
   params?: Record<string, string[]>;
   body?: unknown;
-  files?: Array<{ field: string; path: string }>;
+  files?: Array<{ field: string; path: string; content?: Blob }>;
   /** A raw body (application/octet-stream), sent by the caller itself. */
   bytes?: Uint8Array;
   headers?: Record<string, string>;
@@ -31,6 +31,8 @@ export interface CallArguments {
   sendTenant?: boolean;
   /** False sends the request without asking for a confirmation id (sent again with the one the instance asked for). */
   confirmation?: false;
+  /** A service client can restrict diagnostics to its own public error fields. */
+  refusal?: (status: number, headers: Headers, data: unknown) => CavelonError;
 }
 
 export interface CallResult {
@@ -129,8 +131,8 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
       }
     }
     for (const file of args.files ?? []) {
-      const content = await fs.readFile(file.path);
-      form.append(file.field, new Blob([content]), path.basename(file.path));
+      const content = file.content ?? new Blob([await fs.readFile(file.path)]);
+      form.append(file.field, content, path.basename(file.path));
     }
   } else if (args.body !== undefined) {
     if (doc) validateBody(doc, op, args.body);
@@ -155,6 +157,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
     }
   }
   if (!response.ok) {
+    if (args.refusal) throw args.refusal(response.status, response.headers, data);
     if (await client.tenantMoved(op.method, target, response.status, { sendTenant: args.sendTenant })) return callOperation(ctx, client, doc, op, args);
     const late = await client.confirmationAsked(response.status, data, change, confirmed);
     if (late) return callOperation(ctx, client, doc, op, { ...args, headers: { ...args.headers, ...late }, confirmation: false });

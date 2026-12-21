@@ -75,10 +75,17 @@ function readTar(gz: Buffer): TarEntry[] {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
+// Handbuch-fd1d1b211/SHA256SUMS. The b7235341c ZIP embeds these same files.
+const guides = [
+  ["Cavelon-Framework-Developer-Guide.pdf", "5e78d9ea65731872cd4820b130b0bc1f432ff3ecd6a578044893cf86712a4ead"],
+  ["Cavelon-Framework-Visual-Guide.pdf", "a2b0283a3f716ec42b3a53e15bb0f40283229ddf34987074be69af5066f6bb35"],
+] as const;
+
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md",
+    "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -118,6 +125,69 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("links to a self-contained Framework API guide inside the offline bundle", () => {
+    const guide = "docs/framework-api.md";
+    expect(file("README.md")!.content.toString()).toContain(`](${guide})`);
+    const content = file(guide)!.content.toString();
+    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8").replaceAll("?raw=1", ""));
+    for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
+    }
+  });
+
+  it("ships the verified PDF guides as direct GitHub downloads and local bundle links", () => {
+    const sums = guides.map(([name, hash]) => `${hash}  ${name}\n`).join("");
+    expect(readFileSync(path.join(ROOT, "docs/SHA256SUMS"), "utf8")).toBe(sums);
+    expect(file("docs/SHA256SUMS")!.content.toString()).toBe(sums);
+    for (const [name, hash] of guides) {
+      const relative = `docs/${name}`;
+      expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${relative}?raw=1)`);
+      expect(readFileSync(path.join(ROOT, "docs/framework-api.md"), "utf8")).toContain(`](${name}?raw=1)`);
+      expect(file("README.md")!.content.toString()).toContain(`](${relative})`);
+      expect(file("docs/framework-api.md")!.content.toString()).toContain(`](${name})`);
+      const bytes = file(relative)!.content;
+      expect(bytes.equals(readFileSync(path.join(ROOT, relative)))).toBe(true);
+      expect(sha256(bytes)).toBe(hash);
+      expect(bundle.manifest.files).toContainEqual({ path: relative, size: bytes.length, sha256: hash });
+    }
+  });
+
+  it("always includes the complete Framework developer package with the kit", () => {
+    const archive = "docs/framework-examples.zip";
+    const bytes = file(archive)?.content;
+    expect(bytes, archive).toBeDefined();
+    expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
+    // Pin the verified snapshot so a checkout that rewrites line endings fails here.
+    expect(sha256(bytes!)).toBe("1a60a2bf593d25ed60759cdb933d479450f6bb23bc3ae9063b615f58c6d58a14");
+    expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
+    expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
+    expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
+    const incomplete = sourceTree("no-framework");
+    rmSync(path.join(incomplete, archive));
+    expect(() => buildBundle({ ...options, root: incomplete })).toThrow(/framework-examples\.zip/);
+  });
+
+  it.runIf(spawnSync("unzip", ["-v"]).status === 0)("links the same PDF downloads inside the examples ZIP", () => {
+    const zip = path.join(temp, "framework-examples.zip");
+    writeFileSync(zip, file("docs/framework-examples.zip")!.content);
+    const read = (name: string) => {
+      const result = spawnSync("unzip", ["-p", zip, name], { maxBuffer: 8 * 1024 * 1024 });
+      expect(result.status, result.stderr.toString()).toBe(0);
+      return result.stdout;
+    };
+    const inventory = JSON.parse(read("inventory.json").toString()).files;
+    expect(Object.keys(inventory)).toHaveLength(200);
+    const index = read("index.html").toString();
+    for (const [name, hash] of guides) {
+      expect(inventory[name]).toBe(hash);
+      expect(read(name).equals(file(`docs/${name}`)!.content)).toBe(true);
+      expect(index).toContain(`href="${name}"`);
+      for (const page of ["guides/dev-kit.md", "guides/framework-overview.md"]) {
+        expect(read(page).toString()).toContain(`](../${name})`);
+      }
+    }
   });
 
   it("has a manifest that validates against contracts/offline-bundle-manifest.schema.json", () => {

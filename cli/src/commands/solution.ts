@@ -1,3 +1,4 @@
+import { frameworkInvoices } from "../framework-project.js";
 import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
@@ -690,7 +691,7 @@ function schemaUsedLine(used: SchemaUsed, ttlSeconds: (version: string) => numbe
 
 export const validate: CommandSpec = {
   name: "validate",
-  summary: "Check the package files against the instance's published package schema.",
+  summary: "Check local Framework fixtures and any Solution package against its published schema.",
   description:
     "Checks published max_pointer_results bounds on bindings and agent and skill tool assignments. The effective limit\n" +
     "is capped by max_results on the same binding. reading.search_pointers is local to the profile.\n" +
@@ -724,10 +725,21 @@ export const validate: CommandSpec = {
   },
   async run(ctx, input) {
     const session = await ctx.session();
-    const project = requireSolution(session);
-    requireInstance(session);
+    const rows = await frameworkInvoices(ctx, session.project?.root ?? ctx.io.cwd);
+    const framework = rows ? { invoices: rows.length } : undefined;
+    const frameworkLine = `Valid Framework fixtures (${rows?.length} invoices). Run cavelon framework test.`;
     const limit = intOption(input, "limit", { min: 1, max: 1000, fallback: 50 })!;
     const strict = boolOption(input, "strict");
+    if (rows && !session.project) {
+      const warnings = ctx.warnings.map(message => ({ code: null, message }));
+      return {
+        data: { valid: true, framework, strict, warnings, warning_count: warnings.length, error_count: 0,
+          errors: 0, blocking_count: 0, findings: [], more: 0, skipped: [] },
+        text: frameworkLine,
+      };
+    }
+    const project = requireSolution(session);
+    requireInstance(session);
     const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
     const pointerNote = hasPointerOverride(disk.package)
       ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
@@ -746,6 +758,7 @@ export const validate: CommandSpec = {
     ];
     const data = {
       valid: !failed,
+      ...(framework ? { framework } : {}),
       ...(pointerNote && { pointer_limit_note: pointerNote }),
       strict,
       schema_version: schemaVersion,
@@ -776,6 +789,7 @@ export const validate: CommandSpec = {
       ...shown.map(findingLine),
       ...(data.more ? [`… and ${data.more} more (--limit).`] : []),
       ...skipped.map((s) => `Not checked: ${s.check} (${s.reason}).`),
+      ...(framework ? [frameworkLine] : []),
       verdict,
     ].join("\n");
     return { data, text, exitCode: failed ? ExitCode.validation : ExitCode.ok };

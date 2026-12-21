@@ -1,5 +1,14 @@
 # Getting started
 
+## Framework API
+
+For an application with direct HTTP calls, start with `cavelon init --framework`,
+`cavelon validate` and `cavelon framework test` in the project root.
+The [Framework API guide](framework-api.md) walks through adding a Solution
+later and adding the same example to a Solution you already have.
+
+## Solution tutorial
+
 This tutorial takes you from an empty folder to an active Cavelon solution: a
 support assistant that answers customers' questions from three FAQ pages and
 says when it does not know. It uses the files of

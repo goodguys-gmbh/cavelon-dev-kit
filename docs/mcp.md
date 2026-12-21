@@ -73,7 +73,7 @@ cavelon login --instance https://cavelon.example.com
 
 The agent never sees or passes the token, and there is no login tool. Without
 a login, tools answer `not_logged_in` and tell the agent to ask you.
-Repository tools (`init`, `pull`, `validate`, `package_schema`, `apply`, `explain`, `activate`,
+Repository tools (`init`, `pull`, `validate`, `framework_test`, `package_schema`, `apply`, `explain`, `activate`,
 `sandbox_seed`, `artifacts_export`) work in the folder the agent started the
 server in, and use its `cavelon.yaml`. Every tool also takes an optional
 `solution_dir` to select a folder inside that workspace for one call.
@@ -145,6 +145,7 @@ only reads it).
 | `chat` | `cavelon chat` | changing |
 | `init` | `cavelon init` | destructive (local files only) |
 | `pull` | `cavelon pull` | destructive (local files only) |
+| `framework_test` | `cavelon framework test` | read-only, simulated invoices |
 | `validate` | `cavelon validate` | read-only |
 | `fmt` | `cavelon fmt` | changing (local files only) |
 | `package_schema` | `cavelon schema` | read-only |

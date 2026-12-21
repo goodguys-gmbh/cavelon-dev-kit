@@ -1,3 +1,5 @@
+import { frameworkTest } from "../framework-project.js";
+import { frameworkLogin, frameworkLogout } from "../framework-access.js";
 import type { CommandSpec } from "../command.js";
 import { table } from "../format.js";
 import { clientCertificatesGet, clientCertificatesList } from "./client-certificates.js";
@@ -126,6 +128,9 @@ export const COMMANDS: CommandSpec[] = [
   deactivate,
   chat,
   init,
+  frameworkLogin,
+  frameworkLogout,
+  frameworkTest,
   pull,
   validate,
   fmt,
