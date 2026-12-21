@@ -629,12 +629,15 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GuidePreviewResponse"
+                }
               }
             }
           },
           "422": {}
-        }
+        },
+        "x-cavelon-read-only": true
       }
     },
     "/api/v1/auth/me": {
@@ -23049,6 +23052,84 @@
           "key"
         ],
         "title": "GuidePreviewBinding"
+      },
+      "GuidePreviewResponse": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "descriptions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Descriptions"
+          },
+          "guide": {
+            "type": "string",
+            "title": "Guide"
+          },
+          "new_wording": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "New Wording"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Labels"
+          },
+          "label_overrides": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Label Overrides"
+          },
+          "mixed_labels": {
+            "type": "boolean",
+            "title": "Mixed Labels"
+          },
+          "effective_descriptions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Effective Descriptions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles",
+          "profile",
+          "descriptions",
+          "guide",
+          "new_wording",
+          "labels",
+          "label_overrides",
+          "mixed_labels",
+          "effective_descriptions"
+        ],
+        "title": "GuidePreviewResponse"
       },
       "HTTPValidationError": {
         "properties": {

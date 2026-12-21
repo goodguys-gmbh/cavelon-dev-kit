@@ -401,9 +401,16 @@ future standard improvements and triggers a validation warning. The
 instance checks plain text during preview. Leave `levels_enabled` and
 `guide_page_thresholds` to the platform.
 
-The guide and description edits need format level 11. `init`, `pull` and
-`fmt` keep the source marker. The ceiling published by the target tells
-what it can read. A hand edit can raise the minimum even if the manifest
+The presence of `research_guide` requires format level 11, including
+`null` (clear) and `{}` (use defaults). Exports omit the key for an agent
+without a guide. A level-10 importer can silently ignore this key when
+the manifest declares a supported level, so the kit checks the content
+before import. Nonempty description edits also require level 11. Empty
+`description_addition` and `description_replacement` strings leave the
+minimum unchanged.
+
+`init`, `pull` and `fmt` keep the source marker. The target publishes the
+highest level it can read. A hand edit can raise the minimum even if the manifest
 still says 10. Upgrade the target or explicitly request a compatible
 export with `pull --format-level 10` in the source folder. Review
 `manifest.left_out`. The export drops the guide, agent-wide labels and
@@ -426,8 +433,12 @@ profile: manuals
 ```
 
 Run `cavelon kb-order guide-preview <agent-id> guide.yaml`. Omit `profile`
-to use the first available profile or a neutral example. The returned
-descriptions show standard wording before local description edits.
+to use the first available profile or a neutral example. Compare
+`descriptions` (standard wording) with `effective_descriptions` (the text
+the agent receives after binding additions or replacements). Both maps
+cover prepared collection and document tool keys. Hosted web search has
+no entry. An older response with only standard text cannot verify edits.
+For an unmarked POST, follow the [approval guidance](security.md).
 Use `cavelon kb-order collections manuals --card-for REF` to check size
 and coverage separately. Only wholly readable collections yield a card.
 

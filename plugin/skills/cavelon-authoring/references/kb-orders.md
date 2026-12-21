@@ -358,10 +358,13 @@ inventory or chronology. Keep a measured prompt for a narrow workflow
 until the guide improves representative tests. Check
 `cavelon schema agents.research_guide`. This is a solution setting on the
 answering agent in `package/agents.yaml`. It needs package level 11.
-Omission preserves an existing target guide. Use `enabled: false` to disable
-it explicitly. An object defaults to enabled. Set `small_pages` and
-`medium_pages` only if the default cutoffs of 300 and 2000 pages lead to
-poor routing. Test both sides of each cutoff. Treat unknown size as large.
+Omission preserves an existing target guide. Exports omit the key when
+there is no guide. Both `research_guide: null` (reset) and `research_guide: {}`
+(enabled defaults) need level 11. A level-10 importer can ignore the key
+silently. Empty `description_addition` and `description_replacement` strings
+do not raise the level. Use `enabled: false` to disable the guide.
+Set `small_pages` and `medium_pages` only if the default cutoffs of 300 and
+2000 pages lead to poor routing. Test both sides of each cutoff. Treat unknown size as large.
 
 Start with a short `addition` to the guide. It takes precedence for more
 specific instructions. An exceptional `replacement` takes over the whole
@@ -391,9 +394,13 @@ Use the agent's effective bindings. Add `profile: court` for an available
 profile. Run `cavelon kb-order guide-preview <agent-id> guide.yaml --json`
 or `kb_order_guide_preview` with `agent_id` and `file`. Check the guide,
 profile and mixed labels. The instance can use a neutral example when no
-profile is available. The preview returns standard descriptions before
-local edits. Check actual tool behavior in a test. If the route is absent,
-report that limitation. Avoid applying level 11 to an older target.
+profile is available. Compare `descriptions` (standard text) with
+`effective_descriptions` (what the agent receives) by prepared collection
+or document tool key. Hosted web search has no entry. If the latter map
+is missing, binding additions and replacements remain unverified. For
+a POST without `x-cavelon-read-only`, use the `api` operation
+`previewPreparedCollectionResearchGuide` with personal approval. If the
+route is absent, report that limitation. Check tool behavior in a test.
 
 ## Answer and test
 

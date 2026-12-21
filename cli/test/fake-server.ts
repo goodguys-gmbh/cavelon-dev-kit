@@ -861,7 +861,7 @@ function operationView(op: FakeOperation, advance: boolean) {
 
 export async function startFakeServer(): Promise<FakeServer> {
   function releaseContract(name: string): string {
-    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const catalog = JSON.parse(readContract(name));
       const absent = ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
       if (!since(state.kbOrders, "d3172d898")) absent.push("search_pointer_index_incomplete");
@@ -2702,7 +2702,7 @@ export async function startFakeServer(): Promise<FakeServer> {
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
-    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+    if (since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const previous = schema as Record<string, any>;
       previous["x-schema-version"] = "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6";
       delete previous.$defs.PackageSkillToolAssignment.properties.config_overrides.properties;

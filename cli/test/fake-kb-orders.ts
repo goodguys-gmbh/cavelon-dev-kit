@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "main"];
+export type KbOrderRelease = "main" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -1647,6 +1647,8 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease): void {
   if (release === "main") return;
+  restoreOpenApi(doc, "cavelon-bfa7c7ada");
+  if (release === "bfa7c7ada") return;
   restoreOpenApi(doc, "cavelon-e4fd4f90c");
   if (release === "e4fd4f90c") return;
   restoreOpenApi(doc, "cavelon-d3172d898");
@@ -1735,7 +1737,7 @@ const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
-  if (contract === "cavelon" && release !== "main") {
+  if (contract === "cavelon" && !since({ release }, "bfa7c7ada")) {
     delete schema["x-reason-codes"].document_processing_failed;
     schema["x-schema-version"] = "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356";
   }
@@ -1789,7 +1791,16 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
     const profile = draft.profile || profiles[0] || null;
     if (profile && !profiles.includes(profile)) return [404, { detail: "This solution has no such preview profile" }];
     const guide = draft.settings.enabled === false ? "" : draft.settings.replacement || "Orient. " + (draft.settings.addition ?? "");
-    return [200, { profile, profiles, guide, descriptions: {}, new_wording: {}, labels: {}, label_overrides: {}, mixed_labels: false }];
+    const descriptions: Record<string, string> = {};
+    const effective: Record<string, string> = {};
+    for (const { key, overrides = {} } of draft.bindings) {
+      if (!["collection_overview", "lookup_index", "akt_overview", "lookup_akt_register", "search_documents", "list_documents", "read_document"].includes(key)) continue;
+      const standard = `Standard text for ${key}.`;
+      descriptions[key] = standard;
+      effective[key] = [overrides.description_replacement || standard, overrides.description_addition].filter(Boolean).join("\n\n");
+    }
+    return [200, { profile, profiles, guide, descriptions, new_wording: {}, labels: {}, label_overrides: {}, mixed_labels: false,
+      ...(state.release === "main" && { effective_descriptions: effective }) }];
   }
   const tenant = TENANT.exec(rc.path);
   if (tenant && method === "PATCH") return [200, patchTenant(rc, state, tenant[1]!)];

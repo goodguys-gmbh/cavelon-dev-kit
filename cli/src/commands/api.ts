@@ -27,6 +27,7 @@ import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, c
 import { actingTarget, targetLine } from "../acting.js";
 import { accessFor, operationAccess, type CredentialAccess, type OperationAccess } from "../access.js";
 import { cavelonCommand, personCommand } from "../printed.js";
+import { KB_ORDER_OPERATIONS, warnMissingEffectiveDescriptions } from "../kb-order-support.js";
 import { apiApproval } from "../api-approval-policy.js";
 import { yoloAllows } from "../automation-policy.js";
 
@@ -414,6 +415,8 @@ export const api: CommandSpec = {
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
     const client = await ctx.client();
     const result = await callOperation(ctx, client, doc, op, args);
+    const guide = KB_ORDER_OPERATIONS["guide.preview"];
+    if (op.method === guide.method && op.path === guide.path) warnMissingEffectiveDescriptions(ctx, result.data);
     if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {
       result.data = op.path === CERTIFICATES ? certificateList(result.data) : certificateMetadata(result.data);
       delete result.bytes;

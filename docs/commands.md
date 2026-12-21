@@ -2834,7 +2834,7 @@ Preview the research guide for an answering agent without saving the draft.
 cavelon kb-order guide-preview <agent-id> <file>
 ```
 
-Supply settings (the research_guide object), bindings (a list of built-in key and optional overrides), and optionally profile. The instance chooses an available profile or a neutral example. Requires agents.view (API key scope admin). Profile previews also need settings.manage. Use --json for labels, profiles and standard tool descriptions.
+Supply settings (the research_guide object), bindings (a list of built-in key and optional overrides), and optionally profile. The instance chooses an available profile or a neutral example. Requires agents.view (API key scope admin). Profile previews also need settings.manage. Compare standard descriptions with effective_descriptions, the text the agent receives. Without effective_descriptions, binding additions and replacements are missing. Use --json for the full response. Requires a read-only POST. For an unmarked preview, use api previewPreparedCollectionResearchGuide with personal approval.
 
 | Argument | Description |
 |---|---|
