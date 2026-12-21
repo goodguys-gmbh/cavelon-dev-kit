@@ -33,8 +33,10 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Version 0.3.0** adds CLI commands and MCP tools for KB orders and their
-> profiles. See the [changelog](CHANGELOG.md#030---2026-12-18).
+> **Version 0.4.0** adds CLI commands and MCP tools to prepare collections,
+> judge findings and preview research guides with the tool descriptions
+> an agent receives. The full set requires instance release 2026.12.6. See the
+> [changelog](CHANGELOG.md#040---2026-12-21).
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -187,7 +189,7 @@ run `cavelon setup --update` after updating the CLI; it also offers the YOLO
 choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. Version 0.3 moves the MCP pin used by
+need their own `cavelon init --update`. Version 0.4 moves the MCP pin used by
 the plugin and generated entries. See
 [Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 

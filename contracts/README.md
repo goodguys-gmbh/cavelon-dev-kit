@@ -6,6 +6,18 @@ and the fake server in `cli/test/` serves them.
 
 ## `cavelon/`
 
+On 2026-12-21 the kit verified the 2026.12.6 instance release offline.
+The trimmed OpenAPI (181 operations and 415 schemas), error catalog,
+v3 package schema and KB order profile schema match the snapshots byte
+for byte after the usual trim and scrub steps. Use `PYTHONHASHSEED=0`
+when running the offline publishers to reproduce the package schema's
+definition order. From `contracts/cavelon/`, the following command gives
+`586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`.
+
+```sh
+sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
+```
+
 On 2026-12-20 the kit trimmed the OpenAPI offline from ChatFlow
 [`9512ac6d2`](https://github.com/goodguys-gmbh/ChatFlow/tree/9512ac6d2).
 The research guide preview now publishes its read-only marker and
