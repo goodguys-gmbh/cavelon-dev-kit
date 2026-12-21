@@ -6,25 +6,18 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The Framework API 1.0.0-beta.1 additions use ChatFlow
-[`fd1d1b211`](https://github.com/goodguys-gmbh/ChatFlow/tree/fd1d1b211).
-The Framework catalog is unchanged from `318be7177`. Keep the research
-guide preview at the KB revision `bfa7c7ada` for this combined snapshot.
-Replace that one path before trimming so only referenced schemas remain.
+The combined snapshot matches the ChatFlow 2026.12.7 test revision
+[`83e37da57`](https://github.com/goodguys-gmbh/ChatFlow/tree/83e37da57).
+It includes Framework API 1.0.0-beta.1 and the research guide preview
+from `9512ac6d2`, including its read-only marker and effective descriptions.
+The trimmed OpenAPI contains 188 operations and 441 schemas.
 To reproduce it from the kit root (with `CHATFLOW`
 pointing to the ChatFlow repository), use the following commands.
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show fd1d1b211:docs/openapi.json > cli/build/framework-openapi-source.json
-git -C "$CHATFLOW" show bfa7c7ada:docs/openapi.json > cli/build/kb-openapi-source.json
-node -e '
-  const doc = require("./cli/build/framework-openapi-source.json");
-  const route = "/api/v1/agents/{agent_id}/research-guide/preview";
-  doc.paths[route] = require("./cli/build/kb-openapi-source.json").paths[route];
-  process.stdout.write(JSON.stringify(doc));
-' > cli/build/combined-openapi.json
-node cli/scripts/trim-openapi.mjs cli/build/combined-openapi.json cli/build/framework-openapi.json
+git -C "$CHATFLOW" show 83e37da57:docs/openapi.json > cli/build/framework-openapi-source.json
+node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
 
@@ -34,6 +27,7 @@ The offline archive `docs/framework-examples.zip` comes from
 `1a60a2bf593d25ed60759cdb933d479450f6bb23bc3ae9063b615f58c6d58a14`.
 This update adds the PDFs to the ZIP and links them from the handbook.
 Both upstream OpenAPI catalogs match `fd1d1b211` byte for byte.
+The archive also reproduces byte for byte at `83e37da57`.
 To reproduce the archive, run
 `python -I -B scripts/package_framework_examples.py --zip framework-examples.zip`
 in a clean export of `b7235341c` with Python 3.11.16 on Linux x86_64
@@ -61,17 +55,22 @@ the earlier replacements below.
 
 ## `cavelon/`
 
-On 2026-12-21 the kit verified the 2026.12.6 instance release offline.
-The trimmed OpenAPI (181 operations and 415 schemas), error catalog,
-v3 package schema and KB order profile schema match the snapshots byte
-for byte after the usual trim and scrub steps. Use `PYTHONHASHSEED=0`
+On 2026-12-21 the kit verified the error catalog, v3 package schema
+and KB order profile schema offline against ChatFlow `83e37da57`.
+All three match the 2026.12.6 snapshots byte for byte after the usual
+scrub step. The OpenAPI now includes the Framework additions above.
+Use `PYTHONHASHSEED=0`
 when running the offline publishers to reproduce the package schema's
 definition order. From `contracts/cavelon/`, the following command gives
-`586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`.
+`aca28693ebd9efab5f0fa136ed60f3e6cb2fea794d297034e86f50e774c4913e`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
 ```
+
+For the 0.4.0 release against ChatFlow 2026.12.6, the same command gave
+`586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`
+with 181 operations and 415 schemas.
 
 On 2026-12-20 the kit trimmed the OpenAPI offline from ChatFlow
 [`9512ac6d2`](https://github.com/goodguys-gmbh/ChatFlow/tree/9512ac6d2).

@@ -64,7 +64,8 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 
 ## Framework API
 
-Every dev-kit includes the Framework API client for standalone applications
+The Framework commands below require a build after 0.4.0.
+The Framework API client supports standalone applications
 and projects that also use Solutions. The instance hosts the API and controls
 access. The [offline handbook and examples](docs/framework-examples.zip)
 are also included in the offline bundle. Extract the ZIP and open `index.html`.
