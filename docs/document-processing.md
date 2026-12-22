@@ -102,8 +102,10 @@ The MCP tools are `kb_documents`, `kb_files` and `kb_download`; the last takes
 `status: held` means the redaction did not pass its checks. The document is
 not indexed or readable, and downloads are refused. `kb documents` keeps that
 status and marks `needs_person: true`. An upload waited to a held result exits
-with code 5 and names the held documents; the kit keeps replacement documents
-active rather than deactivating them for an unreadable replacement.
+with code 5 and names the held documents. The kit skips separate deactivation
+when the upload reports a held document, even if a later batch is refused.
+In that case the result still reports the batch error and names the held
+documents.
 
 A person with `knowledge_bases.manage_documents` reviews and releases the
 document in the Admin. Both the KB-document and conversation-upload release

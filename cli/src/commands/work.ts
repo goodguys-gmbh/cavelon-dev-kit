@@ -268,7 +268,7 @@ function outcomeLine(match: NameMatch): string {
     case "replaced":
       return `${head}: replaced`;
     case "replace_requested":
-      return `${head}: replaced once the new file is verified`;
+      return `${head}: replacement requested`;
     case "deactivated":
       return `${head}: deactivated`;
     case "not_uploaded":
@@ -317,7 +317,8 @@ function confirmsUpload(file: string, fresh: UploadedDocument[], expectedHash: s
   if (expectedHash && fresh.some(document => typeof document.file_sha256 === "string" && document.file_sha256.toLowerCase() === expectedHash)) return true;
   if (requiresHash) return false;
   const named = fresh.filter(document => document.filename === path.basename(file));
-  return named.length === 1 && !named[0]?.file_sha256;
+  // An instance-managed replacement may have no local digest to compare.
+  return named.length === 1 && (!expectedHash || !named[0]?.file_sha256);
 }
 
 /** Deactivate the documents the kit replaces itself; undefined when all went, else the error. */
@@ -959,16 +960,26 @@ export const kbUpload: CommandSpec = {
       held_documents: held().map(d => d.id),
       needs_person: "A person reviews and releases the held documents in the Admin; tokens cannot release them.",
     } : {};
-    const heldLines = () => held().map(d => `${d.filename}: held for privacy review; not indexed or readable. A person reviews it in the Admin. The old documents stay active.`);
+    const heldLines = () => held().map(d => `${d.filename}: held for privacy review and unavailable for search or reading. A person reviews it in the Admin.`);
+    const protectHeldReplacements = () => {
+      if (!held().length) return false;
+      for (const match of deactivations) {
+        if (match.outcome !== undefined) continue;
+        match.outcome = "stays_active";
+        match.reason = "The old document stays active because the upload includes documents held for privacy review.";
+      }
+      return true;
+    };
     if (operationIds.length < fresh.length) ctx.warn("The instance returned no operation id for some documents; it may be older than the operations API.");
     if (failure) {
-      const keepOld = wait || failure.unconfirmed.length > 0 || failure.error.code === "upload_file_changed";
+      const hasHeld = protectHeldReplacements();
+      const keepOld = hasHeld || wait || failure.unconfirmed.length > 0 || failure.error.code === "upload_file_changed";
       if (keepOld) for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
       const refused = keepOld ? undefined : await deactivate(ctx, kb.id, matches);
       if (refused) ctx.warn(`The old documents stay active: ${refused.message}`);
       const changed = failure.error.code === "upload_file_changed";
       return {
-        data: { ...summary(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded,
+        data: { ...summary(), ...privacyReview(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded,
           confirmed_uploads: [...uploadedFiles],
           ...(changed || failure.unconfirmed.length ? { unconfirmed_uploads: failure.unconfirmed } : {}),
           ...(failure.rejected.length ? { rejected_uploads: failure.rejected } : {}) },
@@ -978,6 +989,7 @@ export const kbUpload: CommandSpec = {
           ...(failure.rejected.length ? [`Upload refused: ${failure.rejected.join(", ")}`] : []),
           ...(failure.notUploaded.length ? [`Not uploaded: ${failure.notUploaded.join(", ")}`] : []),
           ...matchLines(),
+          ...heldLines(),
           ...(operationIds.length ? [`Wait for the uploaded ones with: ${cavelonCommand("wait", ...operationIds)}`] : []),
         ].join("\n"),
         exitCode: failure.error.exitCode,
@@ -985,6 +997,7 @@ export const kbUpload: CommandSpec = {
       };
     }
     if (waitMs !== undefined && operationIds.length < fresh.length && deactivations.some(match => match.outcome === undefined)) {
+      protectHeldReplacements();
       for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
       return {
         data: { ...summary(), ...privacyReview(), settled: false },
@@ -996,18 +1009,18 @@ export const kbUpload: CommandSpec = {
       const waited = await waitAndReport(ctx, operationIds, waitMs ?? timeoutMs(ctx, rawTimeout));
       await refreshStatuses(ctx, kb.id, documents);
       // The old documents keep answering until the new ones are ingested; a failed ingestion keeps them.
-      const ready = waited.exitCode === ExitCode.ok && !held().length;
+      const hasHeld = protectHeldReplacements();
+      const ready = waited.exitCode === ExitCode.ok && !hasHeld;
       const refused = ready ? await deactivate(ctx, kb.id, matches) : undefined;
       if (!ready) for (const m of matches) if (m.outcome === undefined) m.outcome = "stays_active";
       if (refused) ctx.warn(`The old documents stay active: ${refused.message}`);
       return {
         data: { ...summary(), ...waited.data, ...privacyReview() },
         text: [uploadedText(""), ...matchLines(), waited.text, ...heldLines()].join("\n"),
-        exitCode: waited.exitCode !== ExitCode.ok ? waited.exitCode : refused?.exitCode ?? (held().length ? ExitCode.needsAction : ExitCode.ok),
+        exitCode: waited.exitCode !== ExitCode.ok ? waited.exitCode : refused?.exitCode ?? (hasHeld ? ExitCode.needsAction : ExitCode.ok),
       };
     }
-    if (held().length) {
-      for (const m of matches) if (m.outcome === undefined) m.outcome = "stays_active";
+    if (protectHeldReplacements()) {
       return { data: { ...summary(), ...privacyReview() }, text: [uploadedText(` to ${kb.name ?? kb.id}`), ...matchLines(), ...heldLines()].join("\n"), exitCode: ExitCode.needsAction };
     }
     const refused = await deactivate(ctx, kb.id, matches);

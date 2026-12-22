@@ -72,6 +72,9 @@ CLI, the skills and the plugin.
   ZIP archives or duplicate input filenames need a matching file hash in the
   response. Check `existing[].reason` or the text warning when deactivation is
   skipped, then use `cavelon kb documents` to verify the current state.
+- When a KB upload returns documents held for privacy review and a later batch
+  is refused, the kit skips separate deactivation and reports the held
+  documents in CLI and MCP.
 - ZIP uploads accept the instance's list of extracted documents, which can
   contain more documents than input files. A failed KB upload can return
   `confirmed_uploads` together with `unconfirmed_uploads` or

@@ -52,14 +52,21 @@ it("reports a saved startup mode separately from a declined project update", asy
   expect(result.stdout).toContain("The project update was declined.");
 });
 
-it("directs a noninteractive project update to the terminal to see the plan", async () => {
-  writeFileSync(path.join(sb.home, "cavelon.yaml"), "instance: https://example.invalid\n");
-  const result = await cli(sb, ["setup", "--update", "--non-interactive", "--json"]);
+it("directs a noninteractive project update to the terminal confirmation", async () => {
+  const project = path.join(sb.home, "cavelon.yaml");
+  const original = "instance: https://example.invalid\n";
+  writeFileSync(project, original);
+  const result = await cli(sb, ["setup", "--update", "--non-interactive", "--json"], { tty: true });
   expect(result.code).toBe(2);
   expect(result.json()).toMatchObject({ error: {
-    code: "yes_required", hint: expect.stringMatching(/terminal.*without --non-interactive.*see the plan/),
+    code: "yes_required", hint: expect.stringMatching(/terminal.*without --non-interactive.*confirmation prompt.*categories/),
     details: { preview: true, solution: sb.home },
   } });
+  const interactive = await cli(sb, ["setup", "--update"], { tty: true, stdin: "n\n" });
+  expect(interactive.code, interactive.stdout + interactive.stderr).toBe(0);
+  expect(interactive.stderr).toContain(`Update Cavelon plugins, owned skills and generated setup in ${sb.home}?`);
+  expect(interactive.stdout).toContain("The project update was declined.");
+  expect(read(project)).toBe(original);
 });
 
 it("reports recorded removal steps without prompting when noninteractive", async () => {

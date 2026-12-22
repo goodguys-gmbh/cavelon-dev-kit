@@ -274,6 +274,102 @@ async function replacement(count = 1) {
 }
 
 const writeRequests = () => server.state.requests.filter(r => r.method !== "GET" && r.path.includes("/documents/"));
+
+it.each([
+  ["cli", false], ["mcp", false], ["cli text", false], ["cli", true], ["mcp", true],
+] as const)("reports a legacy replacement request in %s (deduplicated: %s)", async (mode, deduplicated) => {
+  const { kb, args } = await replacement();
+  const old = server.state.documents[0]!;
+  const sha256 = createHash("sha256").update("new").digest("hex");
+  server.state.uploadReplace = "ids";
+  server.state.uploadDedup = deduplicated;
+  if (deduplicated) old.sha256 = sha256;
+  const fetch = globalThis.fetch;
+  intercept(/\/documents\/upload$/, async (url, init) => {
+    expect((init?.body as FormData).get("replace_doc_ids")).toBe(JSON.stringify({ "note.md": old.id }));
+    const response = await fetch(url, init);
+    const rows = await response.json() as { id: string }[];
+    return Response.json(rows.map(row => ({ ...row, file_sha256: sha256 })), { status: response.status });
+  });
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  try {
+    let data: unknown;
+    if (mcp) {
+      const result = await mcp.call("kb_upload", { kb, dir: "files", replace: true });
+      expect(result.isError).not.toBe(true);
+      data = result.data;
+    } else {
+      const result = await cli(sb, [...args, ...(mode === "cli" ? ["--json"] : [])]);
+      expect(result.code, result.stdout).toBe(0);
+      if (mode === "cli") data = result.json();
+      else expect(result.stdout).toContain("replacement requested");
+    }
+    if (mode !== "cli text") expect(data).toMatchObject({ existing: [{ document_id: old.id, plan: "replace_by_id",
+      outcome: deduplicated ? "identical" : "replace_requested" }] });
+    expect(old.deleted).toBe(!deduplicated);
+    expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+  } finally { await mcp?.close(); }
+});
+
+it.each([
+  ["cli", "held"], ["mcp", "held"], ["cli text", "held"], ["cli", "ready"], ["mcp", "ready"],
+] as const)("handles a %s partial upload whose first batch leaves the replacement %s", async (mode, status) => {
+  const { kb, args } = await replacement(21);
+  const old = server.state.documents[0]!;
+  old.filename = "file-01.md";
+  let replacementId: string | undefined;
+  const fetch = globalThis.fetch;
+  let posts = 0;
+  intercept(/\/documents\/upload$/, async (url, init) => {
+    posts++;
+    const files = (init?.body as FormData).getAll("files") as File[];
+    if (files.some(file => file.name === "note.md")) {
+      return Response.json({ detail: "The second batch was refused" }, { status: 422 });
+    }
+    const response = await fetch(url, init);
+    const rows = await response.json() as { id: string; filename: string }[];
+    replacementId = rows.find(row => row.filename === old.filename)!.id;
+    server.state.documents.find(d => d.id === replacementId)!.status = status;
+    return Response.json(rows.map(row => row.id === replacementId ? { ...row, status } : row), { status: response.status });
+  });
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  try {
+    let data: unknown;
+    if (mcp) {
+      const preview = await mcp.call("kb_upload", { kb, dir: "files", replace: true });
+      expect(preview.data.confirm_token).toEqual(expect.any(String));
+      const result = await mcp.call("kb_upload", { kb, dir: "files", replace: true, confirm: preview.data.confirm_token });
+      expect(result.isError).toBe(true);
+      data = result.data;
+    } else {
+      const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
+      const result = await cli(sb, [...args, "--confirm", preview.confirm_token, ...(mode === "cli" ? ["--json"] : [])]);
+      expect(result.code).toBe(3);
+      if (mode === "cli") data = result.json();
+      else {
+        expect.soft(result.stdout).toContain(`Warning: ${path.join("files", old.filename)}:`);
+        expect.soft(result.stdout).toContain("held for privacy review");
+        expect.soft(result.stdout).toContain("The old document stays active");
+      }
+    }
+    if (mode !== "cli text") {
+      expect.soft(data).toMatchObject({
+        error: { status: 422 }, rejected_uploads: [path.join("files", "note.md")],
+        existing: [{ document_id: old.id, ...(status === "held"
+          ? { outcome: "stays_active", reason: expect.stringContaining("held for privacy review") }
+          : { outcome: "deactivated" }) }],
+      });
+      if (status === "held") expect.soft(data).toMatchObject({ held_documents: [replacementId], needs_person: expect.stringContaining("Admin") });
+    }
+    expect(posts).toBe(2);
+    expect(replacementId).toEqual(expect.any(String));
+    expect.soft(writeRequests().filter(r => r.method === "PATCH").map(r => r.body)).toEqual(
+      status === "held" ? [] : [{ updates: [{ id: old.id, is_active: false }] }],
+    );
+    expect(old.is_active).toBe(status === "held");
+  } finally { await mcp?.close(); }
+});
+
 it("prints and binds the wait policy for replacement and keeps old content when ingestion fails", async () => {
   const { args } = await replacement();
   await fs.rename(path.join(sb.home, "files"), path.join(sb.home, "files with spaces"));
