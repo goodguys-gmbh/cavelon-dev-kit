@@ -1220,6 +1220,37 @@ describe("over MCP", () => {
     return { client, body };
   }
 
+  it("keeps batch and finding confirmations identical across CLI, MCP and terminal handoffs", async () => {
+    const { ids, prepare, judge } = await selectedFindings();
+    const dialog = await connect();
+    const terminal = await connect("cannot ask");
+    try {
+      for (const [command, tool, args] of [
+        [["kb-order", "reprepare-batch", "court", "--all"], "kb_order_reprepare_batch", { slug: "court", all: true }],
+        [prepare, "kb_order_reprepare_findings", { external_ref: "AZ-1", finding_id: ids }],
+        [judge, "kb_order_judge", { external_ref: "AZ-1", action: "acknowledged", finding_id: ids }],
+      ] as const) {
+        const human = (await run([...command])).json<J>();
+        const token = human.confirm_token;
+        expect(token).toMatch(/^[0-9a-f]{12}$/);
+        const client = await dialog.body(tool, args);
+        expect(client.confirm_token).toBe(token);
+        expect(client.confirm).toContain(token);
+        expect(JSON.parse(client.next_command.slice(tool.length + 1)).confirm).toBe(token);
+        const handoff = await terminal.body(tool, args);
+        expect(handoff.needs_person).toBe("terminal");
+        for (const text of [human.confirm, human.next_command, handoff.confirm, handoff.person_command]) {
+          expect(text).toContain(`--confirm ${token}`);
+        }
+      }
+      expect(judgements()).toHaveLength(0);
+      expect(sent("POST", PROFILES + "/court/preparations").some(r => (r.body as J)?.confirmation)).toBe(false);
+    } finally {
+      await dialog.client.close();
+      await terminal.client.close();
+    }
+  });
+
   it("passes the exact token from a client without a dialog to the person's terminal", async () => {
     const c = await staleCollection();
     const { client, body } = await connect("cannot ask");

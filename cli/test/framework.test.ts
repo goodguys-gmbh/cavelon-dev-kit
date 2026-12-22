@@ -568,6 +568,86 @@ it.each([
   } finally { await client.close(); }
 });
 
+it.each([202, 503])("reconciles an HTTP %i with the target and receipt before activation in CLI and MCP", async status => {
+  await personal();
+  await store(orders, randomUUID());
+  write(item.path, source);
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  const receipt = {
+    target_fingerprint: delivery.fingerprint,
+    documents: [{ document_id: item.document_id, received: true, reading: { state: "not_started" } }],
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    const route = new URL(String(url)).pathname.split("/").at(-1);
+    calls.push(init?.method + " " + route);
+    if (route === "order") return Response.json(delivery);
+    if (route === "preparation") return Response.json(receipt);
+    return status === 202 ? Response.json({ document_id: item.document_id }, { status })
+      : Response.json({ error: { code: "storage_unavailable", message: "Wait 999 seconds" } },
+        { status, headers: { "Retry-After": "10" } });
+  });
+  const ref = "external_ref=library", operation = "submit_order_item", file = "content=guide.md";
+  const expected = status === 202 ? { document_id: item.document_id } : {
+    error: { status, exit_code: 8, details: { order_code: "storage_unavailable", retry_after_seconds: 10 } },
+  };
+  const upload = await run("api", "--framework", operation, ref, "--file", file, "--body", itemBody);
+  expect(upload.code).toBe(status === 202 ? 0 : 8);
+  expect(upload.json()).toMatchObject(expected);
+  expect(upload.stdout).not.toContain("999 seconds");
+  expect((await run("api", "--framework", "get_order_by_ref", ref)).json()).toMatchObject(delivery);
+  expect((await run("api", "--framework", "get_order_preparation", ref)).json()).toEqual(receipt);
+  const sequence = ["POST items", "GET order", "GET preparation"];
+  expect(calls).toEqual(sequence);
+  const client = await connect();
+  try {
+    const call = async (args: object) => {
+      const reply = await client.callTool({ name: "api", arguments: { framework: true, params: [ref], ...args } });
+      return JSON.parse((reply.content as { text: string }[])[0]!.text);
+    };
+    const args = { operation, file: [file], body: itemBody };
+    const preview = await call(args);
+    expect(preview.confirm).toContain(preview.confirm_token);
+    expect(JSON.parse(preview.next_command.slice("api ".length)).confirm).toBe(preview.confirm_token);
+    expect(await call({ ...args, confirm: preview.confirm_token })).toMatchObject(expected);
+    expect(await call({ operation: "get_order_by_ref" })).toMatchObject(delivery);
+    expect(await call({ operation: "get_order_preparation" })).toEqual(receipt);
+    expect(calls).toEqual([...sequence, ...sequence]);
+  } finally { await client.close(); }
+});
+
+it("uses the reason code alone to distinguish identical by-reference 404 messages in CLI and MCP", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const original = globalThis.fetch;
+  let reason: string | undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    return Response.json({ error: { code: "unknown_knowledge_base", reason_code: reason,
+      message: "The reference is unknown to this tenant or the order resource is disabled." } }, { status: 404 });
+  });
+  const client = await connect();
+  try {
+    for (reason of [undefined, "order_resource_disabled"]) {
+      const operation = "get_order_by_ref", ref = "external_ref=library";
+      const result = await run("api", "--framework", operation, ref);
+      expect(result.code).toBe(1);
+      const reply = await client.callTool({ name: "api", arguments: { framework: true, operation, params: [ref] } });
+      const mcp = JSON.parse((reply.content as { text: string }[])[0]!.text);
+      expect(mcp).toEqual(result.json());
+      expect(mcp.error).toMatchObject({ status: 404, exit_code: 1, details: { order_code: "unknown_knowledge_base" } });
+      if (reason) {
+        expect(mcp.error.details.reason_code).toBe(reason);
+        expect(mcp.error.hint).toMatch(/external reference.*then.*tenant.*read_capabilities/i);
+      } else {
+        expect(mcp.error.details).not.toHaveProperty("reason_code");
+        expect(mcp.error.hint).not.toContain("read_capabilities");
+      }
+    }
+  } finally { await client.close(); }
+});
+
 it("distinguishes neutral placement refusals, profile errors and unrecognized legacy 404s", async () => {
   await personal();
   await store(orders, randomUUID());
@@ -615,18 +695,23 @@ it("binds terminal handoffs from a dialogless MCP client and agent shell to the 
     const preview = JSON.parse((response.content as { text: string }[])[0]!.text);
     const agent = await cli(sb, [...args, "--json"], { cwd, env: { CAVELON_AGENT: "1" } });
     const expected = ["--file-sha256", item.checksum.slice(7)];
+    const token = preview.person_command.match(/--confirm ([0-9a-f]{12})/)?.[1];
+    expect(token).toMatch(/^[0-9a-f]{12}$/);
     for (const result of [preview, agent.json()]) {
       expect(result).toMatchObject({ sent: false, needs_person: "terminal", confirm: expect.stringContaining(expected.join(" ")) });
+      expect(result.person_command).toContain(expected.join(" "));
+      expect(result.person_command).toContain(`--confirm ${token}`);
     }
     write(item.path, "replacement");
     const changed = await run(...args, ...expected);
     expect(changed.code).toBe(4);
+    expect((await run(...args, ...expected, "--confirm", token)).code).toBe(4);
     expect(changed.json()).toMatchObject({ error: { code: "upload_file_changed" } });
     expect((await run(...args, "--file-sha256", "invalid")).code).toBe(2);
     expect((await run(...args, ...expected, ...expected)).code).toBe(2);
     expect(sent).toHaveLength(0);
     write(item.path, source);
-    expect((await run(...args, ...expected)).code).toBe(0);
+    expect((await run(...args, ...expected, "--confirm", token)).code).toBe(0);
     expect(sent).toEqual([source]);
   } finally { await client.close(); }
 });
@@ -757,7 +842,7 @@ it.each(["10", undefined, "0", "-1", "3.5", "10, 20", "9999999999", "private"])(
       calls++;
       const headers = new Headers({ "X-Request-ID": id });
       if (delay !== undefined) headers.set("Retry-After", delay);
-      return Response.json({ error: { code: "storage_unavailable", message: key } }, { status: 503, headers });
+      return Response.json({ error: { code: "storage_unavailable", message: `Wait 999 seconds. ${key}` } }, { status: 503, headers });
     });
     const operation = "submit_order_item", ref = "external_ref=library", file = "content=guide.md";
     const args = ["api", "--framework", operation, ref, "--file", file, "--body", itemBody];
@@ -779,6 +864,7 @@ it.each(["10", undefined, "0", "-1", "3.5", "10, 20", "9999999999", "private"])(
       }
     }
     expect(json.stdout + plain.stderr).not.toContain(key);
+    expect(json.stdout + plain.stderr).not.toContain("999 seconds");
     expect(calls).toBe(2);
     const client = await connect();
     try {
