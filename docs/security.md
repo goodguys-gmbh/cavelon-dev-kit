@@ -66,8 +66,15 @@ receives it. Prefer a tenant API key (`cbp_…`) with the narrowest scope for
 automation that does not import packages.
 
 **Revoking it.** `cavelon logout` deletes the stored token from your machine
-(`--all` for every instance). The token stays valid in Cavelon until you revoke
-it on `/account/access-tokens`; do that when a machine is lost or a token may
+(`--all` for every instance). If removal cannot be verified, the command
+retains the instance in the local list and exits 5. With `--all`, it still
+processes the remaining instances. Each instance's `stores` reports the
+keyring and file outcomes. Unlock the keyring or restore access to the
+credentials file and retry. For an installation configured to use only file
+credentials, set `CAVELON_CREDENTIAL_STORE=file` to skip the keyring. A
+missing entry is already logged out. The token
+stays valid in Cavelon until you revoke it on `/account/access-tokens`. Do that
+when a machine is lost or a token may
 have leaked.
 
 ## What your coding agent sees
@@ -311,8 +318,9 @@ the stop command of a running loop, a hint) names the token it needs:
 A token of another change exits 4. In your own terminal the plain flag usually
 confirms. A supplied token is checked too. For `kb-order judge`,
 `kb-order reprepare-findings`, `kb-order reprepare`,
-`kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
-command always includes the required preview token.
+`kb-order reprepare-batch`, `kb-order cancel-batch` and KB replacement
+with separate deactivation, the printed command always includes the required
+preview token.
 
 `secrets set` and `secrets delete` are refused under a coding agent, with or
 without `--confirm`, before a value is read or anything is sent

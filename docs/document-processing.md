@@ -89,7 +89,9 @@ can read them. Listing their metadata gives no access to their contents.
 Without `--file`, the instance's normal document download decides which PDF
 is served. With `privacy_document` on, kit credentials receive the redacted
 PDF. The chat, upload and ZIP downloads follow the same privacy rules.
-Downloads write a new local file and refuse to overwrite an existing one.
+Downloads write the received bytes to a new local file without interpreting
+the media type, and refuse to overwrite an existing one. This applies to
+both the default download and the file selected with `--file`.
 An agent's output stays inside its solution folder, including over MCP.
 
 The MCP tools are `kb_documents`, `kb_files` and `kb_download`; the last takes

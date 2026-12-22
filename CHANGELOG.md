@@ -7,6 +7,48 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Fixed
+
+- `api --output` requires a new file path in an existing writable directory
+  and checks it before sending the operation. Scripts that reused an export path should write to
+  a new path and replace their destination separately after a successful save.
+  If a file appears during the request, check the operation's result before
+  retrying. The request completed even though the save failed.
+- KB replacement that separately deactivates documents binds file contents
+  and the wait policy to the preview. After confirmation it checks every file
+  before the first upload and each batch again before sending. Copy the full
+  command, including `--wait` and `--timeout` when shown. Request a new
+  preview after editing files or changing the wait policy. With `--wait`,
+  the kit waits for verified ingestion before deactivating old documents
+  separately. Instance-managed replacements still retire the old documents
+  when the upload is accepted. An unreadable document list stops a
+  replacement when the instance offers the list.
+- Fix a longstanding KB upload error that could report a different file as
+  identical and skip its separate deactivation. If the upload response cannot
+  be matched to an input, the kit reports the ambiguity and keeps documents
+  whose replacement it cannot verify active.
+- Separate KB deactivation requires a confirmed replacement. Uploads involving
+  ZIP archives or duplicate input filenames need a matching file hash in the
+  response. Check `existing[].reason` or the text warning when deactivation is
+  skipped, then use `cavelon kb documents` to verify the current state.
+- ZIP uploads accept the instance's list of extracted documents, which can
+  contain more documents than input files. A failed KB upload can return
+  `confirmed_uploads` together with `unconfirmed_uploads` or
+  `rejected_uploads`. Scripts should use
+  `not_uploaded` only for files that were never sent and check the knowledge
+  base before retrying an unconfirmed batch. MCP marks the response as an error.
+- `logout` and `logout --all` keep instances listed when credential removal
+  cannot be verified. Scripts should handle exit 5, use the per-instance
+  `status` and `stores` fields in `logged_out` and retry after restoring store access.
+  Framework logout explains how to retry if the personal account cannot be verified.
+- An invalid or unexpectedly empty JSON success response now returns
+  `invalid_json_response` with exit 8 and an MCP error. Scripts should handle
+  the error and read the current state before retrying a change. The
+  published documentation endpoints still return Markdown as text.
+- `kb download` saves original response bytes in both modes, even for an
+  incorrect media type. Normalize
+  text or JSON explicitly if your scripts relied on the prior re-encoding.
+
 ### Added
 
 - Create standalone or mixed projects with `init --framework`, validate

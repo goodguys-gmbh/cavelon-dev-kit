@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
 import {
@@ -339,7 +339,7 @@ export const api: CommandSpec = {
     body: { type: "string", value: "<json|@file|->", description: "The request body: JSON, @file.json or - for stdin (--json <body> is a deprecated alias)." },
     file: { type: "string", multiple: true, value: "<field=path>", description: "Attach a file to a multipart body." },
     "file-sha256": { type: "string", multiple: true, value: "<hex>", cliOnly: true, description: "Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order." },
-    output: { type: "string", value: "<file>", description: "Write the response body to a file instead of printing it.", cliOnly: true },
+    output: { type: "string", value: "<file>", description: "Write the response to a new file in an existing writable directory. An unsuitable destination is refused before sending.", cliOnly: true },
     confirm: {
       type: "string",
       value: "<token>",
@@ -359,6 +359,30 @@ export const api: CommandSpec = {
   async run(ctx, input) {
     const name = positional(input, "operation")!;
     const framework = boolOption(input, "framework");
+    const driven = drivenByAgent(ctx);
+    const confine = framework || driven !== undefined;
+    const rawOutput = stringOption(input, "output");
+    const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
+    if (output) {
+      try {
+        const existing = await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+        if (existing) throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file. Nothing was sent." });
+        const parent = path.dirname(output);
+        if (!(await fs.stat(parent)).isDirectory()) throw new Error("Expected an output directory");
+        await fs.access(parent, constants.W_OK | constants.X_OK);
+      } catch (error) {
+        if (error instanceof CavelonError) throw error;
+        throw new CavelonError(ExitCode.failure, {
+          code: "output_write_failed",
+          message: "The output path needs an existing, writable directory. Nothing was sent.",
+          hint: "Create the directory or choose a new output path.",
+          details: { sent: false },
+        });
+      }
+    }
     if (framework) await requirePersonal(ctx);
     const doc = await (await ctx.contracts()).openapi({ refresh: framework });
     const op = framework ? frameworkOperation(doc, name) : findOperation(doc, name);
@@ -367,8 +391,6 @@ export const api: CommandSpec = {
     }
     if (matchedLoosely(op, name)) ctx.warn(`"${name}" is taken as ${op.alias} (${op.method} ${op.path}).`);
     // An MCP client, or a coding agent in its shell: the same guards hold for both.
-    const driven = drivenByAgent(ctx);
-    const confine = framework || driven !== undefined;
     // Admin-session operations must stop before opening a body file or reading stdin.
     if (privacyRelease(op) || (op.path === CERTIFICATE && (op.method === "PUT" || op.method === "DELETE"))) {
       throw new CavelonError(ExitCode.needsAction, {
@@ -395,14 +417,6 @@ export const api: CommandSpec = {
       if (at <= 0) throw usageError(`--file "${spec}" is not field=path.`);
       const file = await confinedPath(ctx, spec.slice(at + 1), "The file", confine);
       args.files = [...(args.files ?? []), { field: spec.slice(0, at), path: file }];
-    }
-    const rawOutput = stringOption(input, "output");
-    const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
-    if (framework && output && await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return undefined;
-    })) {
-      throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file. Nothing was sent." });
     }
     if (driven) {
       const kept = keptForPerson(op, operations(doc));
@@ -455,7 +469,19 @@ export const api: CommandSpec = {
     async function render(result: CallResult): Promise<CommandResult> {
       if (output) {
         const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
-        await fs.writeFile(output, content, framework ? { flag: "wx", mode: 0o600 } : {});
+        try {
+          await fs.writeFile(output, content, { flag: "wx", mode: 0o600 });
+        } catch (error) {
+          const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
+          throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
+            code: exists ? "output_exists" : "output_write_failed",
+            message: exists
+              ? "The request completed, but the output file already exists. The response was not saved."
+              : "The request completed, but the response could not be saved to the output file.",
+            hint: op.readOnly ? "Check the output path or choose a new file." : "Check the instance's current state before repeating the request.",
+            details: { sent: true, response_status: result.status },
+          });
+        }
         const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
         return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
       }

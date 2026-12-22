@@ -96,7 +96,9 @@ describe("document privacy and table files", () => {
     server.state.ingestedDocumentStatus = "held";
     sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
     writeFileSync(path.join(sb.home, "record.pdf"), "%PDF-new");
-    const result = await cli(sb, ["kb", "upload", "record.pdf", "--kb", kb, "--replace", "--confirm", "--wait", "--json"]);
+    const args = ["kb", "upload", "record.pdf", "--kb", kb, "--replace", "--wait", "--json"];
+    const preview = await cli(sb, args);
+    const result = await cli(sb, [...args, "--confirm", preview.json<{ confirm_token: string }>().confirm_token]);
     expect(result.code, result.stderr).toBe(5);
     expect(result.json()).toMatchObject({ documents: [{ status: "held" }], held_documents: [expect.any(String)], needs_person: expect.stringContaining("Admin"), existing: [{ document_id: document, outcome: "stays_active" }] });
     expect(server.state.documents[0]!.is_active).toBe(true);

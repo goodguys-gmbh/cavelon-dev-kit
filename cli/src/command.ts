@@ -29,6 +29,8 @@ export interface OptionSpec {
    * shell needs; `api`'s is a string that may be empty.
    */
   mcpToken?: boolean;
+  /** A preview token is required even in a person's terminal when this change is gated. */
+  requireConfirmToken?: boolean;
   /**
    * The option's name in an earlier release, still taken with a warning (as
    * `--<formerly>` and as the tool argument in snake_case), so a script or
@@ -87,6 +89,8 @@ export interface Input {
 }
 
 export interface CommandResult {
+  /** An MCP failure that still has structured results to return. */
+  isError?: true;
   data: unknown;
   /** Text for a person; the JSON is printed when absent. */
   text?: string;
@@ -214,7 +218,9 @@ export function optionFlag(name: string, o: OptionSpec): string {
 
 export function optionDescription(name: string, o: OptionSpec): string {
   const token =
-    o.type === "boolean" && o.mcpToken
+    o.requireConfirmToken
+      ? ` When confirmation is needed, pass its preview token with \`--${name} <token>\`, including in your own terminal.`
+      : o.type === "boolean" && o.mcpToken
       ? ` In a person's terminal the flag alone confirms; run by a coding agent, \`--${name} <token>\` with the token its preview printed (the bare flag only shows the preview there, exit 5).`
       : "";
   const former = o.formerly ? ` Formerly \`--${o.formerly}\`, still taken with a warning.` : "";

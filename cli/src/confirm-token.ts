@@ -113,7 +113,7 @@ export async function confirmation(
   input: Input,
   tool: string,
   change: unknown,
-  options: PlatformTarget & { person?: PersonChange; automatic?: boolean } = {},
+  options: PlatformTarget & { person?: PersonChange; automatic?: boolean; requireToken?: boolean } = {},
 ): Promise<Confirmation> {
   const gate = await gateOf(ctx, input, tool, change, options);
   if (gate.confirmed) return { ...gate, where: "" };
@@ -127,11 +127,12 @@ async function gateOf(
   input: Input,
   tool: string,
   change: unknown,
-  options: PlatformTarget & { person?: PersonChange; automatic?: boolean },
+  options: PlatformTarget & { person?: PersonChange; automatic?: boolean; requireToken?: boolean },
 ): Promise<Omit<Confirmation, "where">> {
   const given = input.options.confirm;
   const driven = drivenByAgent(ctx);
   const tokenGiven = typeof given === "string" && given !== "";
+  const requireToken = options.requireToken || options.person?.requireToken;
   // The caller established routine effects and checked the process scope. A
   // supplied token/flag still follows the normal checks, including stale ones.
   if (options.automatic && !options.person && given === undefined) {
@@ -141,7 +142,7 @@ async function gateOf(
   const approve = () => {
     if (!driven) ctx.approved = { guarded: Boolean(options.person) };
   };
-  if (!driven && !tokenGiven && !options.person?.requireToken) {
+  if (!driven && !tokenGiven && !requireToken) {
     if (given === true) approve();
     return { confirmed: given === true, fields: {}, confirm: (command) => command };
   }
@@ -175,8 +176,8 @@ async function gateOf(
       exitCode: ExitCode.conflict,
     };
   }
-  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven || options.person?.requireToken ? withToken(command, token) : command);
-  if (given === true && (driven?.by === "agent" || options.person?.requireToken)) {
+  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven || requireToken ? withToken(command, token) : command);
+  if (given === true && (driven?.by === "agent" || requireToken)) {
     return {
       confirmed: false,
       fields: { confirm_token: token, token_required: true },

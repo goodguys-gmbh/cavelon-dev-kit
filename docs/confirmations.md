@@ -117,6 +117,27 @@ particular, replacing knowledge-base documents, replacing a Sandbox workspace,
 cancelling runs and deleting connections retain their preview and confirmation
 steps. A draft label alone does not make every operation routine.
 
+When KB replacement includes separate deactivation, confirm with the exact
+preview token, including in your own terminal. The token covers the file
+contents and the deactivation timing. Copy the printed command with its
+`--wait` and `--timeout` if shown. With `--wait`, the kit waits for verified
+ingestion before deactivating old documents separately. When the instance
+performs the replacement itself, it retires the old documents when it accepts
+the upload. Get a fresh preview after changing a file or the wait policy.
+
+The kit separately deactivates an old document only when the upload confirms
+its replacement. A matching file hash in the response confirms the input.
+A name match can also confirm it when the input name is unique across the
+upload, no ZIP archive is included, and exactly one new document has that
+name. The preview flags when a hash is required. After uploading, check any
+skipped deactivation with `cavelon kb documents --kb <kb>`.
+
+After confirmation, the kit checks every file before the first upload and
+checks each batch again just before sending it. If a check fails, the kit
+reports what the instance already confirmed, stops sending and applying
+separate deactivations, and asks for a fresh preview.
+A file can still change in the small window between its last check and transmission.
+
 ## What still needs your decision
 
 The existing critical gates remain: live routing and activation effects,

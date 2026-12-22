@@ -254,6 +254,27 @@ it("never falls back to a file for Framework keys or proofs when the keyring fai
   expect(existsSync(file.file)).toBe(false);
 });
 
+it("explains how to retry Framework logout when the personal identity cannot be verified", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const before = keyring.size;
+  const original = globalThis.fetch;
+  const refused = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) =>
+    String(url) === fake.url + "/api/v1/meta/principal"
+      ? Promise.resolve(Response.json({ detail: "Not authorized" }, { status: 401 }))
+      : original(url, init));
+  const result = await run("framework", "logout", orders);
+  expect(result.code).toBe(7);
+  expect(result.json()).toMatchObject({ error: {
+    code: "framework_logout_incomplete",
+    message: expect.stringContaining("left in place"),
+    hint: expect.stringContaining("same person"),
+  } });
+  expect(keyring.size).toBe(before);
+  refused.mockRestore();
+  expect((await run("framework", "logout", orders)).json()).toMatchObject({ deleted: true });
+});
+
 it("ignores legacy file entries on use and still removes them at logout", async () => {
   await personal();
   await store(orders, randomUUID());
