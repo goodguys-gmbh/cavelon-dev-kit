@@ -21,6 +21,88 @@ CLI, the skills and the plugin.
 - Read finding summaries directly in `kb-order findings`, including
   affected sections and list continuations when a model request times out.
 
+### Changed
+
+- Write previews put the no-write status first and offer a copyable
+  `next_command`, or `person_command` for a person in their own terminal.
+  Read these fields in automation and keep `confirm` for display. Structured
+  consumers that reject unknown JSON fields need to allow the new fields.
+  Handoffs now retain the reviewed target and options. Regenerate old
+  confirmation tokens after updating. For input read from stdin, supply
+  the reviewed input again instead of copying a confirmation command.
+  To store an empty variable deliberately, pass an explicit empty string.
+  If a handoff is unavailable, read `confirmation_hint` when present. For
+  literal percent signs or exclamation marks in Windows handoffs, run the
+  preview in PowerShell. `fmt --check` reports formatting changes and
+  explains how to format the project manually.
+- A repeated `init` checks explicit solution and tenant selections against
+  the existing project. Scripts that relied on a mismatched selection being
+  ignored now receive exit 4. In an unbound folder, follow the explicit
+  `pull --harness <slug>` instruction to bind it. Importing files with
+  `init --from` leaves an existing project file untouched. Set its
+  `harness` explicitly if the project should use the imported solution.
+  An unbound tenant is reported even when the command can use a default.
+- Framework errors use the common HTTP-to-exit-code mapping. Update scripts
+  that expected exit 8 for every non-authentication refusal.
+- Completed test runs print a trace command. Scripts that scrape the old
+  text layout should use `test run --json` and read each run's `run_id`.
+
+### Fixed
+
+- `variables set` and `variables_set` use write preconditions when
+  creating a variable or replacing a value read with a strong ETag.
+  A supporting instance can return a conflict (exit 4) so you can review
+  a new preview. Scripts can still use a bare `--confirm`.
+- `explain order_resource_disabled` and the by-reference order hints ask
+  you to check the external reference first, then the tenant's Knowledge
+  base orders setting.
+- `api --output` requires a new file path in an existing writable directory
+  and checks it before sending the operation. Scripts that reused an export path should write to
+  a new path and replace their destination separately after a successful save.
+  If a file appears during the request, check the operation's result before
+  retrying. The request completed even though the save failed.
+- KB replacement that separately deactivates documents binds file contents
+  and the wait policy to the preview. After confirmation it checks every file
+  before the first upload and each batch again before sending. Copy the full
+  command, including `--wait` and `--timeout` when shown. Request a new
+  preview after editing files or changing the wait policy. With `--wait`,
+  the kit waits for verified ingestion before deactivating old documents
+  separately. Instance-managed replacements still retire the old documents
+  when the upload is accepted. An unreadable document list stops a
+  replacement when the instance offers the list.
+- Fix a longstanding KB upload error that could report a different file as
+  identical and skip its separate deactivation. If the upload response cannot
+  be matched to an input, the kit reports the ambiguity and keeps documents
+  whose replacement it cannot verify active.
+- Separate KB deactivation requires a confirmed replacement. Uploads involving
+  ZIP archives or duplicate input filenames need a matching file hash in the
+  response. Check `existing[].reason` or the text warning when deactivation is
+  skipped, then use `cavelon kb documents` to verify the current state.
+- When a KB upload returns documents held for privacy review and a later batch
+  is refused, the kit skips separate deactivation and reports the held
+  documents in CLI and MCP.
+- ZIP uploads accept the instance's list of extracted documents, which can
+  contain more documents than input files. A failed KB upload can return
+  `confirmed_uploads` together with `unconfirmed_uploads` or
+  `rejected_uploads`. Scripts should use
+  `not_uploaded` only for files that were never sent and check the knowledge
+  base before retrying an unconfirmed batch. MCP marks the response as an error.
+- `logout` and `logout --all` keep instances listed when credential removal
+  cannot be verified. Scripts should handle exit 5, use the per-instance
+  `status` and `stores` fields in `logged_out` and retry after restoring store access.
+  Framework logout explains how to retry if the personal account cannot be verified.
+- An invalid or unexpectedly empty JSON success response now returns
+  `invalid_json_response` with exit 8 and an MCP error. Scripts should handle
+  the error and read the current state before retrying a change. The
+  published documentation endpoints still return Markdown as text.
+- `kb download` saves original response bytes in both modes, even for an
+  incorrect media type. Normalize
+  text or JSON explicitly if your scripts relied on the prior re-encoding.
+- A KB profile removal blocked by a collection explains how to withdraw the
+  collection and account for its conversations before retrying.
+- The security guide distinguishes an unanswered confirmation dialog from
+  an explicit decline.
+
 ## [0.4.0] - 2026-12-21
 
 The full set of KB order features below requires instance release 2026.12.6.

@@ -472,7 +472,7 @@ function failureHeading(failure: ResultFailure): string {
 }
 
 /** The failure as lines under the operation. */
-export function failureLines(failure: ResultFailure): string {
+export function failureLines(failure: ResultFailure, includeTrace = true): string {
   const lines = [failureHeading(failure)];
   if (failure.comparable === false && failure.non_comparable_reasons.length) lines.push(`  Not comparable: ${failure.non_comparable_reasons.join(", ")}`);
   for (const c of failure.cases) {
@@ -485,6 +485,6 @@ export function failureLines(failure: ResultFailure): string {
   if (total > shown) lines.push(`    … ${total - shown} more`);
   const statuses = explainedStatuses(failure.counts);
   if (statuses.length) lines.push(`  What to do: ${statuses.map((s) => cavelonCommand("explain", s)).join("; ")}`);
-  lines.push(`  Look closer: ${failure.trace}`);
+  if (includeTrace) lines.push(`  Look closer: ${failure.trace}`);
   return lines.join("\n");
 }

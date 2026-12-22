@@ -498,6 +498,8 @@ A solution's export leaves out the rehearsal suites the Admin's Harness
 Architect leaves behind (tagged `rehearsal`), so `pull` returns fewer suites
 for a solution the Architect has tried.
 
+### Variables and secrets
+
 A package never contains a secret's value. It names the **variables**
 (`{{var:name}}`) and **secrets** (`{{secret:name}}`) the solution needs, in
 `required_variables` and `required_secrets`, and `apply` lists which of them
@@ -517,6 +519,23 @@ Secrets, instead of the command. Setting a
 variable takes the same permission ("may set variables"): with a Builder's
 token `variables set` is refused and names who sets it, and `apply` says so
 under "needs variables".
+
+`cavelon variables set` and MCP `variables_set` send `If-None-Match: *`
+when the variable is absent and `If-Match` when the read returns a strong
+ETag. When the instance enforces these preconditions, a concurrent write
+can cause a conflict (exit 4). Run again without confirmation to review
+the current value.
+
+A person's terminal or a script can pass a bare `--confirm`, which uses
+the state read during that invocation. A preview token also checks the
+previewed value and any ETag against that read. The ETag depends on the
+value, so it cannot detect deletion followed by recreation with the same
+value.
+
+On older instances that ignore these preconditions, a concurrent writer
+can create or change the variable between the final read and write. The
+same window applies when replacing an existing value that came without a
+strong ETag. The kit warns when it encounters a weak ETag before writing.
 
 ### Outbound client certificates
 
@@ -1098,7 +1117,7 @@ MCP, the agent's client asks the person in its own dialog when the agent
 confirms with the token, without a preliminary chat approval, and changes
 nothing without their yes. A client that
 cannot ask, and an agent's shell, leave the confirm to the person's own
-terminal: the preview's `needs_person` is `"terminal"`, and its `confirm` is
+terminal: the preview's `needs_person` is `"terminal"`, and its `person_command` is
 the command they run there.
 
 ## Operations and waiting

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { detectShell, shellWord } from "../src/shell.js";
 import type { FakeSandbox, FakeTrigger, LoopPlan } from "./fake-long-running.js";
 import { CONTRACTS, startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { cli, login, sandbox, type CliResult, type Sandbox } from "./helpers.js";
 
 /**
@@ -379,14 +380,14 @@ describe("printed commands are quoted for the shell", () => {
 
     const preview = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo", "--json"]);
     expect(preview.code, preview.stdout).toBe(0);
-    expect(preview.json<{ confirm: string }>().confirm).toBe("cavelon sandbox seed 'Orders lab 4073' seeds/demo --confirm");
+    expect(preview.json<{ next_command: string }>().next_command).toEqual(changeCommand("sandbox seed 'Orders lab 4073' seeds/demo"));
 
     sb.env.CAVELON_SHELL = "cmd";
     const cmd = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo", "--harness", orders.allowed_harness_ids[0]!, "--json"]);
-    expect(cmd.json<{ confirm: string }>().confirm).toBe(`cavelon sandbox seed "Orders lab 4073" seeds/demo --harness ${orders.allowed_harness_ids[0]} --confirm`);
+    expect(cmd.json<{ next_command: string }>().next_command).toEqual(changeCommand(`sandbox seed "Orders lab 4073" seeds/demo --harness ${orders.allowed_harness_ids[0]}`));
 
     sb.env.CAVELON_SHELL = "powershell";
     const ps = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo"]);
-    expect(ps.stdout).toContain("Seed it with: cavelon sandbox seed 'Orders lab 4073' seeds/demo --confirm");
+    expect(ps.stdout).toMatch(/Seed it with: & \{ Set-Location -LiteralPath [^\n]+; cavelon sandbox seed 'Orders lab 4073' seeds\/demo[^\n]+--confirm [0-9a-f]{12} \}/);
   });
 });

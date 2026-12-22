@@ -83,7 +83,7 @@ for a public widget), **propose the change; the person decides.**
 - The confirm is the person's. Over MCP, call `limits_set` again with the
   same arguments and `confirm` set to the preview's `confirm_token`: the
   client then asks the person, and nothing changes without their yes. From
-  your shell, the preview's `confirm` is the command the person runs in their
+  your shell, the preview's `person_command` is the command the person runs in their
   own terminal: give it to them as it stands (it keeps the `--env` and
   `--tenant` of the preview). Never raise a limit on
   your own, never pick a value higher than the need you named, and never change
@@ -508,11 +508,13 @@ schema has them: `cavelon validate` reports an unknown section):
   `apply` says so under "needs variables"); then tell the person that a tenant
   Owner sets it, in the Admin under Settings › Variables or with their own
   token. `cavelon variables list` shows them. A variable
-  is tenant-wide: replacing a value previews the old and the new one and
-  changes nothing without `--confirm` (the `confirm_token` over MCP); every
-  solution of the tenant reads it, active ones too, so the confirm needs the
-  person's yes: over MCP the client asks them, and from your shell they run
-  the confirm command in their own terminal. A new variable is set at once.
+  is tenant-wide. Replacing a value previews the old and new values and
+  requires the person's approval. Over MCP the client asks them. From your
+  shell they run the preview's confirmation command in their own terminal.
+  A new variable is set at once. When the read returns an ETag, the preview
+  token binds it. After a conflict (exit 4), review a fresh preview before
+  confirming. A race remains on older instances and on replacements that
+  receive no strong ETag.
 - **Secrets are set by a person, never by you.** Tell the person the exact
   command `apply` printed, `cavelon secrets set <name>` (with the `--env` and
   `--tenant` it printed), to run in their own terminal; it asks for the value

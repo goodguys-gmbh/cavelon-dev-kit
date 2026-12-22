@@ -106,11 +106,22 @@ function previewResult(data: J, lines: Array<string | undefined>, gate: Confirma
 const DRY_RUN = { dry_run: true } as const;
 
 /** The plan of a profile preview: what happens to the template and to each step's harness. */
+function plannedAction(action: unknown): string {
+  switch (action) {
+    case "created": return "would be created";
+    case "kept": return "would be kept";
+    case "deleted": return "would be deleted";
+    case "released": return "would be released";
+    case "adopted": return "would be adopted";
+    default: return `planned action ${String(action)}`;
+  }
+}
+
 function planLines(plan: J): string[] {
-  const steps = Object.entries(obj(plan.steps)).map(([step, action]) => `${step} ${String(action)}`);
+  const steps = Object.entries(obj(plan.steps)).map(([step, action]) => `${step} ${plannedAction(action)}`);
   const affected = list(plan.affected_collections).length;
   return [
-    ...(text(plan.template) ? [`Template knowledge base: ${String(plan.template)}.`] : []),
+    ...(text(plan.template) ? [`Template knowledge base: ${plannedAction(plan.template)}.`] : []),
     ...(steps.length ? [`Step harnesses: ${steps.join(", ")}.`] : []),
     ...(affected ? [`The plan lists ${affected} active collection(s) using this profile.`] : []),
   ];
@@ -241,7 +252,13 @@ export const kbOrderProfileCreate: CommandSpec = {
     const from = copyOf ? ` as a copy of ${copyOf} (${sourceVersion})` : "";
     const what = `Create the KB order profile ${slug} (${name})${from} with access ${accessText(access)}: source systems can order with it once it exists.`;
     const change = version && keyed ? { body, idempotency_key: previewKey } : { body };
-    const gate = await confirmation(ctx, input, "kb_order_profile_create", change, { person: { what, words } });
+    const gate = await confirmation(ctx, input, "kb_order_profile_create", change, {
+      person: { what, words },
+      replay: { options: { "copy-of-version": version, "idempotency-key": previewKey } },
+      ...(version && {
+        legacyClientConfirm: (token: string) => `Call ${cavelonCommand(...words, token)} to ask the person to approve this copy in the client dialog.`,
+      }),
+    });
     const key = keyed && (previewKey || gate.confirmed) ? previewKey ?? randomUUID() : undefined;
     let plan: J | undefined;
     let result: J | undefined;
@@ -268,10 +285,6 @@ export const kbOrderProfileCreate: CommandSpec = {
         ...profileListLines(result?.limits),
         MANAGED_HELP,
       ];
-      if (version && gate.fields.needs_person === "client" && gate.fields.confirm_token) {
-        const command = cavelonCommand(...words, gate.fields.confirm_token);
-        gate.confirm = () => `Call ${command} to ask the person to approve this copy in the client dialog.`;
-      }
       return previewResult({
         slug, name, access, copy_of: copyOf ?? null, ...pin, ...(key ? { idempotency_key: key } : {}),
         preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null,
@@ -764,8 +777,8 @@ export const kbOrderProfileRemove: CommandSpec = {
       const owned = Object.entries(obj(doc.limits.step_ownership)).filter(([, mine]) => mine === true).map(([step]) => step);
       const lines = [
         what,
-        ...(plan ? planLines(plan) : [LOCAL_PREVIEW, ...(owned.length ? [`It manages the step harnesses of: ${owned.join(", ")}; those no other object uses are deleted.`] : [])]),
-        result?.default_profile_cleared ? "It is the tenant's default profile; the default is cleared." : undefined,
+        ...(plan ? planLines(plan) : [LOCAL_PREVIEW, ...(owned.length ? [`It manages the step harnesses of: ${owned.join(", ")}; those no other object uses would be deleted.`] : [])]),
+        result?.default_profile_cleared ? "It is the tenant's default profile; the default would be cleared." : undefined,
         ...keptLines(result?.kept_managed_harnesses),
         ...warnings,
       ];
@@ -992,9 +1005,9 @@ async function settingsChange(
       what,
       ...(plan
         ? [
-            `Settings changed: ${list(plan.changed_settings).map(String).join(", ") || "none"}.`,
-            ...(list(plan.profile_access).length ? [`Profiles whose access is set with it: ${list(plan.profile_access).map(String).join(", ")}.`] : []),
-            ...(affected ? [`${affected} ordered collection(s) switch to the new sign-in rule at once.`] : []),
+            `Settings that would change: ${list(plan.changed_settings).map(String).join(", ") || "none"}.`,
+            ...(list(plan.profile_access).length ? [`Profiles whose access would be set with it: ${list(plan.profile_access).map(String).join(", ")}.`] : []),
+            ...(affected ? [`${affected} ordered collection(s) would switch to the new sign-in rule at once.`] : []),
           ]
         : [LOCAL_PREVIEW]),
       ...extra,

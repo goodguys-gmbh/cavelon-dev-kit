@@ -69,7 +69,7 @@ function looksLikeIndex(text: string): boolean {
 
 async function fetchIndex(client: ApiClient): Promise<string> {
   for (const candidate of INDEX_PATHS) {
-    const response = await client.get<string>(candidate, { accept: "text/plain, text/markdown", allow: NOT_HERE.filter((s) => s !== 401 && s !== 403) });
+    const response = await client.get<string>(candidate, { accept: "text/plain, text/markdown", readText: true, allow: NOT_HERE.filter((s) => s !== 401 && s !== 403) });
     if (response.status === 200 && typeof response.data === "string" && looksLikeIndex(response.text)) return response.text;
   }
   throw unavailable(client.url);
@@ -533,7 +533,7 @@ export const docsGet: CommandSpec = {
         hint: near.length ? `Did you mean: ${near.join(", ")}?` : `Find it with \`${cavelonCommand("docs", "search", fill("words"))}\`.`,
       });
     }
-    const response = await client.get<string>(entry.url, { accept: "text/markdown, text/plain" });
+    const response = await client.get<string>(entry.url, { accept: "text/markdown, text/plain", readText: true });
     const markdown = response.text;
     // The page's own header wins over the index, which a cache may have kept from before the instance said.
     const audience = headerAudience(response.headers) ?? entry.audience;

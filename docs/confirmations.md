@@ -25,8 +25,21 @@ When a change needs you, the preview says `needs_person`:
 - `client`: the agent confirms the exact preview and the client presents one
   native approval dialog with the change and its target. No separate chat yes
   is needed before that dialog.
-- `terminal`: the client cannot ask you, so run the printed command in your
+- `terminal`: the client cannot ask you, so run `person_command` in your
   own terminal. The agent cannot run that command on your behalf.
+
+In a preview that can be confirmed, `next_command` gives the CLI command or
+the MCP tool call with its arguments. When `needs_person: "terminal"` is
+present, copy `person_command` instead, which is the shell command for the
+person. Shell handoffs bind the original folder, instance and tenant, and
+preserve the effective options. When the `confirm` text includes a token,
+it uses the same token as the structured fields. Read `confirmation_hint` for manual steps, including
+who reruns a command that used standard input, what data to supply again and
+how to confirm. A blocked preview has no confirmation command. Running
+`cavelon fmt` in the project folder formats all package files. Its
+`--check` output only describes what would change at the time of the check.
+Use PowerShell if `cmd.exe` would have to pass a percent sign or an
+exclamation mark literally.
 
 A refusal or unanswered dialog changes nothing. The agent must not retry to
 obtain a different answer or treat an earlier approval as consent to another
@@ -34,8 +47,8 @@ critical change. An operation reserved for the Admin remains there.
 
 If the client advertises approval dialogs but its form request fails, the kit
 returns `confirm_needs_person`, with `details.needs_person: "terminal"` and
-the exact command in `details.person_command`. A cancelled or unanswered form
-also offers that terminal command. This is not reported as a person's refusal.
+the exact command in `details.person_command` when it can be replayed safely.
+A cancelled or unanswered form follows the same handoff.
 After a failed form request, later previews on that MCP connection use the
 terminal route; restarting the connection lets the client offer dialogs again.
 An explicit No remains `confirm_declined` and is never retried automatically.
@@ -116,6 +129,27 @@ Not every token-only command is eligible for automatic execution. In
 particular, replacing knowledge-base documents, replacing a Sandbox workspace,
 cancelling runs and deleting connections retain their preview and confirmation
 steps. A draft label alone does not make every operation routine.
+
+When KB replacement includes separate deactivation, confirm with the exact
+preview token, including in your own terminal. The token covers the file
+contents and the deactivation timing. Copy the printed command with its
+`--wait` and `--timeout` if shown. With `--wait`, the kit waits for verified
+ingestion before deactivating old documents separately. When the instance
+performs the replacement itself, it retires the old documents when it accepts
+the upload. Get a fresh preview after changing a file or the wait policy.
+
+The kit separately deactivates an old document only when the upload confirms
+its replacement. A matching file hash in the response confirms the input.
+A name match can also confirm it when the input name is unique across the
+upload, no ZIP archive is included, and exactly one new document has that
+name. The preview flags when a hash is required. After uploading, check any
+skipped deactivation with `cavelon kb documents --kb <kb>`.
+
+After confirmation, the kit checks every file before the first upload and
+checks each batch again just before sending it. If a check fails, the kit
+reports what the instance already confirmed, stops sending and applying
+separate deactivations, and asks for a fresh preview.
+A file can still change in the small window between its last check and transmission.
 
 ## What still needs your decision
 

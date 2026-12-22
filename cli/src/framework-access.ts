@@ -1,9 +1,9 @@
 import { accessOf, operationAccess } from "./access.js";
 import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
-import { credentialStores, type CredentialStore } from "./credentials.js";
+import { credentialStores, removeEntry } from "./credentials.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
-import { ApiClient } from "./http.js";
+import { ApiClient, exitCodeForStatus } from "./http.js";
 import { callOperation, type CallArguments } from "./invoke.js";
 import { git } from "./git.js";
 import { configDir, realPath, within } from "./paths.js";
@@ -72,22 +72,20 @@ async function frameworkStore(ctx: Context) {
   return store;
 }
 
-async function removeEntry(store: CredentialStore | undefined, name: string) {
-  if (!store) return "unavailable";
-  try {
-    if (!await store.has(name)) return "absent";
-    await store.delete(name);
-    return await store.has(name) ? "remaining" : "removed";
-  } catch {
-    return "unavailable";
-  }
-}
-
 async function manage(ctx: Context, input: Input, remove: boolean) {
   refuseForAgent(ctx, "Managing Framework credentials", remove ? "cavelon framework logout <scope>" : "cavelon framework login <scope>");
   const slot = positional(input, "scope")!;
   if (!slots.includes(slot)) throw usageError("Unknown Framework credential name.", slotHelp);
-  const { prefix } = await account(ctx);
+  const { prefix } = await account(ctx).catch((error: unknown) => {
+    if (!remove || !(error instanceof CavelonError)) throw error;
+    throw new CavelonError(error.exitCode, {
+      code: "framework_logout_incomplete",
+      status: error.status,
+      message: `Could not verify the Framework identity for ${slot}. Any stored entry was left in place.`,
+      hint: "Restore access to the instance, sign in as the same person in the same tenant, then retry Framework logout.",
+      details: { scope: slot, reason: error.code },
+    });
+  });
   if (remove) {
     // A legacy file entry can coexist with a keyring entry. Verify both independently.
     const stores = await credentialStores(ctx.io.env);
@@ -220,7 +218,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   } else if (status === 403) {
     hint = `Check the tenant grant, ${scope} and the resource binding${proof ? " and user permissions" : ""} with the operator.`;
   } else if (disabled) {
-    hint = "Delivery is disabled for this tenant. Check kb_order_profiles.preparation_enabled_for_tenant with cavelon api read_capabilities --json.";
+    hint = "Check the external reference first, then check the tenant's Knowledge base orders setting (kb_order_profiles.preparation_enabled_for_tenant) with cavelon api read_capabilities --json.";
   } else if (unknownOrder) {
     hint = "Check the external reference, key binding and whether the first order was accepted.";
   } else if (missingProfile) {
@@ -247,7 +245,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
       ? " Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again."
       : " Check the existing order with get_order_by_ref before sending again.";
   }
-  return new FrameworkRefusal(denied ? ExitCode.unauthorized : ExitCode.server, {
+  return new FrameworkRefusal(exitCodeForStatus(status), {
     code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",
     status, hint, details: Object.keys(details).length ? details : undefined,
     message: `Framework request failed (HTTP ${status}). No automatic retry.${request ? " Request ID " + id + "." : ""}`,
@@ -284,7 +282,8 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
     }
     return result;
   } catch (error) {
-    if (error instanceof CavelonError && (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status) throw error;
+    if (error instanceof CavelonError && (error.code === "invalid_json_response" ||
+        (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status)) throw error;
     if (error instanceof FrameworkRefusal) throw error;
     throw new CavelonError(ExitCode.server, {
       code: "framework_request_failed",

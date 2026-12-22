@@ -30,6 +30,25 @@ Two commands help with any code:
 
 ## Exit codes
 
+When a success response announces JSON but its body is invalid or unexpectedly
+empty, the CLI returns `invalid_json_response` with exit 8. Check the current
+state before retrying a change. The instance may have accepted the request.
+
+`api --output` needs a new path in an existing writable directory. Exit 4
+with `output_exists` means the path is taken. If the file appeared after the
+request was sent, the error says the request completed and only the local save
+failed. Exit 1 with `output_write_failed` includes `error.details.sent` so
+scripts can distinguish an unusable directory detected before the request.
+For compatibility, an existing output path is exit 4 for `api --output` and exit 2 for `kb download` and trace export.
+
+When a KB upload fails in batches, `confirmed_uploads` lists paths from batches
+the instance confirmed and `documents` contains their returned documents.
+ZIP archives can return several documents for one input path.
+`unconfirmed_uploads` names attempted files whose result is unknown, and
+`rejected_uploads` names files the instance refused. `not_uploaded` lists
+files the kit did not send. Read the knowledge base before retrying files
+with an unconfirmed result.
+
 Scripts, CI jobs and agents may branch on these; a code never changes its
 meaning.
 
@@ -124,6 +143,7 @@ the installer is no longer running, then repeat setup.
 | `import_needs_a_person` | 5 | The instance lists imports in this credential's `needs_a_person`. `apply` still previews but prints no confirm command; `apply --confirm` refuses before sending. A person imports in the Admin or with their own personal access token. Older instances that publish no restriction leave the decision to the server. |
 | `key_needs_a_person` (conditional identity tests) | 5 or 7 | With a matching published `needs_a_person_when`, `db test-run` refuses an API key on a query with `end_user.*` parameters, and `test run --as-chat-user` refuses the key's reader choice before execution (5). A person chooses the identity in the Admin or with their own personal access token. Ordinary query tests and runs using a suite's saved reader remain usable. Older instances and generic API requests leave the decision to the server, whose 403 keeps exit 7. |
 | `permission_missing` (variables) | 7 | `variables set` or `variables delete` was refused: setting a variable needs the permission a secret needs (`settings.secrets.manage` or `settings.manage`), which a Builder's role does not hold. A tenant Owner sets it, in the Admin under Settings › Variables or with their own token; `cavelon whoami` says "may set variables". |
+| `precondition_failed` (variables, 412) | 4 | The variable changed between the read and the write. The command made no change. Run `variables set` without `--confirm` to review the current value before confirming. |
 | `tenant_suspended`, `tenant_inactive` (409) | 4 | A read-only tenant can refuse API key issuance, structured upload key issuance and structured pushes. A platform administrator can reactivate it. On a batch issuance response, inspect each row's `status` and `reason`. |
 | `api_key_cannot_create_tenants` | 7 | Creating a tenant needs a personal access token in Platform mode. |
 | `platform_mode_not_allowed` | 7 | `tenant create` asked the instance first: this personal access token may not enter Platform mode (the message names its ceiling), so nothing was sent. Create a token with **Allow Platform mode** and a platform ceiling, owned by someone with `tenants.manage`, and log in with it; or create the tenant in the Admin. |

@@ -66,8 +66,15 @@ receives it. Prefer a tenant API key (`cbp_…`) with the narrowest scope for
 automation that does not import packages.
 
 **Revoking it.** `cavelon logout` deletes the stored token from your machine
-(`--all` for every instance). The token stays valid in Cavelon until you revoke
-it on `/account/access-tokens`; do that when a machine is lost or a token may
+(`--all` for every instance). If removal cannot be verified, the command
+retains the instance in the local list and exits 5. With `--all`, it still
+processes the remaining instances. Each instance's `stores` reports the
+keyring and file outcomes. Unlock the keyring or restore access to the
+credentials file and retry. For an installation configured to use only file
+credentials, set `CAVELON_CREDENTIAL_STORE=file` to skip the keyring. A
+missing entry is already logged out. The token
+stays valid in Cavelon until you revoke it on `/account/access-tokens`. Do that
+when a machine is lost or a token may
 have leaked.
 
 ## What your coding agent sees
@@ -144,9 +151,11 @@ Over MCP, `cavelon` limits it further:
   `env/prod`, or writes saved database queries). When the agent confirms one
   with its token, `cavelon` asks you in your agent client's own dialog (MCP elicitation: **Make this change**,
   yes or no), without first asking for a separate chat yes, and changes
-  nothing without your answer; no answer within 10 minutes is a no (`confirm_declined`). For `apply`, the preview id goes to
+  nothing without your answer. A cancelled or unanswered dialog returns
+  `confirm_needs_person` and offers the terminal route. An explicit No returns
+  `confirm_declined`. See [Confirmations](confirmations.md). For `apply`, the preview id goes to
   the instance only after your yes. A client that cannot ask you gets a
-  preview with `needs_person: "terminal"` and the command you run in your own
+  preview with `needs_person: "terminal"` and `person_command` for your own
   terminal; its token is refused there (`confirm_needs_person`). A draft in a
   test environment stays the agent's fast loop: `apply` of a preview that
   needs no person, `loop_start` of a draft's trigger, `loop_cancel`,
@@ -289,14 +298,14 @@ or route effect is unknown, or with `--make-default`), `deactivate`,
 `kb upload --replace`, `variables delete` and `apply --confirm <preview-id>`.
 A shell has no dialog in which `cavelon` could ask you, so a change that needs
 your own yes (see above) is yours to confirm in your own terminal: run under a
-coding agent, its preview says `needs_person: "terminal"` and
-ends with the command you run, such as
-`cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+coding agent, its preview says `needs_person: "terminal"` and gives a
+`person_command` such as `cavelon harness default support --confirm`.
 A bare `--confirm` changes nothing and exits 5, and a token, even the one an
 MCP preview returned for the same change, is refused with
 `confirm_needs_person` (exit 5), which names your command in
-`details.person_command`. For `cavelon api` that command has no `--confirm`,
-since your terminal sends at once. A command you type with `!` in Claude
+`details.person_command`, when the command can be replayed. A copied API
+preview uses its confirmation token to check the original target and request.
+A command you type with `!` in Claude
 Code, Codex or Gemini CLI runs in the agent's environment, so use another
 terminal.
 The others (`loop start` of a draft's trigger, `loop cancel`, `sandbox seed`,
@@ -311,8 +320,9 @@ the stop command of a running loop, a hint) names the token it needs:
 A token of another change exits 4. In your own terminal the plain flag usually
 confirms. A supplied token is checked too. For `kb-order judge`,
 `kb-order reprepare-findings`, `kb-order reprepare`,
-`kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
-command always includes the required preview token.
+`kb-order reprepare-batch`, `kb-order cancel-batch` and KB replacement
+with separate deactivation, the printed command always includes the required
+preview token.
 
 `secrets set` and `secrets delete` are refused under a coding agent, with or
 without `--confirm`, before a value is read or anything is sent
@@ -384,8 +394,10 @@ The preview binds the collection, action, selected IDs, timestamps and any
 note. If a finding changes or closes, review the current findings and approve
 a new preview. The generic `api` command requires a person for every
 `findings/judge` POST. Without that route, use the available reads only.
-On a 403, check the selected tenant and credential. A 404 with
-`order_resource_disabled` means KB orders are off for this tenant.
+On a 403, check the selected tenant and credential. A by-reference 404
+with reason code `order_resource_disabled` can mean an unknown reference
+or disabled orders. Check the external reference first, then the tenant's
+**Knowledge base orders** setting.
 
 ### Every changing command and its guard
 
@@ -403,7 +415,7 @@ your requested work; critical previews are presented in the approval step.
 | Command | MCP tool | What it changes | Guard |
 |---|---|---|---|
 | `tenant create` | `tenant_create` | adds a tenant to the platform (Platform mode) | preview, always, and your yes |
-| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes when it replaces another value; a new variable is created at once |
+| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes for replacement. Creation proceeds immediately. See [when write preconditions apply](concepts.md#variables-and-secrets). |
 | `variables delete` | none | removes a tenant variable | preview, always, and your yes |
 | `secrets set` | none | a secret's value | a person only: refused under a coding agent, and for every token where the instance lets only the Admin set it; the value is read from a terminal or stdin |
 | `secrets delete` | none | removes a secret's value | a person only, and a preview |

@@ -15,7 +15,8 @@ import { mcpInstructions } from "../src/mcp.js";
 import { cavelonCommand, fill, folderCommand, printingFor, printedCommand, spoken, type PrintTarget } from "../src/printed.js";
 import { currentShell, useShell } from "../src/shell.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
-import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { changeCommand } from "./change-command.js";
+import { printedArgs, askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
  * The commands the kit prints act where the command that printed it did: a
@@ -32,7 +33,7 @@ let beta: string;
 
 const AGENT = { CLAUDECODE: "1" };
 /** The words after `cavelon` of a printed command whose words are all bare. */
-const argsOf = (line: string) => line.split(" ").slice(1);
+
 const solution = (tenantId: string, slug: string) => server.state.harnesses.find((h) => h.tenant_id === tenantId && h.slug === slug)!;
 
 function mcpClient(env: Record<string, string> = sb.env) {
@@ -96,9 +97,10 @@ describe("a printed confirm keeps the --tenant it was given, outside a solution 
   it("deactivate: the confirm line names acme, and running it changes acme, not the stored beta", async () => {
     const preview = await cli(sb, ["deactivate", "--harness", "support", "--tenant", "acme", "--json"]);
     expect(preview.code, preview.stderr).toBe(0);
-    const { confirm } = preview.json<{ confirm: string }>();
-    expect(confirm).toBe("cavelon deactivate --harness support --tenant acme --confirm");
-    expect((await cli(sb, argsOf(confirm))).code).toBe(0);
+    const { next_command: confirm } = preview.json<{ next_command: string }>();
+    expect(confirm).toEqual(changeCommand("deactivate --harness support"));
+    expect(confirm).toContain(`--tenant ${acme}`);
+    expect((await cli(sb, printedArgs(confirm))).code).toBe(0);
     expect(solution(acme, "support").status).toBe("inactive");
     expect(solution(beta, "support").status).toBe("active");
   });
@@ -106,11 +108,13 @@ describe("a printed confirm keeps the --tenant it was given, outside a solution 
   it("deactivate from an agent's shell: a bare --confirm prints the person's line with --tenant", async () => {
     const bare = await cli(sb, ["deactivate", "--harness", "support", "--tenant", "acme", "--confirm", "--json"], { env: AGENT });
     expect(bare.code).toBe(5);
-    const shown = bare.json<{ confirm: string }>();
-    const line = "cavelon deactivate --harness support --tenant acme --confirm";
-    expect(shown.confirm).toBe(`${line} (the person runs it in their own terminal: a coding agent cannot confirm this change)`);
+    const shown = bare.json<{ confirm: string; person_command: string }>();
+    const line = shown.person_command;
+    expect(line).toEqual(changeCommand("deactivate --harness support"));
+    expect(line).toContain(`--tenant ${acme}`);
+    expect(shown.confirm).toBe("cavelon deactivate --harness support --tenant acme --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)");
     // The person runs it in their own terminal, where it acts in the tenant the agent's command named.
-    expect((await cli(sb, argsOf(line))).code).toBe(0);
+    expect((await cli(sb, printedArgs(line))).code).toBe(0);
     expect(solution(acme, "support").status).toBe("inactive");
     expect(solution(beta, "support").status).toBe("active");
   });
@@ -118,9 +122,10 @@ describe("a printed confirm keeps the --tenant it was given, outside a solution 
   it("harness default: the confirm line names acme", async () => {
     const preview = await cli(sb, ["harness", "default", "support", "--tenant", "acme", "--json"]);
     expect(preview.code, preview.stderr).toBe(0);
-    const { confirm } = preview.json<{ confirm: string }>();
-    expect(confirm).toBe("cavelon harness default support --tenant acme --confirm");
-    expect((await cli(sb, argsOf(confirm))).code).toBe(0);
+    const { next_command: confirm } = preview.json<{ next_command: string }>();
+    expect(confirm).toEqual(changeCommand("harness default support"));
+    expect(confirm).toContain(`--tenant ${acme}`);
+    expect((await cli(sb, printedArgs(confirm))).code).toBe(0);
     expect(solution(acme, "support").is_default).toBe(true);
     expect(solution(beta, "support").is_default).toBe(false);
   });
@@ -133,9 +138,11 @@ describe("a printed confirm keeps the --tenant it was given, outside a solution 
       default_route: { preview: "cavelon harness default support --tenant acme", confirm: "cavelon harness default support --tenant acme --confirm" },
     });
     const make = await cli(sb, ["activate", "--harness", "support", "--make-default", "--tenant", "acme", "--json"]);
-    const { confirm } = make.json<{ default_route: { confirm: string } }>().default_route;
-    expect(confirm).toBe("cavelon activate --harness support --make-default --tenant acme --confirm");
-    expect((await cli(sb, argsOf(confirm))).code).toBe(0);
+    const { person_command: handoff, next_command } = make.json<{ person_command?: string; next_command: string }>();
+    const confirm = handoff ?? next_command;
+    expect(confirm).toEqual(changeCommand("activate --harness support --make-default"));
+    expect(confirm).toContain(`--tenant ${acme}`);
+    expect((await cli(sb, printedArgs(confirm))).code).toBe(0);
     expect(solution(acme, "support").is_default).toBe(true);
     expect(solution(beta, "support").is_default).toBe(false);
   });
@@ -367,7 +374,7 @@ describe("over MCP, no hint names a CLI command", () => {
   });
 });
 
-describe("in a coding agent's shell, a confirm line printed before its preview names the token it needs", () => {
+describe("in a coding agent's shell, a real confirmation line needs a preview first", () => {
   it("activate's default route", async () => {
     solution(acme, "support").status = "draft";
     const activated = await cli(sb, ["activate", "--harness", "support", "--tenant", "acme", "--json"], { env: AGENT });
@@ -380,10 +387,11 @@ describe("in a coding agent's shell, a confirm line printed before its preview n
     });
   });
 
-  it("a preview's own confirm line for the person carries no token and no placeholder", async () => {
+  it("a preview's own confirm line for the person carries the real token", async () => {
     const preview = await cli(sb, ["harness", "default", "support", "--tenant", "acme", "--json"], { env: AGENT });
-    const shown = preview.json<{ confirm: string }>();
-    expect(shown.confirm).toBe("cavelon harness default support --tenant acme --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)");
+    const shown = preview.json<{ person_command: string }>();
+    expect(shown.person_command).toEqual(changeCommand("harness default support"));
+    expect(shown.person_command).toContain(`--tenant ${acme}`);
   });
 
   it("in a person's terminal the line stays a bare --confirm", () => {

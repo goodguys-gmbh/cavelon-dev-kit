@@ -243,20 +243,19 @@ instance's name for it.
 ### Next steps over MCP
 
 What a tool returns for the agent to do next (a hint, `next`, `resume`, a
-preview's `confirm` or `default_route`) names the tool call, never a
+preview's `next_command` or `default_route`) names the tool call, never a
 `cavelon` command line: the tool's name and its arguments as JSON, with the
-`tenant` and `env` the call was given. `operation_status` resumes with
-`operation_status {"operation":["op_…"]}`, and `activate` names the default
-route's change as
+`tenant` and `env` that apply to the call. `operation_status` resumes with
+`operation_status {"operation":["op_…"]}`, and `activate` names how to preview
+a separate default-route change
 
 ```text
 harness_default {"solution":"support","tenant":"acme"}
-harness_default {"solution":"support","confirm":"<confirm_token of its preview>","tenant":"acme"}
 ```
 
-A value in angle brackets is the agent's to fill: a `confirm_token` comes from
-calling that tool without `confirm` first. For a change that needs your yes,
-the client then asks you, or the preview names the command you run in your
+A confirmable preview includes its actual token in `next_command` or
+`person_command`. For a change that needs your yes, the client asks you,
+or the preview names the command you run in your
 own terminal (see [What needs your yes](#how-agents-use-it)). A command only a person runs
 (`secrets set`, `login`) stays a command line for their terminal. The tools'
 descriptions spell their arguments the same way (`make_default`, not
@@ -620,6 +619,11 @@ repeat them:
   startup choice for agent-managed launches; restart the agent to apply it.
   `--no-yolo` overrides the preference for one process. It is never an MCP
   tool argument, and a running session never rereads the preference.
+- **Concurrent variable writes.** On instances that enforce write
+  preconditions, `variables_set` creates only if the name is still absent
+  and uses a strong ETag when the instance returns one for an existing
+  variable. A `precondition_failed` result has `error.exit_code: 4`. Call
+  `variables_set` again without `confirm` to review a fresh preview.
 - **What needs your yes.** A preview token identifies a change, not your consent.
   A change that reaches live traffic, the whole tenant, or cannot be taken
   back also needs your own yes, which the agent cannot give: `tenant_create`,
@@ -644,12 +648,13 @@ repeat them:
     agent calls the tool again with the token (for `apply`, the preview id),
     the client shows you the change, where it goes, and one question, **Make
     this change**. The agent does not ask for another yes in chat first.
-    Yes makes exactly that change; no, or no answer within
-    10 minutes, changes nothing (`confirm_declined`, exit code 5). For `apply`,
+    Yes makes exactly that change. An explicit No returns `confirm_declined`. A
+    cancelled or unanswered dialog returns `confirm_needs_person` with the
+    terminal route. Both exit 5 without changing the instance. For `apply`,
     the preview id goes to the instance only after your yes.
-  - `"terminal"`: the client cannot ask you, so the preview's `confirm` is the
+  - `"terminal"`: the client cannot ask you, so the preview's `person_command` is the
     command you run in your own terminal, such as
-    `cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+    `cavelon harness default support --confirm`.
     A call with the token is refused (`confirm_needs_person`, exit code 5,
     with the command in `details.person_command`).
 
@@ -801,6 +806,17 @@ list: of messages, or for `validate` of `{code, message}` objects, as the
 error whose text is `{"error": {"code", "message", "hint", "exit_code", …}}`,
 the same shape as the CLI's `--json` errors; the codes are explained in
 [Troubleshooting](troubleshooting.md).
+
+An unusable JSON success response returns `invalid_json_response` with
+`isError` and exit code 8. For a changing operation, read the current state
+before deciding whether to repeat it.
+
+A failed `kb_upload` may include confirmed input paths (`confirmed_uploads`),
+their returned documents and operation IDs with `isError`. A ZIP input can
+return several documents. `unconfirmed_uploads` lists attempted files whose result could not
+be verified, `rejected_uploads` lists files the instance refused and
+`not_uploaded` lists files the kit did not send. Inspect the knowledge base
+before retrying an unconfirmed batch.
 
 The first result of a session, a failed one too, may carry one more warning:
 that `cavelon`, the Cavelon plugin or the skills `cavelon init --agents` wrote

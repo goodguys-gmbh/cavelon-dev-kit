@@ -562,6 +562,9 @@ export interface FakeState {
   kbOrders: KbOrderState;
   /** Each tenant's variables and secrets. */
   values: Map<string, TenantValues>;
+  /** Opt-in variable preconditions and a concurrent edit just before the check. */
+  variableEtag?: (value: string) => string | undefined;
+  beforeVariablePut?: (variables: Map<string, string>, name: string) => void;
   /** Every tenant's Model Registry rows. */
   models: FakeModel[];
   /** Each tenant's own limit values by limit key, set through the routes the limits' `change` names. */
@@ -1715,7 +1718,7 @@ export async function startFakeServer(): Promise<FakeServer> {
       const rest = p.slice(base.length + 1);
       if (rest.includes("/")) return send(res, 404, { detail: "Not Found" });
       return kind === "variables"
-        ? handleVariable(res, method, tid, decodeURIComponent(rest), body.json, info)
+        ? handleVariable(res, method, tid, decodeURIComponent(rest), body.json, info, req.headers)
         : handleSecret(res, method, tid, decodeURIComponent(rest), body.json, info);
     }
     const caps = capabilitiesFor(tid) as { features?: Record<string, boolean>; contracts?: { package_versions?: { format_level?: number } } };
@@ -2556,7 +2559,7 @@ export async function startFakeServer(): Promise<FakeServer> {
   const badName = (res: http.ServerResponse) =>
     send(res, 422, { detail: [{ type: "string_pattern_mismatch", loc: ["path", "name"], msg: String.raw`String should match pattern '^[\w.\-]+$'` }], code: "request_invalid" });
 
-  function handleVariable(res: http.ServerResponse, method: string, tid: string, name: string, json: unknown, info: TokenInfo) {
+  function handleVariable(res: http.ServerResponse, method: string, tid: string, name: string, json: unknown, info: TokenInfo, headers: http.IncomingHttpHeaders) {
     const values = valuesFor(tid);
     if (!name) {
       if (method !== "GET") return send(res, 405, { detail: "Method Not Allowed" });
@@ -2566,7 +2569,10 @@ export async function startFakeServer(): Promise<FakeServer> {
     if (!validName(name)) return badName(res);
     if (method === "GET") {
       const value = values.variables.get(name);
-      return value === undefined ? send(res, 404, { detail: `Variable '${name}' is not set` }) : send(res, 200, { name, value, source: null });
+      if (value === undefined) return send(res, 404, { detail: `Variable '${name}' is not set` });
+      const etag = state.variableEtag?.(value);
+      if (etag) res.setHeader("etag", etag);
+      return send(res, 200, { name, value, source: null });
     }
     // Like the instance, a variable is changed with the permissions a secret is: a Builder's role holds neither.
     if ((method === "PUT" || method === "DELETE") && !permissionsOf(info, tid, true).some((p) => state.secretsPermissions.includes(p))) {
@@ -2576,6 +2582,17 @@ export async function startFakeServer(): Promise<FakeServer> {
       const value = (json as { value?: unknown } | undefined)?.value;
       if (typeof value !== "string" || value.length > 10_000) {
         return send(res, 422, { detail: [{ type: "string_type", loc: ["body", "value"], msg: "Input should be a valid string" }] });
+      }
+      state.beforeVariablePut?.(values.variables, name);
+      if (state.variableEtag) {
+        const current = values.variables.get(name);
+        const etag = current === undefined ? undefined : state.variableEtag(current);
+        if ((headers["if-none-match"] === "*" && current !== undefined) ||
+            (headers["if-match"] !== undefined && headers["if-match"] !== etag)) {
+          return send(res, 412, { code: "precondition_failed", detail: `Variable '${name}' changed since you read it` });
+        }
+        const savedEtag = state.variableEtag(value);
+        if (savedEtag) res.setHeader("etag", savedEtag);
       }
       values.variables.set(name, value);
       return send(res, 200, { name, value, source: null });

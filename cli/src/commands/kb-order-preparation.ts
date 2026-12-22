@@ -438,7 +438,7 @@ export const kbOrderReprepare: CommandSpec = {
     const { cost, refusal } = plan;
     const resume = plan.progress?.status === "stopped";
     const what = [
-      `${resume ? "Resume" : "Prepare"} ${plan.external_ref} (${id}) under ${slug}, current profile version ${change.profile_version}.`,
+      `Would ${resume ? "resume" : "prepare"} ${plan.external_ref} (${id}) under ${slug}, current profile version ${change.profile_version}.`,
       `${resume ? "Previously accepted target" : "Target"} ${plan.target}. Steps: ${plan.steps.join(", ") || "none"}.`,
       `${cost.documents} documents, ${cost.pages ?? "unknown"} pages (recorded for ${cost.documents_with_pages} documents). This can spend tenant model budget.`,
     ].join(" ");
@@ -449,6 +449,7 @@ export const kbOrderReprepare: CommandSpec = {
     ];
     const preview = { slug, knowledge_base_id: id, profile_version: change.profile_version, plan, resume, preparation_note: preparationNote(plan.progress), changed: false, sent: false };
     if (refusal) {
+      ctx.changePreview = {};
       const next = refusal.count && support.operations["preparations.affected"]
         ? cavelonCommand("kb-order", "affected-documents", slug, id) : cavelonCommand("kb-order", "preparations", slug);
       return {
@@ -462,6 +463,7 @@ export const kbOrderReprepare: CommandSpec = {
     const words = ["kb-order", "reprepare", slug, id, "--idempotency-key", key, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_reprepare", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));

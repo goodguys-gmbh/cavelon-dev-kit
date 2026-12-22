@@ -89,7 +89,9 @@ can read them. Listing their metadata gives no access to their contents.
 Without `--file`, the instance's normal document download decides which PDF
 is served. With `privacy_document` on, kit credentials receive the redacted
 PDF. The chat, upload and ZIP downloads follow the same privacy rules.
-Downloads write a new local file and refuse to overwrite an existing one.
+Downloads write the received bytes to a new local file without interpreting
+the media type, and refuse to overwrite an existing one. This applies to
+both the default download and the file selected with `--file`.
 An agent's output stays inside its solution folder, including over MCP.
 
 The MCP tools are `kb_documents`, `kb_files` and `kb_download`; the last takes
@@ -100,8 +102,10 @@ The MCP tools are `kb_documents`, `kb_files` and `kb_download`; the last takes
 `status: held` means the redaction did not pass its checks. The document is
 not indexed or readable, and downloads are refused. `kb documents` keeps that
 status and marks `needs_person: true`. An upload waited to a held result exits
-with code 5 and names the held documents; the kit keeps replacement documents
-active rather than deactivating them for an unreadable replacement.
+with code 5 and names the held documents. The kit skips separate deactivation
+when the upload reports a held document, even if a later batch is refused.
+In that case the result still reports the batch error and names the held
+documents.
 
 A person with `knowledge_bases.manage_documents` reviews and releases the
 document in the Admin. Both the KB-document and conversation-upload release
@@ -192,8 +196,17 @@ schema to existing corpora**. Only legacy collections without a preparation
 snapshot are eligible. Confirming copies only the metadata schema and
 reruns **Metadata** from cached text, using the tenant's model budget.
 When extraction completes, the platform queues a reading sweep that can
-re-read documents if the reading fingerprint changed. Use `profile remove`
-once no collection or unfinished order uses the profile.
+re-read documents if the reading fingerprint changed. To retire a profile,
+find the dependent collections with `cavelon kb-order collections <profile>`
+and check unfinished orders with `cavelon kb-order orders`. Let unfinished
+orders settle. A person with permission then withdraws each collection through
+the documented administrative procedure on their instance. Use the section **Retiring items vs withdrawing a whole
+collection** from `cavelon docs get concepts/kb-orders`. An empty manifest
+empties the collection and keeps it bound to the profile. Withdrawal preserves
+conversations by default and can be refused while a conversation still
+references the collection. Review those dependencies before withdrawing it.
+Once no collection or unfinished order uses the profile, preview
+`cavelon kb-order profile remove <profile>` and confirm the removal.
 
 See the [profile workflow](../plugin/skills/cavelon-authoring/references/kb-orders.md)
 for entry lists, indexes, access choices and tests.

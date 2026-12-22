@@ -254,6 +254,27 @@ it("never falls back to a file for Framework keys or proofs when the keyring fai
   expect(existsSync(file.file)).toBe(false);
 });
 
+it("explains how to retry Framework logout when the personal identity cannot be verified", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  const before = keyring.size;
+  const original = globalThis.fetch;
+  const refused = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) =>
+    String(url) === fake.url + "/api/v1/meta/principal"
+      ? Promise.resolve(Response.json({ detail: "Not authorized" }, { status: 401 }))
+      : original(url, init));
+  const result = await run("framework", "logout", orders);
+  expect(result.code).toBe(7);
+  expect(result.json()).toMatchObject({ error: {
+    code: "framework_logout_incomplete",
+    message: expect.stringContaining("left in place"),
+    hint: expect.stringContaining("same person"),
+  } });
+  expect(keyring.size).toBe(before);
+  refused.mockRestore();
+  expect((await run("framework", "logout", orders)).json()).toMatchObject({ deleted: true });
+});
+
 it("ignores legacy file entries on use and still removes them at logout", async () => {
   await personal();
   await store(orders, randomUUID());
@@ -437,7 +458,7 @@ it("fails closed on absent contracts, missing grants, wrong logins, leaked respo
     new Headers(init?.headers).has("x-api-key") ? Response.json({ message: value + proof }, { status }) : original(url, init));
   for (status of [403, 404, 200]) {
     const result = await run(...args);
-    expect(result.code).toBe(status === 403 ? 7 : 8);
+    expect(result.code).toBe(status === 403 ? 7 : status === 404 ? 1 : 8);
     expect(result.stdout + result.stderr).not.toContain(value);
     expect(result.stdout + result.stderr).not.toContain(proof);
   }
@@ -510,7 +531,7 @@ it.each([
   const calls: string[] = [];
   const accepted = { document_id: "Guide" };
   const report = delivery;
-  const missing = { error: { code: "framework_not_found", status: 404, ...(structured
+  const missing = { error: { code: "framework_not_found", status: 404, exit_code: 1, ...(structured
     ? { details: { order_code: "unknown_knowledge_base" } }
     : { hint: expect.stringContaining("delivery key binding") }) } };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -533,7 +554,7 @@ it.each([
       return JSON.parse((response.content as { text: string }[])[0]!.text);
     };
     const sent = await run("api", "--framework", upload, ref, "--file", file, "--body", body);
-    expect(sent.code).toBe(status === 404 ? 8 : 0);
+    expect(sent.code).toBe(status === 404 ? 1 : 0);
     expect(sent.json()).toMatchObject(status === 404 ? missing : accepted);
     expect((await run("api", "--framework", check, ref)).json()).toMatchObject(status === 404 ? missing : report);
     const args = { operation: upload, file: [file], body };
@@ -818,7 +839,7 @@ it("reports safe Framework diagnostics in CLI and MCP without retrying a refused
     const before = calls;
     const result = await run("api", "--framework", "get_order_by_ref", "external_ref=library");
     expect(calls).toBe(before + 1);
-    expect(result.code).toBe(status === 401 || status === 403 ? 7 : 8);
+    expect(result.code).toBe(status === 401 || status === 403 ? 7 : status === 409 ? 4 : status === 404 ? 1 : status === 422 ? 3 : 8);
     expect((result.stdout + result.stderr).includes(key)).toBe(false);
     expect(result.stdout).not.toContain("private example");
     return result.json<{ error: { status: number; hint: string; details?: unknown } }>().error;
@@ -849,12 +870,20 @@ it("reports safe Framework diagnostics in CLI and MCP without retrying a refused
   expect((await invoke()).hint).toContain("expiry");
   status = 403;
   expect((await invoke()).hint).toContain("grant");
+  status = 422;
+  expect((await invoke()).hint).toContain("parameters");
   status = 409;
   expect((await invoke()).hint).toContain("accepted");
   status = 404;
   expect((await invoke()).hint).toContain("visibility");
   reason = "order_resource_disabled";
-  expect(await invoke()).toMatchObject({ details: { reason_code: reason }, hint: expect.stringContaining("read_capabilities") });
+  const sharedRefusal = { details: { reason_code: reason }, hint: expect.stringMatching(/check.*external reference.*then.*tenant.*read_capabilities/i) };
+  expect(await invoke()).toMatchObject(sharedRefusal);
+  const again = await connect();
+  try {
+    const refused = await again.callTool({ name: "api", arguments: { framework: true, operation: "get_order_by_ref", params: ["external_ref=library"] } });
+    expect(JSON.parse((refused.content as { text: string }[])[0]!.text)).toMatchObject({ error: sharedRefusal });
+  } finally { await again.close(); }
   status = 503;
   write(item.path, source);
   const before = calls;

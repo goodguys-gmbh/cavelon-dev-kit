@@ -11,6 +11,7 @@ import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { kbOrderState, seedKbOrder } from "./fake-kb-orders.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
@@ -199,12 +200,12 @@ describe("kb-order profile create", () => {
   it("previews with the instance's dry_run, then creates once with an Idempotency-Key", async () => {
     const preview = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.json()).toMatchObject({ slug: "manuals", changed: false, sent: false, preview: "instance", confirm: "cavelon kb-order profile create manuals --access tenant --confirm" });
+    expect(preview.json()).toMatchObject({ slug: "manuals", changed: false, sent: false, preview: "instance", next_command: changeCommand("kb-order profile create manuals --access tenant") });
     expect(dryRuns().map((r) => [r.method, r.path])).toEqual([["POST", PROFILES]]);
     expect(server.state.kbOrders.profiles.size).toBe(0);
     const text = await cli(sb, ["kb-order", "profile", "create", "manuals", "--access", "tenant"]);
     expect(text.stdout).toContain("It starts with the catch-all reading list key_statements");
-    expect(text.stdout).toContain("Nothing was changed. Create it with: cavelon kb-order profile create manuals --access tenant --confirm");
+    expect(text.stdout).toMatch(/Nothing was changed\. Create it with: [^\n]+cavelon kb-order profile create manuals --access tenant[^\n]*--confirm [0-9a-f]{12}/);
 
     server.state.requests.length = 0;
     const created = await run(["kb-order", "profile", "create", "manuals", "--access", "tenant", "--confirm"]);
@@ -223,7 +224,8 @@ describe("kb-order profile create", () => {
     const preview = (await run(copy)).json<J>();
     const key = preview.idempotency_key;
     expect(preview).toMatchObject({ copy_of_version: version, idempotency_key: expect.any(String) });
-    expect(preview.confirm).toContain(`--copy-of source --copy-of-version ${version} --idempotency-key ${key} --confirm`);
+    expect(preview.next_command).toContain("--copy-of source");
+    expect(preview.next_command).toContain(`--copy-of-version ${version} --idempotency-key ${key}`);
     const args = [...copy, "--copy-of-version", version, "--idempotency-key", key, "--confirm"];
     expect((await run(args)).json()).toMatchObject({ created: true, copy_of_version: version, idempotency_key: key });
     const source = [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
@@ -563,7 +565,7 @@ describe("kb-order profile remove", () => {
     seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
     const result = await run(["kb-order", "profile", "remove", "court"]);
     expect(result.code).toBe(4);
-    expect(result.json<J>().error).toMatchObject({ code: "profile_in_use", hint: expect.any(String) });
+    expect(result.json<J>().error).toMatchObject({ code: "profile_in_use", hint: expect.stringMatching(/empty manifest.*conversations/i) });
   });
 
   it("on an instance without dry_run previews locally", async () => {
@@ -796,6 +798,14 @@ const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
 const judgements = () => sent("POST", findingsPath + "/judge");
 
 describe("kb-order judge and reprepare-findings", () => {
+  it("announces the saved judgement before the counters", async () => {
+    const { judge } = await selectedFindings();
+    const preview = (await run(judge)).json<J>();
+    const written = await cli(sb, [...judge, "--confirm", preview.confirm_token]);
+    expect(written.code, written.stdout + written.stderr).toBe(0);
+    expect(written.stdout.split("\n")[0]).toMatch(/^Saved the judgement/);
+  });
+
   it.each(["main", "m5"] as const)("binds the judgement to the exact visible versions, action and note on %s", async release => {
     server.state.kbOrders.release = release;
     const { collection, findings, ids, versions, judge, prepare } = await selectedFindings();
@@ -916,6 +926,22 @@ describe("kb-order judge and reprepare-findings", () => {
 describe("kb-order reprepare", () => {
   const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
 
+  it("accepts the token shown in a person's terminal and in an agent's handoff", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId, "--tenant", `kb-order-write-${tenants}`];
+    const human = (await run(args)).json<J>();
+    const token = human.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+    expect(token).toMatch(/^[0-9a-f]{12}$/);
+    const handoff = (await cli(sb, [...args, "--json"], { env: { CAVELON_AGENT: "1" } })).json<J>();
+    expect(handoff.confirm).toContain(`--confirm ${token}`);
+    expect(handoff.person_command).toContain(`--confirm ${token}`);
+    expect(human.next_command).toContain(`--confirm ${token}`);
+    const accepted = await run([...args, "--confirm", token]);
+    expect(accepted.code, accepted.stdout).toBe(0);
+    expect(token).toBe(human.confirm_token);
+    expect(starts()).toHaveLength(1);
+  });
+
   it.each(["main", "m5"] as const)("previews and follows the exact accepted ID on %s and resumes a stop with a new key", async release => {
     server.state.kbOrders.release = release;
     const c = await staleCollection();
@@ -924,7 +950,10 @@ describe("kb-order reprepare", () => {
     expect(preview).toMatchObject({ sent: false, plan: { first_step: "convert", cost: { documents: 2, pages: 9 } } });
     expect((await run([...args, "--wait", "--timeout", "1h"])).code).toBe(0);
     expect((await run([...args, "--wait", "--timeout", "3601s"])).code).toBe(2);
-    expect(preview.confirm).toContain(`--idempotency-key ${preview.idempotency_key} --confirm ${preview.confirm_token}`);
+    for (const command of [preview.confirm, preview.next_command]) {
+      expect(command).toContain(`--idempotency-key ${preview.idempotency_key}`);
+      expect(command).toContain(`--confirm ${preview.confirm_token}`);
+    }
     expect((await run([...args, "--confirm"])).code).toBe(2);
     expect((await cli(sb, [...args, "--help"])).stdout).not.toContain("the flag alone confirms");
     expect(starts()).toHaveLength(0);
@@ -1167,7 +1196,7 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
 });
 
 describe("over MCP", () => {
-  async function connect() {
+  async function connect(person: "approves" | "cannot ask" = "approves") {
     const mcp = createMcpServer(
       {
         stdout: { write: () => true },
@@ -1183,13 +1212,29 @@ describe("over MCP", () => {
       { yolo: true },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    const client = askingClient();
+    const client = askingClient({ person });
     await mcp.connect(serverSide);
     await client.connect(clientSide);
     const body = async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
     return { client, body };
   }
+
+  it("passes the exact token from a client without a dialog to the person's terminal", async () => {
+    const c = await staleCollection();
+    const { client, body } = await connect("cannot ask");
+    try {
+      const args = { slug: "court", knowledge_base_id: c.knowledgeBaseId, tenant: `kb-order-write-${tenants}` };
+      const shown = await body("kb_order_reprepare", args);
+      expect(shown.needs_person).toBe("terminal");
+      const token = shown.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+      expect(token).toMatch(/^[0-9a-f]{12}$/);
+      expect(shown.person_command).toContain(`--confirm ${token}`);
+      expect(await body("kb_order_reprepare", { ...args, confirm: token })).toMatchObject({ error: { code: "confirm_needs_person" } });
+      const accepted = await run(["kb-order", "reprepare", args.slug, args.knowledge_base_id, "--tenant", args.tenant, "--confirm", token]);
+      expect(accepted.code, accepted.stdout).toBe(0);
+    } finally { await client.close(); }
+  });
 
   it.each(["main", "e4fd4f90c"] as const)("follows metadata without restarting it and explains actual stops on %s", async release => {
     server.state.kbOrders.release = release;
@@ -1417,8 +1462,8 @@ describe("over MCP", () => {
       const preview = await create({});
       expect(preview).toMatchObject({ copy_of_version: version, needs_person: "client", idempotency_key: expect.any(String) });
       const args = { copy_of_version: version, idempotency_key: preview.idempotency_key, confirm: preview.confirm_token };
-      expect(preview.confirm).toContain(`"copy_of_version":"${version}"`);
-      expect(preview.confirm).toContain(args.idempotency_key);
+      expect(preview.next_command).toContain(`"copy_of_version":"${version}"`);
+      expect(preview.next_command).toContain(args.idempotency_key);
       expect(await create({ ...args, idempotency_key: "0b0e8d8e-6b39-4d1c-9a4b-6c1f3a2f9e10" })).toMatchObject({ token_mismatch: true });
       const source = () => [...server.state.kbOrders.profiles.values()].find((item) => item.slug === "source")!;
       source().body.metadata = { columns: [{ name: "court", type: "string" }] };
@@ -1430,7 +1475,9 @@ describe("over MCP", () => {
       expect(server.state.kbOrders.profiles.size).toBe(1);
       const fresh = await create({});
       expect(fresh.copy_of_version).not.toBe(version);
-      const approved = { copy_of_version: fresh.copy_of_version, idempotency_key: fresh.idempotency_key, confirm: fresh.confirm_token };
+      const displayed = fresh.confirm.match(/"confirm":"([0-9a-f]{12})"/)?.[1];
+      expect(displayed).toBe(fresh.confirm_token);
+      const approved = { copy_of_version: fresh.copy_of_version, idempotency_key: fresh.idempotency_key, confirm: displayed };
       expect(await create(approved)).toMatchObject({ created: true, copy_of_version: fresh.copy_of_version });
       expect(client.asked[0]).toContain(version);
       expect(client.asked[1]).toContain(fresh.copy_of_version);

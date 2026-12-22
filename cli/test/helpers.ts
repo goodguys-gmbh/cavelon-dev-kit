@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { strictEqual } from "node:assert";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,6 +22,11 @@ export interface Sandbox {
   home: string;
   env: Record<string, string>;
   cleanup(): void;
+}
+
+/** Extract arguments in tests whose fixtures use shell-safe bare words. */
+export function printedArgs(line: string): string[] {
+  return line.slice(line.indexOf("cavelon ") + "cavelon ".length).replace(/ }$/, "").split(" ");
 }
 
 export function sandbox(): Sandbox {
@@ -49,6 +55,24 @@ export interface RunOptions {
   updates?: UpdateCheckOptions;
 }
 
+/** Preview text and replay commands must agree on any token they present. */
+function checkPreviewTokens(value: unknown): void {
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  const defaultRoute = record.default_route as Record<string, unknown> | undefined;
+  const data = { ...defaultRoute, ...record };
+  const tokens: Record<string, string> = {};
+  if (typeof data.confirm_token === "string") tokens.confirm_token = data.confirm_token;
+  for (const field of ["confirm", "next_command", "person_command"]) {
+    const text = data[field];
+    if (typeof text !== "string") continue;
+    const matches = text.matchAll(/(?:\s--confirm[ =]|\bconfirm:\s*"|[,{]"confirm":")([0-9a-f]{12}|pv_[\w-]+)(?=[\s")']|$)/g);
+    const token = [...matches].at(-1)?.[1];
+    if (token) tokens[field] = token;
+  }
+  if (Object.keys(tokens).length > 1) strictEqual(new Set(Object.values(tokens)).size, 1, JSON.stringify(tokens));
+}
+
 export async function cli(sb: Sandbox, args: string[], options: RunOptions = {}): Promise<CliResult> {
   let stdout = "";
   let stderr = "";
@@ -70,11 +94,14 @@ export async function cli(sb: Sandbox, args: string[], options: RunOptions = {})
     stderr,
     json<T>() {
       const line = stdout.trim().split("\n").pop() ?? "";
+      let data: T;
       try {
-        return JSON.parse(line) as T;
+        data = JSON.parse(line) as T;
       } catch {
         throw new Error(`stdout is not JSON (exit ${code}):\n${stdout}\nstderr:\n${stderr}`);
       }
+      checkPreviewTokens(data);
+      return data;
     },
   };
 }
@@ -107,5 +134,14 @@ export function askingClient(options: { name?: string; person?: PersonAtClient }
       return person === "approves" ? { action: "accept", content: { approve: true } } : { action: "decline" };
     });
   }
-  return Object.assign(client, { asked });
+  const callTool = client.callTool.bind(client);
+  return Object.assign(client, {
+    asked,
+    async callTool(...args: Parameters<Client["callTool"]>) {
+      const result = await callTool(...args);
+      const content = Array.isArray(result.content) ? result.content[0] : undefined;
+      if (content?.type === "text" && content.text.startsWith("{")) checkPreviewTokens(JSON.parse(content.text));
+      return result;
+    },
+  });
 }
