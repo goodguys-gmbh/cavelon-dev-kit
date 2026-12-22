@@ -398,22 +398,25 @@ function arrayItemObject(doc: OpenApiDoc, field: Record<string, unknown>): Recor
 
 /**
  * A compact description of a schema for `api describe`: top-level fields and
- * types, and for a field that is an array of objects, its items' fields under
- * `<field>[]` (a few levels deep), so a body such as `updates: [{id, …}]` shows
- * what each item needs.
+ * types, with array item fields under `<field>[]` and nested response
+ * object fields under `<field>{}`, a few levels deep.
  */
-export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> | undefined, depth = 0): unknown {
+export function describeSchema(
+  doc: OpenApiDoc, schema: Record<string, unknown> | undefined, mode: "body" | "response", depth = 0,
+): unknown {
   if (!schema) return null;
   const resolved = deref(doc, schema) as Record<string, unknown>;
   const props = resolved.properties as Record<string, Record<string, unknown>> | undefined;
   const ref = typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
-  // Some operations publish named request alternatives alongside shared fields.
-  const alternatives = depth === 0 && Array.isArray(resolved.anyOf) && resolved.anyOf.length > 1 &&
-    resolved.anyOf.every((variant: Record<string, unknown> | null) => typeof variant?.$ref === "string")
-    ? { anyOf: resolved.anyOf.map((variant: Record<string, unknown>) => describeSchema(doc, variant, depth + 1)) }
+  // Named alternatives can carry separate sets of required fields.
+  const keyword = mode === "response" && Array.isArray(resolved.oneOf) ? "oneOf" : "anyOf";
+  const variants = resolved[keyword];
+  const alternatives = depth === 0 && Array.isArray(variants) && variants.length > 1 &&
+    variants.every((variant: Record<string, unknown> | null) => typeof variant?.$ref === "string")
+    ? { [keyword]: variants.map((variant: Record<string, unknown>) => describeSchema(doc, variant, mode, depth + 1)) }
     : {};
   if (!props) {
-    if (resolved.type === "array" && resolved.items) return { type: "array", items: describeSchema(doc, resolved.items as Record<string, unknown>, depth + 1) };
+    if (resolved.type === "array" && resolved.items) return { type: "array", items: describeSchema(doc, resolved.items as Record<string, unknown>, mode, depth + 1) };
     return { ...(ref ? { name: ref } : {}), type: resolved.type ?? (schemaTypes(resolved).join("|") || "any"), ...alternatives };
   }
   const required = new Set((resolved.required as string[] | undefined) ?? []);
@@ -423,16 +426,20 @@ export function describeSchema(doc: OpenApiDoc, schema: Record<string, unknown> 
     const subRef = typeof p.$ref === "string" ? p.$ref.split("/").pop() : undefined;
     const items = arrayItemObject(doc, sub);
     const itemName = items && typeof items.$ref === "string" ? items.$ref.split("/").pop() : undefined;
-    const fieldType = sub.type === "null" ? "null" : schemaTypes(sub).filter((t) => t !== "null").join("|") || "object";
+    const types = schemaTypes(sub);
+    const fieldType = sub.type === "null" ? "null" : types.filter(t => t !== "null").join("|") || "object";
     const type = subRef ?? (items ? `array of ${itemName ?? "object"}` : fieldType);
     const parts = [type];
     if (required.has(name)) parts.push("required");
+    if (mode === "response" && types.includes("null") && fieldType !== "null") parts.push("nullable");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);
+    if (mode === "response" && typeof sub.minimum === "number") parts.push(`minimum ${sub.minimum}`);
     if (sub.default !== undefined) parts.push(`default ${JSON.stringify(sub.default)}`);
     if (secretPaths(doc, p).includes("(body)")) parts.push("secret value (x-cavelon-secret): a person enters it");
     fields[name] = parts.join(", ");
-    // Three levels are enough for a body, and stop a schema that refers to itself.
-    if (items && depth < 3) fields[`${name}[]`] = describeSchema(doc, items, depth + 1);
+    // Bound the walk for schemas that refer to themselves.
+    if (items && depth < 3) fields[`${name}[]`] = describeSchema(doc, items, mode, depth + 1);
+    if (mode === "response" && sub.properties && depth < 3) fields[`${name}{}`] = describeSchema(doc, p, mode, depth + 1);
   }
   return { ...(ref ? { name: ref } : {}), type: "object", fields, ...alternatives };
 }

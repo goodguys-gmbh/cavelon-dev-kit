@@ -21,6 +21,9 @@ MCP init keeps draft creation separate.
 
 For instance work, inspect `api_list` with tag `Framework` and `api_describe`
 under the personal login. Use `api` with `framework: true` for service calls.
+For doc2md and OCR, use `params: ["diagnostics=true"]` to request optional
+page diagnostics when `api_describe` lists the parameter. Use a single
+`file` multipart field. Older platforms may lack the option or the result.
 A person stores each required scope and signed proof through `cavelon framework login`
 in their own terminal. Never collect credentials or substitute another login.
 Respect previews and personal approval. On 403 check the grant and proof.

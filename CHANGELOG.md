@@ -23,6 +23,11 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- CLI and MCP can request and describe optional doc2md and OCR page
+  diagnostics on platforms that publish them. The Node invoice example
+  requires complete, consistent coverage for PDF and images before comparing
+  totals. A genuine blank page is allowed. The controlled DOCX example
+  still accepts a legacy Markdown result with a null page count.
 - Write previews put the no-write status first and offer a copyable
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured

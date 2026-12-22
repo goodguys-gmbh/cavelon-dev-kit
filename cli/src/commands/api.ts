@@ -307,6 +307,7 @@ export const api: CommandSpec = {
     "Framework API\n" +
     "Use --framework to send the scoped service key and any signed proof from your credential store.\n" +
     "Use cavelon login for the catalog and cavelon framework login for each required credential.\n" +
+    "For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +
@@ -707,7 +708,7 @@ function accessFields(mark: OperationAccess) {
 export const apiDescribe: CommandSpec = {
   name: "api describe",
   summary: "Show one operation's parameters, body and responses.",
-  description: "Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
+  description: "Shows published fields, including optional page diagnostics for doc2md and OCR on platforms that offer them. Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
   readOnly: true,
   idempotent: true,
   mcpTool: "api_describe",
@@ -722,7 +723,7 @@ export const apiDescribe: CommandSpec = {
     const responses = Object.fromEntries(
       Object.entries(op.responses)
         .filter(([code]) => code.startsWith("2"))
-        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema)]),
+        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema, "response")]),
     );
     // Who may send it: the instance's own marker, else the kit's rule for an instance that marks none.
     const kept = keptForPerson(op, operations(doc));
@@ -747,12 +748,13 @@ export const apiDescribe: CommandSpec = {
         in: p.in,
         required: Boolean(p.required),
         type: schemaTypes(p.schema).filter((t) => t !== "null").join("|") || "string",
+        ...(p.schema?.default !== undefined ? { default: p.schema.default } : {}),
         description: p.in === "header" && p.name.toLowerCase() === "x-end-user-token"
           ? "Supplied by the host application's end-user sign-in. CLI and MCP parameters cannot carry it."
           : p.description ?? (p.schema?.description as string | undefined) ?? null,
       })),
       body: op.requestBody
-        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema) }
+        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema, "body") }
         : null,
       responses,
     };
@@ -776,7 +778,9 @@ export const apiDescribe: CommandSpec = {
     }
     if (data.description && data.description !== op.summary) lines.push("", data.description);
     if (data.parameters.length) {
-      lines.push("", "Parameters:", table(data.parameters, ["name", "in", "required", "type", "description"]));
+      const columns = ["name", "in", "required", "type"];
+      if (data.parameters.some(p => "default" in p)) columns.push("default");
+      lines.push("", "Parameters:", table(data.parameters, [...columns, "description"]));
     }
     if (data.body) lines.push("", `Body (${bodyTypes.join(", ")}${data.body.required ? ", required" : ""}):`, JSON.stringify(data.body.schema, null, 2));
     if (Object.keys(responses).length) lines.push("", "Responses:", JSON.stringify(responses, null, 2));

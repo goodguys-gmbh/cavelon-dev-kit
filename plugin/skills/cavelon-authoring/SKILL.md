@@ -27,6 +27,10 @@ edits when repeating setup. Inspect `cavelon api list --tag Framework` and
 `cavelon api describe <operation>` before using `cavelon api --framework`.
 Keep the webhook credential in the backend and each service key and signed
 proof out of the repository, arguments and agent context.
+Request optional page diagnostics on doc2md and OCR only when the instance
+publishes `diagnostics`. Use the `diagnostics=true` query parameter and one
+multipart field named `file`. Complete coverage does not guarantee text
+or digit accuracy. Keep payment and approval outside the invoice example.
 
 ## New solutions: make the Canvas useful
 

@@ -12,6 +12,8 @@ import { invoiceApplication } from "../src/invoice-application.js";
 import { createMcpServer } from "../src/mcp.js";
 import { withKbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
+import diagnosticsExamples from "./fixtures/framework-page-diagnostics-examples.json" with { type: "json" };
+import { withPageDiagnostics } from "./fixtures/framework-page-diagnostics.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 const keyring = new Map<string, string>();
@@ -72,10 +74,14 @@ it("starts offline with B and adds a Solution in the same folder, then repeats w
   expect((await run("validate", "--limit", "abc")).code).toBe(2);
   const result = await run("framework", "test");
   const b = { mode: "B", correct: 10, total: 10, solution_runs: 0 };
-  expect(result.json()).toMatchObject({ passed: true, results: [b] });
+  expect(result.json()).toMatchObject({ passed: true, results: [b],
+    note: "Page coverage does not guarantee text or digit accuracy. The example never pays or approves invoices.",
+  });
+  expect(read("framework/README.md")).toContain("The application requests optional page diagnostics.");
   expect(fake.state.requests).toHaveLength(0);
   const fixtures = read("framework/invoices.json");
   write("framework/app.mjs", "throw Error('must never be run');");
+  write("framework/README.md", "Project-specific instructions");
   await personal();
   expect((await run("init", "--harness", "invoice-review")).code).toBe(0);
   expect((await run("validate", "--offline")).json()).toMatchObject({ valid: true, framework: { invoices: 10 } });
@@ -91,6 +97,7 @@ it("starts offline with B and adds a Solution in the same folder, then repeats w
   expect((await run("framework", "test")).stdout).toBe(mixed.stdout);
   expect(fake.state.requests.slice(before).filter(r => r.method === "POST")).toHaveLength(0);
   expect(read("framework/app.mjs")).toContain("must never be run");
+  expect(read("framework/README.md")).toBe("Project-specific instructions");
   expect(read("framework/invoices.json")).toBe(fixtures);
   expect(read("cavelon.yaml")).toBe(project);
 });
@@ -147,6 +154,136 @@ it("refuses collisions and escapes before combined setup, and detects invalid or
   }
 });
 
+it("keeps a mixed PDF with a plausible total in manual review in B and C", async () => {
+  const { checkInvoice } = await import("data:text/javascript;base64," + Buffer.from(invoiceApplication).toString("base64"));
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({
+    ...diagnosticsExamples.partialPdf, text: "Invoice INV-001\nTotal EUR 980.00",
+  }));
+  const input = {
+    origin: "https://example.invalid", reference: "INV-001", ordered: 98000,
+    document: new Uint8Array(), documentType: "pdf", expectedPages: 2, key: randomUUID(),
+  };
+  const results = [
+    await checkInvoice(input),
+    await checkInvoice({ ...input, trigger: randomUUID(), secret: randomUUID(), eventId: "mixed-pdf" }),
+  ];
+  expect(results).toEqual([{ decision: "manual", delta: null }, { decision: "manual", delta: null }]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [url, init] of fetch.mock.calls) {
+    expect(url).toBe(input.origin + "/api/v1/framework/tools/doc2md?diagnostics=true");
+    const form = init?.body as FormData;
+    expect([...form.keys()]).toEqual(["file"]);
+    expect((form.get("file") as File).name).toBe("INV-001.pdf");
+  }
+});
+
+const { legacy, partialPdf, localized, unlocalized, blank, unknown, docx, ocr: ocrExample } = diagnosticsExamples;
+const paginatedCases = [
+  ["legacy response", legacy],
+  ["partial PDF", partialPdf],
+  ["localized failure", localized],
+  ["unlocalized partial", unlocalized],
+  ["unknown page", unknown],
+  ["unlocalized unknown", { ...unknown, diagnostics: { ...unknown.diagnostics, page_status: [],
+    warnings: [{ code: "page_unverified", page: null }] } }],
+  ["without warnings or page details", { ...partialPdf, diagnostics: { status: "partial", page_status: [], warnings: [] } }],
+  ["complete with warning", { ...blank, diagnostics: { ...blank.diagnostics, warnings: unlocalized.diagnostics.warnings } }],
+  ["not paginated", { ...blank, diagnostics: docx.diagnostics }],
+  ["unrecognized document status", { ...blank, diagnostics: { ...blank.diagnostics, status: "verified" } }],
+  ["unrecognized warning code", { ...blank, diagnostics: { ...blank.diagnostics, warnings: [{ code: "other", page: 1 }] } }],
+  ["unrecognized response field", { ...blank, extra: true }],
+  ["unrecognized diagnostics field", { ...blank, diagnostics: { ...blank.diagnostics, extra: true } }],
+  ["null diagnostics", { ...blank, diagnostics: null }],
+  ["mistyped page list", { ...blank, diagnostics: { ...blank.diagnostics, page_status: "text" } }],
+  ["mistyped warnings", { ...blank, diagnostics: { ...blank.diagnostics, warnings: {} } }],
+  ["missing warnings", { ...blank, diagnostics: { status: "complete", page_status: blank.diagnostics.page_status } }],
+  ["missing page count", { format: blank.format, diagnostics: blank.diagnostics }],
+  ["mistyped page count", { ...blank, pages: "2" }],
+] as const;
+
+const pageCases = [
+  ["unread page without warning", { page: 2, status: "no_text" }],
+  ["failed page without warning", { page: 2, status: "failed" }],
+  ["unknown page without warning", { page: 2, status: "unknown" }],
+  ["duplicate page", { page: 1, status: "text" }],
+  ["page above count", { page: 3, status: "text" }],
+  ["zero page", { page: 0, status: "text" }],
+  ["fractional page", { page: 1.5, status: "text" }],
+  ["mistyped page number", { page: "2", status: "text" }],
+  ["missing page number", { status: "text" }],
+  ["unrecognized page status", { page: 2, status: "verified" }],
+  ["unrecognized page field", { page: 2, status: "text", extra: true }],
+  ["invalid page entry", null],
+] as const;
+
+it.each(["pdf", "png", "jpg", "jpeg", "docx"])("checks coverage and makes one conversion call in B and C for %s", async documentType => {
+  const { checkInvoice } = await import("data:text/javascript;base64," + Buffer.from(invoiceApplication).toString("base64"));
+  const origin = "https://example.invalid";
+  const image = ["png", "jpg", "jpeg"].includes(documentType);
+  const format = image ? "text" : "markdown";
+  const tool = image ? "ocr" : "doc2md";
+  const text = "Invoice INV-001\nTotal EUR 980.00";
+  const input = { origin, reference: "INV-001", ordered: 98000, document: new Uint8Array(), documentType, key: randomUUID() };
+  const fetch = vi.spyOn(globalThis, "fetch");
+  async function check(label: string, body: Record<string, unknown>, decision: "match" | "manual", httpStatus = 200) {
+    fetch.mockImplementation(async () => Response.json(body, { status: httpStatus }));
+    for (const params of [input, { ...input, trigger: randomUUID(), secret: randomUUID(), eventId: "coverage" }]) {
+      fetch.mockClear();
+      expect(await checkInvoice(params), label).toEqual({ decision, delta: decision === "match" ? 0 : null });
+      expect(fetch, label).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0]!;
+      expect(url).toBe(origin + "/api/v1/framework/tools/" + tool + "?diagnostics=true");
+      const form = init?.body as FormData;
+      expect([...form.keys()]).toEqual(["file"]);
+      expect((form.get("file") as File).name).toBe("INV-001." + documentType);
+    }
+  }
+  if (documentType === "docx") {
+    const { diagnostics: _diagnostics, ...legacyDocx } = docx;
+    await check("not paginated DOCX", { ...docx, text }, "match");
+    await check("legacy DOCX", { ...legacyDocx, text }, "match");
+    await check("DOCX with pages", { ...legacyDocx, text, pages: 1 }, "manual");
+    await check("DOCX with missing pages", { format, text }, "manual");
+    await check("DOCX with wrong format", { ...docx, text, format: "text" }, "manual");
+    await check("DOCX with wrong text type", { ...docx, text: 98000 }, "manual");
+    await check("DOCX with contradictory diagnostics", { ...docx, text, diagnostics: blank.diagnostics }, "manual");
+    await check("DOCX with warning", { ...docx, text,
+      diagnostics: { ...docx.diagnostics, warnings: unlocalized.diagnostics.warnings } }, "manual");
+  } else {
+    const complete = image ? ocrExample : blank;
+    await check("complete", { ...complete, text }, "match");
+    await check("only blank pages with invoice text", { ...complete, text, diagnostics: {
+      ...complete.diagnostics, page_status: complete.diagnostics.page_status.map(entry => ({ ...entry, status: "blank" })),
+    } }, "manual");
+    for (const [label, body] of paginatedCases) {
+      await check(label, { ...body, format, text, ...("pages" in body && image && body.pages === 2 ? { pages: 1 } : {}) }, "manual");
+    }
+    for (const [label, entry] of pageCases) {
+      const page = image && entry && "page" in entry && entry.page === 2 ? { ...entry, page: 1 } : entry;
+      const page_status = image && label !== "duplicate page" ? [page] : [blank.diagnostics.page_status[0], page];
+      await check(label, { ...complete, text, diagnostics: { ...complete.diagnostics, page_status } }, "manual");
+    }
+    await check("missing page entries", { ...complete, text,
+      diagnostics: { ...complete.diagnostics, page_status: [] } }, "manual");
+    await check("wrong format", { ...complete, text, format: image ? "markdown" : "text" }, "manual");
+    await check("wrong text type", { ...complete, text: [] }, "manual");
+    if (image) {
+      await check("OCR with two pages", { ...blank, format, text }, "manual");
+      for (const [status, pageStatus, code] of [
+        ["partial", "no_text", "image_text_unread"], ["unknown", "unknown", "page_unverified"],
+      ]) {
+        await check("OCR " + status + " with page", { ...complete, text, diagnostics: {
+          status, page_status: [{ page: 1, status: pageStatus }], warnings: [{ code, page: 1 }],
+        } }, "manual");
+        await check("OCR " + status + " without page", { ...complete, text, diagnostics: {
+          status, page_status: [], warnings: [{ code, page: null }],
+        } }, "manual");
+      }
+    }
+  }
+  await check("older server rejects diagnostics", {}, "manual", 422);
+});
+
 it("runs the standalone HTTP application on ten cases and reconciles uncertain delivery without retries", async () => {
   await run("init", "--framework");
   expect(read("framework/app.mjs")).toBe(invoiceApplication);
@@ -161,9 +298,9 @@ it("runs the standalone HTTP application on ten cases and reconciles uncertain d
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const headers = new Headers(init?.headers);
     valid &&= init?.redirect === "error" && !headers.has("authorization");
-    if (url === origin + "/api/v1/framework/tools/doc2md") {
+    if (url === origin + "/api/v1/framework/tools/doc2md?diagnostics=true") {
       valid &&= headers.get("x-api-key") === key && !headers.has("x-trigger-secret") && init?.body instanceof FormData;
-      return Response.json({ text, pages: 1 });
+      return Response.json({ format: "markdown", text, pages: null });
     }
     calls++;
     const event = JSON.parse(String(init?.body));
@@ -1007,6 +1144,115 @@ it("describes required Solution user proofs and both order response variants to 
           expect(data.responses[code]?.anyOf?.map(v => v.name)).toEqual(types);
         }
       }
+    }
+  } finally { await client.close(); }
+});
+
+it.each([false, true])("uses the published doc2md and OCR parameter in CLI and MCP (published: %s)", async published => {
+  if (published) fake.state.openapiEdit = withPageDiagnostics;
+  await personal();
+  await store(tools, randomUUID());
+  await store(ocr, randomUUID());
+  writeConverters();
+  const original = globalThis.fetch;
+  const requests: { url: URL; fields: string[]; filename: string }[] = [];
+  let reply: unknown = legacy;
+  let status = 200;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    const form = init?.body as FormData;
+    requests.push({ url: new URL(String(url)), fields: [...form.keys()], filename: (form.get("file") as File).name });
+    return Response.json(reply, { status });
+  });
+  const client = await connect();
+  try {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const { content } = await client.callTool({ name, arguments: args });
+      return JSON.parse((content as { text: string }[])[0]!.text);
+    };
+    for (const [tool, filename] of [["doc2md", "invoice.docx"], ["ocr", "scan.png"]] as const) {
+      const operation = "framework_" + tool;
+      const description = (await run("api", "describe", operation)).json();
+      expect(await call("api_describe", { operation })).toEqual(description);
+      if (published) {
+        expect(description).toMatchObject({
+          parameters: expect.arrayContaining([expect.objectContaining({
+            name: "diagnostics", in: "query", type: "boolean", required: false, default: false,
+          })]),
+          responses: { "200": { oneOf: [
+            { name: "ConvertedDocumentLegacy", fields: {
+              format: "string, required, one of markdown, text", text: "string, required", pages: "integer, required, nullable, minimum 1",
+            } },
+            { name: "ConvertedDocumentWithDiagnostics", fields: {
+              diagnostics: "PageDiagnostics, required",
+              "diagnostics{}": { fields: {
+                status: "string, required, one of complete, partial, unknown, not_paginated",
+                "page_status[]": { fields: {
+                  page: "integer, required, minimum 1", status: "string, required, one of text, blank, no_text, failed, unknown",
+                } },
+                "warnings[]": { fields: {
+                  page: "integer, required, nullable, minimum 1",
+                  code: "string, required, one of partial_conversion, page_failed, image_text_unread, page_without_text, page_unverified, ocr_step_failed",
+                } },
+              } },
+            } },
+          ] } },
+        });
+        const human = await cli(sb, ["api", "describe", operation], { cwd });
+        expect(human.stdout).toMatch(/diagnostics\s+query\s+false\s+boolean\s+false/);
+        expect(human.stdout).toContain("one of complete, partial, unknown, not_paginated");
+      } else {
+        expect(description.parameters).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: "diagnostics" })]));
+        expect(JSON.stringify(description.responses)).not.toContain("diagnostics");
+      }
+
+      const file = ["file=" + filename];
+      const invoke = async (params: string[]) => {
+        const start = requests.length;
+        const cliResult = await run("api", "--framework", operation, ...params, "--file", ...file);
+        const args = { operation, framework: true, file, params };
+        const preview = await call("api", args);
+        const mcpResult = preview.confirm_token ? await call("api", { ...args, confirm: preview.confirm_token }) : preview;
+        const sent = requests.slice(start);
+        for (const { url, fields, filename: sentFile } of sent) {
+          expect(url.pathname).toBe("/api/v1/framework/tools/" + tool);
+          expect(url.search).toBe(params.length ? "?" + params[0] : "");
+          expect(fields).toEqual(["file"]);
+          expect(sentFile).toBe(filename);
+        }
+        return { cliResult, mcpResult, sent: sent.length };
+      };
+      const unextended = tool === "ocr" ? { ...legacy, format: "text", pages: 1 } : legacy;
+      reply = unextended;
+      status = 200;
+      const standard = await invoke([]);
+      expect(standard.cliResult.json()).toEqual(unextended);
+      expect(standard.mcpResult).toEqual(unextended);
+      expect(standard.sent).toBe(2);
+      if (!published) {
+        const unsupported = await invoke(["diagnostics=true"]);
+        expect(unsupported.cliResult.code).toBe(3);
+        expect(unsupported.mcpResult).toMatchObject({ error: { details: { unknown: ["diagnostics"] } } });
+        expect(unsupported.sent).toBe(0);
+        continue;
+      }
+      const cases = tool === "ocr" ? [ocrExample] : [partialPdf, localized, unlocalized, blank, unknown, docx];
+      for (reply of [...cases, unextended]) {
+        const optIn = await invoke(["diagnostics=true"]);
+        expect(optIn.cliResult.json()).toEqual(reply);
+        expect(optIn.mcpResult).toEqual(reply);
+        expect(optIn.sent).toBe(2);
+      }
+      const optOut = await invoke(["diagnostics=false"]);
+      expect(optOut.cliResult.json()).toEqual(unextended);
+      expect(optOut.mcpResult).toEqual(unextended);
+      expect(optOut.sent).toBe(2);
+      status = 422;
+      reply = { detail: "Unknown query parameter" };
+      const refusal = await invoke(["diagnostics=true"]);
+      expect(refusal.cliResult.code).toBe(3);
+      expect(refusal.mcpResult).toMatchObject({ error: { status: 422 } });
+      expect(refusal.sent).toBe(2);
     }
   } finally { await client.close(); }
 });

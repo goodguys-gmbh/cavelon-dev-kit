@@ -26,6 +26,11 @@ ten runs and C six, including three missing amounts. Validate the package
 separately. The simulation never executes project code or a real webhook.
 Test the backend with mocked HTTP responses too. An ambiguous delivery
 requires reconciliation under the original event ID before a retry.
+For PDF and image invoices, test that missing, incomplete or inconsistent
+page diagnostics cause manual review in B and C, even when the total matches.
+A platform must support optional diagnostics to establish coverage. Verify
+that conversion is attempted once and that genuine blank pages are accepted
+when the other pages and the controlled invoice layout check out.
 
 ## Canvas debug readiness
 

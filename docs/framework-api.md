@@ -22,10 +22,13 @@ cavelon framework test --json
 
 Standalone setup needs no account. It creates a marker in
 `framework/cavelon-invoices.json`, ten synthetic converted texts with expected signed
-differences in `framework/invoices.json` and a Node.js HTTP example in
-`framework/app.mjs`. No Solution, draft or package is created. Repeat setup
+differences in `framework/invoices.json`, a Node.js HTTP example in
+`framework/app.mjs` and instructions in `framework/README.md`. No Solution,
+draft or package is created. Repeat setup
 to restore missing files. Existing files are preserved. If a target is
 already in use before setup, choose a different folder or move it aside.
+To update an existing copy of `app.mjs`, generate a fresh example in an
+empty folder and review the changes against your copy.
 
 Validation checks the marker, application file presence and fixture structure. For a mixed project it
 also validates the Solution as usual. If the schema is missing, validate
@@ -132,6 +135,26 @@ reference before retrying. For binary responses MCP cannot save files.
 The CLI preserves the bytes with `--output`. The run bridge reads existing
 results only. To start a Solution, use a configured trigger.
 
+### Request page diagnostics
+
+The optional `diagnostics=true` query parameter requires a platform that
+publishes and returns page diagnostics. Check `cavelon api describe` or MCP
+`api_describe` for `framework_doc2md` and `framework_ocr` before using it.
+
+```sh
+cavelon api --framework framework_doc2md diagnostics=true --file file=invoice.pdf
+cavelon api --framework framework_ocr diagnostics=true --file file=scan.png
+```
+
+In the MCP `api` call, use `params: ["diagnostics=true"]` and
+`file: ["file=invoice.pdf"]` for the doc2md example. Each upload has one
+multipart field named `file`. Omitting the parameter preserves the usual
+`format`, `text` and `pages` response. When supplied by the platform,
+`diagnostics` adds a document `status`, per-page `page_status` and
+`warnings`. Page numbers are one-based. A warning with `page: null`
+has no page location. Complete coverage does not guarantee text or digit
+accuracy.
+
 ### Deliver a collection
 
 Use the exact `external_ref` and profile assigned to your Framework delivery
@@ -227,9 +250,11 @@ confirmation token. Never retry a change automatically.
 Copy the generated `app.mjs` into a trusted Node.js 20.3+ backend and import
 its `checkInvoice` function. It uses standard fetch, FormData and Blob.
 Pass a trusted HTTPS origin without a trailing slash, a verified order in
-integer cents, a synthetic DOCX and a dedicated doc2md key supplied by your
-secret manager. When the source knows the page count, pass it as
-`expectedPages`. A missing or different count requires manual review.
+integer cents, document bytes and a dedicated conversion key supplied by your
+secret manager. Set `documentType` to `pdf` for doc2md or `png`, `jpg` or
+`jpeg` for OCR. The default `docx` retains the controlled DOCX workflow.
+For a paginated source with a known count, pass it as `expectedPages`.
+A missing or different count requires manual review.
 For B omit the optional trigger settings. For C use a
 synchronous JSON webhook with secret-header authentication and configure
 its idempotency path as `event_id`.
@@ -238,18 +263,28 @@ its idempotency path as `event_id`.
 import { checkInvoice } from "./app.mjs";
 
 const decision = await checkInvoice({
-  origin, reference, ordered, document, key: conversionKey,
+  origin, reference, ordered, document, documentType: "pdf", key: conversionKey,
   trigger: triggerId, secret: webhookSecret, eventId: invoiceVersionId
 });
 ```
+
+The example requests diagnostics once per conversion. With PDF and images,
+it returns `manual` for missing, partial, unknown or inconsistent coverage,
+even when the extracted total looks right. Complete coverage can include
+a genuine blank page. A controlled DOCX can use the legacy Markdown response
+with `pages: null`, or the same response with `not_paginated`, no page
+entries and no warnings. An HTTP refusal returns `manual` without retrying.
+Review manual cases against the source before progressing. Complete page
+coverage does not guarantee text or digit accuracy. The example never pays
+or approves invoices.
 
 The example sends only the event ID, reference and signed difference to
 the webhook. Supply an immutable ID per invoice version. The response must
 be completed and synchronous with matching `reference`, `decision` and
 `delta` in `result.structured_output`. On a timeout, duplicate or invalid
 reply, keep the case open and reconcile the existing event before any retry.
-The webhook secret belongs only to the backend. The example is for the
-controlled invoice layout and never authorizes payment.
+The webhook secret belongs only to the backend. The parser expects the
+controlled invoice layout for every document type.
 
 ## Troubleshooting
 
