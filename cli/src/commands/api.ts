@@ -492,6 +492,11 @@ export const api: CommandSpec = {
       const { data, total } = truncate(result.data, limit);
       if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
       const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
+      // The generic API's stdout is the response body, including with the legacy --json <body> syntax.
+      if (ctx.mode === "cli" && !ctx.json && !op.readOnly) {
+        const outcome = result.status === 202 ? "Request accepted" : "Change request succeeded";
+        ctx.io.stderr.write(`${outcome} (HTTP ${result.status}).\n`);
+      }
       return { data, text };
     }
   },
@@ -562,6 +567,8 @@ async function previewUnlessConfirmed(
     ? route === "client" ? confirmThroughClient("api", token) : confirmInTerminal(command)
     : driven.by === "mcp" ? `Call api again with the same arguments and confirm: "${token}". No personal approval is needed for this routine operation.`
       : personCommand(...words, "--confirm", token);
+  ctx.changePreview = needsPerson && route === "terminal" ? { person_command: command }
+    : { next_command: driven.by === "mcp" ? cavelonCommand(...words.map(word => word === "-p" ? "--param" : word), "--confirm", token) : confirm };
   // Where it would go: the person who approves sees the tenant an agent passed, or that none is chosen.
   const target = await actingTarget(ctx);
   const shown = { operation: op.alias, ...request, ...(files.length ? { files } : {}), target, sent: false };

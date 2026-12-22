@@ -133,6 +133,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
     const more = moreHint(page.next_cursor, cavelonCommand(...base, ...flags, "--limit", String(limit)));
     const stop = previewOnly(plan, ids, all, blocked, support);
     if (stop) {
+      ctx.changePreview = {};
       return {
         data: { ...preview, next: stop.next }, text: [...lines, stop.next].join("\n") + more,
         exitCode: input.options.confirm ? ExitCode.conflict : stop.exitCode,
@@ -194,7 +195,7 @@ export const kbOrderCancelBatch: CommandSpec = {
     if (!isUuid(id)) throw usageError("Use the preparation batch UUID returned at acceptance.");
     await requireKbOrder(ctx, "preparations.cancel");
     const change = { slug, batch_id: id };
-    const what = `Cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
+    const what = `Would cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
     const words = ["kb-order", "cancel-batch", slug, id, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_cancel_batch", change, { person: { what, words, requireToken: true } });
     if (!gate.confirmed) {

@@ -39,6 +39,8 @@ export interface Confirmation {
   fields: { target?: ActingTarget; confirm_token?: string; token_mismatch?: true; token_required?: true; needs_person?: PersonRoute };
   /** The preview's line naming the instance, tenant and mode the change acts on; empty once confirmed. */
   where: string;
+  /** The raw own-terminal handoff, before adding explanatory text. */
+  personCommand?: string;
   /** The line a preview's text adds when a confirm was given but did not confirm: another change's token, or a bare flag. */
   mismatch?: string;
   /** Set when a confirm was given but did not confirm: exit 4 for another change's token, 5 for a bare flag. */
@@ -119,7 +121,19 @@ export async function confirmation(
   if (gate.confirmed) return { ...gate, where: "" };
   // A preview names where the change goes, so the person who approves sees the tenant an agent passed, or that none is chosen.
   const target = await actingTarget(ctx, options);
-  return { ...gate, fields: { target, ...gate.fields }, where: targetLine(target) };
+  return {
+    ...gate,
+    fields: { target, ...gate.fields },
+    where: targetLine(target),
+    confirm(command) {
+      const shown = gate.confirm(command);
+      if (gate.personCommand) ctx.changePreview = { person_command: gate.personCommand };
+      else if (ctx.mode === "mcp" && gate.fields.confirm_token) {
+        ctx.changePreview = { next_command: command.replace(JSON.stringify(PREVIEW_TOKEN), JSON.stringify(gate.fields.confirm_token)) };
+      } else ctx.changePreview = { next_command: shown };
+      return shown;
+    },
+  };
 }
 
 async function gateOf(
@@ -154,16 +168,18 @@ async function gateOf(
     const command = personCommand(...person.words, ...(person.requireToken ? [token] : []));
     const confirm = () => (person.route === "client" ? confirmThroughClient(tool, token) : confirmInTerminal(command));
     const fields = { ...(person.route === "client" ? { confirm_token: token } : {}), needs_person: person.route };
+    const handoff = person.route === "terminal" ? { personCommand: command } : {};
     if (given === true || given === "") {
       return {
         confirmed: false,
         fields,
+        ...handoff,
         confirm,
         mismatch: "A coding agent cannot confirm this change; nothing was changed: the person confirms it in their own terminal.",
         exitCode: ExitCode.needsAction,
       };
     }
-    if (!tokenGiven) return { confirmed: false, fields, confirm };
+    if (!tokenGiven) return { confirmed: false, fields, ...handoff, confirm };
     if (given === token) {
       await personApproves(ctx, driven!, { tool, what: person.what, command, approval: person.approval }, options);
       return { confirmed: true, fields: {}, confirm };
@@ -171,6 +187,7 @@ async function gateOf(
     return {
       confirmed: false,
       fields: { ...fields, token_mismatch: true },
+      ...handoff,
       confirm,
       mismatch: "The confirm token is not this change's: the change differs from its preview, or the token is another one's. Nothing was changed.",
       exitCode: ExitCode.conflict,

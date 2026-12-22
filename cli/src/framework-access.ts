@@ -3,7 +3,7 @@ import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
 import { credentialStores, removeEntry } from "./credentials.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
-import { ApiClient } from "./http.js";
+import { ApiClient, exitCodeForStatus } from "./http.js";
 import { callOperation, type CallArguments } from "./invoke.js";
 import { git } from "./git.js";
 import { configDir, realPath, within } from "./paths.js";
@@ -236,7 +236,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   if (delivery && binding.route.startsWith("POST ") && (status >= 500 || status === 408 || status === 429)) {
     hint += " Check the existing order with get_order_by_ref before sending again.";
   }
-  return new FrameworkRefusal(denied ? ExitCode.unauthorized : ExitCode.server, {
+  return new FrameworkRefusal(exitCodeForStatus(status), {
     code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",
     status, hint, details: Object.keys(details).length ? details : undefined,
     message: `Framework request failed (HTTP ${status}). No automatic retry.${request ? " Request ID " + id + "." : ""}`,

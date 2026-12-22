@@ -1813,6 +1813,7 @@ export const apply: CommandSpec = {
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
     Object.assign(data, previewReport(preview, context));
+    ctx.changePreview = {};
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
     if (!preview.ready) {
       // A Masterloop pair applied out of order: say which step, and the order.
@@ -1897,10 +1898,11 @@ export const apply: CommandSpec = {
         scope === "agent_graph" && queryEffectsKnown && preview.summary && Array.isArray(preview.impact?.active_harnesses) &&
         await yoloAllows(ctx, harness)) {
       const applied = await confirmPreview(ctx, project, preview.preview_id, false, true);
+      ctx.changePreview = undefined;
       return {
         ...applied,
         data: { ...applied.data, approval: { source: "yolo", reason: "routine draft import" } },
-        text: `YOLO: validated and previewed the routine draft change.\n${applied.text}`,
+        text: `${applied.text}\nYOLO: validated and previewed the routine draft change.`,
       };
     }
     data.show_to_person = Boolean(reason || refusal);
@@ -1908,13 +1910,12 @@ export const apply: CommandSpec = {
     const driven = drivenByAgent(ctx);
     const route = !refusal && driven && reason && preview.preview_id ? personRoute(ctx, driven) : undefined;
     if (route) data.needs_person = route;
-    const confirmLine = refusal || !preview.preview_id
-      ? undefined
-      : route === "terminal"
-        ? confirmInTerminal(personApplyCommand({ preview_id: preview.preview_id, env: envFile?.name ?? null }))
-        : route === "client"
-          ? `${cavelonCommand("apply", "--confirm", preview.preview_id)}; the client then asks the person to approve it`
-          : cavelonCommand("apply", "--confirm", preview.preview_id);
+    const approvedId = refusal ? undefined : preview.preview_id;
+    const personLine = approvedId && route === "terminal" ? personApplyCommand({ preview_id: approvedId, env: envFile?.name ?? null }) : undefined;
+    const nextCommand = approvedId && !personLine ? cavelonCommand("apply", "--confirm", approvedId) : undefined;
+    ctx.changePreview = personLine ? { person_command: personLine } : nextCommand ? { next_command: nextCommand } : {};
+    const confirmLine = personLine ? confirmInTerminal(personLine)
+      : route === "client" && nextCommand ? `${nextCommand}; the client then asks the person to approve it` : nextCommand;
     const text = [
       `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
       await describePreview(),
@@ -2494,8 +2495,8 @@ function reachText(harness: Harness, reach: Reach): string {
   ];
   const lines = [
     parts.length
-      ? `Activating ${named(harness)} puts it live for what reaches it: ${parts.join("; ")}. From then on it answers them.`
-      : `Activating ${named(harness)} puts it live.`,
+      ? `${named(harness)} would go live for what reaches it: ${parts.join("; ")}.`
+      : `${named(harness)} would go live.`,
   ];
   if (unknown.length) lines.push(`This instance does not say ${unknown.join(", or ")}, so the activation waits for a confirm.`);
   return lines.join("\n");
@@ -2688,6 +2689,7 @@ export const activate: CommandSpec = {
     return {
       data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...finalRoute.data },
       text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...finalRoute.lines].join("\n"),
+      ...(ctx.changePreview ? { previewAfterWrite: "Default route preview — the route change was not saved." } : {}),
       // Activated, but the default route the person asked for did not change.
       ...(finalRoute.failed ? { exitCode: ExitCode.failure } : finalRoute.exitCode ? { exitCode: finalRoute.exitCode } : {}),
     };

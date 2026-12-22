@@ -25,8 +25,14 @@ When a change needs you, the preview says `needs_person`:
 - `client`: the agent confirms the exact preview and the client presents one
   native approval dialog with the change and its target. No separate chat yes
   is needed before that dialog.
-- `terminal`: the client cannot ask you, so run the printed command in your
+- `terminal`: the client cannot ask you, so run `person_command` in your
   own terminal. The agent cannot run that command on your behalf.
+
+In a preview that can be confirmed, `next_command` gives the CLI command or
+the MCP tool call with its arguments. When `needs_person: "terminal"` is
+present, copy `person_command` instead, which is the shell command for the
+person. An existing `confirm` field is display text. A blocked preview has
+no confirmation command.
 
 A refusal or unanswered dialog changes nothing. The agent must not retry to
 obtain a different answer or treat an earlier approval as consent to another

@@ -24,7 +24,7 @@ import { ENV_DIR, parseProject, PROJECT_FILE, type ProjectConfig } from "../proj
 import { canAsk, readLine } from "../prompt.js";
 import { pick } from "../choose.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG, slugFromName, type HarnessLookup, type HarnessSummary } from "../harness-ref.js";
-import { isUuid, lookupTenantId, requireInstance, requireToken, tenantRequiredError, type Session } from "../session.js";
+import { isUuid, lookupTenantId, normalizeUrl, requireInstance, requireToken, tenantRequiredError, type Session } from "../session.js";
 import type { PackageSchema } from "../contracts.js";
 import { cavelonCommand, fill, folderCommand } from "../printed.js";
 import { chooseTenant, listsTenants, noTenantError, tenantOpenError, tenantRef, tenantTitle } from "../tenant-choice.js";
@@ -684,6 +684,40 @@ async function checkInitPaths(ctx: Context, root: string, agents: AgentTarget[],
   await checkStatePaths(root);
 }
 
+async function checkExistingTarget(ctx: Context, project: ProjectConfig, requested: string | undefined, session: Session): Promise<string | undefined> {
+  const tenant = ctx.globals.tenant ?? (requested ? session.tenant : undefined);
+  if (!tenant && !requested) return undefined;
+  const conflict = (kind: string, current: string, wanted: string) => new CavelonError(ExitCode.conflict, {
+    code: "init_target_conflict",
+    message: `This folder is bound to ${kind} "${current}"; you selected "${wanted}". Nothing was changed.`,
+    hint: "Use a different folder for the selected target, or rerun with this folder's target.",
+    details: { kind, current, requested: wanted },
+  });
+  const boundInstance = project.instance && normalizeUrl(project.instance, ctx.io.env);
+  if (boundInstance && session.url && session.url !== boundInstance) throw conflict("instance", boundInstance, session.url);
+  const boundTenant = project.tenant ?? session.settings.tenant;
+  if (tenant && boundTenant && tenant !== boundTenant) {
+    const client = await ctx.client({ tenant: false });
+    const wanted = await lookupTenantId(client, tenant, "option").catch((error: unknown) => {
+      if (error instanceof CavelonError && error.code === "tenant_not_found") throw conflict("tenant", boundTenant, tenant);
+      throw error;
+    });
+    const bound = await lookupTenantId(client, boundTenant, project.tenant ? PROJECT_FILE : "`cavelon use`");
+    if (wanted.id !== bound.id) throw conflict("tenant", boundTenant, wanted.slug ?? tenant);
+  }
+  if (!requested) return undefined;
+  const selected = await lookupHarness(ctx, requested);
+  if (!selected.harness) {
+    if (project.harness) throw conflict("solution", project.harness, requested);
+    throw harnessNotFoundError(requested, selected.candidates);
+  }
+  if (project.harness && selected.harness.slug !== project.harness) {
+    const bound = await lookupHarness(ctx, project.harness);
+    if (bound.harness?.id !== selected.harness.id) throw conflict("solution", project.harness, selected.harness.slug);
+  }
+  return project.harness ? undefined : selected.harness.slug;
+}
+
 async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   const update = boolOption(input, "update");
   const from = stringOption(input, "from");
@@ -715,6 +749,17 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   // Read the file before anything is written: a wrong path changes nothing.
   const imported = from ? await readImportFile(ctx, from) : undefined;
 
+  const root = ctx.io.cwd;
+  const existing = await readTextFile(path.join(root, PROJECT_FILE));
+  const existingProject = existing === undefined ? undefined : parseProject(path.join(root, PROJECT_FILE), existing);
+  const requested = stringOption(input, "harness");
+  const pendingBinding = existingProject && await checkExistingTarget(ctx, existingProject, requested, session);
+  if (pendingBinding) next.push(`This folder is still unbound. Bind it and fetch its package: ${cavelonCommand("pull", "--harness", pendingBinding)}`);
+  if (existingProject && (requested || ctx.globals.tenant) && !update && !from && !framework && !agents.length && !boolOption(input, "hook")) {
+    if (boolOption(input, "new")) ctx.warn(`${PROJECT_FILE} already exists; --new created nothing.`);
+    actions.push({ file: PROJECT_FILE, action: "unchanged" });
+    return { root, actions, next, imported: undefined };
+  }
   if (update) {
     if (!session.project) throw usageError("No cavelon.yaml here or above.", `Run \`${cavelonCommand("init")}\` first.`);
     const root = session.project.root;
@@ -735,8 +780,6 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   let chosenHarness: InitHarness | undefined;
   let chosenTenant: InitTenant | undefined;
 
-  const root = ctx.io.cwd;
-  const existing = await readTextFile(path.join(root, PROJECT_FILE));
   if (existing !== undefined) {
     actions.push({ file: PROJECT_FILE, action: "unchanged" });
     if (boolOption(input, "new")) ctx.warn(`${PROJECT_FILE} already names this folder's solution; --new created none.`);
@@ -791,7 +834,7 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   }
   actions.push(...(await folder(root, "seeds")));
   // The slug init decided on, not the name it may have been given.
-  const harness = chosenHarness?.slug ?? project.harness ?? stringOption(input, "harness") ?? packageHarness;
+  const harness = chosenHarness?.slug ?? project.harness ?? (pendingBinding ? undefined : packageHarness);
   actions.push(await ownFile(root, `${ENV_DIR}/test.yaml`, envYaml("test", harness)));
   actions.push(await ownFile(root, `${ENV_DIR}/prod.yaml`, envYaml("prod", undefined)));
   if (await ensureStateDir(root)) actions.push({ file: `${STATE_DIR}/`, action: "created" });
@@ -811,12 +854,12 @@ async function runInit(ctx: Context, input: Parameters<CommandSpec["run"]>[1]) {
   let result: ImportedPackage | undefined;
   if (imported && from) {
     result = await importPackage(ctx, project, from, imported, boolOption(input, "force"));
-    if (packageHarness && !project.harness && !stringOption(input, "harness")) await setProjectKey(project, "harness", packageHarness);
+    if (packageHarness && !project.harness && !requested && !(existingProject && ctx.globals.tenant)) await setProjectKey(project, "harness", packageHarness);
     next.unshift(
       `Check the package: ${folderCommand("validate")}`,
       `Preview it on the instance: ${harness ? folderCommand("apply", "--env", "test") : folderCommand("apply", "--harness", fill("name or slug"))}`,
     );
-  } else if (!(await hasPackageFiles(root, project.layout.package))) {
+  } else if (!pendingBinding && !(await hasPackageFiles(root, project.layout.package))) {
     const choices = chosenHarness?.choices ?? [];
     // A new draft's export holds its own manifest, which replaces the minimal one init writes; pull brings it.
     if (chosenHarness?.created || chosenHarness?.missing) {
@@ -860,6 +903,7 @@ export const init: CommandSpec = {
   description:
     "Framework API\n" +
     "--framework alone writes only framework/ offline. Add --harness for the usual Solution setup too.\n" +
+    "In an existing folder, explicit harness and tenant selections must match its binding. For an unbound folder, init names the exact pull that binds it.\n" +
     "Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between\n" +
     "cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each\n" +
     "named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and\n" +

@@ -134,7 +134,7 @@ describe("tenant create", () => {
     });
     expect(posts("/api/v1/tenants")).toHaveLength(0);
     const text = await cli(platformSb, ["tenant", "create", "preview-co", "--name", "Preview Co"]);
-    expect(text.stdout).toMatch(/Creating tenant Preview Co \(preview-co\) adds a tenant to the platform/);
+    expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nThe platform would gain tenant Preview Co \(preview-co\)/);
     expect(text.stdout).toMatch(/Platform mode, outside any tenant/);
     expect(text.stdout).toMatch(/Nothing was created\. Show this to a person; with their yes: cavelon tenant create preview-co --name 'Preview Co' --confirm/);
 
@@ -342,7 +342,7 @@ describe("activate", () => {
     expect(activations()).toHaveLength(0);
     expect(harness("reached").status).toBe("draft");
     const text = await cli(sb, ["activate", "--harness", "reached"]);
-    expect(text.stdout).toMatch(/Activating Reached \(reached\) puts it live for what reaches it: 2 channels; the active trigger nightly \(schedule\)\./);
+    expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nReached \(reached\) would go live for what reaches it: 2 channels; the active trigger nightly \(schedule\)\./);
     expect(text.stdout).toMatch(/Nothing was activated\. Show this to a person; with their yes: cavelon activate --harness reached --confirm/);
 
     const done = await cli(sb, ["activate", "--harness", "reached", "--confirm", "--json"]);

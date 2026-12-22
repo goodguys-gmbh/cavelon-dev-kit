@@ -151,9 +151,11 @@ Over MCP, `cavelon` limits it further:
   `env/prod`, or writes saved database queries). When the agent confirms one
   with its token, `cavelon` asks you in your agent client's own dialog (MCP elicitation: **Make this change**,
   yes or no), without first asking for a separate chat yes, and changes
-  nothing without your answer; no answer within 10 minutes is a no (`confirm_declined`). For `apply`, the preview id goes to
+  nothing without your answer. A cancelled or unanswered dialog returns
+  `confirm_needs_person` and offers the terminal route. An explicit No returns
+  `confirm_declined`. See [Confirmations](confirmations.md). For `apply`, the preview id goes to
   the instance only after your yes. A client that cannot ask you gets a
-  preview with `needs_person: "terminal"` and the command you run in your own
+  preview with `needs_person: "terminal"` and `person_command` for your own
   terminal; its token is refused there (`confirm_needs_person`). A draft in a
   test environment stays the agent's fast loop: `apply` of a preview that
   needs no person, `loop_start` of a draft's trigger, `loop_cancel`,
@@ -296,9 +298,8 @@ or route effect is unknown, or with `--make-default`), `deactivate`,
 `kb upload --replace`, `variables delete` and `apply --confirm <preview-id>`.
 A shell has no dialog in which `cavelon` could ask you, so a change that needs
 your own yes (see above) is yours to confirm in your own terminal: run under a
-coding agent, its preview says `needs_person: "terminal"` and
-ends with the command you run, such as
-`cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+coding agent, its preview says `needs_person: "terminal"` and gives a
+`person_command` such as `cavelon harness default support --confirm`.
 A bare `--confirm` changes nothing and exits 5, and a token, even the one an
 MCP preview returned for the same change, is refused with
 `confirm_needs_person` (exit 5), which names your command in

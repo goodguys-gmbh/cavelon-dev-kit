@@ -6,6 +6,7 @@ import { createContext, withWarnings } from "./context.js";
 import { CONFIRM_TOKEN } from "./confirm-token.js";
 import { asCavelonError, CavelonError, ExitCode, usageError } from "./errors.js";
 import { blockerLines } from "./format.js";
+import { renderChangePreview } from "./change-output.js";
 import type { Io } from "./io.js";
 import { blockerLines as detailedBlockerLines } from "./preview-report.js";
 import { printingFor, spokenError } from "./printed.js";
@@ -96,7 +97,7 @@ export async function run(argv: string[], io: Io, commands: CommandSpec[] = COMM
         throw spokenError(error);
       }
     });
-    printResult(ctx, result);
+    printResult(ctx, renderChangePreview(ctx, result));
     await printNotice(io, notice);
     return result.exitCode ?? ExitCode.ok;
   } catch (error) {

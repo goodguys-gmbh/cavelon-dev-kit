@@ -445,7 +445,7 @@ says how in `needs_person`:
   or no answer within 10 minutes, returns `confirm_declined` (exit code 5):
   ask the person what they want instead of trying again.
 - `"terminal"` (your shell, or a client that cannot ask): the preview's
-  `confirm` is the command the person runs in their own terminal, not with `!`
+  `person_command` is the command the person runs in their own terminal, not with `!`
   in your session. Give them that command and wait; never run it yourself. A
   token is refused (`confirm_needs_person`, exit code 5).
 
@@ -509,9 +509,13 @@ new preview with `token_mismatch` (exit code 4): review that one instead. Tool
 arguments are spelled in snake_case (`make_default`, `keep_both`, `dry_run`);
 an argument a tool does not list is refused (`unknown_argument`) with the
 closest one named. Over MCP the next steps a tool returns (hints, `next`,
-`resume`, `confirm`) are tool calls, `harness_default {"solution":"support"}`:
+`resume`, `next_command`) are tool calls, `harness_default {"solution":"support"}`:
 make the call as written, filling a value in angle brackets (a
 `confirm_token` comes from that tool's preview).
+
+When a preview can be confirmed, follow its `next_command` for the CLI or
+MCP. If it gives `person_command`, show that exact shell command to the person
+for their own terminal. Treat `confirm` as display text.
 
 **From your shell, `--confirm` takes the same token, where you may confirm.**
 Run by a coding agent, `loop start` of a draft's trigger, `loop cancel`,

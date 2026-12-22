@@ -343,6 +343,7 @@ describe("apply honors the credential's person-only import restriction", () => {
     expect(preview.code, preview.stdout + preview.stderr).toBe(0);
     const text = await cli(key, ["apply"], options);
     expect(text.code, text.stdout + text.stderr).toBe(0);
+    expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was saved.");
     expect(text.stdout).not.toMatch(/Import exactly this:|cavelon apply[^\n]*--confirm/);
     expect(text.stdout).toMatch(/A person imports.*Admin.*personal access token/);
     expect(preview.json()).toMatchObject({

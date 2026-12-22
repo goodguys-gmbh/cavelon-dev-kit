@@ -524,6 +524,7 @@ cavelon test run --suite Smoke --wait --timeout 5m
 op_test_run_82f8a0a73ef74dc29e24b89e3e7d5303  test_run  succeeded  phase completed  1/1
 
 Smoke: completed  passed 4  failed 0  errors 0  pass_rate 1
+cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
 ```
 
 When a case does not pass, the command exits 1 and names it:
@@ -570,6 +571,8 @@ them; follow its refusal or ask the operator for reader support. Omitting
 the option keeps normal test runs available.
 
 ## 9. Read the trace
+
+Use the trace command printed under the completed test run.
 
 ```bash
 cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303

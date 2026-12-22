@@ -243,7 +243,7 @@ instance's name for it.
 ### Next steps over MCP
 
 What a tool returns for the agent to do next (a hint, `next`, `resume`, a
-preview's `confirm` or `default_route`) names the tool call, never a
+preview's `next_command` or `default_route`) names the tool call, never a
 `cavelon` command line: the tool's name and its arguments as JSON, with the
 `tenant` and `env` the call was given. `operation_status` resumes with
 `operation_status {"operation":["op_…"]}`, and `activate` names the default
@@ -627,12 +627,13 @@ repeat them:
     agent calls the tool again with the token (for `apply`, the preview id),
     the client shows you the change, where it goes, and one question, **Make
     this change**. The agent does not ask for another yes in chat first.
-    Yes makes exactly that change; no, or no answer within
-    10 minutes, changes nothing (`confirm_declined`, exit code 5). For `apply`,
+    Yes makes exactly that change. An explicit No returns `confirm_declined`. A
+    cancelled or unanswered dialog returns `confirm_needs_person` with the
+    terminal route. Both exit 5 without changing the instance. For `apply`,
     the preview id goes to the instance only after your yes.
-  - `"terminal"`: the client cannot ask you, so the preview's `confirm` is the
+  - `"terminal"`: the client cannot ask you, so the preview's `person_command` is the
     command you run in your own terminal, such as
-    `cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+    `cavelon harness default support --confirm`.
     A call with the token is refused (`confirm_needs_person`, exit code 5,
     with the command in `details.person_command`).
 

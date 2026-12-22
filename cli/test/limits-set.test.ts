@@ -70,11 +70,13 @@ describe("limits set without --confirm", () => {
     const result = await cli(sb, ["limits", "set", "kb_upload_max_file_size_mb", "50"]);
     expect(result.code, result.stderr).toBe(0);
     expect(result.stdout).toBe(
+      "Preview — nothing was saved.\n" +
       "kb_upload_max_file_size_mb: 25 MB → 50 MB (source now: platform).\n" +
         'Sends: PATCH /api/v1/tenants/current/upload-defaults {"max_file_size_mb":50}\n' +
         "Allowed: a credential with settings.uploads.manage or settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
         `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n` +
-        "Nothing was changed. Change it with: cavelon limits set kb_upload_max_file_size_mb 50 --confirm\n",
+        "Nothing was changed. Change it with: cavelon limits set kb_upload_max_file_size_mb 50 --confirm\n" +
+        "cavelon limits set kb_upload_max_file_size_mb 50 --confirm\n",
     );
     expect(patches()).toEqual([]);
 
@@ -171,7 +173,7 @@ describe("limits set --confirm", () => {
   it("archive uploads: kb_upload_archive_enabled true|false sets a boolean", async () => {
     const preview = await cli(sb, ["limits", "set", "kb_upload_archive_enabled", "true"]);
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.stdout).toMatch(/^kb_upload_archive_enabled: off → on \(source now: platform\)\.\nSends: PATCH \/api\/v1\/tenants\/current\/upload-defaults \{"archive_uploads":\{"enabled":true\}\}\n/);
+    expect(preview.stdout).toMatch(/^Preview — nothing was saved\.\nkb_upload_archive_enabled: off → on \(source now: platform\)\.\nSends: PATCH \/api\/v1\/tenants\/current\/upload-defaults \{"archive_uploads":\{"enabled":true\}\}\n/);
     const on = await cli(sb, ["limits", "set", "kb_upload_archive_enabled", "true", "--confirm"]);
     expect(on.code, on.stderr).toBe(0);
     expect(on.stdout).toBe("Changed kb_upload_archive_enabled: off → on (source: tenant).\n");
@@ -258,7 +260,7 @@ describe("limits set --confirm", () => {
     delete (usage.monthly_inference_tokens as Record<string, unknown>).change;
     server.state.quotaUsage = usage;
     const older = await cli(sb, ["limits", "set", "monthly_inference_token_budget", "3000000"]);
-    expect(older.stdout).toMatch(/^monthly_inference_token_budget: not published → 3000000\.\n/);
+    expect(older.stdout).toMatch(/^Preview — nothing was saved\.\nmonthly_inference_token_budget: not published → 3000000\.\n/);
   });
 });
 
@@ -285,11 +287,13 @@ describe("the monthly Processing Step cap", () => {
     const preview = await cli(sb, ["limits", "set", "monthly_processing_step_cap", "40000"]);
     expect(preview.code, preview.stderr).toBe(0);
     expect(preview.stdout).toBe(
-      "monthly_processing_step_cap: none (no cap) → 40000.\n" +
+      "Preview — nothing was saved.\n" +
+        "monthly_processing_step_cap: none (no cap) → 40000.\n" +
         'Sends: PATCH /api/v1/tenants/current/processing-step-cap {"monthly_processing_step_cap":40000}\n' +
         "Allowed: a credential with settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
         `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n` +
-        "Nothing was changed. Change it with: cavelon limits set monthly_processing_step_cap 40000 --confirm\n",
+        "Nothing was changed. Change it with: cavelon limits set monthly_processing_step_cap 40000 --confirm\n" +
+        "cavelon limits set monthly_processing_step_cap 40000 --confirm\n",
     );
     expect(patches()).toEqual([]);
 
@@ -380,12 +384,14 @@ describe("an operator's change in Platform mode", () => {
       const preview = await cli(opSb, ["limits", "set", "max_concurrent_agent_runs_global", "150", "--tenant", "acme"], { env });
       expect(preview.code, preview.stderr).toBe(0);
       expect(preview.stdout).toBe(
-        "max_concurrent_agent_runs_global: 200 → 150 (source now: platform, origin: default).\n" +
+        "Preview — nothing was saved.\n" +
+          "max_concurrent_agent_runs_global: 200 → 150 (source now: platform, origin: default).\n" +
           'Sends: PATCH /api/v1/platform-settings/runs/capacity {"global":150} (Platform mode, no X-Tenant-Id)\n' +
           "Allowed: a personal access token in Platform mode of a superadmin.\n" +
           // The platform's cap, for every tenant: the --tenant given names no tenant it changes.
           `acts on: ${server.url}, Platform mode, outside any tenant\n` +
-          "Nothing was changed. Change it with: cavelon limits set max_concurrent_agent_runs_global 150 --tenant acme --confirm\n",
+          "Nothing was changed. Change it with: cavelon limits set max_concurrent_agent_runs_global 150 --tenant acme --confirm\n" +
+            "cavelon limits set max_concurrent_agent_runs_global 150 --tenant acme --confirm\n",
       );
       expect(sentTo("/api/v1/platform-settings/runs/capacity")).toEqual([]);
 

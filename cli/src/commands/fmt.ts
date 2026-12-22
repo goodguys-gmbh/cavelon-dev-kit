@@ -144,6 +144,7 @@ export const fmt: CommandSpec = {
     const data = { check, changed: files, written: written.sort((a, b) => a.localeCompare(b, "en")), unchanged, comments_dropped: lost };
     const commentList = lost.map((d) => `${d.file} (${d.comments})`).join(", ");
     if (check) {
+      ctx.changePreview = files.length ? { next_command: cavelonCommand("fmt") } : {};
       return {
         data,
         text: files.length

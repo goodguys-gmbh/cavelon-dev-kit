@@ -512,7 +512,7 @@ describe("asking a person", () => {
     const { env, layout } = agentHome("linux");
     const declined = await onPlatform("linux", () => cli(sb, ["setup", "--agents", "cursor"], { env, tty: true, stdin: "n\n" }));
     expect(declined.code).toBe(0);
-    expect(declined.stderr).toContain("cavelon setup will change this for you:");
+    expect(declined.stderr).toContain("Preview — nothing was saved. cavelon setup would change this:");
     expect(declined.stderr).toContain(`add the "cavelon" tools server to ${layout.cursorMcp}`);
     expect(declined.stderr).toMatch(/Make these changes\? \[Y\/n\]/);
     expect(declined.stdout).toMatch(/Nothing was changed/);

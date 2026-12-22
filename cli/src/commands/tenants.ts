@@ -195,7 +195,7 @@ export const tenantCreate: CommandSpec = {
       return {
         data: { created: false, would: "create_tenant", tenant: { slug, name: body.name, plan: plan ?? null }, confirm, ...gate.fields },
         text: [
-          `Creating tenant ${body.name as string} (${slug})${plan ? ` on plan ${plan}` : ""} adds a tenant to the platform: it holds its own solutions, people, limits and budget.`,
+          `The platform would gain tenant ${body.name as string} (${slug})${plan ? ` on plan ${plan}` : ""}, with its own solutions, people, limits and budget.`,
           gate.where, ...(gate.mismatch ? [gate.mismatch] : []),
           `Nothing was created. Show this to a person; with their yes: ${confirm}`,
         ].join("\n"),

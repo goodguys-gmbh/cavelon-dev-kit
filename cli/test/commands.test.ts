@@ -172,6 +172,7 @@ describe("api", () => {
   it("calls an operation with parameters and a body", async () => {
     const created = await cli(sb, ["api", "create_harness", "--json", '{"slug":"via-api","name":"Via API"}']);
     expect(created.code, created.stderr).toBe(0);
+    expect(created.stderr).toMatch(/^Change request succeeded \(HTTP 20[01]\)\./);
     expect(JSON.parse(created.stdout)).toMatchObject({ slug: "via-api", status: "draft" });
 
     const bySlug = await cli(sb, ["api", "get_harness_by_slug", "slug=via-api", "--json"]);

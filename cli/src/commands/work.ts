@@ -731,6 +731,7 @@ export const kbUpload: CommandSpec = {
     const previewLines = (match: NameMatch) => [plannedLine(match),
       ...(match.deactivation_warning ? [`Warning: ${match.file}: ${match.deactivation_warning}`] : [])];
     if (boolOption(input, "dry-run")) {
+      ctx.changePreview = {};
       const identical = existing ? await identicalFiles(files, ctx.io.cwd, existing) : undefined;
       // A same-named document the file is identical to is what the upload answers with: nothing of it is replaced or deactivated.
       const isIdentical = (m: NameMatch) => Boolean(identical?.some((i) => i.file === m.file && i.document_id === m.document_id));
@@ -1337,6 +1338,7 @@ export const testRun = {
         ...results.flatMap((r) => [
           `${r.suite}${r.pass ? ` (pass ${r.pass} of ${r.planned_passes})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
+          ...((r.status === "completed" || r.status === "failed") ? [cavelonCommand("trace", r.run_id)] : []),
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
         ...(measuring ? ["", measurementText(measuring)] : []),

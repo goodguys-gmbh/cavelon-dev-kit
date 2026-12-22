@@ -563,7 +563,7 @@ describe("kb-order profile remove", () => {
     seedKbOrder(server.state.kbOrders, server.state.kbs, { tenantId: tenant, externalRef: "AZ-1", profileSlug: "court" });
     const result = await run(["kb-order", "profile", "remove", "court"]);
     expect(result.code).toBe(4);
-    expect(result.json<J>().error).toMatchObject({ code: "profile_in_use", hint: expect.any(String) });
+    expect(result.json<J>().error).toMatchObject({ code: "profile_in_use", hint: expect.stringMatching(/empty manifest.*conversations/i) });
   });
 
   it("on an instance without dry_run previews locally", async () => {

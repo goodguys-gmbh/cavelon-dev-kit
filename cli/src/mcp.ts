@@ -1,3 +1,4 @@
+import { renderChangePreview } from "./change-output.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type RequestId, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { accessFor, allOf, credentialWords, operationAccess, whoInstead, type CredentialAccess, type OperationAccess } from "./access.js";
@@ -380,7 +381,7 @@ export function createMcpServer(io: Io, commands: CommandSpec[], updates: Sessio
       // The answer's hints, warnings and a refusal's hint name tool calls, as the commands it prints do.
       const { result, warnings } = await printingFor({ mode: "mcp", commands, solutionDir: folder.selected, personCwd: folder.directory, ...(spec.storesTarget ? {} : { instance: launch.instance, tenant: chosen, env: solutionEnv }) }, async () => {
         try {
-          const done = await spec.run(ctx, inputFrom(spec, args));
+          const done = renderChangePreview(ctx, await spec.run(ctx, inputFrom(spec, args)));
           return { result: { ...done, data: spokenHints(done.data) }, warnings: ctx.warnings.map(spoken) };
         } catch (error) {
           throw spokenError(error);

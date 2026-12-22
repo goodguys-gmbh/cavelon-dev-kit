@@ -83,7 +83,7 @@ for a public widget), **propose the change; the person decides.**
 - The confirm is the person's. Over MCP, call `limits_set` again with the
   same arguments and `confirm` set to the preview's `confirm_token`: the
   client then asks the person, and nothing changes without their yes. From
-  your shell, the preview's `confirm` is the command the person runs in their
+  your shell, the preview's `person_command` is the command the person runs in their
   own terminal: give it to them as it stands (it keeps the `--env` and
   `--tenant` of the preview). Never raise a limit on
   your own, never pick a value higher than the need you named, and never change

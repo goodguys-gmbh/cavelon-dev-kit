@@ -499,6 +499,9 @@ describe("test run", () => {
         const text = await cli(sb, ["test", "run", "--suite", "smoke", "--wait"]);
         expect(text.stdout).toContain("Experience: the agents held 3 released insights (classifier 3); the run's stages were handed 0 over 4 stages.");
         expect(text.stdout).toContain("No insight reached this run.");
+        const traceLine = text.stdout.match(/^cavelon trace (\S+)$/m);
+        expect(traceLine).toBeTruthy();
+        expect((await cli(sb, ["trace", traceLine![1]!, "--json"])).code).toBe(0);
         expect(text.stdout).toContain("experience_config.scope_path");
 
         // A trace of the run says the same above its cases.

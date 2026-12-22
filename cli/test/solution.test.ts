@@ -1805,7 +1805,8 @@ describe("apply", () => {
     };
     const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(preview.code, preview.stdout).toBe(0);
-    const data = preview.json<{ preview_id: string; ready: boolean; harness: { slug: string } }>();
+    const data = preview.json<{ preview_id: string; ready: boolean; harness: { slug: string }; next_command: string }>();
+    expect(data.next_command).toBe(`cavelon apply --confirm ${data.preview_id}`);
     expect(data.preview_id).toMatch(/^pv_/);
     expect(data.harness.slug).toBe("support");
     const stored = path.join(dir, ".cavelon", "previews", `${data.preview_id}.json`);
@@ -1813,6 +1814,8 @@ describe("apply", () => {
     expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
 
     const text = await cli(sb, ["apply"], { cwd: dir });
+    expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was saved.");
+    expect(text.stdout.split("\n")).toContain(data.next_command);
     expect(text.stdout).toMatch(/needs secrets:\s+- crm_token: cavelon secrets set crm_token/);
     expect(text.stdout).toMatch(new RegExp(`Import exactly this: cavelon apply --confirm ${data.preview_id}`));
 
@@ -1862,7 +1865,8 @@ describe("apply", () => {
     try {
       const preview = await cli(sb, ["apply", "--json"], agent);
       const live = preview.json<Record<string, any>>();
-      expect(live).toMatchObject({ show_to_person: true, needs_person: "terminal" });
+      expect(live).toMatchObject({ show_to_person: true, needs_person: "terminal", person_command: `cavelon apply --confirm ${live.preview_id}` });
+      expect(live.next_command).toBeUndefined();
       expect((await cli(sb, ["apply"], agent)).stdout).toMatch(
         /This reaches the active solution support: show this preview to a person before confirming\.\nImport exactly this: cavelon apply --confirm pv_\S+ \(the person runs it in their own terminal: a coding agent cannot confirm this change\)/,
       );

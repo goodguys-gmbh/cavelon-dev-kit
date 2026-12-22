@@ -246,7 +246,7 @@ describe("deactivate", () => {
     solution("support").status = "active";
     const preview = await cli(sb, ["deactivate", "--harness", "support"]);
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.stdout).toMatch(/^Deactivating Support \(support\) sets it inactive and takes it out of live traffic/);
+    expect(preview.stdout).toMatch(/^Preview — nothing was saved\.\nSupport \(support\) would become inactive/);
     expect(preview.stdout).toContain("Show this to a person; with their yes: cavelon deactivate --harness support --confirm");
     expect(solution("support").status).toBe("active");
 

@@ -325,12 +325,13 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
         body: { value: "eu" },
         sent: false,
         needs_person: "terminal",
+        person_command: `cavelon api set_variable name=region --body '{"value":"eu"}'`,
         confirm: `cavelon api set_variable name=region --body '{"value":"eu"}' (the person runs it in their own terminal: a coding agent cannot confirm this change)`,
       });
       expect(shown.confirm_token).toBeUndefined();
       // The text shows the person the request, and the command they send it with.
       const text = await cli(sb, ["api", ...setVariable("eu")], { env: { ...fresh(), ...agent } });
-      expect(text.stdout).toMatch(/^Would send PUT \/api\/v1\/variables\/region\. Nothing was sent\.\nacts on: http:\/\/127\.0\.0\.1:\d+, tenant .+, tenant mode\nBody:\n\{\n {2}"value": "eu"\n\}\n/);
+      expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nWould send PUT \/api\/v1\/variables\/region\. Nothing was sent\.\nacts on: http:\/\/127\.0\.0\.1:\d+, tenant .+, tenant mode\nBody:\n\{\n {2}"value": "eu"\n\}\n/);
       expect(text.stdout).toContain(`cavelon api set_variable name=region --body '{"value":"eu"}' (the person runs it in their own terminal`);
       expect(changes(before)).toEqual([]);
 
