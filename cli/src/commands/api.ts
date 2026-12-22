@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
 import { constants, promises as fs } from "node:fs";
@@ -322,7 +323,7 @@ export const api: CommandSpec = {
     "sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including\n" +
     "a person's terminal; enter passwords, keys and keytabs in the Admin. On an\n" +
     "instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an\n" +
-    "approval is refused. A person's own terminal sends ordinary requests at once. Releasing held documents needs\n" +
+    "approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs\n" +
     "a dashboard person; no kit credential sends either release operation, including with YOLO.\n" +
     "In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as\n" +
     "harness_id when none is passed, since without it they reach the tenant's default route.",
@@ -346,7 +347,7 @@ export const api: CommandSpec = {
       mcpToken: true,
       description:
         "Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. " +
-        "Known routine changes need no person; other changes require personal approval. A person's terminal sends at once.",
+        "Known routine changes need no person; other changes require personal approval. A person's terminal sends directly unless a preview token is given.",
     },
     limit: { type: "string", value: "<n>", description: "Show at most n items of a list response (default 50, 0 for all)." },
   },
@@ -435,19 +436,8 @@ export const api: CommandSpec = {
     checkDiscoveryCertificate(doc, op, args);
     if (framework) prepareFramework(op, args);
     const files = await captureUploads(ctx, args, listOption(input, "file-sha256"));
-    if (driven && (!op.readOnly || op.method === "POST")) {
-      // The same call as the person types it in their own terminal, where it sends at once.
-      const words = [
-        "api",
-        ...(framework ? ["--framework"] : []),
-        name,
-        ...((input.positionals.params as string[] | undefined) ?? []),
-        ...listOption(input, "param").flatMap((p) => ["-p", p]),
-        ...(rawBody !== undefined ? ["--body", rawBody] : []),
-        ...listOption(input, "file").flatMap((f) => ["--file", f]),
-        ...files.flatMap(f => ["--file-sha256", f.sha256]),
-      ];
-      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, words, files);
+    if ((driven || (typeof input.options.confirm === "string" && input.options.confirm !== "")) && (!op.readOnly || op.method === "POST")) {
+      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, files);
       if (preview) return preview;
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
@@ -492,6 +482,11 @@ export const api: CommandSpec = {
       const { data, total } = truncate(result.data, limit);
       if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
       const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
+      // The generic API's stdout is the response body, including with the legacy --json <body> syntax.
+      if (ctx.mode === "cli" && !ctx.json && !op.readOnly) {
+        const outcome = result.status === 202 ? "Request accepted" : "Change request succeeded";
+        ctx.io.stderr.write(`${outcome} (HTTP ${result.status}).\n`);
+      }
       return { data, text };
     }
   },
@@ -535,8 +530,7 @@ async function previewUnlessConfirmed(
   doc: Parameters<typeof previewRequest>[0],
   op: Operation,
   args: CallArguments,
-  driven: DrivenBy,
-  words: string[],
+  driven: DrivenBy | undefined,
   files: Awaited<ReturnType<typeof captureUploads>>,
 ): Promise<CommandResult | undefined> {
   const given = input.options.confirm;
@@ -547,23 +541,42 @@ async function previewUnlessConfirmed(
   const harness = op.path === "/api/v1/harnesses/{harness_id}/clone" ? { id: args.params?.harness_id?.at(-1) ?? "" } : undefined;
   if ((given === undefined || given === false) &&
       (policy === "read" || policy === "routine" && await yoloAllows(ctx, harness))) return undefined;
-  const session = await ctx.session();
-  const token = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
-  const route = personRoute(ctx, driven);
-  const command = personCommand(...words);
+  const target = await actingTarget(ctx);
+  const token = confirmToken({ url: target.instance, tenant: target.tenant?.id ?? undefined }, "api", { request, files });
+  const route = needsPerson && driven ? personRoute(ctx, driven) : undefined;
+  const replayOptions = files.length ? { "file-sha256": files.map(file => file.sha256) } : undefined;
+  const terminal = replayChange(ctx, { target, token, terminal: true, options: replayOptions });
   if (typeof given === "string" && given === token) {
-    if (needsPerson) await personApproves(ctx, driven, { tool: "api", what: `Send ${request.method} ${request.path} (${op.alias}).`, command });
+    if (needsPerson && driven) await personApproves(ctx, driven, {
+      tool: "api", what: `Send ${request.method} ${request.path} (${op.alias}).`,
+      command: terminal.person_command, instruction: terminal.instruction,
+    });
     return undefined;
   }
   const stale = typeof given === "string" && given !== "";
-  // `--confirm` alone, which splitConfirm passes on as an empty token: it shows the preview, as in every changing command.
-  const bare = given === "" && driven.by === "agent";
+  const bare = given === "" && driven?.by === "agent";
+  ctx.changePreview = route === "terminal" ? terminal : replayChange(ctx, { target, token, options: replayOptions });
+  ctx.changePreview.status = "Preview — nothing was sent.";
+  const { person_command, next_command, instruction } = ctx.changePreview;
+  const display = instruction ?? (route === "client" ? confirmThroughClient("api", token)
+    : person_command ? confirmInTerminal(person_command)
+    : next_command);
+  const body = stringOption(input, "body");
+  const words = [
+    "api", ...(boolOption(input, "framework") ? ["--framework"] : []),
+    positional(input, "operation")!,
+    ...((input.positionals.params as string[] | undefined) ?? []),
+    ...listOption(input, "param").flatMap(param => ["-p", param]),
+    ...(body === undefined ? [] : ["--body", body]),
+    ...listOption(input, "file").flatMap(file => ["--file", file]),
+    ...files.flatMap(file => ["--file-sha256", file.sha256]),
+  ];
+  const session = await ctx.session();
+  const displayToken = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
   const confirm = needsPerson
-    ? route === "client" ? confirmThroughClient("api", token) : confirmInTerminal(command)
-    : driven.by === "mcp" ? `Call api again with the same arguments and confirm: "${token}". No personal approval is needed for this routine operation.`
-      : personCommand(...words, "--confirm", token);
-  // Where it would go: the person who approves sees the tenant an agent passed, or that none is chosen.
-  const target = await actingTarget(ctx);
+    ? route === "client" ? confirmThroughClient("api", displayToken) : confirmInTerminal(personCommand(...words))
+    : driven?.by === "mcp" ? `Call api again with the same arguments and confirm: "${displayToken}". No personal approval is needed for this routine operation.`
+      : personCommand(...words, "--confirm", displayToken);
   const shown = { operation: op.alias, ...request, ...(files.length ? { files } : {}), target, sent: false };
   const lines = [`Would send ${request.method} ${request.path}. Nothing was sent.`, targetLine(target)];
   if (stale) lines.push("The confirm token is not this request's: the request changed since its preview, or the token is another one's.");
@@ -578,7 +591,7 @@ async function previewUnlessConfirmed(
   if (Object.keys(request.headers).length) lines.push(`Headers: ${JSON.stringify(request.headers)}`);
   if (request.body !== null) lines.push("Body:", JSON.stringify(request.body, null, 2));
   for (const f of files) lines.push(`File: ${f.field} = ${f.file} (SHA-256 ${f.sha256})`);
-  lines.push(confirm);
+  if (display) lines.push(display);
   return {
     data: {
       ...shown,

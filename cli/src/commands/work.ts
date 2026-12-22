@@ -731,6 +731,7 @@ export const kbUpload: CommandSpec = {
     const previewLines = (match: NameMatch) => [plannedLine(match),
       ...(match.deactivation_warning ? [`Warning: ${match.file}: ${match.deactivation_warning}`] : [])];
     if (boolOption(input, "dry-run")) {
+      ctx.changePreview = {};
       const identical = existing ? await identicalFiles(files, ctx.io.cwd, existing) : undefined;
       // A same-named document the file is identical to is what the upload answers with: nothing of it is replaced or deactivated.
       const isIdentical = (m: NameMatch) => Boolean(identical?.some((i) => i.file === m.file && i.document_id === m.document_id));
@@ -770,7 +771,7 @@ export const kbUpload: CommandSpec = {
     const gate = digests ? await confirmation(ctx, input, "kb_upload", {
       kb: kb.id, files: rel.map((file, index) => ({ file, sha256: digests[index] })), existing: planned,
       deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}),
-    }, { requireToken: true }) : undefined;
+    }, { requireToken: true, replay: { options: { timeout: printedTimeout } } }) : undefined;
     if (gate && !gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(
         "kb",
@@ -1305,7 +1306,7 @@ export const testRun = {
     }));
     if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
       const rawTimeout = stringOption(input, "timeout");
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts);
+      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
@@ -1331,6 +1332,8 @@ export const testRun = {
       }
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
+      const traces = new Map(results.filter(r => ["completed", "failed", "degraded", "cancelled"].includes(r.status))
+        .map(r => [r.run_id, cavelonCommand("trace", r.run_id)]));
       const text = [
         waited.body,
         "",
@@ -1339,6 +1342,7 @@ export const testRun = {
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
+        ...traces.values(),
         ...(measuring ? ["", measurementText(measuring)] : []),
         ...(skipped.length ? ["", skippedText(skipped)] : []),
         ...(withoutProfile.length ? ["", withoutProfileText(withoutProfile, profile!)] : []),

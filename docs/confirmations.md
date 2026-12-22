@@ -25,8 +25,22 @@ When a change needs you, the preview says `needs_person`:
 - `client`: the agent confirms the exact preview and the client presents one
   native approval dialog with the change and its target. No separate chat yes
   is needed before that dialog.
-- `terminal`: the client cannot ask you, so run the printed command in your
+- `terminal`: the client cannot ask you, so run `person_command` in your
   own terminal. The agent cannot run that command on your behalf.
+
+In a preview that can be confirmed, `next_command` gives the CLI command or
+the MCP tool call with its arguments. When `needs_person: "terminal"` is
+present, copy `person_command` instead, which is the shell command for the
+person. Shell handoffs bind the original folder, instance and tenant, and
+preserve the effective options. They carry the actual confirmation value where
+one is required. The existing `confirm` field keeps its original display
+text for compatibility. Read `confirmation_hint` for manual steps, including
+who reruns a command that used standard input, what data to supply again and
+how to confirm. A blocked preview has no confirmation command. Running
+`cavelon fmt` in the project folder formats all package files. Its
+`--check` output only describes what would change at the time of the check.
+Use PowerShell if `cmd.exe` would have to pass a percent sign or an
+exclamation mark literally.
 
 A refusal or unanswered dialog changes nothing. The agent must not retry to
 obtain a different answer or treat an earlier approval as consent to another
@@ -34,8 +48,8 @@ critical change. An operation reserved for the Admin remains there.
 
 If the client advertises approval dialogs but its form request fails, the kit
 returns `confirm_needs_person`, with `details.needs_person: "terminal"` and
-the exact command in `details.person_command`. A cancelled or unanswered form
-also offers that terminal command. This is not reported as a person's refusal.
+the exact command in `details.person_command` when it can be replayed safely.
+A cancelled or unanswered form follows the same handoff.
 After a failed form request, later previews on that MCP connection use the
 terminal route; restarting the connection lets the client offer dialogs again.
 An explicit No remains `confirm_declined` and is never retried automatically.

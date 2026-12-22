@@ -208,6 +208,13 @@ describe("docs/commands.md", () => {
     expect(atOnce.filter((t) => !bullet("What changes without `confirm`.").includes(`\`${t}\``))).toEqual([]);
   });
 
+  it("documents unavailable dialog answers separately from explicit declines", () => {
+    const security = readFileSync(path.resolve(__dirname, "../../docs/security.md"), "utf8");
+    expect(security).toMatch(/unanswered[\s\S]{0,180}`confirm_needs_person`/);
+    expect(security).toMatch(/explicit No[\s\S]{0,100}`confirm_declined`/i);
+    expect(security).toContain("(confirmations.md)");
+  });
+
   it("docs/security.md lists every changing command with its guard, and each with --confirm as previewing", () => {
     const security = readFileSync(path.resolve(__dirname, "../../docs/security.md"), "utf8");
     const table = security.split("### Every changing command and its guard")[1]!.split("\n## ")[0]!;

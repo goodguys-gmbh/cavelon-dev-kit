@@ -218,7 +218,11 @@ For a failed service call, use the HTTP status and the request ID to ask
 the operator for help. The CLI and MCP show the ID when the instance returns
 its UUID in `X-Request-ID`. In JSON, look for `error.details.request_id`.
 The kit keeps server messages and document content out of the error report.
-It does not retry the operation automatically.
+It does not retry the operation automatically. Framework uses the common
+CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
+(404) exit 1, conflicts (409 or 412) exit 4, and validation responses
+(400 or 422) exit 3. Authentication or permission refusals (401 or 403) exit 7. Rate limits
+(429) and server errors exit 8.
 
 | Symptom | Next step |
 |---|---|

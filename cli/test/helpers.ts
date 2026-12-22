@@ -23,6 +23,11 @@ export interface Sandbox {
   cleanup(): void;
 }
 
+/** Extract arguments in tests whose fixtures use shell-safe bare words. */
+export function printedArgs(line: string): string[] {
+  return line.slice(line.indexOf("cavelon ") + "cavelon ".length).replace(/ }$/, "").split(" ");
+}
+
 export function sandbox(): Sandbox {
   const home = mkdtempSync(path.join(os.tmpdir(), "cavelon-test-"));
   return {

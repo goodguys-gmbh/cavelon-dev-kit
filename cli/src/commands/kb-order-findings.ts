@@ -282,7 +282,7 @@ async function findingOutcome(
   }
   const data = { ...result, action, sent: true, changed: true };
   if (!slug) return {
-    data, text: [findingCounts(result.counts), table(result.findings, ["id", "judgement", "updated_at"])].join("\n"),
+    data, text: [`Saved the judgement for ${result.findings.length} finding(s).`, findingCounts(result.counts), table(result.findings, ["id", "judgement", "updated_at"])].join("\n"),
   };
   if (!result.operation_id || !isUuid(result.operation_id)) {
     const next = `Accepted without a usable operation_id. Check ${ref} with ${cavelonCommand("kb-order", "preparations", slug)} before retrying.`;

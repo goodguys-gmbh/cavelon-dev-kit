@@ -112,7 +112,7 @@ it("also gives an agent's CLI a usable routine token without redirecting them to
   const data = preview.json();
   expect(data.needs_person).toBeUndefined();
   expect(data.confirm_token).toMatch(/^[0-9a-f]{12}$/);
-  expect(data.confirm).toContain(`--confirm ${data.confirm_token}`);
+  expect(data.next_command).toContain(`--confirm ${data.confirm_token}`);
   const done = await cli(sb, [...args, "--confirm", data.confirm_token as string], { env: { CAVELON_AGENT: "1" } });
   expect(done.code, done.stdout + done.stderr).toBe(0);
   expect(done.json()).toMatchObject({ slug: "cli-draft", status: "draft" });

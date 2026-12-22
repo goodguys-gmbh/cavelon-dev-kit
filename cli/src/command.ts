@@ -1,3 +1,4 @@
+import type { ChangePreview, Invocation } from "./change-output.js";
 import type { ExitCodeValue } from "./errors.js";
 import { usageError } from "./errors.js";
 import type { Io, Style } from "./io.js";
@@ -95,6 +96,8 @@ export interface CommandResult {
   /** Text for a person; the JSON is printed when absent. */
   text?: string;
   exitCode?: ExitCodeValue;
+  /** When part of a compound command already succeeded before a separate preview. */
+  previewAfterWrite?: string;
 }
 
 export interface Context {
@@ -104,6 +107,9 @@ export interface Context {
   globals: GlobalOptions;
   /** "mcp" when the command runs as an MCP tool: never block, never prompt. */
   mode: "cli" | "mcp";
+  /** Set by a returned write preview. The terminal and tool handoffs are alternatives. */
+  changePreview?: ChangePreview;
+  invocation?: Invocation;
   warn(message: string): void;
   readonly warnings: string[];
   session(): Promise<Session>;

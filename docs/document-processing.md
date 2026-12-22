@@ -194,8 +194,17 @@ schema to existing corpora**. Only legacy collections without a preparation
 snapshot are eligible. Confirming copies only the metadata schema and
 reruns **Metadata** from cached text, using the tenant's model budget.
 When extraction completes, the platform queues a reading sweep that can
-re-read documents if the reading fingerprint changed. Use `profile remove`
-once no collection or unfinished order uses the profile.
+re-read documents if the reading fingerprint changed. To retire a profile,
+find the dependent collections with `cavelon kb-order collections <profile>`
+and check unfinished orders with `cavelon kb-order orders`. Let unfinished
+orders settle. A person with permission then withdraws each collection through
+the documented administrative procedure on their instance. Use the section **Retiring items vs withdrawing a whole
+collection** from `cavelon docs get concepts/kb-orders`. An empty manifest
+empties the collection and keeps it bound to the profile. Withdrawal preserves
+conversations by default and can be refused while a conversation still
+references the collection. Review those dependencies before withdrawing it.
+Once no collection or unfinished order uses the profile, preview
+`cavelon kb-order profile remove <profile>` and confirm the removal.
 
 See the [profile workflow](../plugin/skills/cavelon-authoring/references/kb-orders.md)
 for entry lists, indexes, access choices and tests.

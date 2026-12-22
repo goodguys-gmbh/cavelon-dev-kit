@@ -1097,7 +1097,7 @@ MCP, the agent's client asks the person in its own dialog when the agent
 confirms with the token, without a preliminary chat approval, and changes
 nothing without their yes. A client that
 cannot ask, and an agent's shell, leave the confirm to the person's own
-terminal: the preview's `needs_person` is `"terminal"`, and its `confirm` is
+terminal: the preview's `needs_person` is `"terminal"`, and its `person_command` is
 the command they run there.
 
 ## Operations and waiting

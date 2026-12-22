@@ -7,6 +7,40 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- Create standalone or mixed projects with `init --framework`, validate
+  them and run the offline invoice examples with `framework test`. Use
+  scoped Framework access in CLI and MCP, including staged order uploads.
+  The offline bundle includes the Framework examples and both PDF guides.
+  The Developer Guide and Visual Guide are also separate GitHub release assets.
+
+### Changed
+
+- Write previews put the no-write status first and offer a copyable
+  `next_command`, or `person_command` for a person in their own terminal.
+  Read these fields in automation and keep `confirm` for display. Structured
+  consumers that reject unknown JSON fields need to allow the new fields.
+  Handoffs now retain the reviewed target and options. Regenerate old
+  confirmation tokens after updating. For input read from stdin, supply
+  the reviewed input again instead of copying a confirmation command.
+  To store an empty variable deliberately, pass an explicit empty string.
+  If a handoff is unavailable, read `confirmation_hint` when present. For
+  literal percent signs or exclamation marks in Windows handoffs, run the
+  preview in PowerShell. `fmt --check` reports formatting changes and
+  explains how to format the project manually.
+- A repeated `init` checks explicit solution and tenant selections against
+  the existing project. Scripts that relied on a mismatched selection being
+  ignored now receive exit 4. In an unbound folder, follow the explicit
+  `pull --harness <slug>` instruction to bind it. Importing files with
+  `init --from` leaves an existing project file untouched. Set its
+  `harness` explicitly if the project should use the imported solution.
+  An unbound tenant is reported even when the command can use a default.
+- Framework errors use the common HTTP-to-exit-code mapping. Update scripts
+  that expected exit 8 for every non-authentication refusal.
+- Completed test runs print a trace command. Scripts that scrape the old
+  text layout should use `test run --json` and read each run's `run_id`.
+
 ### Fixed
 
 - `api --output` requires a new file path in an existing writable directory
@@ -48,14 +82,10 @@ CLI, the skills and the plugin.
 - `kb download` saves original response bytes in both modes, even for an
   incorrect media type. Normalize
   text or JSON explicitly if your scripts relied on the prior re-encoding.
-
-### Added
-
-- Create standalone or mixed projects with `init --framework`, validate
-  them and run the offline invoice examples with `framework test`. Use
-  scoped Framework access in CLI and MCP, including staged order uploads.
-  The offline bundle includes the Framework examples and both PDF guides.
-  The Developer Guide and Visual Guide are also separate GitHub release assets.
+- A KB profile removal blocked by a collection explains how to withdraw the
+  collection and account for its conversations before retrying.
+- The security guide distinguishes an unanswered confirmation dialog from
+  an explicit decline.
 
 ## [0.4.0] - 2026-12-21
 

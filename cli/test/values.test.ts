@@ -81,7 +81,7 @@ describe("cavelon variables", () => {
 
     const shown = await cli(sb, ["variables", "delete", "greeting"]);
     expect(shown.code).toBe(0);
-    expect(shown.stdout).toMatch(/Nothing was deleted\. Delete it with: cavelon variables delete greeting --confirm/);
+    expect(shown.stdout).toMatch(/Nothing was deleted\. Delete it with: [^\n]+cavelon variables delete greeting[^\n]*--confirm [0-9a-f]{12}/);
     expect(server.state.requests.some((r) => r.method === "DELETE")).toBe(false);
     const deleted = await cli(sb, ["variables", "delete", "greeting", "--confirm", "--json"]);
     expect(deleted.json()).toMatchObject({ deleted: true, value: "Hello\nthere" });
@@ -387,7 +387,7 @@ describe("cavelon secrets", () => {
   it("delete shows the status, and deletes only with --confirm", async () => {
     await cli(sb, ["secrets", "set", "crm_api_token"], { stdin: SECRET });
     const shown = await cli(sb, ["secrets", "delete", "crm_api_token"]);
-    expect(shown.stdout).toMatch(/Nothing was deleted\. Delete it with: cavelon secrets delete crm_api_token --confirm/);
+    expect(shown.stdout).toMatch(/Nothing was deleted\. Delete it with: [^\n]+cavelon secrets delete crm_api_token[^\n]*--confirm [0-9a-f]{12}/);
     expect(stored("crm_api_token")).toBe(SECRET);
     const deleted = await cli(sb, ["secrets", "delete", "crm_api_token", "--confirm"]);
     expect(deleted.stdout).toMatch(/A person sets it again with: cavelon secrets set crm_api_token/);

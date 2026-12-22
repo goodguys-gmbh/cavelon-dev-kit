@@ -133,6 +133,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
     const more = moreHint(page.next_cursor, cavelonCommand(...base, ...flags, "--limit", String(limit)));
     const stop = previewOnly(plan, ids, all, blocked, support);
     if (stop) {
+      ctx.changePreview = {};
       return {
         data: { ...preview, next: stop.next }, text: [...lines, stop.next].join("\n") + more,
         exitCode: input.options.confirm ? ExitCode.conflict : stop.exitCode,
@@ -147,6 +148,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
       ...plan.collections.slice(0, 25).map(describe), page.total > 25 && `Plus ${page.total - 25} more. Review every page before approving.`].filter(Boolean).join("\n");
     const gate = await confirmation(ctx, input, "kb_order_reprepare_batch", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));
@@ -194,7 +196,7 @@ export const kbOrderCancelBatch: CommandSpec = {
     if (!isUuid(id)) throw usageError("Use the preparation batch UUID returned at acceptance.");
     await requireKbOrder(ctx, "preparations.cancel");
     const change = { slug, batch_id: id };
-    const what = `Cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
+    const what = `Would cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
     const words = ["kb-order", "cancel-batch", slug, id, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_cancel_batch", change, { person: { what, words, requireToken: true } });
     if (!gate.confirmed) {
