@@ -148,6 +148,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
       ...plan.collections.slice(0, 25).map(describe), page.total > 25 && `Plus ${page.total - 25} more. Review every page before approving.`].filter(Boolean).join("\n");
     const gate = await confirmation(ctx, input, "kb_order_reprepare_batch", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));

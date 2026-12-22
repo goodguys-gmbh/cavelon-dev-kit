@@ -303,8 +303,9 @@ coding agent, its preview says `needs_person: "terminal"` and gives a
 A bare `--confirm` changes nothing and exits 5, and a token, even the one an
 MCP preview returned for the same change, is refused with
 `confirm_needs_person` (exit 5), which names your command in
-`details.person_command`. For `cavelon api` that command has no `--confirm`,
-since your terminal sends at once. A command you type with `!` in Claude
+`details.person_command`, when the command can be replayed. A copied API
+preview uses its confirmation token to check the original target and request.
+A command you type with `!` in Claude
 Code, Codex or Gemini CLI runs in the agent's environment, so use another
 terminal.
 The others (`loop start` of a draft's trigger, `loop cancel`, `sandbox seed`,

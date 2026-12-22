@@ -566,6 +566,8 @@ describe("test run", () => {
       const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
       expect(result.code).toBe(1);
       expect(result.json<{ failed_cases: number }>().failed_cases).toBe(1);
+      const text = await cli(sb, ["test", "run", "--suite", "smoke", "--wait"]);
+      expect(text.stdout.match(/cavelon trace /g)).toHaveLength(1);
     } finally {
       server.state.runSummary = { passed: 2, failed: 0, pass_rate: 1 };
     }
@@ -1175,7 +1177,7 @@ describe("kb upload of a file named like an existing document", () => {
     expect(preview.code, preview.stderr).toBe(0);
     const shown = preview.json<{ uploaded: boolean; confirm: string; confirm_token: string; existing: Match[] }>();
     expect(shown).toMatchObject({ uploaded: false, existing: [{ document_id: old, plan: "deactivate" }] });
-    expect(shown.confirm).toMatch(/^cavelon kb upload .*bergbahn-faq\.md"? --kb Bergbahn --replace --confirm [0-9a-f]{12}$/);
+    expect(shown.confirm).toMatch(/cavelon kb upload .*bergbahn-faq\.md['"]? --kb Bergbahn --replace .*--confirm [0-9a-f]{12}/);
     expect(server.state.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
 
     const bare = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", "--json"]);

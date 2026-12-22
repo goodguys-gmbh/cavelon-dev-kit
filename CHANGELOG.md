@@ -63,10 +63,19 @@ CLI, the skills and the plugin.
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured
   consumers that reject unknown JSON fields need to allow the new fields.
+  Handoffs now retain the reviewed target and options. Regenerate old
+  confirmation tokens after updating. For input read from stdin, supply
+  the reviewed input again instead of copying a confirmation command.
+  To store an empty variable deliberately, pass an explicit empty string.
+  If a handoff is unavailable, read `confirmation_hint` when present. For
+  literal percent signs in Windows handoffs, run the preview in PowerShell.
 - A repeated `init` checks explicit solution and tenant selections against
   the existing project. Scripts that relied on a mismatched selection being
   ignored now receive exit 4. In an unbound folder, follow the explicit
-  `pull --harness <slug>` instruction to bind it.
+  `pull --harness <slug>` instruction to bind it. Importing files with
+  `init --from` leaves an existing project file untouched. Set its
+  `harness` explicitly if the project should use the imported solution.
+  An unbound tenant is reported even when the command can use a default.
 - Framework errors use the common HTTP-to-exit-code mapping. Update scripts
   that expected exit 8 for every non-authentication refusal.
 - Completed test runs print a trace command. Scripts that scrape the old

@@ -3,7 +3,8 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
 import { modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
-import { cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { changeCommand } from "./change-command.js";
+import { printedArgs, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
  * Where a command acts, and where the commands it prints act. `--tenant`
@@ -19,7 +20,7 @@ let beta: string;
 let dir: string;
 
 /** The words after `cavelon` of a printed command whose words are all bare. */
-const argsOf = (line: string) => line.split(" ").slice(1);
+
 const changesIn = (tenantId: string) => server.state.requests.filter((r) => r.method !== "GET" && r.headers["x-tenant-id"] === tenantId);
 
 beforeAll(async () => {
@@ -53,8 +54,8 @@ describe("a printed command acts where the command that printed it did", () => {
     const preview = await cli(sb, ["limits", "set", "agent_max_turns", "7", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir });
     expect(preview.code, preview.stderr).toBe(0);
     const { confirm } = preview.json<{ confirm: string }>();
-    expect(confirm).toBe("cavelon limits set agent_max_turns 7 --env prod --tenant beta --confirm");
-    const result = await cli(sb, argsOf(confirm), { cwd: dir });
+    expect(confirm).toEqual(changeCommand("limits set agent_max_turns 7 --env prod"));
+    const result = await cli(sb, printedArgs(confirm), { cwd: dir });
     expect(result.code, result.stderr).toBe(0);
     expect(changesIn(beta)).toHaveLength(1);
     expect(changesIn(acme)).toEqual([]);
@@ -69,8 +70,8 @@ describe("a printed command acts where the command that printed it did", () => {
     expect(preview.code, preview.stderr).toBe(0);
     const data = preview.json<{ confirm: string; operation: { path: string } }>();
     expect(data.operation.path).toBe("/api/v1/tenants/{tenant_id}/limits");
-    expect(data.confirm).toContain("--tenant beta");
-    const result = await cli(sb, argsOf(data.confirm), { cwd: dir, env });
+    expect(data.confirm).toContain(`--tenant ${beta}`);
+    const result = await cli(sb, printedArgs(data.confirm), { cwd: dir, env });
     expect(result.code, result.stderr).toBe(0);
     const sent = server.state.requests.filter((r) => r.method === "PATCH");
     expect(sent.map((r) => r.path)).toEqual([`/api/v1/tenants/${beta}/limits`]);
@@ -81,8 +82,8 @@ describe("a printed command acts where the command that printed it did", () => {
     const preview = await cli(sb, ["models", "set-limit", "llama-70b", "4", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir });
     expect(preview.code, preview.stderr).toBe(0);
     const { confirm } = preview.json<{ confirm: string }>();
-    expect(confirm).toBe("cavelon models set-limit llama-70b 4 --env prod --tenant beta --confirm");
-    expect((await cli(sb, argsOf(confirm), { cwd: dir })).code).toBe(0);
+    expect(confirm).toEqual(changeCommand("models set-limit llama-70b 4 --env prod"));
+    expect((await cli(sb, printedArgs(confirm), { cwd: dir })).code).toBe(0);
     expect(changesIn(beta).map((r) => r.method)).toEqual(["PATCH"]);
   });
 
@@ -92,17 +93,19 @@ describe("a printed command acts where the command that printed it did", () => {
     expect(preview.code, preview.stdout + preview.stderr).toBe(0);
     expect(preview.stdout).toMatch(/crm_api_token \(Token of the CRM integration user\): cavelon secrets set crm_api_token --env prod --tenant beta\n/);
     const confirmLine = /Import exactly this: (.+)/.exec(preview.stdout)![1]!;
-    expect(confirmLine).toMatch(/^cavelon apply --env prod --tenant beta --confirm \S+$/);
+    expect(confirmLine).toEqual(changeCommand("apply --env prod"));
+    expect(confirmLine).toContain(`--tenant ${beta}`);
     const json = (await cli(sb, ["apply", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir })).json<{ set_commands: { secrets: string[] } }>();
     expect(json.set_commands.secrets[0]).toBe("cavelon secrets set crm_api_token --env prod --tenant beta");
 
-    const confirmed = await cli(sb, argsOf(/Import exactly this: (.+)/.exec(preview.stdout)![1]!), { cwd: dir });
+    const confirmed = await cli(sb, printedArgs(/Import exactly this: (.+)/.exec(preview.stdout)![1]!), { cwd: dir });
     expect(confirmed.code, confirmed.stdout + confirmed.stderr).toBe(0);
-    expect(confirmed.stdout).toMatch(/set secrets:\s+cavelon secrets set crm_api_token --env prod --tenant beta\n/);
+    expect(confirmed.stdout).toMatch(/set secrets:\s+cavelon secrets set crm_api_token/);
+    expect(confirmed.stdout).toContain(`--env prod --tenant ${beta}`);
     expect(server.state.requests.find((r) => r.path === "/api/v1/agent-graph/import")!.headers["x-tenant-id"]).toBe(beta);
 
     // The printed secret command reaches beta too.
-    const secret = await cli(sb, argsOf(json.set_commands.secrets[0]!), { cwd: dir, stdin: "a-value-a-person-typed" });
+    const secret = await cli(sb, printedArgs(json.set_commands.secrets[0]!), { cwd: dir, stdin: "a-value-a-person-typed" });
     expect(secret.code, secret.stderr).toBe(0);
     expect(server.state.values.get(beta)?.secrets.has("crm_api_token")).toBe(true);
     expect(server.state.values.get(acme)?.secrets.has("crm_api_token") ?? false).toBe(false);
@@ -113,7 +116,7 @@ describe("a printed command acts where the command that printed it did", () => {
     mkdirSync(elsewhere, { recursive: true });
     const preview = await cli(sb, ["limits", "set", "agent_max_turns", "7", "--instance", server.url, "--tenant", "beta", "--json"], { cwd: elsewhere });
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.json<{ confirm: string }>().confirm).toBe(`cavelon limits set agent_max_turns 7 --instance ${server.url} --tenant beta --confirm`);
+    expect(preview.json<{ confirm: string }>().confirm).toContain(`--instance ${server.url} --tenant ${beta}`);
   });
 });
 

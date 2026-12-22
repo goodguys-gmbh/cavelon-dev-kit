@@ -706,7 +706,7 @@ describe("cavelon mcp", () => {
       const shown = payload(await cannot.callTool({ name: "apply", arguments: { include_tenant_wide: true } }));
       expect(shown.needs_person).toBe("terminal");
       const refused = await cannot.callTool({ name: "apply", arguments: { confirm: shown.preview_id } });
-      expect(payload(refused).error).toMatchObject({ code: "confirm_needs_person", details: { person_command: `cavelon apply --confirm ${shown.preview_id}` } });
+      expect(payload(refused).error).toMatchObject({ code: "confirm_needs_person", details: { person_command: expect.stringMatching(new RegExp(`cavelon apply.*--confirm ${shown.preview_id}`)) } });
       expect(imports()).toEqual([]);
     } finally {
       await declines.close();

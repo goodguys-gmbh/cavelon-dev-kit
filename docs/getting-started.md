@@ -533,7 +533,9 @@ When a case does not pass, the command exits 1 and names it:
 op_test_run_82f8a0a73ef74dc29e24b89e3e7d5303  test_run  succeeded  phase completed  1/1
   test run 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303 (Smoke) finished, but cases did not pass: 1 failed
     Not in the FAQ (step 1)  fail: The answer contains a poem.
-  Look closer: cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
+
+Smoke: completed  passed 3  failed 1  errors 0  pass_rate 0.75
+cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
 ```
 
 The operation succeeded (the run finished); its result did not pass. That is
@@ -572,7 +574,8 @@ the option keeps normal test runs available.
 
 ## 9. Read the trace
 
-Use the trace command printed under the completed test run.
+With `test run --wait`, each finished run has one trace command in the terminal output.
+If the run is still in progress, follow the wait command first.
 
 ```bash
 cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303

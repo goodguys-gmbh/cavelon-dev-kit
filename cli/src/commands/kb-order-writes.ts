@@ -252,7 +252,10 @@ export const kbOrderProfileCreate: CommandSpec = {
     const from = copyOf ? ` as a copy of ${copyOf} (${sourceVersion})` : "";
     const what = `Create the KB order profile ${slug} (${name})${from} with access ${accessText(access)}: source systems can order with it once it exists.`;
     const change = version && keyed ? { body, idempotency_key: previewKey } : { body };
-    const gate = await confirmation(ctx, input, "kb_order_profile_create", change, { person: { what, words } });
+    const gate = await confirmation(ctx, input, "kb_order_profile_create", change, {
+      person: { what, words },
+      replay: { options: { "copy-of-version": version, "idempotency-key": previewKey } },
+    });
     const key = keyed && (previewKey || gate.confirmed) ? previewKey ?? randomUUID() : undefined;
     let plan: J | undefined;
     let result: J | undefined;
@@ -279,14 +282,6 @@ export const kbOrderProfileCreate: CommandSpec = {
         ...profileListLines(result?.limits),
         MANAGED_HELP,
       ];
-      if (version && gate.fields.needs_person === "client" && gate.fields.confirm_token) {
-        const command = cavelonCommand(...words, gate.fields.confirm_token);
-        const present = gate.confirm;
-        gate.confirm = () => {
-          present(command);
-          return `Call ${command} to ask the person to approve this copy in the client dialog.`;
-        };
-      }
       return previewResult({
         slug, name, access, copy_of: copyOf ?? null, ...pin, ...(key ? { idempotency_key: key } : {}),
         preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, result: result ?? null,

@@ -13,12 +13,13 @@ import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 let fake: FakeServer;
 let sb: Sandbox;
 let tenant: string;
+let other: string;
 beforeAll(async () => {
   fake = await startFakeServer();
   sb = sandbox();
   sb.env.CAVELON_SHELL = "posix";
   tenant = fake.addTenant("review", "Review Team");
-  const other = fake.addTenant("other", "Other Team");
+  other = fake.addTenant("other", "Other Team");
   await login(sb, fake.url, fake.addToken({ kind: "pat", tenantIds: [tenant, other], defaultTenant: tenant }), ["--tenant", tenant]);
   for (const [slug, name] of [["review-one", "Review One"], ["review-two", "Review Two"]]) {
     expect((await cli(sb, ["harness", "new", slug!, "--name", name!])).code).toBe(0);
@@ -35,13 +36,20 @@ function project(folder: string, harness?: string) {
   return { cwd, filename, contents };
 }
 
-async function connect() {
+function bashInvocation(command: string, cwd: string): { args: string[]; cwd: string } {
+  const probe = `cavelon() { node -e 'process.stdout.write(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(1) }))' -- "$@"; }; `;
+  const shell = spawnSync("bash", ["-c", probe + command], { cwd, encoding: "utf8" });
+  expect(shell.status, shell.stderr).toBe(0);
+  return JSON.parse(shell.stdout);
+}
+
+async function connect(cwd = sb.home, person: "approves" | "cannot ask" = "cannot ask") {
   const server = createMcpServer({
     stdout: { write: () => true }, stderr: { write: () => true },
-    stdin: Readable.from([]) as unknown as InStream, env: sb.env, cwd: sb.home,
+    stdin: Readable.from([]) as unknown as InStream, env: sb.env, cwd,
     now: () => new Date(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
   }, COMMANDS);
-  const client = askingClient({ person: "cannot ask" });
+  const client = askingClient({ person });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide); await client.connect(clientSide);
   return {
@@ -84,8 +92,8 @@ it("renders a clear preview and one runnable handoff without changing confirmati
   expect(preview.stdout.split("\n")[0]).toMatch(/preview.*nothing was (saved|changed)/i);
   expect(preview.stdout).toContain("Template knowledge base: would be created.");
   const json = (await cli(sb, [...args, "--json"], { cwd })).json();
-  expect(json).toMatchObject({ sent: false, changed: false, next_command: "cavelon kb-order profile create previewable --access tenant --confirm" });
-  expect(preview.stdout.split("\n")).toContain(json.next_command);
+  expect(json).toMatchObject({ sent: false, changed: false, next_command: expect.stringContaining("cavelon kb-order profile create") });
+  expect(preview.stdout.split("\n")).toContain(String(json.next_command).replace(" --json ", " "));
   const mcp = await connect();
   try {
     const shown = await mcp.call("kb_order_profile_create", { slug: "previewable", access: "tenant", solution_dir: "profile project with spaces" });
@@ -101,4 +109,109 @@ it("renders a clear preview and one runnable handoff without changing confirmati
   const done = await cli(sb, [...args, "--confirm"], { cwd });
   expect(done.code).toBe(0);
   expect(done.stdout.split("\n")[0]).toMatch(/^Created KB order profile/);
+});
+
+it("replays the MCP default folder's change from a second project without touching its tenant", async () => {
+  const { cwd } = project("primary folder with spaces");
+  const second = project("second folder");
+  writeFileSync(second.filename, `instance: ${fake.url}\ntenant: other\n`);
+  for (const root of [cwd, second.cwd]) expect((await cli(sb, ["variables", "set", "release_label", "first"], { cwd: root })).code).toBe(0);
+  const mcp = await connect(cwd);
+  try {
+    const shown = await mcp.call("variables_set", { name: "release_label", value: "--draft" });
+    expect(shown.person_command).toMatch(/^cd -- /);
+    expect(shown.person_command).toContain(tenant);
+    // Inspect the exact argv and working directory produced by Bash without any external CLI.
+    if (process.platform !== "win32") {
+      const invocation = bashInvocation(shown.person_command, second.cwd);
+      expect((await cli(sb, invocation.args, { cwd: invocation.cwd })).code).toBe(0);
+      const primary = await cli(sb, ["variables", "get", "release_label", "--json"], { cwd });
+      const otherValue = await cli(sb, ["variables", "get", "release_label", "--json"], { cwd: second.cwd });
+      expect(primary.json()).toMatchObject({ value: "--draft" });
+      expect(otherValue.json()).toMatchObject({ value: "first" });
+      expect((await cli(sb, ["variables", "delete", "release_label", "--confirm"], { cwd })).code).toBe(0);
+      expect((await cli(sb, invocation.args, { cwd: invocation.cwd })).code).toBe(4);
+    }
+  } finally { await mcp.close(); }
+});
+
+it("keeps literal values separate from the MCP confirmation argument", async () => {
+  expect((await cli(sb, ["variables", "set", "placeholder_value", "before"])).code).toBe(0);
+  const mcp = await connect(sb.home, "approves");
+  try {
+    const value = "<confirm_token of its preview>";
+    const shown = await mcp.call("variables_set", { name: "placeholder_value", value });
+    const args = JSON.parse(shown.next_command.slice("variables_set ".length));
+    expect(args).toMatchObject({ value, confirm: shown.confirm_token });
+  } finally { await mcp.close(); }
+  const withoutDialog = await connect();
+  try {
+    const shown = await withoutDialog.call("variables_set", { name: "placeholder_value", value: "--token" });
+    expect(shown).not.toHaveProperty("person_command");
+    expect(shown.confirmation_hint).toContain("reserved by the CLI");
+  } finally { await withoutDialog.close(); }
+});
+
+it("requires a fresh stdin source and distinguishes accidental EOF from an explicit empty value", async () => {
+  await cli(sb, ["variables", "set", "stdin_value", "before"]);
+  const args = ["variables", "set", "stdin_value", "--stdin", "--json"];
+  const preview = (await cli(sb, args, { env: { CAVELON_AGENT: "1" }, stdin: "after\n" })).json();
+  expect(preview).not.toHaveProperty("person_command");
+  expect(preview).not.toHaveProperty("next_command");
+  expect(preview.confirm).toMatch(/standard input/i);
+  for (const flags of [[], ["--confirm"]]) expect((await cli(sb, [...args, ...flags], { stdin: "" })).code).toBe(2);
+  expect((await cli(sb, ["variables", "set", "stdin_value", "", "--confirm"])).code).toBe(0);
+  expect((await cli(sb, ["variables", "get", "stdin_value", "--json"])).json()).toMatchObject({ value: "" });
+});
+
+it("preserves API output options and withholds an executable command for streamed input", async () => {
+  const { cwd } = project("API project with spaces");
+  const bodyFile = path.join(cwd, "body's form.json");
+  const original = '{"slug":"from-preview","name":"From Preview"}';
+  writeFileSync(bodyFile, original);
+  const args = ["api", "create_harness", "--body", "@body's form.json", "--output", "receipt with spaces.json", "--limit", "3", "--json"];
+  const options = { cwd, env: { CAVELON_AGENT: "1" } };
+  const shown = (await cli(sb, args, options)).json();
+  expect(shown.next_command).toContain("--output");
+  expect(shown.next_command).toContain("--limit");
+  if (process.platform !== "win32") {
+    const replay = bashInvocation(String(shown.next_command), sb.home);
+    writeFileSync(bodyFile, '{"slug":"different","name":"Different"}');
+    expect((await cli(sb, replay.args, { ...options, cwd: replay.cwd })).code).toBe(4);
+    writeFileSync(bodyFile, original);
+    expect((await cli(sb, replay.args, { ...options, cwd: replay.cwd })).code).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(cwd, "receipt with spaces.json"), "utf8"))).toMatchObject({ slug: "from-preview" });
+  }
+  const streamed = (await cli(sb, ["api", "create_harness", "--body", "-", "--json"], { ...options, stdin: '{"slug":"from-stream","name":"From Stream"}' })).json();
+  expect(streamed).not.toHaveProperty("next_command");
+  expect(streamed.confirm).toMatch(/standard input/i);
+});
+
+it("withholds shell handoffs with percent expansion in cmd.exe", async () => {
+  await cli(sb, ["variables", "set", "percent_value", "before"]);
+  const args = ["variables", "set", "percent_value", "winter's \"quarter\" %SEASON%", "--json"];
+  const cmd = await cli(sb, args, { env: { CAVELON_AGENT: "1", CAVELON_SHELL: "cmd" } });
+  expect(cmd.json()).not.toHaveProperty("person_command");
+  expect(cmd.json().confirm).toContain("PowerShell");
+  const ps = await cli(sb, args, { env: { CAVELON_AGENT: "1", CAVELON_SHELL: "powershell" } });
+  expect(ps.json().person_command).toContain("winter''s");
+  expect(ps.json().person_command).toContain("%SEASON%");
+});
+
+it("keeps an existing project unbound when initializing from a single-solution export", async () => {
+  const original = project("snapshot project");
+  const input = JSON.stringify({ manifest: { package_version: "v3", source_tenant_id: tenant }, harnesses: [{ slug: "review-one", name: "Review One" }] });
+  writeFileSync(path.join(original.cwd, "package.json"), input);
+  const imported = await cli(sb, ["init", "--from", "package.json", "--json"], { cwd: original.cwd });
+  expect(imported.code, imported.stdout).toBe(0);
+  expect(readFileSync(original.filename, "utf8")).toBe(original.contents);
+  expect(imported.json().next).toEqual(expect.arrayContaining([expect.stringMatching(/bind.*review-one/i)]));
+  const filename = path.join(original.cwd, "cavelon.yaml");
+  writeFileSync(filename, `instance: ${fake.url}\n`);
+  const selection = await cli(sb, ["init", "--tenant", other, "--json"], { cwd: original.cwd });
+  expect(selection.json().next).toEqual(expect.arrayContaining([expect.stringMatching(/no .*tenant binding/i)]));
+  const mcp = await connect(original.cwd);
+  try {
+    expect(await mcp.call("init", { tenant: other })).toMatchObject({ next: expect.arrayContaining([expect.stringMatching(/no .*tenant binding/i)]) });
+  } finally { await mcp.close(); }
 });

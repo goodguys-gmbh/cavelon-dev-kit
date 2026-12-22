@@ -1,3 +1,4 @@
+import type { ChangePreview, Invocation } from "./change-output.js";
 import type { ExitCodeValue } from "./errors.js";
 import { usageError } from "./errors.js";
 import type { Io, Style } from "./io.js";
@@ -107,7 +108,8 @@ export interface Context {
   /** "mcp" when the command runs as an MCP tool: never block, never prompt. */
   mode: "cli" | "mcp";
   /** Set by a returned write preview. The terminal and tool handoffs are alternatives. */
-  changePreview?: { next_command: string; person_command?: never } | { person_command: string; next_command?: never } | Record<string, never>;
+  changePreview?: ChangePreview;
+  invocation?: Invocation;
   warn(message: string): void;
   readonly warnings: string[];
   session(): Promise<Session>;

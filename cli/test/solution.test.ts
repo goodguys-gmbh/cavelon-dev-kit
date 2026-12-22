@@ -1806,7 +1806,7 @@ describe("apply", () => {
     const preview = await cli(sb, ["apply", "--json"], { cwd: dir });
     expect(preview.code, preview.stdout).toBe(0);
     const data = preview.json<{ preview_id: string; ready: boolean; harness: { slug: string }; next_command: string }>();
-    expect(data.next_command).toBe(`cavelon apply --confirm ${data.preview_id}`);
+    expect(data.next_command).toMatch(new RegExp(`cavelon apply.*--confirm ${data.preview_id}`));
     expect(data.preview_id).toMatch(/^pv_/);
     expect(data.harness.slug).toBe("support");
     const stored = path.join(dir, ".cavelon", "previews", `${data.preview_id}.json`);
@@ -1814,10 +1814,10 @@ describe("apply", () => {
     expect(server.state.requests.some((r) => r.path === "/api/v1/agent-graph/import")).toBe(false);
 
     const text = await cli(sb, ["apply"], { cwd: dir });
-    expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was saved.");
-    expect(text.stdout.split("\n")).toContain(data.next_command);
+    expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was imported. The preview was saved locally.");
+    expect(text.stdout.split("\n")).toContain(data.next_command.replace(" --json ", " "));
     expect(text.stdout).toMatch(/needs secrets:\s+- crm_token: cavelon secrets set crm_token/);
-    expect(text.stdout).toMatch(new RegExp(`Import exactly this: cavelon apply --confirm ${data.preview_id}`));
+    expect(text.stdout).toMatch(new RegExp(`Import exactly this: [^\n]+cavelon apply[^\n]* --confirm ${data.preview_id}`));
 
     // The files change after the preview: the confirm is stale, exits 4 and imports nothing, and the preview stays.
     const agentsFile = path.join(dir, "package", "agents.yaml");
@@ -1865,15 +1865,15 @@ describe("apply", () => {
     try {
       const preview = await cli(sb, ["apply", "--json"], agent);
       const live = preview.json<Record<string, any>>();
-      expect(live).toMatchObject({ show_to_person: true, needs_person: "terminal", person_command: `cavelon apply --confirm ${live.preview_id}` });
+      expect(live).toMatchObject({ show_to_person: true, needs_person: "terminal", person_command: expect.stringMatching(new RegExp(`cavelon apply.*--confirm ${live.preview_id}`)) });
       expect(live.next_command).toBeUndefined();
       expect((await cli(sb, ["apply"], agent)).stdout).toMatch(
-        /This reaches the active solution support: show this preview to a person before confirming\.\nImport exactly this: cavelon apply --confirm pv_\S+ \(the person runs it in their own terminal: a coding agent cannot confirm this change\)/,
+        /This reaches the active solution support: show this preview to a person before confirming\.\nImport exactly this: [^\n]+cavelon apply[^\n]* --confirm pv_\S+[^\n]* \(the person runs it in their own terminal: a coding agent cannot confirm this change\)/,
       );
       server.state.requests.length = 0;
       const refused = await cli(sb, ["apply", "--confirm", live.preview_id, "--json"], agent);
       expect(refused.code).toBe(5);
-      expect(refused.json<{ error: Record<string, unknown> }>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: `cavelon apply --confirm ${live.preview_id}` } });
+      expect(refused.json<{ error: Record<string, unknown> }>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: expect.stringMatching(new RegExp(`cavelon apply.*--confirm ${live.preview_id}`)) } });
       expect(imports()).toEqual([]);
       // A preview an older cavelon stored says nothing about the person, so it is held to them.
       const stored = path.join(agent.cwd, ".cavelon", "previews", `${live.preview_id}.json`);

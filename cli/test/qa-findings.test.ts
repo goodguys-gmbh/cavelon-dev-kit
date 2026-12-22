@@ -11,6 +11,7 @@ import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { spanAttributes, suggestedSpan } from "../src/trace-view.js";
 import { startFakeServer, traceFixture, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 import { readFileSync } from "node:fs";
 import { CONTRACTS } from "./fake-server.js";
@@ -63,14 +64,14 @@ beforeEach(() => {
 describe("--confirm when a coding agent runs cavelon in its shell", () => {
   it("leaves a limit to the person's terminal: neither a bare --confirm nor a token changes it", async () => {
     const before = server.state.requests.length;
-    const person = "cavelon limits set agent_max_turns 40 --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)";
+    const person = changeCommand("limits set agent_max_turns 40");
     const preview = await cli(sb, ["limits", "set", "agent_max_turns", "40", "--json"], { env: AGENT });
     expect(preview.code).toBe(0);
     const shown = preview.json<Record<string, unknown>>();
-    expect(shown).toMatchObject({ needs_person: "terminal", confirm: person });
+    expect(shown).toMatchObject({ needs_person: "terminal", person_command: person });
     expect(shown.confirm_token).toBeUndefined();
     const text = await cli(sb, ["limits", "set", "agent_max_turns", "40"], { env: AGENT });
-    expect(text.stdout).toContain(`Change it with: ${person}`);
+    expect(text.stdout).toMatch(/Change it with: [^\n]+cavelon limits set agent_max_turns 40[^\n]*--confirm [0-9a-f]{12}/);
 
     const bare = await cli(sb, ["limits", "set", "agent_max_turns", "40", "--confirm"], { env: AGENT });
     expect(bare.code).toBe(5);
@@ -92,7 +93,7 @@ describe("--confirm when a coding agent runs cavelon in its shell", () => {
   it("holds for harness default (--confirm=<token> too), variables delete and activate --make-default", async () => {
     harness("support").status = "active";
     const shown = (await cli(sb, ["harness", "default", "support", "--json"], { env: AGENT })).json<{ confirm: string }>();
-    expect(shown.confirm).toMatch(/^cavelon harness default support --confirm \(the person runs it in their own terminal/);
+    expect(shown.confirm).toMatch(/cavelon harness default support[^\n]*--confirm [0-9a-f]{12}[^\n]*\(the person runs it in their own terminal/);
     expect((await cli(sb, ["harness", "default", "support", "--confirm"], { env: AGENT })).code).toBe(5);
     expect((await cli(sb, ["harness", "default", "support", "--confirm=0123456789ab"], { env: AGENT })).code).toBe(4);
     expect(harness("support").is_default).toBe(false);

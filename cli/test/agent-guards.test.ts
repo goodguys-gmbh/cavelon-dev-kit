@@ -14,6 +14,7 @@ import { createMcpServer } from "../src/mcp.js";
 import { secretFields } from "../src/openapi.js";
 import { setupAgents } from "../src/setup-agents.js";
 import { modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
@@ -325,14 +326,15 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
         body: { value: "eu" },
         sent: false,
         needs_person: "terminal",
-        person_command: `cavelon api set_variable name=region --body '{"value":"eu"}'`,
-        confirm: `cavelon api set_variable name=region --body '{"value":"eu"}' (the person runs it in their own terminal: a coding agent cannot confirm this change)`,
+        person_command: changeCommand("api set_variable name=region"),
+        confirm: expect.stringContaining("the person runs it in their own terminal"),
       });
       expect(shown.confirm_token).toBeUndefined();
       // The text shows the person the request, and the command they send it with.
       const text = await cli(sb, ["api", ...setVariable("eu")], { env: { ...fresh(), ...agent } });
-      expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nWould send PUT \/api\/v1\/variables\/region\. Nothing was sent\.\nacts on: http:\/\/127\.0\.0\.1:\d+, tenant .+, tenant mode\nBody:\n\{\n {2}"value": "eu"\n\}\n/);
-      expect(text.stdout).toContain(`cavelon api set_variable name=region --body '{"value":"eu"}' (the person runs it in their own terminal`);
+      expect(text.stdout).toMatch(/^Preview — nothing was sent\.\nWould send PUT \/api\/v1\/variables\/region\. Nothing was sent\.\nacts on: http:\/\/127\.0\.0\.1:\d+, tenant .+, tenant mode\nBody:\n\{\n {2}"value": "eu"\n\}\n/);
+      expect(text.stdout.trim().split("\n").at(-1)).toEqual(changeCommand("api set_variable name=region"));
+      expect(text.stdout).toContain("the person runs it in their own terminal");
       expect(changes(before)).toEqual([]);
 
       // A bare --confirm (exit 5), another request's token, or even this request's own token sends nothing from an agent's shell.
@@ -349,7 +351,7 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
       expect(own.code).toBe(5);
       expect(own.json<{ error: Record<string, unknown> }>().error).toMatchObject({
         code: "confirm_needs_person",
-        details: { person_command: `cavelon api set_variable name=region --body '{"value":"eu"}'` },
+        details: { person_command: changeCommand("api set_variable name=region") },
       });
       expect(changes(before)).toEqual([]);
     });

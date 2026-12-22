@@ -132,7 +132,7 @@ describe("query imports", () => {
     expect(preview.database_queries.would_write).toEqual([{ slug: "order_status", action: "change" }]);
     const refused = await cli(sb, ["apply", "--confirm", preview.preview_id, "--json"], { cwd, env: AGENT });
     expect(refused.code).toBe(5);
-    expect(refused.json<Record<string, any>>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: expect.stringContaining(`cavelon apply --confirm ${preview.preview_id}`) } });
+    expect(refused.json<Record<string, any>>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: expect.stringMatching(new RegExp(`cavelon apply.*--confirm ${preview.preview_id}`)) } });
     expect(nonces()).toEqual([]);
     expect(requests("POST", IMPORT)).toEqual([]);
     expect(seeded.query.max_rows).toBe(5);

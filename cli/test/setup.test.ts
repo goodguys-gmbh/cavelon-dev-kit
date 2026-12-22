@@ -44,6 +44,36 @@ async function onPlatform<T>(platform: NodeJS.Platform, run: () => Promise<T>): 
 const read = (file: string) => readFileSync(file, "utf8");
 const readJson = (file: string) => JSON.parse(read(file)) as Record<string, any>;
 
+it("reports a saved startup mode separately from a declined project update", async () => {
+  writeFileSync(path.join(sb.home, "cavelon.yaml"), "instance: https://example.invalid\n");
+  const result = await cli(sb, ["setup", "--update", "--mcp-mode", "yolo"], { tty: true, stdin: "y\nn\n" });
+  expect(result.code, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout.split("\n")[0]).toBe("Saved MCP startup mode: yolo.");
+  expect(result.stdout).toContain("The project update was declined.");
+});
+
+it("reports what a noninteractive project update would change before asking for --yes", async () => {
+  writeFileSync(path.join(sb.home, "cavelon.yaml"), "instance: https://example.invalid\n");
+  const result = await cli(sb, ["setup", "--update", "--non-interactive", "--json"]);
+  expect(result.code).toBe(2);
+  expect(result.json()).toMatchObject({ error: {
+    code: "yes_required", hint: expect.stringContaining("--yes"),
+    details: { preview: true },
+  } });
+});
+
+it("reports recorded removal steps without prompting when noninteractive", async () => {
+  const env = pathEnv(fakeBin(["claude"]));
+  expect((await cli(sb, ["setup", "--agents", "claude", "--yes"], { env })).code).toBe(0);
+  const result = await cli(sb, ["setup", "--remove", "--agents", "claude", "--non-interactive", "--json"], { env, tty: true, stdin: "y\n" });
+  expect(result.code, result.stdout).toBe(2);
+  expect(result.json()).toMatchObject({ error: {
+    code: "yes_required", hint: expect.stringContaining("--yes"),
+    details: { preview: true, agents: [{ name: "claude" }] },
+  } });
+  expect((await cli(sb, ["setup", "--remove", "--agents", "claude", "--yes"], { env })).code).toBe(0);
+});
+
 it.each(["claude", "codex"])("updates an existing %s plugin without acquiring removal ownership", async name => {
   const env = pathEnv(fakeBin([name]));
   writeFileSync(path.join(sb.home, `.fake-${name}.json`), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID] }));

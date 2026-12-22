@@ -1,3 +1,4 @@
+import { replayChange } from "../change-output.js";
 import { frameworkInvoices } from "../framework-project.js";
 import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
 import { randomUUID } from "node:crypto";
@@ -1344,7 +1345,11 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   if (driven && (queries || savedReason !== null)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
     const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
-    await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
+    const replay = replayChange(ctx, { target: acting, token: stored.preview_id, terminal: true, options: { env: stored.env ?? undefined } });
+    await personApproves(ctx, driven, {
+      tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`,
+      command: ctx.invocation ? replay.person_command : personApplyCommand(stored), instruction: replay.instruction, guarded,
+    });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
     const result = await callStable<Record<string, unknown>>(ctx, "POST", IMPORT_ROUTE, "importing packages", {
@@ -1813,7 +1818,7 @@ export const apply: CommandSpec = {
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
     Object.assign(data, previewReport(preview, context));
-    ctx.changePreview = {};
+    ctx.changePreview = { status: "Preview — nothing was imported." };
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
     if (!preview.ready) {
       // A Masterloop pair applied out of order: say which step, and the order.
@@ -1911,11 +1916,13 @@ export const apply: CommandSpec = {
     const route = !refusal && driven && reason && preview.preview_id ? personRoute(ctx, driven) : undefined;
     if (route) data.needs_person = route;
     const approvedId = refusal ? undefined : preview.preview_id;
-    const personLine = approvedId && route === "terminal" ? personApplyCommand({ preview_id: approvedId, env: envFile?.name ?? null }) : undefined;
-    const nextCommand = approvedId && !personLine ? cavelonCommand("apply", "--confirm", approvedId) : undefined;
-    ctx.changePreview = personLine ? { person_command: personLine } : nextCommand ? { next_command: nextCommand } : {};
-    const confirmLine = personLine ? confirmInTerminal(personLine)
-      : route === "client" && nextCommand ? `${nextCommand}; the client then asks the person to approve it` : nextCommand;
+    ctx.changePreview = {
+      ...(approvedId ? replayChange(ctx, { target: acting, token: approvedId, terminal: route === "terminal" }) : {}),
+      status: preview.preview_id ? "Preview — nothing was imported. The preview was saved locally." : "Preview — nothing was imported.",
+    };
+    const { person_command, next_command } = ctx.changePreview;
+    const confirmLine = person_command ? confirmInTerminal(person_command)
+      : route === "client" && next_command ? `${next_command}; the client then asks the person to approve it` : next_command;
     const text = [
       `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
       await describePreview(),
@@ -2459,7 +2466,7 @@ async function defaultRouteAfterActivation(
     `Not the default route: ${current ? `the tenant's chat and widget answer with ${named(current)}` : "the tenant has none"} where a conversation names no solution.`,
     `Ask the person whether ${named(harness)} should answer there; that changes live traffic. Preview: ${commands.preview}`,
   ];
-  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
+  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: "Review the default route preview and follow its confirmation instructions." } }, lines };
 }
 
 /** What already answers to a solution once it is active: its channels and the active triggers that start its runs. */

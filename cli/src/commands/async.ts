@@ -49,7 +49,7 @@ function waitTimeoutMs(ctx: Context, raw: string | undefined): number {
 }
 
 /** Wait for operations and shape the answer every waiting command prints. */
-export async function waitAndReport(ctx: Context, ids: string[], timeout: number, starts?: ReadonlyMap<string, TestRunState>) {
+export async function waitAndReport(ctx: Context, ids: string[], timeout: number, starts?: ReadonlyMap<string, TestRunState>, includeFailureTrace = true) {
   const client = await ctx.client();
   const progress = !ctx.json && ctx.io.stderr.isTTY && ctx.mode === "cli";
   const { operations, timedOut, waitedMs } = await waitFor(ctx, client, ids, {
@@ -78,7 +78,7 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
     ...(refusals.length ? { capacity_refusals: refusals } : {}),
     ...(failedResults.length ? { failed_results: failedResults } : {}),
   };
-  const lines = operations.map((op, i) => describe(op, notes[i]));
+  const lines = operations.map((op, i) => describe(op, notes[i], includeFailureTrace));
   // `body` leaves out the resume line, for a caller that ends its own output with one.
   const body = lines.join("\n");
   const why = waits.length === pending.length ? "Waiting for run capacity" : "Still running";

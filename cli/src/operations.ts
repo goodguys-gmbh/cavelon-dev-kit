@@ -143,7 +143,7 @@ export interface OperationNote {
   test_result?: OperationTestResult;
 }
 
-export function describe(op: Operation, note?: OperationNote): string {
+export function describe(op: Operation, note?: OperationNote, includeTrace = true): string {
   const progress = op.progress;
   const parts = [`${op.id}  ${op.kind}  ${op.status}`];
   if (progress?.phase) parts.push(`phase ${progress.phase}`);
@@ -152,7 +152,7 @@ export function describe(op: Operation, note?: OperationNote): string {
   if (note?.capacity_wait) line += `\n  ${note.capacity_wait.note}`;
   if (op.error) line += `\n  error ${op.error.code}: ${op.error.message}`;
   if (note?.capacity_refusal) line += `\n  ${note.capacity_refusal.code}: ${note.capacity_refusal.hint}`;
-  for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure)}`;
+  for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure, includeTrace)}`;
   if (op.action) line += `\n  needs a person: ${op.action.reason}\n  ${op.action.admin_url}`;
   return line;
 }

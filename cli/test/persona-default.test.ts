@@ -174,7 +174,7 @@ describe("the default route", () => {
     const preview = await cli(sb, ["harness", "default", "support"]);
     expect(preview.code).toBe(0);
     expect(preview.stdout).toMatch(/^default → Default \(default\) now; would become Support \(support\)\. This changes live traffic/m);
-    expect(preview.stdout).toMatch(/with their yes: cavelon harness default support --confirm/);
+    expect(preview.stdout).toMatch(/with their yes: [^\n]+cavelon harness default support[^\n]*--confirm [0-9a-f]{12}/);
     expect(server.state.requests.some((r) => r.path.endsWith("/default"))).toBe(false);
 
     const changed = await cli(sb, ["harness", "default", "support", "--confirm", "--json"]);
@@ -197,14 +197,14 @@ describe("the default route", () => {
     expect(activated.stdout).toMatch(/Ask the person whether Support \(support\) should answer there; .*Preview: cavelon harness default support/);
 
     const json = await cli(sb, ["activate", "--json"], { cwd: dir });
-    expect(json.json()).toMatchObject({ already_active: true, default_route: { is_default: false, current: { slug: "default" }, confirm: "cavelon harness default support --confirm" } });
+    expect(json.json()).toMatchObject({ already_active: true, default_route: { is_default: false, current: { slug: "default" }, confirm: "Review the default route preview and follow its confirmation instructions." } });
 
     // --confirm without --make-default confirms no default route: an active solution stays as it is.
     expect((await cli(sb, ["activate", "--confirm"], { cwd: dir })).code).toBe(0);
     expect(server.state.harnesses.find((h) => h.slug === "support")!.is_default).toBe(false);
     const previewed = await cli(sb, ["activate", "--make-default"], { cwd: dir });
     expect(previewed.stdout).toMatch(/default → Default \(default\) now; would become Support \(support\)/);
-    expect(previewed.stdout).toMatch(/cavelon activate --harness support --make-default --confirm/);
+    expect(previewed.stdout).toMatch(/cavelon activate --make-default[^\n]*--tenant [^ ]+ --confirm [0-9a-f]{12}/);
     expect(server.state.harnesses.find((h) => h.slug === "support")!.is_default).toBe(false);
 
     const confirmed = await cli(sb, ["activate", "--make-default", "--confirm"], { cwd: dir });

@@ -6,6 +6,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
@@ -80,14 +81,14 @@ async function mcpClient(home: Sandbox): Promise<{
 
 /**
  * A change only the person confirms, tried from a coding agent's shell: a bare
- * --confirm shows the preview with the person's command and no token, and
+ * --confirm shows the preview with the person's command and its token, and
  * even the preview's token (as MCP hands it out) changes nothing.
  */
 async function personOnlyFromShell(home: Sandbox, args: string[], tool: { name: string; args: Record<string, unknown> }, command: string): Promise<void> {
   const bare = await cli(home, [...args, "--confirm", "--json"], { env: AGENT });
   expect(bare.code, bare.stdout).toBe(5);
   const shown = bare.json<Record<string, unknown>>();
-  expect(shown).toMatchObject({ needs_person: "terminal", confirm: `${command} (the person runs it in their own terminal: a coding agent cannot confirm this change)` });
+  expect(shown).toMatchObject({ needs_person: "terminal", person_command: changeCommand(command.slice("cavelon ".length).replace(/ --confirm$/, "")) });
   expect(shown.confirm_token).toBeUndefined();
   const mcp = await mcpClient(home);
   const token = (await mcp.call(tool.name, tool.args)).body.confirm_token as string;
@@ -95,7 +96,7 @@ async function personOnlyFromShell(home: Sandbox, args: string[], tool: { name: 
   expect(token).toMatch(TOKEN);
   const refused = await cli(home, [...args, "--confirm", token, "--json"], { env: AGENT });
   expect(refused.code).toBe(5);
-  expect(refused.json<{ error: Record<string, unknown> }>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: command } });
+  expect(refused.json<{ error: Record<string, unknown> }>().error).toMatchObject({ code: "confirm_needs_person", details: { person_command: shown.person_command } });
 }
 
 beforeAll(async () => {
@@ -129,14 +130,14 @@ describe("tenant create", () => {
       created: false,
       would: "create_tenant",
       tenant: { slug: "preview-co", name: "Preview Co", plan: null },
-      confirm: "cavelon tenant create preview-co --name 'Preview Co' --confirm",
+      next_command: changeCommand("tenant create preview-co --name 'Preview Co'"),
       target: { mode: "platform", tenant: null },
     });
     expect(posts("/api/v1/tenants")).toHaveLength(0);
     const text = await cli(platformSb, ["tenant", "create", "preview-co", "--name", "Preview Co"]);
     expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nThe platform would gain tenant Preview Co \(preview-co\)/);
     expect(text.stdout).toMatch(/Platform mode, outside any tenant/);
-    expect(text.stdout).toMatch(/Nothing was created\. Show this to a person; with their yes: cavelon tenant create preview-co --name 'Preview Co' --confirm/);
+    expect(text.stdout).toMatch(/Nothing was created\. Show this to a person; with their yes: [^\n]+cavelon tenant create preview-co --name 'Preview Co'[^\n]*--confirm [0-9a-f]{12}/);
 
     const created = await cli(platformSb, ["tenant", "create", "preview-co", "--name", "Preview Co", "--confirm", "--json"]);
     expect(created.code, created.stderr + created.stdout).toBe(0);
@@ -145,7 +146,7 @@ describe("tenant create", () => {
   });
 
   it("under a coding agent, leaves creating it to the person's own terminal", async () => {
-    await personOnlyFromShell(platformSb, ["tenant", "create", "agent-co"], { name: "tenant_create", args: { slug: "agent-co" } }, "cavelon tenant create agent-co --name agent-co --confirm");
+    await personOnlyFromShell(platformSb, ["tenant", "create", "agent-co"], { name: "tenant_create", args: { slug: "agent-co" } }, "cavelon tenant create agent-co --confirm");
     expect(posts("/api/v1/tenants")).toHaveLength(0);
   });
 
@@ -184,7 +185,7 @@ describe("variables set", () => {
       would: "replace",
       previous: "https://a.example.com",
       value: "https://b.example.com",
-      confirm: "cavelon variables set gate_url https://b.example.com --confirm",
+      next_command: changeCommand("variables set gate_url https://b.example.com"),
       target: { mode: "tenant", tenant: { id: tenant } },
     });
     expect(puts("gate_url")).toHaveLength(0);
@@ -197,9 +198,9 @@ describe("variables set", () => {
     expect(replaced.json()).toMatchObject({ changed: true, previous: "https://a.example.com" });
     expect(server.state.values.get(tenant)!.variables.get("gate_url")).toBe("https://b.example.com");
 
-    // From stdin, the confirm command reads it again.
+    // Confirming from stdin requires supplying the original data again.
     const piped = await cli(sb, ["variables", "set", "gate_url", "--stdin", "--json"], { stdin: "https://c.example.com\n" });
-    expect(piped.json()).toMatchObject({ would: "replace", confirm: "cavelon variables set gate_url --stdin --confirm" });
+    expect(piped.json()).toMatchObject({ would: "replace", confirmation_hint: expect.stringContaining("standard input") });
   });
 
   it("under a coding agent leaves replacing it to the person's terminal; over MCP the person's yes in the client replaces it", async () => {
@@ -250,7 +251,7 @@ describe("loop start", () => {
       trigger: { slug: "gate-loop", type: "schedule", is_active: true },
       solution: { slug: "loop-draft", status: "draft" },
       payload: { n: 1 },
-      confirm: `cavelon loop start gate-loop --input '{"n": 1}' --confirm`,
+      next_command: changeCommand(`loop start gate-loop --input '{"n": 1}'`),
     });
     expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(0);
     const text = await cli(sb, ["loop", "start", "gate-loop"]);
@@ -269,7 +270,7 @@ describe("loop start", () => {
     const bare = await cli(sb, ["loop", "start", "gate-loop", "--confirm", "--json"], { env: AGENT });
     expect(bare.code).toBe(5);
     const token = bare.json<{ confirm_token: string }>().confirm_token;
-    expect(bare.json<{ confirm: string }>().confirm).toBe(`cavelon loop start gate-loop --confirm ${token}`);
+    expect(bare.json<{ confirm: string }>().confirm).toMatch(new RegExp(`cavelon loop start gate-loop.*--confirm ${token}`));
     // Another payload is another run.
     expect((await cli(sb, ["loop", "start", "gate-loop", "--input", '{"n": 2}', "--confirm", token, "--json"], { env: AGENT })).code).toBe(4);
     expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(0);
@@ -337,13 +338,13 @@ describe("activate", () => {
       activated: false,
       would: "activate",
       reach: { channels: 2, triggers: [{ slug: "nightly", type: "schedule" }] },
-      confirm: "cavelon activate --harness reached --confirm",
+      next_command: changeCommand("activate --harness reached"),
     });
     expect(activations()).toHaveLength(0);
     expect(harness("reached").status).toBe("draft");
     const text = await cli(sb, ["activate", "--harness", "reached"]);
     expect(text.stdout).toMatch(/^Preview — nothing was saved\.\nReached \(reached\) would go live for what reaches it: 2 channels; the active trigger nightly \(schedule\)\./);
-    expect(text.stdout).toMatch(/Nothing was activated\. Show this to a person; with their yes: cavelon activate --harness reached --confirm/);
+    expect(text.stdout).toMatch(/Nothing was activated\. Show this to a person; with their yes: [^\n]+cavelon activate --harness reached[^\n]*--confirm [0-9a-f]{12}/);
 
     const done = await cli(sb, ["activate", "--harness", "reached", "--confirm", "--json"]);
     expect(done.code, done.stderr + done.stdout).toBe(0);
@@ -376,7 +377,7 @@ describe("activate", () => {
     const shown = await cli(sb, ["activate", "--harness", "agent-reached", "--json"], { env: AGENT });
     expect(shown.json()).toMatchObject({
       needs_person: "terminal",
-      confirm: "cavelon activate --harness agent-reached --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)",
+      person_command: changeCommand("activate --harness agent-reached"),
     });
     const mcp = await mcpClient(sb);
     const token = (await mcp.call("activate", { harness: "agent-reached" })).body.confirm_token as string;

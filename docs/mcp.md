@@ -245,18 +245,17 @@ instance's name for it.
 What a tool returns for the agent to do next (a hint, `next`, `resume`, a
 preview's `next_command` or `default_route`) names the tool call, never a
 `cavelon` command line: the tool's name and its arguments as JSON, with the
-`tenant` and `env` the call was given. `operation_status` resumes with
-`operation_status {"operation":["op_…"]}`, and `activate` names the default
-route's change as
+`tenant` and `env` that apply to the call. `operation_status` resumes with
+`operation_status {"operation":["op_…"]}`, and `activate` names how to preview
+a separate default-route change
 
 ```text
 harness_default {"solution":"support","tenant":"acme"}
-harness_default {"solution":"support","confirm":"<confirm_token of its preview>","tenant":"acme"}
 ```
 
-A value in angle brackets is the agent's to fill: a `confirm_token` comes from
-calling that tool without `confirm` first. For a change that needs your yes,
-the client then asks you, or the preview names the command you run in your
+A confirmable preview includes its actual token in `next_command` or
+`person_command`. For a change that needs your yes, the client asks you,
+or the preview names the command you run in your
 own terminal (see [What needs your yes](#how-agents-use-it)). A command only a person runs
 (`secrets set`, `login`) stays a command line for their terminal. The tools'
 descriptions spell their arguments the same way (`make_default`, not

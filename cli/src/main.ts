@@ -77,6 +77,7 @@ export async function run(argv: string[], io: Io, commands: CommandSpec[] = COMM
       tenant: typeof parsed.options.tenant === "string" ? parsed.options.tenant : undefined,
       solutionEnv: spec.options?.env && typeof parsed.options.env === "string" ? parsed.options.env : undefined,
     });
+    ctx.invocation = { spec, input: parsed };
     for (const message of early) ctx.warn(message);
     const localValidation = spec.name === "validate" && !(await ctx.session()).project;
     if (!spec.name.startsWith("framework ") && !parsed.options.framework && !localValidation) notice = startUpdateCheck({

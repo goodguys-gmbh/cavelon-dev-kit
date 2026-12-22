@@ -550,7 +550,7 @@ describe("the flow with a database query", () => {
     try {
       const run = await cli(sb, ["test", "run", "--suite", "Orders", "--wait"], { cwd: dir });
       expect(run.code).toBe(1);
-      const runId = /Look closer: cavelon trace (\S+)/.exec(run.stdout)![1]!;
+      const runId = /^cavelon trace (\S+)$/m.exec(run.stdout)![1]!;
       expect((await cli(sb, ["trace", runId], { cwd: dir })).stdout).toContain(conversation);
       const spans = await cli(sb, ["trace", conversation, "--kind", "conversation", "--trace", trace.id], { cwd: dir });
       expect(spans.stdout).toMatch(/order_status\s+completed\s+identity_required/);

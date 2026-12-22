@@ -194,6 +194,7 @@ export const variablesSet: CommandSpec = {
   description:
     "The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable,\n" +
     "use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument.\n" +
+    "To set an empty value, pass an explicit quoted empty string as the value. Empty standard input is refused.\n" +
     "A new variable is created at once. Replacing another value needs --confirm: without it nothing changes, and the preview\n" +
     "shows the old and the new value. A variable is tenant-wide, so every solution that names it, active ones included, reads\n" +
     "the new value: show the preview to a person and confirm only with their yes.\n" +
@@ -224,6 +225,7 @@ export const variablesSet: CommandSpec = {
     if (argument !== undefined && fromStdin) throw usageError("Pass the value as an argument or with --stdin, not both.");
     if (argument === undefined && !fromStdin) throw usageError("Missing <value>.", "Usage: cavelon variables set <name> <value>  (or --stdin)");
     const value = argument ?? withoutLineEnd(await readAll(ctx.io.stdin));
+    if (fromStdin && value === "") throw usageError("Standard input did not contain a value.", "To set an empty value deliberately, pass an explicit empty string argument instead of --stdin.");
     if (TOKEN_PREFIXES.some((prefix) => value.startsWith(prefix))) {
       throw usageError(
         "That value looks like a key or token. A variable is plain text anyone with settings access reads; nothing was sent.",
@@ -232,6 +234,13 @@ export const variablesSet: CommandSpec = {
     }
     await checkName(ctx, "PUT", "/api/v1/variables/{name}", "setting tenant variables", name);
     const previous = await readVariable(ctx, name);
+    if ((!previous || previous.value === value) && typeof input.options.confirm === "string" && input.options.confirm !== "") {
+      throw new CavelonError(ExitCode.conflict, {
+        code: "token_mismatch",
+        message: "The variable no longer needs the replacement shown in the preview. Nothing was sent.",
+        hint: "Check its current value and decide whether to preview a new change.",
+      });
+    }
     if (previous && previous.value !== value) {
       const words = ["variables", "set", name, ...(fromStdin ? ["--stdin"] : [value]), "--confirm"];
       const gate = await confirmation(ctx, input, "variables_set", { name, previous: previous.value, value }, {

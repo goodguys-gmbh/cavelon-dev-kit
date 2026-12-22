@@ -8,6 +8,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { startFakeServer, type FakeServer, type TokenInfo } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type PersonAtClient, type Sandbox } from "./helpers.js";
 
 /**
@@ -247,7 +248,7 @@ describe("deactivate", () => {
     const preview = await cli(sb, ["deactivate", "--harness", "support"]);
     expect(preview.code, preview.stderr).toBe(0);
     expect(preview.stdout).toMatch(/^Preview — nothing was saved\.\nSupport \(support\) would become inactive/);
-    expect(preview.stdout).toContain("Show this to a person; with their yes: cavelon deactivate --harness support --confirm");
+    expect(preview.stdout).toMatch(/Show this to a person; with their yes: [^\n]+cavelon deactivate --harness support[^\n]*--confirm [0-9a-f]{12}/);
     expect(solution("support").status).toBe("active");
 
     const done = await cli(sb, ["deactivate", "--harness", "support", "--confirm", "--json"]);
@@ -268,7 +269,7 @@ describe("deactivate", () => {
     expect(shown).toMatchObject({
       changed: false,
       needs_person: "terminal",
-      confirm: "cavelon deactivate --harness support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)",
+      person_command: changeCommand("deactivate --harness support"),
     });
     expect(shown.confirm_token).toBeUndefined();
     // The token an MCP preview hands out does not get an agent's shell past the person either.
@@ -279,7 +280,7 @@ describe("deactivate", () => {
     expect(refused.code).toBe(5);
     expect(refused.json<{ error: Record<string, unknown> }>().error).toMatchObject({
       code: "confirm_needs_person",
-      details: { person_command: "cavelon deactivate --harness support --confirm" },
+      details: { person_command: changeCommand("deactivate --harness support") },
     });
     expect(solution("support").status).toBe("active");
     const person = await cli(sb, ["deactivate", "--harness", "support", "--confirm", "--json"]);
@@ -342,13 +343,13 @@ describe("deactivate", () => {
     const cannot = mcpClient(sb.home, sb.env, "cannot ask");
     try {
       const shown = await cannot.call("deactivate", { harness: "support" });
-      expect(shown.body).toMatchObject({ needs_person: "terminal", confirm: expect.stringMatching(/^cavelon deactivate --harness support --confirm \(the person runs it in their own terminal/) });
+      expect(shown.body).toMatchObject({ needs_person: "terminal", person_command: changeCommand("deactivate --harness support") });
       // An agent that works the token out is refused all the same, and told the person's command.
       const declined = mcpClient(sb.home);
       const token = (await declined.call("deactivate", { harness: "support" })).body.confirm_token;
       await declined.close();
       const refused = await cannot.call("deactivate", { harness: "support", confirm: token });
-      expect(refused.body.error).toMatchObject({ code: "confirm_needs_person", exit_code: 5, details: { person_command: "cavelon deactivate --harness support --confirm" } });
+      expect(refused.body.error).toMatchObject({ code: "confirm_needs_person", exit_code: 5, details: { person_command: changeCommand("deactivate --harness support") } });
       expect(solution("support").status).toBe("active");
     } finally {
       await cannot.close();

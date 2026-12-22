@@ -1306,7 +1306,7 @@ export const testRun = {
     }));
     if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
       const rawTimeout = stringOption(input, "timeout");
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts);
+      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
@@ -1332,15 +1332,17 @@ export const testRun = {
       }
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
+      const traces = new Map(results.filter(r => ["completed", "failed", "degraded", "cancelled"].includes(r.status))
+        .map(r => [r.run_id, cavelonCommand("trace", r.run_id)]));
       const text = [
         waited.body,
         "",
         ...results.flatMap((r) => [
           `${r.suite}${r.pass ? ` (pass ${r.pass} of ${r.planned_passes})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
-          ...((r.status === "completed" || r.status === "failed") ? [cavelonCommand("trace", r.run_id)] : []),
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
+        ...traces.values(),
         ...(measuring ? ["", measurementText(measuring)] : []),
         ...(skipped.length ? ["", skippedText(skipped)] : []),
         ...(withoutProfile.length ? ["", withoutProfileText(withoutProfile, profile!)] : []),

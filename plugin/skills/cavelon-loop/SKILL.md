@@ -513,9 +513,10 @@ closest one named. Over MCP the next steps a tool returns (hints, `next`,
 make the call as written, filling a value in angle brackets (a
 `confirm_token` comes from that tool's preview).
 
-When a preview can be confirmed, follow its `next_command` for the CLI or
-MCP. If it gives `person_command`, show that exact shell command to the person
-for their own terminal. Treat `confirm` as display text.
+Use the preview's `next_command` when it is present. If the preview gives
+`person_command`, show that shell command to the person for their own terminal.
+Treat `confirm` as display text. If both command fields are absent, follow the
+`confirmation_hint` when present. Input from stdin must be supplied again.
 
 **From your shell, `--confirm` takes the same token, where you may confirm.**
 Run by a coding agent, `loop start` of a draft's trigger, `loop cancel`,
@@ -526,9 +527,9 @@ preview, then run exactly that command within the authorized work. Keep
 fresh preview if either the files or the wait policy changes. A stopped
 replacement can report already confirmed paths in `confirmed_uploads`. Check
 the knowledge base before retrying any path in `unconfirmed_uploads`. Changes
-that need the person's yes
-print no token and name the command the person runs in their own terminal. A
-bare `--confirm`, as the docs show it for a person's terminal, changes nothing
+that need the person's yes put the confirmation value in the command the
+person runs in their own terminal. A bare `--confirm`, as the docs show it for
+a person's terminal, changes nothing
 from your shell and exits 5; a token of another change exits 4 with the new
 preview. A line printed before its preview exists ends in
 `--confirm <confirm_token of its preview>`: run the command without

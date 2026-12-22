@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { endpointOf } from "../src/commands/models.js";
 import { modelRow, startFakeServer, type FakeModel, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
@@ -141,17 +142,17 @@ describe("models set-limit", () => {
     addModel({ model_id: "llama-8b", base_url: "http://vllm.internal:8000/v1" });
     const result = await cli(sb, ["models", "set-limit", "llama-70b", "8"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toBe(
+    expect(result.stdout.startsWith(
       "Preview — nothing was saved.\n" +
         "Model llama-70b (http://vllm.internal:8000/v1): max_concurrent_requests 4 → 8. It shares the count with llama-8b (same endpoint).\n" +
-        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n` +
-        "Nothing was changed. Change it with: cavelon models set-limit llama-70b 8 --confirm\n" +
-        "cavelon models set-limit llama-70b 8 --confirm\n",
-    );
+        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n`,
+    )).toBe(true);
+    expect(result.stdout.trim().split("\n").at(-1)).toEqual(changeCommand("models set-limit llama-70b 8"));
+    expect(result.stdout).toContain("Nothing was changed. Change it with:");
     expect(patches()).toEqual([]);
     expect(row.max_concurrent_requests).toBe(4);
     const json = (await cli(sb, ["models", "set-limit", "llama-70b", "8", "--json"])).json();
-    expect(json).toMatchObject({ previous: 4, limit: 8, changed: false, sent: false, confirm: "cavelon models set-limit llama-70b 8 --confirm" });
+    expect(json).toMatchObject({ previous: 4, limit: 8, changed: false, sent: false, next_command: changeCommand("models set-limit llama-70b 8") });
   });
 
   it("with --confirm sends only the field, and says what changed; none clears it", async () => {

@@ -132,12 +132,12 @@ async function confirm(ctx: Context, question: string, defaultYes: boolean): Pro
   return answer.startsWith("y") || answer.startsWith("j");
 }
 
-function confirmationRequired(what: string, details: unknown): CavelonError {
+function confirmationRequired(what: string, details: object): CavelonError {
   return new CavelonError(ExitCode.usage, {
     code: "yes_required",
-    message: `Nothing was changed: ${what}, and there is no terminal to ask.`,
+    message: `Preview — this setup step was not applied. ${what}, and there is no terminal to ask.`,
     hint: "Read the plan in details, then run the same command with --yes.",
-    details,
+    details: { ...details, preview: true },
   });
 }
 
@@ -316,8 +316,9 @@ async function runUpdate(ctx: Context, input: Input) {
   const project = await findProject(ctx.io.cwd);
   if (project && !boolOption(input, "yes")) {
     if (!canAsk(ctx) || boolOption(input, "non-interactive")) throw confirmationRequired("updating also refreshes the current solution's generated setup", { solution: project.root });
+    ctx.io.stderr.write("Preview — the project has not been updated.\n");
     if (!(await confirm(ctx, `Update Cavelon plugins, owned skills and generated setup in ${project.root}?`, true))) {
-      return { data: { agents: [], not_found: [], server: await serverCommand(ctx.io.env), declined: true, login: null, next: [] }, text: "Nothing was changed.", exitCode: ExitCode.ok };
+      return { data: { agents: [], not_found: [], server: await serverCommand(ctx.io.env), declined: true, login: null, next: [] }, text: "The project update was declined.", exitCode: ExitCode.ok };
     }
     input = { ...input, options: { ...input.options, yes: true } };
   }
@@ -378,12 +379,21 @@ async function runFollowUp(ctx: Context, input: Input) {
   // Save this independent choice even if a plugin's network update subsequently fails.
   const changed = mode ? await saveMcpMode(ctx.io.env, mode) : false;
   const selected = mode ?? current;
-  const report = update ? await runUpdate(ctx, { ...input, options: { ...input.options, update: true, ...(installer ? { yes: true } : {}) } }) : undefined;
-  return {
-    data: { updated_agents: Boolean(report && !report.data.declined && report.exitCode === ExitCode.ok), mcp_mode: selected, mode_changed: changed, ...(report ? { update: report.data } : {}) },
-    text: [report?.text, `MCP startup mode: ${selected}.`, "Next: restart your coding agent or reconnect its Cavelon tools to use the installed CLI, skills and startup mode.", ...(!update ? ["Run cavelon setup --update to refresh plugins and skills later; cavelon setup also guides first-time login."] : [])].filter(Boolean).join("\n\n"),
-    exitCode: report?.exitCode ?? ExitCode.ok,
-  };
+  const modeStatus = changed ? `Saved MCP startup mode: ${selected}.` : `MCP startup mode: ${selected}.`;
+  try {
+    const report = update ? await runUpdate(ctx, { ...input, options: { ...input.options, update: true, ...(installer ? { yes: true } : {}) } }) : undefined;
+    return {
+      data: { updated_agents: Boolean(report && !report.data.declined && report.exitCode === ExitCode.ok), mcp_mode: selected, mode_changed: changed, ...(report ? { update: report.data } : {}) },
+      text: [modeStatus, report?.text, "Next: restart your coding agent or reconnect its Cavelon tools to use the installed CLI, skills and startup mode.", ...(!update ? ["Run cavelon setup --update to refresh plugins and skills later; cavelon setup also guides first-time login."] : [])].filter(Boolean).join("\n\n"),
+      exitCode: report?.exitCode ?? ExitCode.ok,
+    };
+  } catch (error) {
+    if (!changed || !(error instanceof CavelonError)) throw error;
+    throw new CavelonError(error.exitCode, {
+      code: error.code, message: `${modeStatus} ${error.message}`, hint: error.hint,
+      details: { ...error.details as object, mcp_mode: selected, mode_changed: true },
+    });
+  }
 }
 
 function joinLabels(labels: string[], word = "and"): string {
@@ -498,7 +508,7 @@ async function runRemove(ctx: Context, input: Input) {
   }
   const plan = targets.flatMap((a) => removalLines(a, state.agents[a.name]!));
   if (!boolOption(input, "yes")) {
-    if (!canAsk(ctx)) {
+    if (!canAsk(ctx) || boolOption(input, "non-interactive")) {
       throw confirmationRequired("--remove undoes what setup did only when you agree", { agents: targets.map((a) => ({ name: a.name, label: a.label, recorded: state.agents[a.name] })) });
     }
     ctx.io.stderr.write(`Preview — nothing was saved. cavelon setup --remove would undo this:\n${plan.join("\n")}\n`);

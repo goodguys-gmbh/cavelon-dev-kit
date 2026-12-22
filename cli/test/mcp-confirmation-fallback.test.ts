@@ -6,6 +6,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 let server: FakeServer, sb: Sandbox, tenant: string;
@@ -54,7 +55,7 @@ it.each(["error", "cancel", "missing answer", "decline", "false"] as const)("han
       expect(result.error.message).toContain("MCP client returned an explicit decline");
     } else {
       expect(result.error).toMatchObject({ code: "confirm_needs_person", details: {
-        needs_person: "terminal", person_command: "cavelon deactivate --harness support --confirm",
+        needs_person: "terminal", person_command: changeCommand("deactivate --harness support"),
       } });
       expect(result.error.message).not.toContain("person did not approve");
     }

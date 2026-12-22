@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { actingTarget, targetLine, type ActingTarget, type PlatformTarget } from "./acting.js";
 import { drivenByAgent, type DrivenBy } from "./agent-env.js";
+import { replayChange, type Replay } from "./change-output.js";
 import type { Context, Input, PersonApproval } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import { canonical } from "./package-files.js";
@@ -24,6 +25,17 @@ export function confirmToken(target: { url?: string; tenant?: string }, tool: st
     .slice(0, 12);
 }
 
+function targetToken(target: ActingTarget, tool: string, change: unknown): string {
+  return confirmToken({ url: target.instance, tenant: target.tenant?.id ?? undefined }, tool, change);
+}
+
+type GateOptions = PlatformTarget & {
+  person?: PersonChange;
+  automatic?: boolean;
+  requireToken?: boolean;
+  replay?: Pick<Replay, "options" | "positionals" | "cwd">;
+};
+
 /** Whether `confirm` was given at all: a flag or a token in a terminal, a token (or a refused true) over MCP. */
 export function confirmGiven(input: Input): boolean {
   const value = input.options.confirm;
@@ -39,8 +51,6 @@ export interface Confirmation {
   fields: { target?: ActingTarget; confirm_token?: string; token_mismatch?: true; token_required?: true; needs_person?: PersonRoute };
   /** The preview's line naming the instance, tenant and mode the change acts on; empty once confirmed. */
   where: string;
-  /** The raw own-terminal handoff, before adding explanatory text. */
-  personCommand?: string;
   /** The line a preview's text adds when a confirm was given but did not confirm: another change's token, or a bare flag. */
   mismatch?: string;
   /** Set when a confirm was given but did not confirm: exit 4 for another change's token, 5 for a bare flag. */
@@ -115,7 +125,7 @@ export async function confirmation(
   input: Input,
   tool: string,
   change: unknown,
-  options: PlatformTarget & { person?: PersonChange; automatic?: boolean; requireToken?: boolean } = {},
+  options: GateOptions = {},
 ): Promise<Confirmation> {
   const gate = await gateOf(ctx, input, tool, change, options);
   if (gate.confirmed) return { ...gate, where: "" };
@@ -126,12 +136,14 @@ export async function confirmation(
     fields: { target, ...gate.fields },
     where: targetLine(target),
     confirm(command) {
-      const shown = gate.confirm(command);
-      if (gate.personCommand) ctx.changePreview = { person_command: gate.personCommand };
-      else if (ctx.mode === "mcp" && gate.fields.confirm_token) {
-        ctx.changePreview = { next_command: command.replace(JSON.stringify(PREVIEW_TOKEN), JSON.stringify(gate.fields.confirm_token)) };
-      } else ctx.changePreview = { next_command: shown };
-      return shown;
+      if (!ctx.invocation) return gate.confirm(command);
+      ctx.changePreview = replayChange(ctx, {
+        ...options.replay, target, token: targetToken(target, tool, change), terminal: gate.fields.needs_person === "terminal",
+      });
+      const { instruction, person_command, next_command } = ctx.changePreview;
+      if (instruction) return instruction;
+      if (person_command) return confirmInTerminal(person_command);
+      return ctx.mode === "cli" && next_command ? next_command : gate.confirm(command);
     },
   };
 }
@@ -141,7 +153,7 @@ async function gateOf(
   input: Input,
   tool: string,
   change: unknown,
-  options: PlatformTarget & { person?: PersonChange; automatic?: boolean; requireToken?: boolean },
+  options: GateOptions,
 ): Promise<Omit<Confirmation, "where">> {
   const given = input.options.confirm;
   const driven = drivenByAgent(ctx);
@@ -161,33 +173,33 @@ async function gateOf(
     return { confirmed: given === true, fields: {}, confirm: (command) => command };
   }
   if (driven?.by === "mcp" && given === true) throw confirmTokenRequired(tool);
-  const session = await ctx.session();
-  const token = confirmToken({ url: session.url, tenant: session.tenant }, tool, change);
+  const target = await actingTarget(ctx, options);
+  const token = targetToken(target, tool, change);
   const person = driven && options.person ? { ...options.person, route: personRoute(ctx, driven) } : undefined;
   if (person) {
-    const command = personCommand(...person.words, ...(person.requireToken ? [token] : []));
-    const confirm = () => (person.route === "client" ? confirmThroughClient(tool, token) : confirmInTerminal(command));
+    const fallback = ctx.invocation ? replayChange(ctx, { ...options.replay, target, token, terminal: true })
+      : { person_command: personCommand(...person.words, ...(person.requireToken ? [token] : [])) };
+    const command = fallback.person_command;
+    const instruction = fallback.instruction;
+    const confirm = () => (person.route === "client" ? confirmThroughClient(tool, token) : command ? confirmInTerminal(command) : instruction!);
     const fields = { ...(person.route === "client" ? { confirm_token: token } : {}), needs_person: person.route };
-    const handoff = person.route === "terminal" ? { personCommand: command } : {};
     if (given === true || given === "") {
       return {
         confirmed: false,
         fields,
-        ...handoff,
         confirm,
         mismatch: "A coding agent cannot confirm this change; nothing was changed: the person confirms it in their own terminal.",
         exitCode: ExitCode.needsAction,
       };
     }
-    if (!tokenGiven) return { confirmed: false, fields, ...handoff, confirm };
+    if (!tokenGiven) return { confirmed: false, fields, confirm };
     if (given === token) {
-      await personApproves(ctx, driven!, { tool, what: person.what, command, approval: person.approval }, options);
+      await personApproves(ctx, driven!, { tool, what: person.what, command, instruction, approval: person.approval }, options);
       return { confirmed: true, fields: {}, confirm };
     }
     return {
       confirmed: false,
       fields: { ...fields, token_mismatch: true },
-      ...handoff,
       confirm,
       mismatch: "The confirm token is not this change's: the change differs from its preview, or the token is another one's. Nothing was changed.",
       exitCode: ExitCode.conflict,
@@ -234,10 +246,10 @@ export function personRoute(ctx: Context, driven: DrivenBy): PersonRoute {
 export async function personApproves(
   ctx: Context,
   driven: DrivenBy,
-  change: { tool: string; what: string; command: string; guarded?: boolean; approval?: PersonApproval },
+  change: { tool: string; what: string; command?: string; instruction?: string; guarded?: boolean; approval?: PersonApproval },
   target: PlatformTarget = {},
 ): Promise<void> {
-  if (personRoute(ctx, driven) === "terminal") throw needsPerson(change.command);
+  if (personRoute(ctx, driven) === "terminal") throw needsPerson(change.command, change.instruction);
   const where = targetLine(await actingTarget(ctx, target));
   const answer = await ctx.askPerson!(
     [change.approval?.title, change.what, where, change.approval?.description, `A coding agent asks to make this change through cavelon (${change.tool}). Approve only this exact change.`].filter(Boolean).join("\n"),
@@ -253,25 +265,25 @@ export async function personApproves(
       message: answer === "unavailable"
         ? "The MCP client could not obtain a usable approval answer; nothing was changed. The person confirms in their own terminal."
         : "The dialog was cancelled or returned no approval answer; nothing was changed. The person can confirm in their own terminal.",
-      hint: `Show the person the preview and this command to run themselves: ${change.command}`,
-      details: { answer, needs_person: "terminal", person_command: change.command },
+      hint: change.command ? `Show the person the preview and this command to run themselves: ${change.command}` : change.instruction,
+      details: { answer, needs_person: "terminal", ...(change.command ? { person_command: change.command } : {}) },
     });
   }
   throw new CavelonError(ExitCode.needsAction, {
     code: "confirm_declined",
     message: "The MCP client returned an explicit decline; nothing was changed.",
-    hint: `Ask the person whether they want it. With their yes, call ${change.tool} again with the same confirm token, or they run ${change.command} in their own terminal.`,
-    details: { answer, person_command: change.command },
+    hint: `Ask the person whether they want it. With their yes, call ${change.tool} again with the same confirm token.`,
+    details: { answer, ...(change.command ? { person_command: change.command } : {}) },
   });
 }
 
 /** A change only the person confirms, refused for a coding agent; the command is in the message and details, not as a backticked hint a tool call would replace. */
-export function needsPerson(command: string): CavelonError {
+export function needsPerson(command?: string, instruction?: string): CavelonError {
   return new CavelonError(ExitCode.needsAction, {
     code: "confirm_needs_person",
-    message: `A coding agent cannot confirm this change; nothing was changed. The person confirms it in their own terminal: ${command}`,
-    hint: "Show the person the preview and the command; they run it themselves, outside the agent.",
-    details: { needs_person: "terminal", person_command: command },
+    message: `A coding agent cannot confirm this change; nothing was changed.${command ? ` The person confirms it in their own terminal: ${command}` : ""}`,
+    hint: instruction ?? "Show the person the preview and the command; they run it themselves, outside the agent.",
+    details: { needs_person: "terminal", ...(command ? { person_command: command } : {}) },
   });
 }
 

@@ -462,6 +462,7 @@ export const kbOrderReprepare: CommandSpec = {
     const words = ["kb-order", "reprepare", slug, id, "--idempotency-key", key, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_reprepare", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));

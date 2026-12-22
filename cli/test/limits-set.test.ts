@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CONTRACTS, defaultQuotaUsage, startFakeServer, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { cli, login, sandbox, type CliResult, type Sandbox } from "./helpers.js";
 
 /**
@@ -69,15 +70,15 @@ describe("limits set without --confirm", () => {
   it("shows the old and new value, the operation and who may run it, and sends nothing", async () => {
     const result = await cli(sb, ["limits", "set", "kb_upload_max_file_size_mb", "50"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toBe(
+    expect(result.stdout.startsWith(
       "Preview — nothing was saved.\n" +
       "kb_upload_max_file_size_mb: 25 MB → 50 MB (source now: platform).\n" +
         'Sends: PATCH /api/v1/tenants/current/upload-defaults {"max_file_size_mb":50}\n' +
         "Allowed: a credential with settings.uploads.manage or settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
-        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n` +
-        "Nothing was changed. Change it with: cavelon limits set kb_upload_max_file_size_mb 50 --confirm\n" +
-        "cavelon limits set kb_upload_max_file_size_mb 50 --confirm\n",
-    );
+        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n`,
+    )).toBe(true);
+    expect(result.stdout.trim().split("\n").at(-1)).toEqual(changeCommand("limits set kb_upload_max_file_size_mb 50"));
+    expect(result.stdout).toContain("Nothing was changed. Change it with:");
     expect(patches()).toEqual([]);
 
     const json = (await cli(sb, ["limits", "set", "kb_upload_max_file_size_mb", "50MB", "--json"])).json();
@@ -96,7 +97,7 @@ describe("limits set without --confirm", () => {
       permissions: ["settings.uploads.manage", "settings.manage"],
       changed: false,
       sent: false,
-      confirm: "cavelon limits set kb_upload_max_file_size_mb 50 --confirm",
+      next_command: changeCommand("limits set kb_upload_max_file_size_mb 50MB"),
     });
     expect(patches()).toEqual([]);
   });
@@ -286,15 +287,15 @@ describe("the monthly Processing Step cap", () => {
   it("a Tenant Owner sets it, and none clears it", async () => {
     const preview = await cli(sb, ["limits", "set", "monthly_processing_step_cap", "40000"]);
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.stdout).toBe(
+    expect(preview.stdout.startsWith(
       "Preview — nothing was saved.\n" +
         "monthly_processing_step_cap: none (no cap) → 40000.\n" +
         'Sends: PATCH /api/v1/tenants/current/processing-step-cap {"monthly_processing_step_cap":40000}\n' +
         "Allowed: a credential with settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
-        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n` +
-        "Nothing was changed. Change it with: cavelon limits set monthly_processing_step_cap 40000 --confirm\n" +
-        "cavelon limits set monthly_processing_step_cap 40000 --confirm\n",
-    );
+        `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n`,
+    )).toBe(true);
+    expect(preview.stdout.trim().split("\n").at(-1)).toEqual(changeCommand("limits set monthly_processing_step_cap 40000"));
+    expect(preview.stdout).toContain("Nothing was changed. Change it with:");
     expect(patches()).toEqual([]);
 
     const set = await cli(sb, ["limits", "set", "monthly_processing_step_cap", "40000", "--confirm", "--json"]);
@@ -383,16 +384,16 @@ describe("an operator's change in Platform mode", () => {
       const env = operatorEnv({ globalRole: "superadmin" });
       const preview = await cli(opSb, ["limits", "set", "max_concurrent_agent_runs_global", "150", "--tenant", "acme"], { env });
       expect(preview.code, preview.stderr).toBe(0);
-      expect(preview.stdout).toBe(
+      expect(preview.stdout.startsWith(
         "Preview — nothing was saved.\n" +
           "max_concurrent_agent_runs_global: 200 → 150 (source now: platform, origin: default).\n" +
           'Sends: PATCH /api/v1/platform-settings/runs/capacity {"global":150} (Platform mode, no X-Tenant-Id)\n' +
           "Allowed: a personal access token in Platform mode of a superadmin.\n" +
           // The platform's cap, for every tenant: the --tenant given names no tenant it changes.
-          `acts on: ${server.url}, Platform mode, outside any tenant\n` +
-          "Nothing was changed. Change it with: cavelon limits set max_concurrent_agent_runs_global 150 --tenant acme --confirm\n" +
-            "cavelon limits set max_concurrent_agent_runs_global 150 --tenant acme --confirm\n",
-      );
+          `acts on: ${server.url}, Platform mode, outside any tenant\n`,
+      )).toBe(true);
+      expect(preview.stdout.trim().split("\n").at(-1)).toEqual(changeCommand("limits set max_concurrent_agent_runs_global 150"));
+      expect(preview.stdout).toContain("Nothing was changed. Change it with:");
       expect(sentTo("/api/v1/platform-settings/runs/capacity")).toEqual([]);
 
       const result = await cli(opSb, ["limits", "set", "max_concurrent_agent_runs_global", "150", "--tenant", "acme", "--confirm"], { env });
