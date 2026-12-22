@@ -922,6 +922,8 @@ describe("kb-order reprepare", () => {
     const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
     const preview = (await run(args)).json<J>();
     expect(preview).toMatchObject({ sent: false, plan: { first_step: "convert", cost: { documents: 2, pages: 9 } } });
+    expect((await run([...args, "--wait", "--timeout", "1h"])).code).toBe(0);
+    expect((await run([...args, "--wait", "--timeout", "3601s"])).code).toBe(2);
     expect(preview.confirm).toContain(`--idempotency-key ${preview.idempotency_key} --confirm ${preview.confirm_token}`);
     expect((await run([...args, "--confirm"])).code).toBe(2);
     expect((await cli(sb, [...args, "--help"])).stdout).not.toContain("the flag alone confirms");
@@ -930,6 +932,7 @@ describe("kb-order reprepare", () => {
     const accepted = await run([...confirmed, "--wait", "--timeout", "1s"]);
     expect(accepted.json()).toMatchObject({
       timed_out: true, operation_id: c.progress?.id, progress: { status: "running", completed_documents_by_step: { convert: 0 } },
+      next: expect.stringContaining(`kb-order preparations court --operation-id ${c.progress?.id}`),
     });
     expect(accepted.code).toBe(6);
     expect(starts()[0]!.headers["idempotency-key"]).toBe(preview.idempotency_key);
@@ -1106,7 +1109,10 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
     expect(writes()).toHaveLength(0);
     const result = await run([...confirm, "--wait", "--timeout", "1s"]);
     expect(result.code).toBe(6);
-    expect(result.json()).toMatchObject({ timed_out: true, batch_id: first.batch!.id });
+    expect(result.json()).toMatchObject({
+      timed_out: true, batch_id: first.batch!.id,
+      next: expect.stringContaining(`kb-order preparations court --batch-id ${first.batch!.id}`),
+    });
     expect(second.batch!.id).toBe(first.batch!.id);
   });
 

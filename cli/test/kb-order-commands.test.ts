@@ -43,6 +43,13 @@ const oldWarning = expect.stringContaining("Binding additions and replacements a
 
 const PROFILES = "/api/v1/knowledge-bases/order-profiles";
 const PERMISSIONS = ["agents.view", "harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
+const readingGap = "ON 1.pdf (incomplete, model timeout)";
+const preparationFindings = [
+  { kind: "reading_incomplete", summary: "Read 2 of 4 sections. Model request timed out in sections 1, 2." },
+  { kind: "reading_list_cut", summary: "Additional entries could be missing. Model request for more entries timed out in section 2." },
+  { kind: "summary_incomplete", summary: "The collection summary is waiting to be built" },
+  { kind: "search_chunks_lost", summary: "Some reading search pointers could not be built" },
+];
 
 beforeAll(async () => {
   server = await startFakeServer();
@@ -442,14 +449,16 @@ describe("profile collections and preparations", () => {
   });
 
   it("previews the supplied draft, passes the empty card selector and retains an off-page card", async () => {
-    seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    collection.notReadCompletely = [readingGap];
     seed({ externalRef: "AZ-2", profileSlug: "court" });
     const args = ["kb-order", "collections", "court", "--limit", "1", "--card-for"];
     const initial = await cli(sb, [...args, "", "--json"]);
     expect(initial.json()).toMatchObject({ card: { external_ref: "AZ-2", size: "small" } });
     expect((await cli(sb, [...args, "AZ-1", "--json"])).json()).toMatchObject({
-      card: { external_ref: "AZ-1", documents: 2 }, collections: [{ external_ref: "AZ-2" }],
+      card: { external_ref: "AZ-1", documents: 2, not_read_completely: [readingGap] }, collections: [{ external_ref: "AZ-2" }],
     });
+    expect((await cli(sb, [...args, "AZ-1"])).stdout).toContain(readingGap);
     expect((await cli(sb, [...args, "missing"])).stdout).toContain("No collection card returned");
     const id = crypto.randomUUID();
     writeFileSync(path.join(sb.home, "guide.yaml"), "settings: {addition: Check the original}\nbindings: [{key: lookup_index}]\nprofile: court\n");
@@ -541,20 +550,23 @@ describe("profile collections and preparations", () => {
 
   it("prints reading timeouts and independent summary and search findings without interpreting their text", async () => {
     const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
-    const rows = [
-      { kind: "reading_incomplete", summary: "Read 2 of 4 sections. Model request timed out in sections 1, 2." },
-      { kind: "reading_list_cut", summary: "Additional entries could be missing. Model request for more entries timed out in section 2." },
-      { kind: "summary_incomplete", summary: "The collection summary is waiting to be built" },
-      { kind: "search_chunks_lost", summary: "Some reading search pointers could not be built" },
-    ];
-    collection.findings = rows.map(row => finding(row));
+    collection.findings = preparationFindings.map(row => finding(row));
     const args = ["kb-order", "findings", "AZ-1"];
     const human = await cli(sb, args);
     const page = (await cli(sb, [...args, "--json"])).json<J>();
-    for (const row of rows) {
+    for (const row of preparationFindings) {
       expect(human.stdout).toContain(row.kind);
       expect(human.stdout).toContain(row.summary);
       expect(page.findings).toContainEqual(expect.objectContaining(row));
+    }
+    for (const row of collection.findings.slice(2)) {
+      const filtered = [...args, "--kind", row.kind, "--json"];
+      expect((await cli(sb, filtered)).json()).toMatchObject({ total: 1, findings: [{ lifecycle: "active", summary: row.summary }] });
+      row.lifecycle = "closed";
+      expect((await cli(sb, filtered)).json()).toMatchObject({ total: 0 });
+      expect((await cli(sb, [...filtered, "--state", "closed"])).json()).toMatchObject({
+        total: 1, findings: [{ lifecycle: "closed", summary: row.summary }],
+      });
     }
   });
 
@@ -760,9 +772,12 @@ describe("over MCP", () => {
       server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
       const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
       collection.changedSteps = ["reading"];
+      collection.notReadCompletely = [readingGap];
       const args = { slug: "court", knowledge_base_id: collection.knowledgeBaseId };
       expect(await body("kb_order_collections", { slug: "court" })).toMatchObject({ collections: [{ profile_comparison: "older" }] });
-      expect(await body("kb_order_collections", { slug: "court", card_for: "AZ-1" })).toMatchObject({ card: { documents: 2 } });
+      expect(await body("kb_order_collections", { slug: "court", card_for: "AZ-1" })).toMatchObject({
+        card: { documents: 2, not_read_completely: [readingGap] },
+      });
       writeFileSync(path.join(sb.home, "guide.json"), JSON.stringify(guideDraft));
       const guide = { agent_id: crypto.randomUUID(), file: "guide.json" };
       const api = { operation: guideOperation, params: ["agent_id=" + guide.agent_id], body: JSON.stringify(guideDraft) };
@@ -794,6 +809,13 @@ describe("over MCP", () => {
       const page = await body("kb_order_findings", filters);
       expect(page).toMatchObject({ total: 2, counts: { open: 2, harmless: 1 }, next_cursor: expect.any(String) });
       expect(await body("kb_order_findings", { ...filters, cursor: page.next_cursor })).toMatchObject({ total: 2, next_cursor: null });
+      collection.findings = preparationFindings.map((row, i) => finding({ ...row, lifecycle: i < 2 ? "active" : "closed" }));
+      for (const [i, row] of preparationFindings.entries()) {
+        const lifecycle = i < 2 ? "active" : "closed";
+        expect(await body("kb_order_findings", { external_ref: "AZ-1", kind: row.kind, state: lifecycle })).toMatchObject({
+          total: 1, findings: [{ ...row, lifecycle }],
+        });
+      }
       server.state.kbOrders.release = "m4";
       expect(await body("kb_order_findings", filters)).toMatchObject({
         error: { code: "operation_unavailable", hint: expect.stringContaining("kb_order_preparation") },

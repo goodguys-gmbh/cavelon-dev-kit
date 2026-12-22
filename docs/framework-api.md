@@ -178,16 +178,18 @@ confirmed receipt, even before activation.
 `reading.reason_code: preparation_timeout` means a model call timed out
 while reading a section or continuing a list. A missing code leaves the cause
 unknown. On instances with the extended preparation deadline, each model
-call has a 60-minute budget including retries. The entire preparation may
-take longer. This budget is independent of the upload delay.
+call has a 60-minute budget including transport retries. The entire preparation
+may take longer. Follow the same order while preparation continues.
 
 With permission to view KB findings, use `cavelon kb-order findings library`
 or MCP `kb_order_findings`. The summary can identify the timed-out sections
 in `reading_incomplete` or the list continuation in `reading_list_cut`.
-`summary_incomplete` describes a missing or unfinished summary.
-`search_chunks_lost` can indicate missing search passages or reading search
-pointers that are pending or failed. Check the finding text before choosing
-what to repair. These findings alone do not establish an upload failure.
+`summary_incomplete` describes a missing or unfinished document, group or
+collection summary. `search_chunks_lost` can indicate clipped or deduplicated
+search passages, or reading search pointers that are pending or failed.
+Filter by `--kind` or MCP `kind` where the instance publishes the choice.
+The instance closes each finding once the underlying gap is resolved.
+Use `--state closed` or MCP `state: "closed"` to review those findings.
 Use `--json` for the complete text and structured details.
 
 ### Delivery references

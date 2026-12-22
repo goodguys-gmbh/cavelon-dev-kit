@@ -2538,7 +2538,7 @@ Use the profile slug and collection UUID from kb-order collections. A stopped ru
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2571,7 +2571,7 @@ Without selection this only previews. Review every page. Select --all or repeat 
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this batch until all members finish or the wait times out. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2799,7 +2799,7 @@ Read a page of preparation findings for an ordered collection by external refere
 cavelon kb-order findings <external-ref> [options]
 ```
 
-Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. The instance closes findings when the underlying gap is resolved. Use --state closed to see them. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2872,7 +2872,7 @@ Where prepare_again is offered, start or resume with the documents present at st
 | `--cursor <cursor>` | Start selection at this cursor from kb-order findings --state all. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 

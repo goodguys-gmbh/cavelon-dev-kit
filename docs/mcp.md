@@ -412,7 +412,8 @@ approve, including in YOLO mode.
   binding edits are missing from the standard text.
 - `kb_order_collections` takes a profile `slug`. Pass `card_for` with an external
   reference or an empty string for the initial collection. When available, the
-  selected `card` appears at the top level even on another page. An absent
+  selected `card` appears at the top level even on another page. Its
+  `not_read_completely` entries can include a model timeout. An absent
   card gives no evidence about the collection. Older instances reject the
   option in the kit before sending a request. The tool returns profile totals
   and a page of `collections` with external references, knowledge base IDs,
@@ -454,7 +455,10 @@ approve, including in YOLO mode.
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
   and refusals. Completed runs can appear even when no steps differ.
-  Read `preparation_note` when present. After 45 minutes metadata extraction
+  Poll with this read after a start returns. An ordered preparation model call
+  can take up to 60 minutes including transport retries on supporting
+  instances, and the full preparation can take longer. Read
+  `preparation_note` when present. After 45 minutes metadata extraction
   stops taking new calls. Supporting instances can continue automatically
   under the same running ID after progress or a capacity wait. Keep polling.
   Without progress or a capacity wait, the run can stop with `time_limit`.
@@ -498,8 +502,12 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
-  Read `summary` when supplied to distinguish a section or list timeout
-  from an unfinished summary or missing search pointers.
+  Read `summary` for section timeouts in `reading_incomplete` and list
+  continuation timeouts in `reading_list_cut`. Filter by a published `kind`
+  such as `summary_incomplete` for missing or unfinished summaries or
+  `search_chunks_lost` for missing search passages or pending or failed
+  reading search pointers. The instance closes the finding once the gap is
+  resolved. Use `state: "closed"` to review it.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.

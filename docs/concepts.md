@@ -440,7 +440,8 @@ cover prepared collection and document tool keys. Hosted web search has
 no entry. An older response with only standard text cannot verify edits.
 For an unmarked POST, follow the [approval guidance](security.md).
 Use `cavelon kb-order collections manuals --card-for REF` to check size
-and coverage separately. Only wholly readable collections yield a card.
+and coverage. The card's `not_read_completely` entries can include a model
+timeout. Only wholly readable collections yield a card.
 
 ### Reading pointers in the package schema
 

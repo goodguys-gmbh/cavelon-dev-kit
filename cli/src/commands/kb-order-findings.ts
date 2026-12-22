@@ -28,6 +28,7 @@ export const kbOrderFindings: CommandSpec = {
   summary: "Read a page of preparation findings for an ordered collection by external reference.",
   description:
     "Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor.\n" +
+    "The instance closes findings when the underlying gap is resolved. Use --state closed to see them.\n" +
     findingCountHelp("counts") + "\nThe instance may refresh and store derived findings during this read.\n" +
     "Requires knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,

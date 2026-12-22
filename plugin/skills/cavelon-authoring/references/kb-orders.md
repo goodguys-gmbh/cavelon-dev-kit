@@ -142,9 +142,13 @@ derived findings while serving the list.
 Read each `summary` for affected sections (`reading_incomplete`) or
 list continuations (`reading_list_cut`). A Framework reading can report
 `preparation_timeout`. Where the extended deadline applies, the 60-minute
-budget covers one model call including retries. Check `summary_incomplete`
-for unfinished summaries and `search_chunks_lost` for missing passages or
-search pointers. These findings do not establish whether an upload arrived.
+budget covers one model call including transport retries. Check
+`summary_incomplete` for missing or unfinished document, group or collection
+summaries and `search_chunks_lost` for missing search passages or pending or
+failed reading search pointers. The instance closes these findings once the
+underlying gap is resolved. Review them with `--state closed` or MCP
+`state: "closed"`. The overview card's `not_read_completely` entries can
+include a model timeout.
 
 - Filter with `--state` (default `active`, also `open`, `unjudged`,
   `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`
@@ -214,9 +218,12 @@ YOLO mode. Only the person can approve the exact preview in the client or
 run the printed command with its token in their terminal. After a conflict,
 read again and present a fresh preview. Never start automatically.
 Match the accepted ID to `progress.id` in `kb-order preparations`. The CLI
-can also poll with `--wait --timeout 5m`. Reaching the wait limit leaves the
-run alone. After 45 minutes metadata extraction closes admission to new
-calls. Admitted calls can finish. On supporting instances progress or a
+can also poll with `--wait` (90 seconds by default, up to 1 hour with
+`--timeout`). When that local wait ends, keep following the accepted ID with
+`kb-order preparations <slug> --operation-id <uuid>`. Preparation can take
+longer than a single 60-minute model call. After 45 minutes metadata
+extraction closes admission to new calls. Admitted calls can finish. On
+supporting instances progress or a
 capacity wait allows automatic continuation from saved work. Follow the
 same `running` ID. Without progress or a capacity wait, the run can stop
 with `time_limit`. Check for `stopped` before previewing a resume.
