@@ -450,7 +450,8 @@ it.each([
     expect(result.isError).not.toBe(true);
     expect(result.data.documents.map((d: { filename: string }) => d.filename)).toEqual([...names, ...(confirmed ? ["note.md"] : [])]);
     expect(posts).toBe(1);
-    expect(writeRequests().map(r => r.method)).toEqual(confirmed ? ["PATCH"] : []);
+    expect(writeRequests()).toEqual([]);
+    if (confirmed) expect(result.data.existing).toMatchObject([{ outcome: "stays_active", reason: expect.stringMatching(/archive/i) }]);
   } finally { await mcp?.close(); }
 });
 
@@ -460,8 +461,75 @@ it("accepts an empty documented upload list without deactivating an unconfirmed 
   const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
   const result = await cli(sb, [...args, "--confirm", preview.confirm_token, "--json"]);
   expect(result.code).toBe(0);
-  expect(result.json()).toMatchObject({ documents: [], existing: [{ outcome: "stays_active" }] });
+  expect(result.json()).toMatchObject({ documents: [], existing: [{ outcome: "stays_active", reason: expect.stringMatching(/upload response/i) }] });
+  const text = await cli(sb, [...args, "--confirm", preview.confirm_token]);
+  expect(text.stdout).toContain(`Warning: ${path.join("files", "note.md")}: The upload response did not confirm this file's replacement. Check the knowledge base with cavelon kb documents`);
   expect(writeRequests()).toEqual([]);
+});
+
+it.each(["cli", "mcp"])("requires evidence for separate deactivation in %s", async mode => {
+  const { kb, args } = await replacement();
+  const old = server.state.documents[0]!;
+  const base = path.join(sb.home, "files");
+  const note = path.join("files", "note.md");
+  const row = (filename: string, file_sha256?: string) => ({ id: randomUUID(), filename, status: "ready", file_sha256 });
+  const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+  const archive = async () => {
+    server.state.tenantLimits.set(tenant, new Map([["kb_upload_archive_enabled", true]]));
+    await fs.writeFile(path.join(base, "archive.zip"), buildZip([{ name: "note.md", content: "archive member" }]));
+  };
+  const recursive = async () => {
+    for (const dir of ["a", "b"]) {
+      await fs.mkdir(path.join(base, dir));
+      await fs.writeFile(path.join(base, dir, "note.md"), dir);
+    }
+    await fs.unlink(path.join(sb.home, note));
+  };
+  const rows: ReturnType<typeof row>[] = [];
+  intercept(/\/documents\/upload$/, () => Response.json(rows, { status: 202 }));
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  const upload = async (confirm?: string) => {
+    if (mcp) return mcp.call("kb_upload", { kb, dir: "files", recursive: true, replace: true, ...(confirm ? { confirm } : {}) });
+    const result = await cli(sb, [...args, "--recursive", ...(confirm ? ["--confirm", confirm] : []), "--json"]);
+    return { data: result.json(), isError: result.code !== 0 };
+  };
+  try {
+    const check = async (documents: ReturnType<typeof row>[], targets: string[], warning: RegExp | null, deactivated: string[] = []) => {
+      old.is_active = true;
+      const requestStart = writeRequests().length;
+      rows.splice(0, rows.length, ...documents);
+      const preview = await upload();
+      expect(preview.data).toMatchObject({ uploaded: false, confirm_token: expect.any(String) });
+      if (warning) {
+        expect(preview.data.existing).toEqual(targets.map(file => expect.objectContaining({ file, deactivation_warning: expect.stringMatching(warning) })));
+      }
+      const result = await upload(preview.data.confirm_token);
+      expect(result.isError).not.toBe(true);
+      expect(result.data.documents).toHaveLength(documents.length);
+      expect(result.data.existing).toEqual(targets.map(file => expect.objectContaining(deactivated.includes(file)
+        ? { file, outcome: "deactivated" }
+        : { file, outcome: "stays_active", reason: expect.stringMatching(warning ?? /upload response/i) })));
+      const patches = writeRequests().slice(requestStart).filter(r => r.method === "PATCH");
+      expect(patches.map(r => r.body)).toEqual(deactivated.length ? [{ updates: [{ id: old.id, is_active: false }] }] : []);
+      expect(old.is_active).toBe(deactivated.length === 0);
+    };
+    await check([row("another.md")], [note], null);
+    await check([row("note.md"), row("note.md")], [note], null);
+    await check([row("note.md", hash("different bytes"))], [note], null);
+    await archive();
+    await check([row("note.md")], [note], /archive/i);
+    await check([row("note.md", hash("archive member"))], [note], /archive/i);
+    old.filename = "archive.zip";
+    await check([row("note.md"), row("another.md")], [path.join("files", "archive.zip")], /archive/i);
+    old.filename = "note.md";
+    await fs.unlink(path.join(base, "archive.zip"));
+    await recursive();
+    const paths = [path.join("files", "a", "note.md"), path.join("files", "b", "note.md")];
+    await check([row("note.md")], paths, /name/i);
+    await check([row("note.md", hash("a"))], paths, /name/i, paths.slice(0, 1));
+    await fs.writeFile(path.join(sb.home, paths[1]!), "a");
+    await check([row("note.md", hash("a"))], paths, /name/i, paths);
+  } finally { await mcp?.close(); }
 });
 
 it.each([

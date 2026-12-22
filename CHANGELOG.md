@@ -27,6 +27,10 @@ CLI, the skills and the plugin.
   identical and skip its separate deactivation. If the upload response cannot
   be matched to an input, the kit reports the ambiguity and keeps documents
   whose replacement it cannot verify active.
+- Separate KB deactivation requires a confirmed replacement. Uploads involving
+  ZIP archives or duplicate input filenames need a matching file hash in the
+  response. Check `existing[].reason` or the text warning when deactivation is
+  skipped, then use `cavelon kb documents` to verify the current state.
 - ZIP uploads accept the instance's list of extracted documents, which can
   contain more documents than input files. A failed KB upload can return
   `confirmed_uploads` together with `unconfirmed_uploads` or
