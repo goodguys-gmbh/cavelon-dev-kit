@@ -519,9 +519,9 @@ Run by a coding agent, `loop start` of a draft's trigger, `loop cancel`,
 token and the command that confirms it (`… --confirm <token>`). Read the
 preview, then run exactly that command within the authorized work. Keep
 `--wait` and `--timeout` when a KB replacement preview shows them. Request a
-fresh preview if either the files or the wait policy changes. If an upload
-returns `unconfirmed_uploads`, check the knowledge base before retrying those
-files. Changes
+fresh preview if either the files or the wait policy changes. A stopped
+replacement can report already confirmed paths in `confirmed_uploads`. Check
+the knowledge base before retrying any path in `unconfirmed_uploads`. Changes
 that need the person's yes
 print no token and name the command the person runs in their own terminal. A
 bare `--confirm`, as the docs show it for a person's terminal, changes nothing

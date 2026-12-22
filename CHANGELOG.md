@@ -14,14 +14,17 @@ CLI, the skills and the plugin.
   a new path and replace their destination separately after a successful save.
   If a file appears during the request, check the operation's result before
   retrying. The request completed even though the save failed.
-- KB replacement that separately deactivates documents verifies file contents
-  before sending and binds the wait policy to the preview. Copy the full
+- KB replacement that separately deactivates documents binds file contents
+  and the wait policy to the preview. After confirmation it checks every file
+  before the first upload and each batch again before sending. Copy the full
   command, including `--wait` and `--timeout` when shown. Request a new
   preview after editing files or changing the wait policy. With `--wait`,
   unverified ingestion leaves the old documents active. An unreadable
   document list stops a replacement when the instance offers the list.
-- A failed KB upload can return earlier results together with
-  `unconfirmed_uploads` or `rejected_uploads`. Scripts should use
+- ZIP uploads accept the instance's list of extracted documents, which can
+  contain more documents than input files. A failed KB upload can return
+  `confirmed_uploads` together with `unconfirmed_uploads` or
+  `rejected_uploads`. Scripts should use
   `not_uploaded` only for files that were never sent and check the knowledge
   base before retrying an unconfirmed batch. MCP marks the response as an error.
 - `logout` and `logout --all` keep instances listed when credential removal

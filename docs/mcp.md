@@ -789,8 +789,9 @@ An unusable JSON success response returns `invalid_json_response` with
 `isError` and exit code 8. For a changing operation, read the current state
 before deciding whether to repeat it.
 
-A failed `kb_upload` may include confirmed documents and operation IDs with
-`isError`. `unconfirmed_uploads` lists attempted files whose result could not
+A failed `kb_upload` may include confirmed input paths (`confirmed_uploads`),
+their returned documents and operation IDs with `isError`. A ZIP input can
+return several documents. `unconfirmed_uploads` lists attempted files whose result could not
 be verified, `rejected_uploads` lists files the instance refused and
 `not_uploaded` lists files the kit did not send. Inspect the knowledge base
 before retrying an unconfirmed batch.

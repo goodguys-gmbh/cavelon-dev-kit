@@ -124,10 +124,11 @@ contents and the deactivation timing. Copy the printed command with its
 until the kit verifies successful ingestion. Get a fresh preview after
 changing a file or the wait policy.
 
-The kit verifies a private copy of every file before it sends the first batch.
-On an interrupt or termination signal the running upload stops and the kit
-cleans up its copies. The next replacement removes orphaned copies in the
-private upload cache after an uncatchable stop.
+After confirmation, the kit checks every file before the first upload and
+checks each batch again just before sending it. If a check fails, the kit
+reports what the instance already confirmed, stops sending and applying
+separate deactivations, and asks for a fresh preview.
+A file can still change in the small window between its last check and transmission.
 
 ## What still needs your decision
 

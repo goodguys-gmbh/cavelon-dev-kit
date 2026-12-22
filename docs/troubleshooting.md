@@ -39,8 +39,11 @@ with `output_exists` means the path is taken. If the file appeared after the
 request was sent, the error says the request completed and only the local save
 failed. Exit 1 with `output_write_failed` includes `error.details.sent` so
 scripts can distinguish an unusable directory detected before the request.
+For compatibility, an existing output path is exit 4 for `api --output` and exit 2 for `kb download` and trace export.
 
-When a KB upload fails in batches, `documents` contains confirmed uploads,
+When a KB upload fails in batches, `confirmed_uploads` lists paths from batches
+the instance confirmed and `documents` contains their returned documents.
+ZIP archives can return several documents for one input path.
 `unconfirmed_uploads` names attempted files whose result is unknown, and
 `rejected_uploads` names files the instance refused. `not_uploaded` lists
 files the kit did not send. Read the knowledge base before retrying files

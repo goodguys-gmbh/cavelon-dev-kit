@@ -1,6 +1,3 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -15,6 +12,7 @@ import { createMcpServer } from "../src/mcp.js";
 import { loadUserConfig, saveUserConfig } from "../src/user-config.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { buildZip } from "./zip-writer.js";
 
 let server: FakeServer;
 let sb: Sandbox;
@@ -98,8 +96,7 @@ it.each(["cli", "mcp"])("binds the contents of a KB replacement requiring deacti
   const dir = path.join(sb.home, "uploads");
   await fs.mkdir(dir);
   const file = path.join(dir, "note.md");
-  // The replaced file sorts into the second batch. A stale copy must leave
-  // even the first batch unsent.
+  // The replaced file sorts into the second batch.
   for (let index = 0; index < 20; index++) await fs.writeFile(path.join(dir, `item-${index}.md`), `item ${index}`);
   await fs.writeFile(file, "first");
   const mcp = mode === "mcp" ? await connect() : undefined;
@@ -117,20 +114,41 @@ it.each(["cli", "mcp"])("binds the contents of a KB replacement requiring deacti
     expect(stale).toMatchObject({ uploaded: false, token_mismatch: true });
     expect(writes()).toHaveLength(0);
     const fresh = await upload();
-    const makeDirectory = fs.mkdtemp.bind(fs);
-    const changing = vi.spyOn(fs, "mkdtemp").mockImplementation(async (prefix) => {
-      const directory = await makeDirectory(prefix);
-      await fs.writeFile(file, "raced");
-      return directory;
+    const stat = fs.stat.bind(fs);
+    let reads = 0;
+    const changing = vi.spyOn(fs, "stat").mockImplementation(async (target, options) => {
+      const result = await stat(target, options);
+      // The upload limits read size before confirmation, the batch planner after it.
+      if (target === file && ++reads === 2) await fs.writeFile(file, "raced");
+      return result;
     });
-    expect(await upload(fresh.confirm_token as string)).toMatchObject({ error: { code: "upload_file_changed" } });
+    expect(await upload(fresh.confirm_token as string)).toMatchObject({
+      error: { code: "upload_file_changed" }, confirmed_uploads: [], unconfirmed_uploads: [],
+      not_uploaded: expect.arrayContaining([path.join("uploads", "note.md")]),
+    });
     expect(writes()).toHaveLength(0);
     changing.mockRestore();
+    const checked = await upload();
+    const original = globalThis.fetch;
+    const duringUpload = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      const reply = await original(url, options);
+      if (options?.method === "POST" && String(url).endsWith("/documents/upload")) await fs.writeFile(file, "changed between batches");
+      return reply;
+    });
+    const partial = await upload(checked.confirm_token as string);
+    expect(partial).toMatchObject({
+      error: { code: "upload_file_changed", exit_code: 4 },
+      not_uploaded: [path.join("uploads", "note.md")], unconfirmed_uploads: [],
+    });
+    expect(partial.confirmed_uploads).toHaveLength(20);
+    expect(writes().map(r => r.method)).toEqual(["POST"]);
+    expect(server.state.documents.filter(d => d.kb_id === kb && d.filename === "note.md" && d.is_active)).toHaveLength(2);
+    duringUpload.mockRestore();
     const next = await upload();
     const success = await upload(next.confirm_token as string);
     expect(success).toMatchObject({ documents: expect.arrayContaining([expect.objectContaining({ filename: "note.md" })]),
       existing: expect.arrayContaining([expect.objectContaining({ outcome: "deactivated" })]) });
-    expect(writes().map(r => r.method)).toEqual(["POST", "POST", "PATCH"]);
+    expect(writes().map(r => r.method)).toEqual(["POST", "POST", "POST", "PATCH"]);
   } finally { await mcp?.close(); }
 });
 
@@ -255,63 +273,6 @@ async function replacement(count = 1) {
 }
 
 const writeRequests = () => server.state.requests.filter(r => r.method !== "GET" && r.path.includes("/documents/"));
-const stagingRoot = () => path.join(sb.env.CAVELON_CACHE_DIR!, "upload-staging");
-const stagingDirectories = () => fs.readdir(stagingRoot()).catch(() => [] as string[]);
-const builtCli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-
-it.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM", "SIGKILL"] as const)(
-  "cleans confirmed staging after %s without touching another process's files", async signal => {
-    const { args } = await replacement();
-    const env = { ...sb.env, PATH: process.env.PATH, CAVELON_NO_UPDATE_CHECK: "1",
-      TMPDIR: sb.home, TMP: sb.home, TEMP: sb.home };
-    const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
-    server.state.interruptions = [{ method: "POST", path: /\/documents\/upload$/, mode: "stall" }];
-    const child = spawn(process.execPath, [builtCli, ...args, "--confirm", preview.confirm_token, "--json"],
-      { cwd: sb.home, env, stdio: "ignore" });
-    const exited = once(child, "exit");
-    try {
-      await vi.waitFor(() => expect(writeRequests()).toHaveLength(1), { timeout: 5000 });
-      // Read both locations so the old implementation actually reaches the signal.
-      const current = (await stagingDirectories()).find(name => name.startsWith(`${child.pid}-`));
-      const legacy = (await fs.readdir(sb.home)).find(name => name.startsWith("cavelon-upload-"));
-      const working = current ? path.join(stagingRoot(), current) : path.join(sb.home, legacy!);
-      const dirMode = (await fs.stat(working)).mode & 0o777;
-      const fileMode = (await fs.stat(path.join(working, "0"))).mode & 0o777;
-      child.kill(signal);
-      await exited;
-      if (signal === "SIGKILL") {
-        expect(await fs.stat(working)).toBeDefined();
-        await fs.mkdir(stagingRoot(), { recursive: true, mode: 0o700 });
-        const live = `${process.pid}-LIVE01`;
-        await fs.mkdir(path.join(stagingRoot(), live), { mode: 0o700 });
-        await fs.writeFile(path.join(stagingRoot(), live, "0"), "belongs to a live writer");
-        await fs.mkdir(path.join(stagingRoot(), "other-data"));
-        server.state.interruptions = [];
-        const fresh = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
-        expect((await cli(sb, [...args, "--confirm", fresh.confirm_token, "--json"])).code).toBe(0);
-        expect(await fs.readFile(path.join(stagingRoot(), live, "0"), "utf8")).toBe("belongs to a live writer");
-        expect(await fs.stat(path.join(stagingRoot(), "other-data"))).toBeDefined();
-      }
-      await expect(fs.stat(working)).rejects.toMatchObject({ code: "ENOENT" });
-      expect(dirMode).toBe(0o700);
-      expect(fileMode).toBe(0o600);
-      if (signal !== "SIGKILL") expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      await exited;
-    }
-  },
-);
-
-it("reports a staging directory creation failure before sending", async () => {
-  const { args } = await replacement();
-  const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
-  vi.spyOn(fs, "mkdtemp").mockRejectedValueOnce(Object.assign(new Error("test disk full"), { code: "ENOSPC" }));
-  const result = await cli(sb, [...args, "--confirm", preview.confirm_token, "--json"]);
-  expect(result.json()).toMatchObject({ error: { code: "upload_staging_failed", exit_code: 1 } });
-  expect(writeRequests()).toEqual([]);
-});
-
 it("prints and binds the wait policy for replacement and keeps old content when ingestion fails", async () => {
   const { args } = await replacement();
   const previous = server.state.documents[0]!;
@@ -451,4 +412,54 @@ it("reports each credential store and explains the explicit file-only logout", a
   const fileOnly = await cli(sb, ["logout", "--json"], { env: { CAVELON_CREDENTIAL_STORE: "file" } });
   expect(fileOnly.code).toBe(0);
   expect(fileOnly.json()).toMatchObject({ logged_out: [{ status: "absent", stores: { keyring: "skipped", file: "absent" } }] });
+});
+
+it.each([
+  ["cli", false], ["mcp", false], ["cli", true], ["mcp", true],
+] as const)("accepts an expanded ZIP in %s (confirmation: %s)", async (mode, confirmed) => {
+  const { kb, args } = await replacement();
+  server.state.tenantLimits.set(tenant, new Map([["kb_upload_archive_enabled", true]]));
+  const names = ["first.md", "second.md"];
+  await fs.writeFile(path.join(sb.home, "files", "archive.zip"), buildZip(names.map(name => ({ name, content: name }))));
+  if (!confirmed) await fs.unlink(path.join(sb.home, "files", "note.md"));
+  let posts = 0;
+  intercept(/\/documents\/upload$/, async (_url, init) => {
+    const attachments = (init?.body as FormData).getAll("files") as File[];
+    expect(attachments.map(a => a.name).sort()).toEqual(confirmed ? ["archive.zip", "note.md"] : ["archive.zip"]);
+    posts++;
+    return Response.json([...names, ...(confirmed ? ["note.md"] : [])].map(filename => ({
+      id: randomUUID(), filename, status: "pending", operation_id: null,
+    })), { status: 202 });
+  });
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  const upload = async (token?: string) => {
+    if (mcp) return mcp.call("kb_upload", { kb, dir: "files", replace: confirmed, ...(token ? { confirm: token } : {}) });
+    const result = await cli(sb, [...args.filter(arg => confirmed || arg !== "--replace"),
+      ...(token ? ["--confirm", token] : []), "--json"]);
+    return { data: result.json(), isError: result.code !== 0 };
+  };
+  try {
+    let token: string | undefined;
+    if (confirmed) {
+      const preview = await upload();
+      expect(preview.data).toMatchObject({ uploaded: false, confirm_token: expect.any(String) });
+      token = preview.data.confirm_token;
+      expect(posts).toBe(0);
+    }
+    const result = await upload(token);
+    expect(result.isError).not.toBe(true);
+    expect(result.data.documents.map((d: { filename: string }) => d.filename)).toEqual([...names, ...(confirmed ? ["note.md"] : [])]);
+    expect(posts).toBe(1);
+    expect(writeRequests().map(r => r.method)).toEqual(confirmed ? ["PATCH"] : []);
+  } finally { await mcp?.close(); }
+});
+
+it("accepts an empty documented upload list without deactivating an unconfirmed replacement", async () => {
+  const { args } = await replacement();
+  intercept(/\/documents\/upload$/, () => Response.json([], { status: 202 }));
+  const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
+  const result = await cli(sb, [...args, "--confirm", preview.confirm_token, "--json"]);
+  expect(result.code).toBe(0);
+  expect(result.json()).toMatchObject({ documents: [], existing: [{ outcome: "stays_active" }] });
+  expect(writeRequests()).toEqual([]);
 });
