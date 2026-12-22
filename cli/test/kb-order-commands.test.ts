@@ -313,8 +313,10 @@ describe("orders", () => {
     const message = "The reference is unknown to this tenant or the knowledge-base order resource is not enabled for this tenant.";
     const unknown = new CavelonError(ExitCode.failure, { code: "unknown_knowledge_base", status: 404, message });
     const disabled = new CavelonError(ExitCode.failure, { code: unknown.code, status: 404, message, details: { reason_code: code } });
+    const primary = new CavelonError(ExitCode.failure, { code, status: 404, message });
     expect(kbOrderRefusal("order.by-ref", unknown)).toBe(unknown);
     expect(kbOrderRefusal("order.by-ref", disabled)).toMatchObject({ hint: expect.stringMatching(/check.*reference.*then.*tenant/i) });
+    expect(kbOrderRefusal("order.by-ref", primary)).toMatchObject({ hint: expect.stringMatching(/check.*reference.*then.*tenant/i) });
   });
 
   it("reads the latest report by external reference, and says when the feature is off", async () => {

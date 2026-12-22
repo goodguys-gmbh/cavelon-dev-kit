@@ -511,10 +511,10 @@ schema has them: `cavelon validate` reports an unknown section):
   is tenant-wide. Replacing a value previews the old and new values and
   requires the person's approval. Over MCP the client asks them. From your
   shell they run the preview's confirmation command in their own terminal.
-  A new variable is set at once. Where the instance advertises conditional
-  writes, the preview token also binds the ETag. After a conflict (exit 4),
-  review a fresh preview before confirming. On older instances a race
-  remains between the final read and write.
+  A new variable is set at once. When the read returns an ETag, the preview
+  token binds it. After a conflict (exit 4), review a fresh preview before
+  confirming. A race remains on older instances and on replacements that
+  receive no strong ETag.
 - **Secrets are set by a person, never by you.** Tell the person the exact
   command `apply` printed, `cavelon secrets set <name>` (with the `--env` and
   `--tenant` it printed), to run in their own terminal; it asks for the value

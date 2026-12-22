@@ -141,7 +141,6 @@ export async function confirmation(
       if (!ctx.invocation) return legacyText;
       const handoff = replayChange(ctx, {
         ...options.replay, target, token: targetToken(target, tool, change), terminal: gate.fields.needs_person === "terminal",
-        requireToken: options.requireToken || options.person?.requireToken,
       });
       const { instruction, person_command, next_command } = handoff;
       const displayText = instruction ?? (person_command ? confirmInTerminal(person_command) : next_command);
@@ -178,17 +177,14 @@ async function gateOf(
   if (driven?.by === "mcp" && given === true) throw confirmTokenRequired(tool);
   const target = await actingTarget(ctx, options);
   const token = targetToken(target, tool, change);
-  const session = await ctx.session();
-  // Keep the historical display field without using it to authorize a replay.
-  const displayToken = confirmToken({ url: session.url, tenant: session.tenant }, tool, change);
   const person = driven && options.person ? { ...options.person, route: personRoute(ctx, driven) } : undefined;
   if (person) {
-    const fallback = ctx.invocation ? replayChange(ctx, { ...options.replay, target, token, terminal: true, requireToken })
+    const fallback = ctx.invocation ? replayChange(ctx, { ...options.replay, target, token, terminal: true })
       : { person_command: personCommand(...person.words, ...(person.requireToken ? [token] : [])) };
     const command = fallback.person_command;
     const instruction = fallback.instruction;
     const confirm = () => person.route === "client"
-      ? options.legacyClientConfirm?.(displayToken) ?? confirmThroughClient(tool, displayToken)
+      ? options.legacyClientConfirm?.(token) ?? confirmThroughClient(tool, token)
       : confirmInTerminal(personCommand(...person.words, ...(person.requireToken ? [token] : [])));
     const fields = { ...(person.route === "client" ? { confirm_token: token } : {}), needs_person: person.route };
     if (given === true || given === "") {
@@ -213,7 +209,7 @@ async function gateOf(
       exitCode: ExitCode.conflict,
     };
   }
-  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, displayToken) : driven || requireToken ? withToken(command, displayToken) : command);
+  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven || requireToken ? withToken(command, token) : command);
   if (given === true && (driven?.by === "agent" || requireToken)) {
     return {
       confirmed: false,

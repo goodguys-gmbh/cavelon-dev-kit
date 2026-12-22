@@ -32,9 +32,8 @@ In a preview that can be confirmed, `next_command` gives the CLI command or
 the MCP tool call with its arguments. When `needs_person: "terminal"` is
 present, copy `person_command` instead, which is the shell command for the
 person. Shell handoffs bind the original folder, instance and tenant, and
-preserve the effective options. They carry the actual confirmation value where
-one is required. The existing `confirm` field keeps its original display
-text for compatibility. Read `confirmation_hint` for manual steps, including
+preserve the effective options. When the `confirm` text includes a token,
+it uses the same token as the structured fields. Read `confirmation_hint` for manual steps, including
 who reruns a command that used standard input, what data to supply again and
 how to confirm. A blocked preview has no confirmation command. Running
 `cavelon fmt` in the project folder formats all package files. Its

@@ -175,6 +175,37 @@ it("keeps literal values separate from the MCP confirmation argument", async () 
   } finally { await withoutDialog.close(); }
 });
 
+it("accepts the token displayed by the agent shell's API preview", async () => {
+  const { cwd } = project("API shell confirmation");
+  const args = ["api", "create_harness", "--body", '{"slug":"from-shell-confirm","name":"From shell confirm"}', "--json"];
+  const options = { cwd, env: { CAVELON_AGENT: "1" } };
+  const shown = (await cli(sb, args, options)).json<{ confirm: string; confirm_token: string; next_command: string }>();
+  const token = shown.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+  expect(token).toMatch(/^[0-9a-f]{12}$/);
+  const confirmed = await cli(sb, [...args, "--confirm", token!], options);
+  expect(confirmed.code, confirmed.stdout).toBe(0);
+  expect(token).toBe(shown.confirm_token);
+  expect(shown.next_command).toContain(`--confirm ${token}`);
+});
+
+it.each(["approves", "cannot ask"] as const)("accepts the preview's displayed MCP token when the client %s", async (person) => {
+  const { cwd } = project(`MCP confirm ${person}`);
+  const mcp = await connect(cwd, person);
+  try {
+    const api = { operation: "create_harness", body: JSON.stringify({ slug: "from-mcp-token", name: "From MCP token" }) };
+    const variable = { name: "confirm_display", value: "after" };
+    const [tool, args] = person === "approves" ? ["variables_set", variable] as const : ["api", api] as const;
+    if (person === "approves") expect((await cli(sb, ["variables", "set", variable.name, "before"], { cwd })).code).toBe(0);
+    const shown = await mcp.call(tool, args);
+    const token = shown.confirm.match(/confirm: "([0-9a-f]{12})"/)?.[1];
+    expect(token).toMatch(/^[0-9a-f]{12}$/);
+    const saved = await mcp.call(tool, { ...args, confirm: token });
+    expect(saved).toMatchObject(person === "approves" ? { changed: true } : { slug: "from-mcp-token" });
+    expect(token).toBe(shown.confirm_token);
+    expect(JSON.parse(shown.next_command.slice(tool.length + 1)).confirm).toBe(token);
+  } finally { await mcp.close(); }
+});
+
 it("requires a fresh stdin source and distinguishes accidental EOF from an explicit empty value", async () => {
   await cli(sb, ["variables", "set", "stdin_value", "before"]);
   const args = ["variables", "set", "stdin_value", "--stdin", "--json"];

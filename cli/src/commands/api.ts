@@ -571,12 +571,10 @@ async function previewUnlessConfirmed(
     ...listOption(input, "file").flatMap(file => ["--file", file]),
     ...files.flatMap(file => ["--file-sha256", file.sha256]),
   ];
-  const session = await ctx.session();
-  const displayToken = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
   const confirm = needsPerson
-    ? route === "client" ? confirmThroughClient("api", displayToken) : confirmInTerminal(personCommand(...words))
-    : driven?.by === "mcp" ? `Call api again with the same arguments and confirm: "${displayToken}". No personal approval is needed for this routine operation.`
-      : personCommand(...words, "--confirm", displayToken);
+    ? route === "client" ? confirmThroughClient("api", token) : confirmInTerminal(personCommand(...words))
+    : driven?.by === "mcp" ? `Call api again with the same arguments and confirm: "${token}". No personal approval is needed for this routine operation.`
+      : personCommand(...words, "--confirm", token);
   const shown = { operation: op.alias, ...request, ...(files.length ? { files } : {}), target, sent: false };
   const lines = [`Would send ${request.method} ${request.path}. Nothing was sent.`, targetLine(target)];
   if (stale) lines.push("The confirm token is not this request's: the request changed since its preview, or the token is another one's.");

@@ -267,14 +267,18 @@ describe("loop start", () => {
   });
 
   it("under a coding agent and over MCP, only the preview's token starts it", async () => {
-    const bare = await cli(sb, ["loop", "start", "gate-loop", "--confirm", "--json"], { env: AGENT });
+    const args = ["loop", "start", "gate-loop", "--tenant", "acme", "--json"];
+    const bare = await cli(sb, [...args, "--confirm"], { env: AGENT });
     expect(bare.code).toBe(5);
-    const token = bare.json<{ confirm_token: string }>().confirm_token;
-    expect(bare.json<{ next_command: string }>().next_command).toMatch(new RegExp(`cavelon loop start gate-loop.*--confirm ${token}`));
+    const shown = bare.json<{ confirm: string; confirm_token: string; next_command: string }>();
+    const token = shown.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+    expect(token).toMatch(TOKEN);
+    expect(token).toBe(shown.confirm_token);
+    expect(shown.next_command).toMatch(new RegExp(`cavelon loop start gate-loop.*--confirm ${token}`));
     // Another payload is another run.
-    expect((await cli(sb, ["loop", "start", "gate-loop", "--input", '{"n": 2}', "--confirm", token, "--json"], { env: AGENT })).code).toBe(4);
+    expect((await cli(sb, [...args, "--input", '{"n": 2}', "--confirm", token!], { env: AGENT })).code).toBe(4);
     expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(0);
-    expect((await cli(sb, ["loop", "start", "gate-loop", "--confirm", token, "--json"], { env: AGENT })).code).toBe(0);
+    expect((await cli(sb, [...args, "--confirm", token!], { env: AGENT })).code).toBe(0);
     expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(1);
 
     const mcp = await mcpClient(sb);
@@ -283,7 +287,9 @@ describe("loop start", () => {
       const shown = await mcp.call("loop_start", { trigger: "gate-loop" });
       expect(shown.body).toMatchObject({ started: false, confirm_token: expect.stringMatching(TOKEN) });
       expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(1);
-      const done = await mcp.call("loop_start", { trigger: "gate-loop", confirm: shown.body.confirm_token });
+      const displayed = shown.body.confirm.match(/confirm: "([0-9a-f]{12})"/)?.[1];
+      expect(displayed).toBe(shown.body.confirm_token);
+      const done = await mcp.call("loop_start", { trigger: "gate-loop", confirm: displayed });
       expect(done.body).toMatchObject({ run_id: expect.any(String), operation_id: expect.any(String) });
       expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(2);
     } finally {

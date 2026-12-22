@@ -519,20 +519,22 @@ variable takes the same permission ("may set variables"): with a Builder's
 token `variables set` is refused and names who sets it, and `apply` says so
 under "needs variables".
 
-`cavelon variables set` and MCP `variables_set` use conditional writes
-when the instance advertises them in OpenAPI. Creation succeeds only while
-the name is absent. The preview binds the ETag of the current value, and
-the replacement succeeds only if that ETag still matches. Keep the token
-from the preview when confirming, including in a person's terminal. If the
-ETag changes, the command returns a conflict (exit 4).
-Run again without confirmation to review the current value.
+`cavelon variables set` and MCP `variables_set` send `If-None-Match: *`
+when the variable is absent and `If-Match` when the read returns a strong
+ETag. When the instance enforces these preconditions, a concurrent write
+can cause a conflict (exit 4). Run again without confirmation to review
+the current value.
 
-On older instances that lack these preconditions, a concurrent writer
-can create or change the variable between the command's final read and
-its write. A person's bare `--confirm` remains available there and uses
-the value read when the confirmation command runs. Using the preview
-token there also checks that the previewed value still matches at that
-read.
+A person's terminal or a script can pass a bare `--confirm`, which uses
+the state read during that invocation. A preview token also checks the
+previewed value and any ETag against that read. The ETag depends on the
+value, so it cannot detect deletion followed by recreation with the same
+value.
+
+On older instances that ignore these preconditions, a concurrent writer
+can create or change the variable between the final read and write. The
+same window applies when replacing an existing value that came without a
+strong ETag. The kit warns when it encounters a weak ETag before writing.
 
 ### Outbound client certificates
 

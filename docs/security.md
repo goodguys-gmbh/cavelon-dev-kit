@@ -415,7 +415,7 @@ your requested work; critical previews are presented in the approval step.
 | Command | MCP tool | What it changes | Guard |
 |---|---|---|---|
 | `tenant create` | `tenant_create` | adds a tenant to the platform (Platform mode) | preview, always, and your yes |
-| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes for replacement. Creation proceeds immediately. [Conditional writes](concepts.md#variables-and-secrets) apply where advertised. |
+| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes for replacement. Creation proceeds immediately. See [when write preconditions apply](concepts.md#variables-and-secrets). |
 | `variables delete` | none | removes a tenant variable | preview, always, and your yes |
 | `secrets set` | none | a secret's value | a person only: refused under a coding agent, and for every token where the instance lets only the Admin set it; the value is read from a terminal or stdin |
 | `secrets delete` | none | removes a secret's value | a person only, and a preview |

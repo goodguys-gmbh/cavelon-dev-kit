@@ -1,4 +1,5 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
@@ -10,34 +11,33 @@ import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 const route = "/api/v1/variables/{name}";
 const name = "region";
 const args = ["variables", "set", name, "new", "--json"];
+const tag = (value: string) => `"${createHash("sha256").update(value).digest("hex").slice(0, 32)}"`;
 
 describe.each(["CLI", "MCP"])("variable preconditions through %s", (surface) => {
   let server: FakeServer;
   let sb: Sandbox;
   let tenant: string;
   let client: ReturnType<typeof askingClient> | undefined;
-  let revision: number;
-  let supported: boolean;
+  let advertise: boolean;
 
   beforeEach(async () => {
     server = await startFakeServer();
     sb = sandbox();
     sb.env.CAVELON_SHELL = "posix";
-    revision = 1;
-    supported = true;
+    advertise = false;
     // Keep both fixture variants independent of the bundled snapshot's release.
     server.state.openapiEdit = (doc) => {
       const put = doc.paths[route].put;
       put.parameters = put.parameters.filter((p: { in: string }) => p.in !== "header");
       delete put.responses["412"];
-      if (!supported) return;
+      if (!advertise) return;
       put.parameters.push(
         { name: "if-none-match", in: "header", schema: { type: "string" } },
         { name: "if-match", in: "header", schema: { type: "string" } },
       );
       put.responses["412"] = { description: "Variable precondition failed" };
     };
-    server.state.variableEtag = () => `"revision-${revision}"`;
+    server.state.variableEtag = tag;
     tenant = server.addTenant("team", "Team");
     await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
     if (surface === "MCP") {
@@ -106,18 +106,15 @@ describe.each(["CLI", "MCP"])("variable preconditions through %s", (surface) => 
 
   it("refuses a stale ETag after confirmation with no second write", async () => {
     await seed();
-    server.state.beforeVariablePut = (variables) => {
-      variables.set(name, "concurrent");
-      revision++;
-    };
-    await expectConflict({ "if-match": '"revision-1"' }, await preview());
+    server.state.beforeVariablePut = (variables) => variables.set(name, "concurrent");
+    await expectConflict({ "if-match": tag("original") }, await preview());
   });
 
-  it.each(["value", "ETag"])("refuses a confirmation after the previewed %s changes", async (changed) => {
+  it.each(["value", "ETag visibility"])("refuses a confirmation after the previewed %s changes", async (changed) => {
     await seed();
     const token = await preview();
     if (changed === "value") current().set(name, "concurrent");
-    revision++;
+    else server.state.variableEtag = (value) => `W/${tag(value)}`;
     const refused = await set(token);
     expect(refused.code).toBe(4);
     expect(refused.data).toMatchObject({ token_mismatch: true });
@@ -126,58 +123,59 @@ describe.each(["CLI", "MCP"])("variable preconditions through %s", (surface) => 
     expect(client?.asked ?? []).toHaveLength(0);
   });
 
-  it("uses the published headers for a successful create and replacement", async () => {
+  it("uses conditional headers without their OpenAPI declarations", async () => {
     await seed();
     expect((await set(await preview())).data).toMatchObject({ name, value: "new", created: false, changed: true });
     expect(current().get(name)).toBe("new");
-    expect(writes().map((r) => [r.headers["if-none-match"], r.headers["if-match"]])).toEqual([[undefined, '"revision-1"']]);
+    expect(writes().map((r) => [r.headers["if-none-match"], r.headers["if-match"]])).toEqual([[undefined, tag("original")]]);
     current().delete(name);
     expect((await set()).data).toMatchObject({ name, created: true, changed: true });
     expect(writes().at(-1)?.headers["if-none-match"]).toBe("*");
   });
 
-  it("leaves writes unconditional on an older instance", async () => {
-    // Login may have cached the previous deployment's OpenAPI.
-    supported = false;
+  it("can write on an older instance that ignores preconditions", async () => {
     delete server.state.variableEtag;
     await seed();
     expect((await set(await preview())).data).toMatchObject({ name, value: "new", created: false, changed: true });
     current().delete(name);
     expect((await set()).data).toMatchObject({ name, created: true, changed: true });
-    expect(writes().map((r) => [r.headers["if-none-match"], r.headers["if-match"]])).toEqual([[undefined, undefined], [undefined, undefined]]);
+    expect(writes().map((r) => [r.headers["if-none-match"], r.headers["if-match"]])).toEqual([[undefined, undefined], ["*", undefined]]);
   });
 
-  it.each([undefined, "*", 'W/"weak"'])("does not write with a missing or invalid ETag (%s)", async (etag) => {
+  it.each([undefined, "*", 'W/"weak"'])("falls back to an unconditional replacement with an unusable ETag (%s)", async (etag) => {
+    advertise = true;
     await seed();
     server.state.variableEtag = () => etag;
-    const refused = await set();
-    expect(refused.data).toMatchObject({ error: { code: "variable_etag_missing", message: expect.stringMatching(/ETag.*nothing was changed/i) } });
-    expect(writes()).toHaveLength(0);
+    const saved = await set(await preview());
+    expect(saved.data).toMatchObject({ changed: true });
+    expect(writes().map((r) => r.headers["if-match"])).toEqual([undefined]);
+    if (etag?.startsWith("W/")) expect(saved.data.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/weak ETag.*concurrent change/i)]));
   });
 
-  it.runIf(surface === "CLI")("does not treat a bare --confirm as an approved replacement or creation", async () => {
+  it("uses the cached OpenAPI when its route returns an error", async () => {
+    await seed();
+    server.state.failures.push({ method: "GET", path: /\/openapi\.json$/, status: 503 });
+    expect((await set(await preview())).code).toBe(0);
+    expect(writes().at(-1)?.headers["if-match"]).toBe(tag("original"));
+  });
+
+  it.runIf(surface === "CLI")("keeps a bare --confirm working for create, same-value write and replacement", async () => {
+    advertise = true;
+    expect((await cli(sb, [...args, "--confirm"])).code).toBe(0);
+    expect((await cli(sb, [...args, "--confirm"])).code).toBe(0);
+    current().set(name, "original");
+    expect((await cli(sb, [...args, "--confirm"])).code).toBe(0);
+    expect(writes().map((r) => [r.headers["if-none-match"], r.headers["if-match"]])).toEqual([
+      ["*", undefined], [undefined, tag("new")], [undefined, tag("original")],
+    ]);
+  });
+
+  it("accepts a preview token after recreating a variable with the same value", async () => {
     await seed();
     const token = await preview();
-    expect((await cli(sb, [...args, "--confirm"])).json()).toMatchObject({ token_required: true });
-    expect(writes()).toHaveLength(0);
     current().delete(name);
-    for (const confirm of [["--confirm"], ["--confirm", token]]) {
-      const refused = await cli(sb, [...args, ...confirm]);
-      expect(refused.code).toBe(4);
-      expect(refused.json()).toMatchObject({ error: { code: "token_mismatch" } });
-    }
-    expect(writes()).toHaveLength(0);
-  });
-
-  it.runIf(surface === "CLI")("hands off the exact token when the person must supply stdin again", async () => {
-    await seed();
-    const streamed = ["variables", "set", name, "--stdin", "--json"];
-    const stdin = "new\n";
-    const result = await cli(sb, streamed, { stdin, env: { CAVELON_AGENT: "1" } });
-    const { confirmation_hint } = result.json<{ confirmation_hint: string }>();
-    const token = confirmation_hint.match(/--confirm ([0-9a-f]{12})/)?.[1];
-    expect(token).toMatch(/^[0-9a-f]{12}$/);
-    expect((await cli(sb, [...streamed, "--confirm", token!], { stdin })).json()).toMatchObject({ changed: true });
-    expect(writes().at(-1)?.headers["if-match"]).toBe('"revision-1"');
+    current().set(name, "original");
+    expect((await set(token)).data).toMatchObject({ changed: true });
+    expect(writes().at(-1)?.headers["if-match"]).toBe(tag("original"));
   });
 });

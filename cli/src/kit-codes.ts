@@ -120,7 +120,6 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "license_limit_reached", area: "cli", message: "The licence's cap on solutions is reached; nothing was sent.", hint: "Archive an unused solution, or ask the operator for a renewed licence." },
   { code: "model_not_found", area: "cli", message: "The tenant's Model Registry has no row by that name or id.", hint: "`cavelon models list` shows its rows by model_id and id." },
   { code: "variable_not_set", area: "cli", message: "The tenant has no variable by that name.", hint: "`cavelon variables list` shows them; `cavelon variables set <name> <value>` sets one." },
-  { code: "variable_etag_missing", area: "cli", message: "The instance advertises conditional variable writes but returned no strong ETag for the variable.", hint: "Read a new preview. If the ETag is still missing, ask the instance operator to check the response headers." },
   { code: "precondition_failed", area: "cli", message: "The resource did not meet the write's precondition. Nothing was changed.", hint: "Read the resource again. For a variable, run variables set without confirmation to review a fresh preview." },
   // Tests, traces, loops and Sandboxes.
   { code: "no_suites", area: "cli", message: "The solution (or tenant) has no test suites.", hint: "Write one in tests/ and apply it; the cavelon-testing skill shows how." },

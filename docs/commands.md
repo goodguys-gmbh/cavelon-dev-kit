@@ -1416,7 +1416,7 @@ Create a tenant variable, or preview and confirm a replacement.
 cavelon variables set <name> [value] [options]
 ```
 
-The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable, use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument. To set an empty value, pass an explicit quoted empty string as the value. Empty standard input is refused. A new variable is created at once. To replace another value, review the old and new values in the preview and use its confirmation command. A variable is tenant-wide: every solution that names it, active ones included, reads the new value. Where the instance advertises conditional writes, use the preview's token. A concurrent change can cause a conflict (exit 4). Run without --confirm to preview again. Older instances can still change between the read and the write. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable, use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument. To set an empty value, pass an explicit quoted empty string as the value. Empty standard input is refused. A new variable is created at once. To replace another value, review the old and new values in the preview and use its confirmation command. A variable is tenant-wide: every solution that names it, active ones included, reads the new value. On instances that enforce write preconditions, a concurrent change can cause a conflict (exit 4). For an existing variable, the write needs a strong ETag to detect it. Run without --confirm to preview again after a conflict. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -1427,13 +1427,14 @@ The value is plain text that anyone who may view the tenant's settings reads; ne
 |---|---|---|
 | `--stdin` | Read the value from standard input. | CLI only |
 | `--env <name>` | Act in the tenant that env/&lt;name&gt;.yaml names. | yes |
-| `--confirm [<token>]` | Confirm the previewed replacement. On an instance without conditional writes, a person can also use a bare --confirm. When confirmation is needed, pass its preview token with `--confirm <token>`, including in your own terminal. | yes |
+| `--confirm [<token>]` | Confirm the previewed replacement. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
 
 Examples:
 
 ```bash
 cavelon variables set crm_base_url https://crm.example.com
 cavelon variables set greeting --stdin < greeting.txt
+cavelon variables set crm_base_url https://crm2.example.com --confirm
 cavelon variables set crm_base_url https://crm2.example.com --confirm <token>
 ```
 

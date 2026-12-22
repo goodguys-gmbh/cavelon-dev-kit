@@ -47,9 +47,9 @@ export interface CallResult {
 }
 
 /** The OpenAPI, or undefined (with a warning) when the instance does not serve it. */
-export async function openapiOrWarn(ctx: Context, options?: { refresh?: boolean }): Promise<OpenApiDoc | undefined> {
+export async function openapiOrWarn(ctx: Context): Promise<OpenApiDoc | undefined> {
   try {
-    return await (await ctx.contracts()).openapi(options);
+    return await (await ctx.contracts()).openapi();
   } catch (error) {
     if (error instanceof CavelonError && error.code === "openapi_unavailable") {
       ctx.warn(`${error.message} Arguments are not checked before sending.`);
@@ -182,8 +182,8 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
  * the call go ahead unchecked; when it publishes one without this operation,
  * the instance does not offer the feature and the command says so.
  */
-export async function workflowOperation(ctx: Context, method: string, pathTemplate: string, what: string, options?: { refresh?: boolean }): Promise<{ doc?: OpenApiDoc; op: Operation }> {
-  const doc = await openapiOrWarn(ctx, options);
+export async function workflowOperation(ctx: Context, method: string, pathTemplate: string, what: string): Promise<{ doc?: OpenApiDoc; op: Operation }> {
+  const doc = await openapiOrWarn(ctx);
   if (doc) {
     const op = operationAt(doc, method, pathTemplate);
     if (!op) {

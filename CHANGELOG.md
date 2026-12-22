@@ -43,10 +43,10 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
-- `variables set` and `variables_set` use conditional writes where the
-  instance advertises them. Confirm replacements with the preview's token.
-  A concurrent creation or change returns exit 4 so you can review a new
-  preview.
+- `variables set` and `variables_set` use write preconditions when
+  creating a variable or replacing a value read with a strong ETag.
+  A supporting instance can return a conflict (exit 4) so you can review
+  a new preview. Scripts can still use a bare `--confirm`.
 - `explain order_resource_disabled` and the by-reference order hints ask
   you to check the external reference first, then the tenant's Knowledge
   base orders setting.
