@@ -317,7 +317,7 @@ async function runUpdate(ctx: Context, input: Input) {
   if (project && !boolOption(input, "yes")) {
     if (!canAsk(ctx) || boolOption(input, "non-interactive")) {
       throw confirmationRequired("updating also refreshes the current solution's generated setup", { solution: project.root },
-        "Open a terminal in the solution folder and rerun cavelon setup --update without --non-interactive to see the plan before approving.");
+        "Open a terminal in the solution folder and rerun cavelon setup --update without --non-interactive. The confirmation prompt names the categories included in the update.");
     }
     ctx.io.stderr.write("Preview — the project has not been updated.\n");
     if (!(await confirm(ctx, `Update Cavelon plugins, owned skills and generated setup in ${project.root}?`, true))) {
