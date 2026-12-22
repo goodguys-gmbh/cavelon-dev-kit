@@ -498,6 +498,8 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  Read `summary` when supplied to distinguish a section or list timeout
+  from an unfinished summary or missing search pointers.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.
@@ -539,7 +541,14 @@ approve, including in YOLO mode.
   keeps them in the tenant's settings, which the kit only reads.
 
 Use `api_describe` for the published `place_order` and `submit_order_item`
-contracts. Use `docs_get` for `concepts/kb-orders` (profile settings and
+contracts. If a Framework upload returns 503 with
+`error.details.order_code` set to `storage_unavailable`, wait at least
+`error.details.retry_after_seconds` when present. This value comes only
+from the `Retry-After` header. Check the target with `get_order_by_ref`
+and the receipt with `get_order_preparation` before requesting another
+upload. See [Framework deliveries](framework-api.md#reading-and-preparation).
+
+Use `docs_get` for `concepts/kb-orders` (profile settings and
 answering), `reference/kb-management-api` (administration and preparation
 state), and `reference/kb-order-roundtrip` (source integration).
 See [Ordering document revisions](document-processing.md#ordering-document-revisions)

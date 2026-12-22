@@ -25,6 +25,10 @@ A person stores each required scope and signed proof through `cavelon framework 
 in their own terminal. Never collect credentials or substitute another login.
 Respect previews and personal approval. On 403 check the grant and proof.
 On a missing route ask the operator about the published contract.
+After a Framework upload returns 503 with `storage_unavailable`, respect
+the minimum delay in `error.details.retry_after_seconds` if supplied.
+Check the target with `get_order_by_ref` and the receipt with
+`get_order_preparation`. Never replay an uncertain upload automatically.
 
 ## Before anything
 

@@ -158,6 +158,40 @@ A successful `submit_order_item` returns HTTP 202 with an
 staged. CLI and MCP return the body and also accept an older HTTP 200.
 Check progress with `cavelon api --framework get_order_by_ref external_ref=library`
 or MCP `api` with `{"framework":true,"operation":"get_order_by_ref","params":["external_ref=library"]}`.
+In `get_order_preparation`, `documents[].received: true` confirms matching
+bytes even before activation. Only explicit `false` indicates that the target
+has neither matching stored bytes nor an upload awaiting confirmation.
+If the field is absent or null, compare the accepted fingerprint, check your
+upload records and read preparation again before resending.
+
+After a lost response or HTTP 503 `storage_unavailable`, check the target
+with `get_order_by_ref` and the receipt with `get_order_preparation`.
+CLI and MCP report `error.details.order_code` for this refusal and derive
+`error.details.retry_after_seconds` only from a valid positive integer
+`Retry-After` header. Wait at least that long. If the delay is missing or
+invalid, check availability with the operator. The kit never retries for you.
+An identical upload for the current target can resume storage or reuse a
+confirmed receipt, even before activation.
+
+### Reading and preparation
+
+`reading.reason_code: preparation_timeout` means a model call timed out
+while reading a section or continuing a list. A missing code leaves the cause
+unknown. On instances with the extended preparation deadline, each model
+call has a 60-minute budget including retries. The entire preparation may
+take longer. This budget is independent of the upload delay.
+
+With permission to view KB findings, use `cavelon kb-order findings library`
+or MCP `kb_order_findings`. The summary can identify the timed-out sections
+in `reading_incomplete` or the list continuation in `reading_list_cut`.
+`summary_incomplete` describes a missing or unfinished summary.
+`search_chunks_lost` can indicate missing search passages or reading search
+pointers that are pending or failed. Check the finding text before choosing
+what to repair. These findings alone do not establish an upload failure.
+Use `--json` for the complete text and structured details.
+
+### Delivery references
+
 Use the same reference as the upload. A 404 with `unknown_knowledge_base`
 appears as `framework_not_found` with `error.details.order_code` in both clients.
 An unbound reference can return only `{"detail":"Collection not found"}`
@@ -232,5 +266,6 @@ It does not retry the operation automatically.
 | Other 404 or 405 after discovery | Verify routing and visibility. A 404 alone does not establish whether a resource exists. |
 | 409 | Read the accepted order or current resource again before deciding on a new request. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
+| 503 with `storage_unavailable` on upload | Observe the reported delay when available. Check `get_order_by_ref` and `get_order_preparation` before deciding whether to resend. |
 | Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |
 | Uncertain delivery | Check the order by reference or reconcile the webhook event with the operator before resubmitting. |

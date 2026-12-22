@@ -14,6 +14,12 @@ CLI, the skills and the plugin.
   scoped Framework access in CLI and MCP, including staged order uploads.
   The offline bundle includes the Framework examples and both PDF guides.
   The Developer Guide and Visual Guide are also separate GitHub release assets.
+- Check Framework upload receipts before resending. On a 503 storage
+  refusal, CLI and MCP show the wait in seconds from a valid `Retry-After`
+  header. The updated Developer Guide and offline examples include the
+  delivery evidence and reading timeout fields.
+- Read finding summaries directly in `kb-order findings`, including
+  affected sections and list continuations when a model request times out.
 
 ## [0.4.0] - 2026-12-21
 

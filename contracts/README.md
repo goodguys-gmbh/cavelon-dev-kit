@@ -6,42 +6,36 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The combined snapshot matches the ChatFlow 2026.12.7 test revision
-[`83e37da57`](https://github.com/goodguys-gmbh/ChatFlow/tree/83e37da57).
-It includes Framework API 1.0.0-beta.1 and the research guide preview
-from `9512ac6d2`, including its read-only marker and effective descriptions.
-The trimmed OpenAPI contains 188 operations and 441 schemas.
-To reproduce it from the kit root (with `CHATFLOW`
-pointing to the ChatFlow repository), use the following commands.
+The Framework API 1.0.0-beta.1 snapshot and downloads match ChatFlow
+`6d1fd818be1d916421e4248cb58ddebfd4a0f5f1`. Recheck them at the final
+2026.12.7 cut. The trimmed catalog includes the research guide preview
+from `9512ac6d2` and contains 188 operations and 441 schemas. To reproduce
+it from the kit root, set `CHATFLOW` to the ChatFlow repository and run
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show 83e37da57:docs/openapi.json > cli/build/framework-openapi-source.json
+git -C "$CHATFLOW" show 6d1fd818be1d916421e4248cb58ddebfd4a0f5f1:docs/openapi.json > cli/build/framework-openapi-source.json
 node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
 
-The offline archive `docs/framework-examples.zip` comes from
-[`b7235341c`](https://github.com/goodguys-gmbh/ChatFlow/tree/b7235341c)
-(`Pruefnachweise/b7235341c/framework-examples.zip`). Its SHA-256 is
-`1a60a2bf593d25ed60759cdb933d479450f6bb23bc3ae9063b615f58c6d58a14`.
-This update adds the PDFs to the ZIP and links them from the handbook.
-Both upstream OpenAPI catalogs match `fd1d1b211` byte for byte.
-The archive also reproduces byte for byte at `83e37da57`.
-To reproduce the archive, run
-`python -I -B scripts/package_framework_examples.py --zip framework-examples.zip`
-in a clean export of `b7235341c` with Python 3.11.16 on Linux x86_64
-and the locked wheels in the offline uv cache. Extract into an empty
-directory and run `python -I -B -S verify.py` there to check all 200 files.
+The two changed schemas are `DeliveryDocument` and `DeliveryReading`.
+The upload operation additionally
+publishes structured 503 with `Retry-After` in positive integer seconds.
+On older servers and for pending storage confirmation,
+a missing `received` indicates unknown receipt. Reconcile before resending.
+A missing `reading.reason_code` means structured evidence is unavailable.
 
-The direct downloads
-`Cavelon-Framework-Developer-Guide.pdf` and `Cavelon-Framework-Visual-Guide.pdf`
-in `docs/` come from `Handbuch-fd1d1b211/`. They match both the copies in
-`examples/framework/guides/` at `b7235341c` and the ZIP's root entries.
-`docs/SHA256SUMS` contains their two original lines. Verify with
-`(cd docs && sha256sum --strict --check SHA256SUMS)`. Refresh the Framework
-snapshot, ZIP, both PDFs and the hashes in `cli/test/offline-bundle.test.ts`
-together at the next release cut.
+The offline package `docs/framework-examples.zip` has SHA-256 `cbd23cc33cae545eb50e1a2f30a1f48bad4c4700dd37e43ff9cb527a14354ef1`.
+Generate it in a clean export of that revision using Python 3.11.16 on
+Linux x86_64 and the checked-in PDFs in `examples/framework/guides/` with
+`python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
+Run `python -I -B -S verify.py` from the extracted archive and use
+`(cd docs && sha256sum --strict -c SHA256SUMS)` for the direct PDF downloads.
+Both direct PDF downloads match the ZIP. The Visual Guide is unchanged.
+The Developer Guide attachment and the ZIP's `framework-openapi.json` match
+ChatFlow's `docs/framework-openapi.json` byte for byte. Refresh the snapshot,
+ZIP, both guides and the hashes in `cli/test/offline-bundle.test.ts` together.
 
 Both result reads require the Solution user header. The snapshot keeps the
 key list bindings and personal and delivery variants on shared order routes.
@@ -55,18 +49,21 @@ the earlier replacements below.
 
 ## `cavelon/`
 
-On 2026-12-21 the kit verified the error catalog, v3 package schema
-and KB order profile schema offline against ChatFlow `83e37da57`.
+On 2026-12-22 the kit verified the error catalog, v3 package schema
+and KB order profile schema offline against ChatFlow `6d1fd818`.
 All three match the 2026.12.6 snapshots byte for byte after the usual
 scrub step. The OpenAPI now includes the Framework additions above.
 Use `PYTHONHASHSEED=0`
 when running the offline publishers to reproduce the package schema's
 definition order. From `contracts/cavelon/`, the following command gives
-`aca28693ebd9efab5f0fa136ed60f3e6cb2fea794d297034e86f50e774c4913e`.
+`89d2e30d9ea6796f5ed42b11e79af9984b47a75126b56a994a209abcd02c1459`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
 ```
+
+The historical snapshot for ChatFlow `83e37da57` on 2026-12-21 gave
+`aca28693ebd9efab5f0fa136ed60f3e6cb2fea794d297034e86f50e774c4913e`.
 
 For the 0.4.0 release against ChatFlow 2026.12.6, the same command gave
 `586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`

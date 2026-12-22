@@ -100,7 +100,12 @@ guides published by the connected instance. Pass these page IDs to
    source integration submits the order, or a person can submit a
    token-free test order through `cavelon api place_order`. Send documents
    through the configured retrieval source or deliver accepted items directly
-   with `submit_order_item`.
+   with `submit_order_item`. A Framework upload returning 202 is staged.
+   On 503 with `storage_unavailable`, respect the `Retry-After` delay
+   reported by the kit in `error.details.retry_after_seconds` when available.
+   Check the current target with `get_order_by_ref` and the document in
+   `get_order_preparation`. Only explicit `received: false` identifies
+   missing bytes. If unknown, reconcile the fingerprint and upload records.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
@@ -133,6 +138,13 @@ Use `kb-order preparation <external-ref> --include findings` for
 `knowledge_bases.view` or key scope `knowledge_bases.order`. A reader may
 see fewer findings and smaller counts. The instance may refresh and store
 derived findings while serving the list.
+
+Read each `summary` for affected sections (`reading_incomplete`) or
+list continuations (`reading_list_cut`). A Framework reading can report
+`preparation_timeout`. Where the extended deadline applies, the 60-minute
+budget covers one model call including retries. Check `summary_incomplete`
+for unfinished summaries and `search_chunks_lost` for missing passages or
+search pointers. These findings do not establish whether an upload arrived.
 
 - Filter with `--state` (default `active`, also `open`, `unjudged`,
   `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`

@@ -193,6 +193,8 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const reason = error?.reason_code;
   const missingDelivery = delivery && status === 404;
   const unknownOrder = missingDelivery && error?.code === "unknown_knowledge_base";
+  const upload = binding === bindings.get("submit_order_item");
+  const storagePending = upload && status === 503 && error?.code === "storage_unavailable";
   const disabled = missingDelivery && reason === "order_resource_disabled";
   const preparation = binding.route.endsWith("/preparation");
   const missingProfile = missingDelivery && preparation && reason === "not_found";
@@ -201,11 +203,12 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const delay = headers.get("retry-after") ?? "";
   const safe = (value: string) => !credentials.some(c => value.toLowerCase().includes(c.toLowerCase()));
   const request = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) && safe(id);
-  const wait = status === 429 && /^\d{1,9}$/.test(delay) && safe(delay);
+  const wait = /^\d{1,9}$/.test(delay) && safe(delay) && (status === 429 || (storagePending && Number(delay) > 0));
   const details = {
     ...(request && { request_id: id }),
     ...(wait && { retry_after_seconds: Number(delay) }),
     ...(unknownOrder && { order_code: "unknown_knowledge_base" }),
+    ...(storagePending && { order_code: "storage_unavailable" }),
     ...(missingProfile && { reason_code: "not_found" }),
     ...(disabled && { reason_code: "order_resource_disabled" }),
   };
@@ -228,15 +231,21 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     hint = "Check resource visibility, the ID and the published route. This response does not establish whether the resource exists.";
   } else if (status === 409) {
     hint = delivery ? "Read the accepted order with get_order_by_ref before resubmitting." : "Read the current state again before retrying.";
+  } else if (wait) {
+    hint = `Wait at least ${Number(delay)} seconds before retrying.`;
+  } else if (storagePending) {
+    hint = "Storage is unconfirmed. Check service availability with the operator.";
   } else if (status === 429) {
-    hint = wait ? `Wait at least ${Number(delay)} seconds before retrying.` : "Wait for capacity before retrying.";
+    hint = "Wait for capacity before retrying.";
   } else if ([400, 413, 415, 422].includes(status)) {
     hint = "Check parameters, file type and size against cavelon api describe and the instance limits.";
   } else {
     hint = "Check service availability with the operator.";
   }
   if (delivery && binding.route.startsWith("POST ") && (status >= 500 || status === 408 || status === 429)) {
-    hint += " Check the existing order with get_order_by_ref before sending again.";
+    hint += upload
+      ? " Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again."
+      : " Check the existing order with get_order_by_ref before sending again.";
   }
   return new FrameworkRefusal(denied ? ExitCode.unauthorized : ExitCode.server, {
     code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",

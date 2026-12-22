@@ -75,9 +75,9 @@ function readTar(gz: Buffer): TarEntry[] {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-// Handbuch-fd1d1b211/SHA256SUMS. The b7235341c ZIP embeds these same files.
+// The Framework ZIP embeds the files pinned in docs/SHA256SUMS.
 const guides = [
-  ["Cavelon-Framework-Developer-Guide.pdf", "5e78d9ea65731872cd4820b130b0bc1f432ff3ecd6a578044893cf86712a4ead"],
+  ["Cavelon-Framework-Developer-Guide.pdf", "f0654313c9d23b23ccb58c84520b01b208480db1da7d39f9f60561257f320e63"],
   ["Cavelon-Framework-Visual-Guide.pdf", "a2b0283a3f716ec42b3a53e15bb0f40283229ddf34987074be69af5066f6bb35"],
 ] as const;
 
@@ -160,7 +160,7 @@ describe("the offline bundle", () => {
     expect(bytes, archive).toBeDefined();
     expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
     // Pin the verified snapshot so a checkout that rewrites line endings fails here.
-    expect(sha256(bytes!)).toBe("1a60a2bf593d25ed60759cdb933d479450f6bb23bc3ae9063b615f58c6d58a14");
+    expect(sha256(bytes!)).toBe("cbd23cc33cae545eb50e1a2f30a1f48bad4c4700dd37e43ff9cb527a14354ef1");
     expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
     expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
     expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");

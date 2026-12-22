@@ -539,6 +539,36 @@ describe("profile collections and preparations", () => {
     expect((await cli(sb, args)).json()).toMatchObject({ error: { code: "source_order_running", details: { reason: { code: "source_order_running" } } } });
   });
 
+  it("prints reading timeouts and independent summary and search findings without interpreting their text", async () => {
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const rows = [
+      { kind: "reading_incomplete", summary: "Read 2 of 4 sections. Model request timed out in sections 1, 2." },
+      { kind: "reading_list_cut", summary: "Additional entries could be missing. Model request for more entries timed out in section 2." },
+      { kind: "summary_incomplete", summary: "The collection summary is waiting to be built" },
+      { kind: "search_chunks_lost", summary: "Some reading search pointers could not be built" },
+    ];
+    collection.findings = rows.map(row => finding(row));
+    const args = ["kb-order", "findings", "AZ-1"];
+    const human = await cli(sb, args);
+    const page = (await cli(sb, [...args, "--json"])).json<J>();
+    for (const row of rows) {
+      expect(human.stdout).toContain(row.kind);
+      expect(human.stdout).toContain(row.summary);
+      expect(page.findings).toContainEqual(expect.objectContaining(row));
+    }
+  });
+
+  it("points to JSON for long summaries and tolerates findings without one", async () => {
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const summary = "A".repeat(200);
+    collection.findings = [finding({ summary }), finding()];
+    const args = ["kb-order", "findings", "AZ-1"];
+    const human = await cli(sb, args);
+    expect(human.stdout).toContain("--json for full summaries");
+    expect(human.stdout).not.toContain(summary);
+    expect((await cli(sb, [...args, "--json"])).json<J>().findings).toContainEqual(expect.objectContaining({ summary }));
+  });
+
   it("keeps collection counts separate from matches and open losses in both reads", async () => {
     const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
     const first = finding({ judgement: "acknowledged" });

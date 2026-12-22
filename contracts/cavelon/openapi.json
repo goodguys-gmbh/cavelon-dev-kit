@@ -4454,6 +4454,23 @@
                 }
               }
             }
+          },
+          "503": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
           }
         }
       }
@@ -21765,6 +21782,17 @@
             "type": "string",
             "title": "Document Id"
           },
+          "received": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received"
+          },
           "reading": {
             "$ref": "#/components/schemas/DeliveryReading"
           },
@@ -21973,6 +22001,18 @@
               }
             ],
             "title": "Sections Total"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "preparation_timeout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
           }
         },
         "type": "object",

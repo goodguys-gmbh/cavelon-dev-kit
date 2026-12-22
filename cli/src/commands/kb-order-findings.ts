@@ -70,12 +70,16 @@ export const kbOrderFindings: CommandSpec = {
     const summary = keyValues([
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
-    const rows = table(page.findings, ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"]);
+    const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
+    if (page.findings.some(row => row.summary)) columns.push("summary");
+    const width = 160;
+    const rows = table(page.findings, columns, width);
+    const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
     return {
       data: page,
-      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].join("\n\n") + moreHint(page.next_cursor, command),
+      text: [summary, rows || "No matching findings on this page.", fullText, findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].filter(Boolean).join("\n\n") + moreHint(page.next_cursor, command),
     };
   },
 };
@@ -129,6 +133,7 @@ type Finding = {
   category: string;
   document_id: string;
   short_place: string;
+  summary?: string;
 };
 
 /** Keep only the selected evidence and never combine pages from different collections. */

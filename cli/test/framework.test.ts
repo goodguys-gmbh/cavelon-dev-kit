@@ -470,12 +470,17 @@ it("refuses an unpublished catalog even with a cached copy", async () => {
 });
 
 it("distinguishes accepted Framework uploads from delivery errors in the published snapshot", () => {
-  const { paths } = JSON.parse(openapiSnapshot());
+  const { paths, components } = JSON.parse(openapiSnapshot());
   const base = "/api/v1/knowledge-bases/by-ref/{external_ref}";
   const upload = paths[base + "/items"].post.responses;
   const order = paths[base + "/order"];
   expect(upload["202"]?.content["application/json"].schema.$ref).toBe("#/components/schemas/OrderItemAccepted");
   expect(upload).not.toHaveProperty("200");
+  expect(upload["503"].headers["Retry-After"].schema).toEqual({ type: "integer", minimum: 1 });
+  expect(upload["503"].content["application/json"].schema.$ref).toBe("#/components/schemas/OrderError");
+  expect(components.schemas.DeliveryDocument.properties.received.anyOf).toContainEqual({ type: "boolean" });
+  expect(components.schemas.DeliveryReading.properties.reason_code.anyOf)
+    .toContainEqual({ type: "string", const: "preparation_timeout" });
   for (const responses of [upload, order.get.responses, order.post.responses]) {
     expect(responses["404"].content["application/json"].schema.anyOf).toEqual([
       { $ref: "#/components/schemas/OrderError" }, { $ref: "#/components/schemas/OrderReferenceNotFound" },
@@ -714,6 +719,80 @@ it.each(["main", "d3172d898"] as const)("supports personal KB calls without a Fr
     const result = await run("api", "--framework", name);
     expect(result.stdout).toContain("operation_unavailable");
     expect(result.stdout).toContain("operator");
+  }
+});
+
+it.each(["10", undefined, "0", "-1", "3.5", "10, 20", "9999999999", "private"])(
+  "handles a storage refusal with Retry-After %s in CLI and MCP without replaying the upload", async delay => {
+    await personal();
+    const key = randomUUID();
+    await store(orders, key);
+    write(item.path, source);
+    const original = globalThis.fetch;
+    let calls = 0;
+    const id = randomUUID();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+      calls++;
+      const headers = new Headers({ "X-Request-ID": id });
+      if (delay !== undefined) headers.set("Retry-After", delay);
+      return Response.json({ error: { code: "storage_unavailable", message: key } }, { status: 503, headers });
+    });
+    const operation = "submit_order_item", ref = "external_ref=library", file = "content=guide.md";
+    const args = ["api", "--framework", operation, ref, "--file", file, "--body", itemBody];
+    const json = await run(...args);
+    expect(json.code).toBe(8);
+    const error = json.json<{ error: { details: unknown; hint: string } }>().error;
+    expect(error).toMatchObject({ status: 503, code: "framework_request_failed" });
+    expect(error.details).toEqual({
+      request_id: id, order_code: "storage_unavailable", ...(delay === "10" && { retry_after_seconds: 10 }),
+    });
+    const plain = await cli(sb, args, { cwd });
+    for (const text of [error.hint, plain.stderr]) {
+      expect(text).toContain("get_order_by_ref");
+      expect(text).toContain("get_order_preparation");
+      if (delay === "10") expect(text).toContain("Wait at least 10 seconds");
+      else {
+        expect(text).toContain("Storage is unconfirmed");
+        expect(text).not.toContain(" seconds");
+      }
+    }
+    expect(json.stdout + plain.stderr).not.toContain(key);
+    expect(calls).toBe(2);
+    const client = await connect();
+    try {
+      const invoke = async (confirm?: string) => {
+        const reply = await client.callTool({ name: "api", arguments: {
+          framework: true, operation, params: [ref], file: [file], body: itemBody, confirm,
+        } });
+        return JSON.parse((reply.content as { text: string }[])[0]!.text);
+      };
+      const preview = await invoke();
+      expect(preview.sent).toBe(false);
+      expect(calls).toBe(2);
+      expect((await invoke(preview.confirm_token)).error).toEqual(error);
+      expect(calls).toBe(3);
+    } finally { await client.close(); }
+  },
+);
+
+it("ignores a 503 delay for unrelated refusals and other Framework routes", async () => {
+  await personal();
+  await store(orders, randomUUID());
+  write(item.path, source);
+  const original = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (!new Headers(init?.headers).has("x-api-key")) return original(url, init);
+    const code = String(url).endsWith("/items") ? "unknown" : "storage_unavailable";
+    return Response.json({ error: { code } }, { status: 503, headers: { "Retry-After": "17" } });
+  });
+  for (const args of [
+    ["submit_order_item", "external_ref=library", "--file", "content=guide.md", "--body", itemBody],
+    ["get_order_by_ref", "external_ref=library"],
+  ]) {
+    const result = await run("api", "--framework", ...args);
+    expect(result.code).toBe(8);
+    expect(result.stdout).not.toMatch(/retry_after_seconds|storage_unavailable|17 seconds/);
   }
 });
 
