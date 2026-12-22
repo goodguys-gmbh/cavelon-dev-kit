@@ -504,7 +504,8 @@ describe("logout", () => {
     await login(sb, server.url, token);
     const out = await cli(sb, ["logout", "--json"]);
     expect(out.code).toBe(0);
-    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted" }] });
+    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted",
+      stores: { keyring: "skipped", file: "removed" } }] });
     const who = await cli(sb, ["whoami", "--instance", server.url]);
     expect(who.code).toBe(7);
   });
@@ -796,7 +797,8 @@ describe("instance and token precedence", () => {
     const logged = await cli(sb, ["login", "--instance", server.url, "--token-stdin", "--json"], { env, stdin: token, cwd: dir });
     expect(logged.code, logged.stdout + logged.stderr).toBe(0);
     const out = await cli(sb, ["logout", "--instance", server.url, "--json"], { env, cwd: dir });
-    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted" }] });
+    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted",
+      stores: { keyring: "skipped", file: "removed" } }] });
     // Where the unusable URL is the one chosen, it is still refused.
     expect((await cli(sb, ["status", "--offline", "--json"], { env })).code).toBe(2);
     expect((await cli(sb, ["status", "--offline", "--json"], { cwd: dir })).code).toBe(2);

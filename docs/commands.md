@@ -675,7 +675,7 @@ Upload a folder's documents into a knowledge base; returns operation ids.
 cavelon kb upload <dir> [options]
 ```
 
-Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. A file named like an active document of the knowledge base is listed, with what happens to that document. An instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit deactivates the old document after the upload (after the wait with --wait). That needs the exact preview token with --confirm, even in your own terminal. If a file changes, get a fresh preview before uploading. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
+Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. A file named like an active document of the knowledge base is listed, with what happens to that document. An instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit deactivates the old document after upload, or only after successful processing with --wait. That needs the exact preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
 
 | Argument | Description |
 |---|---|
@@ -758,7 +758,7 @@ Save the original response bytes of a document or readable conversion file to a 
 cavelon kb download <document> [options]
 ```
 
-Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.
+Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Both modes save the response bytes unchanged. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.
 
 | Argument | Description |
 |---|---|
@@ -2228,7 +2228,7 @@ Framework API Use --framework to send the scoped service key and any signed proo
 | `--body <json|@file|->` | The request body: JSON, @file.json or - for stdin (--json &lt;body&gt; is a deprecated alias). | yes |
 | `--file <field=path>` | Attach a file to a multipart body. Repeatable. | yes |
 | `--file-sha256 <hex>` | Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order. Repeatable. | CLI only |
-| `--output <file>` | Write the response body to a new file instead of printing it. An existing file is refused before sending. | CLI only |
+| `--output <file>` | Write the response to a new file in an existing writable directory. An unsuitable destination is refused before sending. | CLI only |
 | `--confirm <token>` | Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. Known routine changes need no person; other changes require personal approval. A person's terminal sends at once. | yes |
 | `--limit <n>` | Show at most n items of a list response (default 50, 0 for all). | yes |
 

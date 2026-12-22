@@ -191,11 +191,19 @@ export async function removeEntry(store: CredentialStore | undefined, name: stri
   }
 }
 
-export async function deleteToken(env: Env, url: string, preferred?: CredentialStore["kind"]): Promise<"deleted" | "absent" | "unavailable"> {
+export async function deleteToken(env: Env, url: string, preferred?: CredentialStore["kind"]) {
   const stores = await credentialStores(env);
+  const outcomes: Record<CredentialStore["kind"], Awaited<ReturnType<typeof removeEntry>> | "skipped"> = {
+    keyring: env.CAVELON_CREDENTIAL_STORE === "file" ? "skipped" : "unavailable",
+    file: "unavailable",
+  };
   const results = [];
-  for (const store of stores) results.push(await removeEntry(store, url));
-  if ((preferred && !stores.some(store => store.kind === preferred)) ||
-      results.some(result => result === "remaining" || result === "unavailable")) return "unavailable";
-  return results.includes("removed") ? "deleted" : "absent";
+  for (const store of stores) {
+    const outcome = await removeEntry(store, url);
+    outcomes[store.kind] = outcome;
+    results.push(outcome);
+  }
+  const unavailable = (preferred && !stores.some(store => store.kind === preferred)) ||
+    results.some(result => result === "remaining" || result === "unavailable");
+  return { status: unavailable ? "unavailable" as const : results.includes("removed") ? "deleted" as const : "absent" as const, stores: outcomes };
 }

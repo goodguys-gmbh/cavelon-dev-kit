@@ -68,8 +68,11 @@ automation that does not import packages.
 **Revoking it.** `cavelon logout` deletes the stored token from your machine
 (`--all` for every instance). If removal cannot be verified, the command
 retains the instance in the local list and exits 5. With `--all`, it still
-processes the remaining instances. Unlock the store or restore access to the
-credentials file and retry. A missing entry is already logged out. The token
+processes the remaining instances. Each instance's `stores` reports the
+keyring and file outcomes. Unlock the keyring or restore access to the
+credentials file and retry. For an installation configured to use only file
+credentials, set `CAVELON_CREDENTIAL_STORE=file` to skip the keyring. A
+missing entry is already logged out. The token
 stays valid in Cavelon until you revoke it on `/account/access-tokens`. Do that
 when a machine is lost or a token may
 have leaked.

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { createReadStream, openAsBlob, promises as fs } from "node:fs";
-import { tmpdir } from "node:os";
+import { createReadStream, createWriteStream, openAsBlob, promises as fs } from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import {
   boolOption,
   CURSOR_OPTION,
@@ -35,6 +35,7 @@ import { TIMEOUT_OPTION, timeoutMs, waitAndReport } from "./async.js";
 import { getRun, stageErrors, stageErrorText, stepErrorLine, type AgentRunDetail, type StageError } from "./loops.js";
 import { resolveHarnessId } from "../harness-ref.js";
 import { profileTemplateNamed } from "../kb-order-support.js";
+import { cleanUploadStaging, stagingFailed, withUploadStaging } from "../upload-staging.js";
 
 /** Seeding, testing and tracing: the commands that start work and read its result. */
 
@@ -127,7 +128,7 @@ function replaceSupport(doc: OpenApiDoc | undefined, op: Operation): ReplaceSupp
  * deactivates it after the upload.
  */
 type ReplacePlan = "stays_active" | "replaced_by_name" | "replace_by_id" | "deactivate" | "identical";
-type ReplaceOutcome = "stays_active" | "replaced" | "replace_requested" | "deactivated" | "not_uploaded" | "identical";
+type ReplaceOutcome = "stays_active" | "replaced" | "replace_requested" | "deactivated" | "not_uploaded" | "upload_unconfirmed" | "upload_rejected" | "identical";
 
 interface NameMatch {
   /** The local file, relative to the working folder. */
@@ -141,12 +142,20 @@ interface NameMatch {
 const shortId = (id: string) => `${id.slice(0, 8)}…`;
 
 /** The active documents of the knowledge base; undefined, with a warning, when the instance does not list them here. */
-async function existingDocuments(ctx: Context, kbId: string): Promise<ExistingDocument[] | undefined> {
+async function existingDocuments(ctx: Context, kbId: string, replacing: boolean, publishesOpenApi: boolean): Promise<ExistingDocument[] | undefined> {
   try {
     const list = await callStable<ExistingDocument[]>(ctx, "GET", DOCUMENTS_ROUTE, "listing a knowledge base's documents", { params: { kb_id: [kbId] } });
-    return (Array.isArray(list) ? list : []).filter((d) => d.is_active !== false && typeof d.filename === "string");
+    if (replacing && (!Array.isArray(list) || list.some(d => !d || typeof d.id !== "string" || typeof d.filename !== "string"))) {
+      throw new CavelonError(ExitCode.server, {
+        code: "invalid_document_list",
+        message: "The instance did not return a usable document list. Check the knowledge base before uploading.",
+      });
+    }
+    return (Array.isArray(list) ? list : []).filter((d) => d && d.is_active !== false && typeof d.filename === "string");
   } catch (error) {
     if (!(error instanceof CavelonError)) throw error;
+    const unavailable = error.code === "operation_unavailable" || !publishesOpenApi && (error.status === 404 || error.status === 405);
+    if (replacing && !unavailable) throw error;
     ctx.warn(`Could not list the knowledge base's documents (${error.message}); files named like an existing document are not reported.`);
     return undefined;
   }
@@ -161,9 +170,9 @@ interface IdenticalFile {
   filename: string;
 }
 
-async function sha256Of(file: string): Promise<string> {
+async function sha256Of(file: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
+  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk as Buffer);
   return hash.digest("hex");
 }
 
@@ -186,26 +195,26 @@ async function uploadFileVersion(file: string): Promise<string> {
   return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
 }
 
-async function stageConfirmedUploads(dir: string, files: string[], digests: string[], cwd: string): Promise<Map<string, Blob>> {
+async function stageConfirmedUploads(dir: string, files: string[], digests: string[], cwd: string, signal: AbortSignal): Promise<Map<string, Blob>> {
   const uploads = new Map<string, Blob>();
   const versions = new Map<string, string>();
   // Verify every batch before the first request. The private copies keep the
   // approved bytes stable without buffering the whole upload in memory.
   for (const [index, file] of files.entries()) {
+    signal.throwIfAborted();
     const copy = path.join(dir, String(index));
     versions.set(file, await uploadFileVersion(file).catch(() => { throw uploadFileChanged(file, cwd); }));
+    let digest: string;
     try {
-      await fs.copyFile(file, copy);
-    } catch (error) {
-      if (["ENOENT", "ENOTDIR", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw uploadFileChanged(file, cwd);
-      throw new CavelonError(ExitCode.failure, {
-        code: "upload_staging_failed",
-        message: "Could not stage the confirmed files in the temporary directory. Nothing was sent.",
-        hint: "Check permissions and free space in the temporary directory.",
-      });
+      await pipeline(createReadStream(file), createWriteStream(copy, { flags: "wx", mode: 0o600 }), { signal });
+      digest = await sha256Of(copy, signal);
+      uploads.set(file, await openAsBlob(copy));
+    } catch {
+      signal.throwIfAborted();
+      if (await uploadFileVersion(file).catch(() => undefined) !== versions.get(file)) throw uploadFileChanged(file, cwd);
+      throw stagingFailed();
     }
-    if (await sha256Of(copy) !== digests[index]) throw uploadFileChanged(file, cwd);
-    uploads.set(file, await openAsBlob(copy));
+    if (digest !== digests[index]) throw uploadFileChanged(file, cwd);
   }
   for (const [file, version] of versions) {
     if (await uploadFileVersion(file).catch(() => undefined) !== version) throw uploadFileChanged(file, cwd);
@@ -289,6 +298,10 @@ function outcomeLine(match: NameMatch): string {
       return `${head}: deactivated`;
     case "not_uploaded":
       return `${head} and stays active: its new version was not uploaded`;
+    case "upload_unconfirmed":
+      return `${head}: the upload of its new version was not confirmed`;
+    case "upload_rejected":
+      return `${head}: the upload of its new version was refused`;
     default:
       return `${head} and stays active`;
   }
@@ -306,11 +319,11 @@ function staysActiveHint(matches: NameMatch[], mode: "replace" | "keep-both" | "
  * `replaced_document_ids` says what it replaced; an older one replaces the ids
  * the kit sent once the new files are verified, and replaces nothing by name.
  */
-function settleMatches(matches: NameMatch[], uploaded: UploadedDocument[], uploadedFiles: Set<string>): void {
+function settleMatches(matches: NameMatch[], uploaded: UploadedDocument[], uploadedFiles: Set<string>, failedFiles: Map<string, ReplaceOutcome>): void {
   const reported = uploaded.some((d) => Array.isArray(d.replaced_document_ids));
   const replaced = new Set(uploaded.flatMap((d) => (Array.isArray(d.replaced_document_ids) ? d.replaced_document_ids : [])));
   for (const match of matches) {
-    if (!uploadedFiles.has(match.file)) match.outcome = "not_uploaded";
+    if (!uploadedFiles.has(match.file)) match.outcome = failedFiles.get(match.file) ?? "not_uploaded";
     else if (replaced.has(match.document_id)) match.outcome = "replaced";
     else if (match.plan === "replace_by_id" && !reported) match.outcome = "replace_requested";
     else if (match.plan === "deactivate") match.outcome = undefined;
@@ -645,8 +658,8 @@ export const kbUpload: CommandSpec = {
     "A file named like an active document of the knowledge base is listed, with what happens to that document. An\n" +
     "instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays\n" +
     "active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit\n" +
-    "deactivates the old document after the upload (after the wait with --wait). That needs the exact preview token\n" +
-    "with --confirm, even in your own terminal. If a file changes, get a fresh preview before uploading.\n" +
+    "deactivates the old document after upload, or only after successful processing with --wait. That needs the exact\n" +
+    "preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview.\n" +
     "--dry-run also names each file identical to an active document, which the upload would not create again, where the\n" +
     "instance publishes its documents' file hashes.",
   readOnly: false,
@@ -676,6 +689,17 @@ export const kbUpload: CommandSpec = {
     if (!kbRef) throw usageError("Which knowledge base?", "Pass --kb <name-or-id>.");
     const mode = boolOption(input, "replace") ? "replace" : boolOption(input, "keep-both") ? "keep-both" : "default";
     if (mode === "replace" && boolOption(input, "keep-both")) throw usageError("--replace and --keep-both exclude each other.");
+    if (mode === "replace") await cleanUploadStaging(ctx.io.env).catch(() => {
+      ctx.warn("Could not check the private upload directory for interrupted uploads.");
+    });
+    const rawTimeout = ctx.mode === "cli" ? stringOption(input, "timeout") : undefined;
+    const wait = boolOption(input, "wait") && ctx.mode === "cli";
+    const waitMs = wait && mode === "replace" ? timeoutMs(ctx, rawTimeout) : undefined;
+    const printedTimeout = rawTimeout ?? (waitMs !== undefined ? `${waitMs}ms` : undefined);
+    const deactivation = wait ? "after_processing" : "after_upload";
+    const timing = wait
+      ? "The kit deactivates the old documents only after successful processing. If processing fails, exceeds the wait or cannot be verified, they stay active."
+      : "The kit deactivates the old documents after upload, without waiting for processing.";
     const extensions = listOption(input, "ext").flatMap((e) => e.split(",")).map((e) => e.replace(/^\./, "").toLowerCase()).filter(Boolean);
     let stat;
     try {
@@ -694,7 +718,7 @@ export const kbUpload: CommandSpec = {
     const kb = await resolveKbId(ctx, kbRef);
     const { doc, op } = await workflowOperation(ctx, "POST", UPLOAD_ROUTE, "document upload");
     const support = replaceSupport(doc, op);
-    const existing = await existingDocuments(ctx, kb.id);
+    const existing = await existingDocuments(ctx, kb.id, mode === "replace", Boolean(doc));
     const matches = existing ? nameMatches(files, ctx.io.cwd, existing, mode, support) : [];
     const rel = files.map((f) => path.relative(ctx.io.cwd, f) || f);
     const planned = matches.map(({ outcome: _outcome, ...m }) => m);
@@ -719,6 +743,7 @@ export const kbUpload: CommandSpec = {
           existing: planned.map((m, index) => (identical ? { ...m, identical: isIdentical(matches[index]!), ...(isIdentical(matches[index]!) ? { plan: "identical" } : {}) } : m)),
           content_compared: identical !== undefined,
           identical: identical ?? [],
+          ...(dryDeactivations.length ? { deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}) } : {}),
         },
         text: [
           fresh.length ? `Would upload ${fileCount(fresh.length)}:` : "Nothing new to upload:",
@@ -729,7 +754,7 @@ export const kbUpload: CommandSpec = {
           ),
           ...differing.map(plannedLine),
           ...(dryHint ? [dryHint] : []),
-          ...(dryDeactivations.length ? [`The kit deactivates ${dryDeactivations.length === 1 ? "that document" : "those documents"} only after an exact replacement preview is confirmed.`] : []),
+          ...(dryDeactivations.length ? [timing, "Confirm the exact replacement preview before uploading."] : []),
         ].join("\n"),
       };
     }
@@ -737,6 +762,7 @@ export const kbUpload: CommandSpec = {
     const digests = deactivations.length || suppliedToken ? await uploadDigests(files, ctx.io.cwd) : undefined;
     const gate = digests ? await confirmation(ctx, input, "kb_upload", {
       kb: kb.id, files: rel.map((file, index) => ({ file, sha256: digests[index] })), existing: planned,
+      deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}),
     }, { requireToken: true }) : undefined;
     if (gate && !gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(
@@ -748,13 +774,17 @@ export const kbUpload: CommandSpec = {
         ...(boolOption(input, "recursive") ? ["--recursive"] : []),
         ...extensions.flatMap((e) => ["--ext", e]),
         "--replace",
+        ...(wait ? ["--wait"] : []),
+        ...(printedTimeout !== undefined ? ["--timeout", printedTimeout] : []),
         "--confirm",
       ));
       return {
-        data: { kb: { id: kb.id, name: kb.name ?? null }, files: rel, count: rel.length, uploaded: false, existing: planned, confirm, ...gate.fields },
+        data: { kb: { id: kb.id, name: kb.name ?? null }, files: rel, count: rel.length, uploaded: false, existing: planned,
+          deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}), confirm, ...gate.fields },
         text: [
           `--replace uploads ${fileCount(rel.length)} and then deactivates ${deactivations.length} document${deactivations.length === 1 ? "" : "s"} the instance's upload does not replace itself:`,
           ...matches.map(plannedLine),
+          timing,
           gate.where, ...(gate.mismatch ? [gate.mismatch] : []),
           `Nothing was sent. Upload and deactivate with: ${confirm}`,
         ].join("\n"),
@@ -763,10 +793,9 @@ export const kbUpload: CommandSpec = {
     }
     const documents: UploadedDocument[] = [];
     const uploadedFiles = new Set<string>();
-    let failure: { error: CavelonError; notUploaded: string[] } | undefined;
-    const staging = digests ? await fs.mkdtemp(path.join(tmpdir(), "cavelon-upload-")) : undefined;
-    try {
-      const staged = staging && digests ? await stageConfirmedUploads(staging, files, digests, ctx.io.cwd) : undefined;
+    const failedFiles = new Map<string, ReplaceOutcome>();
+    let failure: { error: CavelonError; notUploaded: string[]; unconfirmed: string[]; rejected: string[] } | undefined;
+    const sendBatches = async (staged?: Map<string, Blob>, signal?: AbortSignal) => {
       // Batches keep each request bounded in size and time.
       const batches: string[][] = [];
       let current: string[] = [];
@@ -782,6 +811,8 @@ export const kbUpload: CommandSpec = {
         bytes += size;
       }
       if (current.length) batches.push(current);
+      const client = await ctx.client();
+      const relative = (file: string) => path.relative(ctx.io.cwd, file) || file;
       for (const [index, batch] of batches.entries()) {
         const names = new Set(batch.map((f) => path.basename(f)));
         const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
@@ -789,27 +820,49 @@ export const kbUpload: CommandSpec = {
         if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
         if (mode === "keep-both" && support.byName) fields.replace_existing = false;
         try {
-          const uploaded = await callStable<UploadedDocument[]>(ctx, "POST", UPLOAD_ROUTE, "document upload", {
+          const { data: uploaded, status } = await callOperation(ctx, client, doc, op, {
             params: { kb_id: [kb.id] },
             body: Object.keys(fields).length ? fields : undefined,
             files: batch.map((f) => ({ field: "files", path: f, content: staged?.get(f) })),
             timeoutMs: 300_000,
+            signal,
           });
-          documents.push(...uploaded);
-          for (const f of batch) uploadedFiles.add(path.relative(ctx.io.cwd, f) || f);
+          if (!Array.isArray(uploaded) || uploaded.length !== batch.length ||
+              uploaded.some(d => !d || typeof d.id !== "string" || typeof d.filename !== "string")) {
+            throw new CavelonError(ExitCode.server, {
+              code: "invalid_upload_response", status,
+              message: "The instance reported success without confirming every file in the batch.",
+              hint: "Read the knowledge base before retrying.",
+            });
+          }
+          documents.push(...uploaded as UploadedDocument[]);
+          for (const file of batch) uploadedFiles.add(relative(file));
         } catch (error) {
-          if (!(error instanceof CavelonError) || documents.length === 0) throw error;
-          // Earlier batches are uploaded and ingesting: report them, and what is left.
-          failure = { error, notUploaded: batches.slice(index).flat().map((f) => path.relative(ctx.io.cwd, f) || f) };
+          signal?.throwIfAborted();
+          if (!(error instanceof CavelonError)) throw error;
+          const unconfirmed = error.code === "network_error" || error.code === "request_timeout" ||
+            error.status !== undefined && (error.status < 400 || error.status >= 500 || error.status === 408);
+          const rejected = !unconfirmed && error.status !== undefined;
+          if (!unconfirmed && !rejected && !documents.length) throw error;
+          for (const file of batch) failedFiles.set(relative(file), unconfirmed ? "upload_unconfirmed" : rejected ? "upload_rejected" : "not_uploaded");
+          failure = {
+            error,
+            notUploaded: batches.slice(unconfirmed || rejected ? index + 1 : index).flat().map(relative),
+            unconfirmed: unconfirmed ? batch.map(relative) : [],
+            rejected: rejected ? batch.map(relative) : [],
+          };
           break;
         }
       }
-    } finally {
-      if (staging) await fs.rm(staging, { recursive: true, force: true }).catch(() => {
-        ctx.warn("Could not remove the temporary copy of the confirmed upload.");
+      signal?.throwIfAborted();
+    };
+    if (digests) {
+      await withUploadStaging(ctx.io.env, (message) => ctx.warn(message), async (directory, signal) => {
+        const staged = await stageConfirmedUploads(directory, files, digests, ctx.io.cwd, signal);
+        await sendBatches(staged, signal);
       });
-    }
-    settleMatches(matches, documents, uploadedFiles);
+    } else await sendBatches();
+    settleMatches(matches, documents, uploadedFiles, failedFiles);
     const before = new Set((existing ?? []).map((d) => d.id));
     const outcomes = new Map(documents.map((d) => [d, uploadOutcomeOf(d, before)]));
     const deduplicated = documents.filter((d) => outcomes.get(d) === "deduplicated");
@@ -851,21 +904,36 @@ export const kbUpload: CommandSpec = {
     const heldLines = () => held().map(d => `${d.filename}: held for privacy review; not indexed or readable. A person reviews it in the Admin. The old documents stay active.`);
     if (operationIds.length < fresh.length) ctx.warn("The instance returned no operation id for some documents; it may be older than the operations API.");
     if (failure) {
-      const refused = await deactivate(ctx, kb.id, matches);
+      const keepOld = wait || failure.unconfirmed.length > 0;
+      if (keepOld) for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
+      const refused = keepOld ? undefined : await deactivate(ctx, kb.id, matches);
       if (refused) ctx.warn(`The old documents stay active: ${refused.message}`);
       return {
-        data: { ...summary(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded },
+        data: { ...summary(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded,
+          ...(failure.unconfirmed.length ? { unconfirmed_uploads: failure.unconfirmed } : {}),
+          ...(failure.rejected.length ? { rejected_uploads: failure.rejected } : {}) },
         text: [
-          `Uploaded ${fileCount(documents.length)}, then: ${failure.error.message}`,
-          `Not uploaded (${failure.notUploaded.length}): ${failure.notUploaded.join(", ")}`,
+          `${fileCount(documents.length)} confirmed by the instance. ${failure.error.message}`,
+          ...(failure.unconfirmed.length ? [`Upload receipt unconfirmed: ${failure.unconfirmed.join(", ")}. Read the knowledge base before retrying.`] : []),
+          ...(failure.rejected.length ? [`Upload refused: ${failure.rejected.join(", ")}`] : []),
+          ...(failure.notUploaded.length ? [`Not uploaded: ${failure.notUploaded.join(", ")}`] : []),
           ...matchLines(),
           ...(operationIds.length ? [`Wait for the uploaded ones with: ${cavelonCommand("wait", ...operationIds)}`] : []),
         ].join("\n"),
         exitCode: failure.error.exitCode,
+        isError: true,
       };
     }
-    if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, stringOption(input, "timeout")));
+    if (waitMs !== undefined && operationIds.length < fresh.length && deactivations.length) {
+      for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
+      return {
+        data: { ...summary(), ...privacyReview(), settled: false },
+        text: [uploadedText(""), "The old documents stay active: the instance did not identify every ingestion operation.", ...matchLines(), ...heldLines()].join("\n"),
+        exitCode: ExitCode.needsAction,
+      };
+    }
+    if (wait && operationIds.length) {
+      const waited = await waitAndReport(ctx, operationIds, waitMs ?? timeoutMs(ctx, rawTimeout));
       await refreshStatuses(ctx, kb.id, documents);
       // The old documents keep answering until the new ones are ingested; a failed ingestion keeps them.
       const ready = waited.exitCode === ExitCode.ok && !held().length;

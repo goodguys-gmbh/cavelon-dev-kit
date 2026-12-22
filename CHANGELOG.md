@@ -9,22 +9,31 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
-- `api --output` requires a new file path and refuses an existing path before
-  sending the operation. Scripts that reused an export path should write to
+- `api --output` requires a new file path in an existing writable directory
+  and checks it before sending the operation. Scripts that reused an export path should write to
   a new path and replace their destination separately after a successful save.
   If a file appears during the request, check the operation's result before
   retrying. The request completed even though the save failed.
 - KB replacement that separately deactivates documents verifies file contents
-  before sending. Request a fresh preview after editing a file or upgrading
-  from an earlier kit. Use its token with `--confirm` in your own terminal too.
+  before sending and binds the wait policy to the preview. Copy the full
+  command, including `--wait` and `--timeout` when shown. Request a new
+  preview after editing files or changing the wait policy. With `--wait`,
+  unverified ingestion leaves the old documents active. An unreadable
+  document list stops a replacement when the instance offers the list.
+- A failed KB upload can return earlier results together with
+  `unconfirmed_uploads` or `rejected_uploads`. Scripts should use
+  `not_uploaded` only for files that were never sent and check the knowledge
+  base before retrying an unconfirmed batch. MCP marks the response as an error.
 - `logout` and `logout --all` keep instances listed when credential removal
   cannot be verified. Scripts should handle exit 5, use the per-instance
-  `status` field in `logged_out` and retry after restoring store access.
+  `status` and `stores` fields in `logged_out` and retry after restoring store access.
   Framework logout explains how to retry if the personal account cannot be verified.
 - An invalid or unexpectedly empty JSON success response now returns
   `invalid_json_response` with exit 8 and an MCP error. Scripts should handle
-  the error and read the current state before retrying a change.
-- `kb download` saves original response bytes in both download modes. Normalize
+  the error and read the current state before retrying a change. The
+  published documentation endpoints still return Markdown as text.
+- `kb download` saves original response bytes in both modes, even for an
+  incorrect media type. Normalize
   text or JSON explicitly if your scripts relied on the prior re-encoding.
 
 ### Added

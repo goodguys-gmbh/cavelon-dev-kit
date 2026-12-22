@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -114,10 +117,11 @@ it.each(["cli", "mcp"])("binds the contents of a KB replacement requiring deacti
     expect(stale).toMatchObject({ uploaded: false, token_mismatch: true });
     expect(writes()).toHaveLength(0);
     const fresh = await upload();
-    const copy = fs.copyFile.bind(fs);
-    const changing = vi.spyOn(fs, "copyFile").mockImplementation(async (src, dest, mode) => {
-      if (src === file) await fs.writeFile(file, "raced");
-      await copy(src, dest, mode);
+    const makeDirectory = fs.mkdtemp.bind(fs);
+    const changing = vi.spyOn(fs, "mkdtemp").mockImplementation(async (prefix) => {
+      const directory = await makeDirectory(prefix);
+      await fs.writeFile(file, "raced");
+      return directory;
     });
     expect(await upload(fresh.confirm_token as string)).toMatchObject({ error: { code: "upload_file_changed" } });
     expect(writes()).toHaveLength(0);
@@ -217,7 +221,7 @@ it.each(["cli", "mcp"])("keeps the original and selected document file byte-for-
   const document = randomUUID();
   const attachment = randomUUID();
   const route = `/api/v1/knowledge-bases/${kb}/documents/${document}`;
-  const bytes = Buffer.from("\uFEFF{\r\n  \"test\": true\r\n}\r\n");
+  const bytes = Buffer.from("\uFEFF{\r\n  \"test\":");
   intercept(new RegExp(`^${route}/(?:download|files)`), url =>
     new URL(url).pathname === route + "/files"
       ? Response.json({ status: "ready", files: [{ id: attachment, kind: "tables_xlsx", agent_readable: true }] })
@@ -233,4 +237,218 @@ it.each(["cli", "mcp"])("keeps the original and selected document file byte-for-
       expect(await fs.readFile(path.join(sb.home, output))).toEqual(bytes);
     }
   } finally { await mcp?.close(); }
+});
+
+async function replacement(count = 1) {
+  const kb = randomUUID();
+  server.state.uploadReplace = "none";
+  sb.env.CAVELON_CONTRACT_TTL_SECONDS = "0";
+  server.state.kbs.push({ id: kb, tenant_id: tenant, name: "Reference" });
+  server.state.documents.push({ id: randomUUID(), tenant_id: tenant, kb_id: kb, filename: "note.md",
+    size: 12, is_active: true, deleted: false, created_at: "2026-01-02T00:00:00Z" });
+  await fs.mkdir(path.join(sb.home, "files"));
+  for (let index = 1; index < count; index++) {
+    await fs.writeFile(path.join(sb.home, "files", `file-${String(index).padStart(2, "0")}.md`), "new");
+  }
+  await fs.writeFile(path.join(sb.home, "files", "note.md"), "new", { mode: 0o644 });
+  return { kb, args: ["kb", "upload", "files", "--kb", kb, "--replace"] };
+}
+
+const writeRequests = () => server.state.requests.filter(r => r.method !== "GET" && r.path.includes("/documents/"));
+const stagingRoot = () => path.join(sb.env.CAVELON_CACHE_DIR!, "upload-staging");
+const stagingDirectories = () => fs.readdir(stagingRoot()).catch(() => [] as string[]);
+const builtCli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+it.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM", "SIGKILL"] as const)(
+  "cleans confirmed staging after %s without touching another process's files", async signal => {
+    const { args } = await replacement();
+    const env = { ...sb.env, PATH: process.env.PATH, CAVELON_NO_UPDATE_CHECK: "1",
+      TMPDIR: sb.home, TMP: sb.home, TEMP: sb.home };
+    const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
+    server.state.interruptions = [{ method: "POST", path: /\/documents\/upload$/, mode: "stall" }];
+    const child = spawn(process.execPath, [builtCli, ...args, "--confirm", preview.confirm_token, "--json"],
+      { cwd: sb.home, env, stdio: "ignore" });
+    const exited = once(child, "exit");
+    try {
+      await vi.waitFor(() => expect(writeRequests()).toHaveLength(1), { timeout: 5000 });
+      // Read both locations so the old implementation actually reaches the signal.
+      const current = (await stagingDirectories()).find(name => name.startsWith(`${child.pid}-`));
+      const legacy = (await fs.readdir(sb.home)).find(name => name.startsWith("cavelon-upload-"));
+      const working = current ? path.join(stagingRoot(), current) : path.join(sb.home, legacy!);
+      const dirMode = (await fs.stat(working)).mode & 0o777;
+      const fileMode = (await fs.stat(path.join(working, "0"))).mode & 0o777;
+      child.kill(signal);
+      await exited;
+      if (signal === "SIGKILL") {
+        expect(await fs.stat(working)).toBeDefined();
+        await fs.mkdir(stagingRoot(), { recursive: true, mode: 0o700 });
+        const live = `${process.pid}-LIVE01`;
+        await fs.mkdir(path.join(stagingRoot(), live), { mode: 0o700 });
+        await fs.writeFile(path.join(stagingRoot(), live, "0"), "belongs to a live writer");
+        await fs.mkdir(path.join(stagingRoot(), "other-data"));
+        server.state.interruptions = [];
+        const fresh = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
+        expect((await cli(sb, [...args, "--confirm", fresh.confirm_token, "--json"])).code).toBe(0);
+        expect(await fs.readFile(path.join(stagingRoot(), live, "0"), "utf8")).toBe("belongs to a live writer");
+        expect(await fs.stat(path.join(stagingRoot(), "other-data"))).toBeDefined();
+      }
+      await expect(fs.stat(working)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(dirMode).toBe(0o700);
+      expect(fileMode).toBe(0o600);
+      if (signal !== "SIGKILL") expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    }
+  },
+);
+
+it("reports a staging directory creation failure before sending", async () => {
+  const { args } = await replacement();
+  const preview = (await cli(sb, [...args, "--json"])).json<{ confirm_token: string }>();
+  vi.spyOn(fs, "mkdtemp").mockRejectedValueOnce(Object.assign(new Error("test disk full"), { code: "ENOSPC" }));
+  const result = await cli(sb, [...args, "--confirm", preview.confirm_token, "--json"]);
+  expect(result.json()).toMatchObject({ error: { code: "upload_staging_failed", exit_code: 1 } });
+  expect(writeRequests()).toEqual([]);
+});
+
+it("prints and binds the wait policy for replacement and keeps old content when ingestion fails", async () => {
+  const { args } = await replacement();
+  const previous = server.state.documents[0]!;
+  const wait = ["--wait", "--timeout", "2s"];
+  const preview = (await cli(sb, [...args, ...wait, "--json"])).json<{ confirm_token: string; confirm: string; deactivation: string }>();
+  expect(preview.confirm).toContain("--wait --timeout 2s");
+  expect(preview.deactivation).toBe("after_processing");
+  const text = await cli(sb, [...args, ...wait]);
+  expect(text.stdout).toContain("only after successful processing");
+  expect((await cli(sb, [...args, "--json"])).json()).toMatchObject({ deactivation: "after_upload" });
+  for (const changed of [[], ["--wait", "--timeout", "1s"]]) {
+    const stale = await cli(sb, [...args, ...changed, "--confirm", preview.confirm_token, "--json"]);
+    expect(stale.code).toBe(4);
+    expect(stale.json()).toMatchObject({ token_mismatch: true });
+    expect(writeRequests()).toEqual([]);
+  }
+  server.state.defaultSteps = ["failed"];
+  const [binary, ...printed] = preview.confirm.split(" ");
+  expect(binary).toBe("cavelon");
+  const confirmed = await cli(sb, [...printed, "--json"]);
+  expect(confirmed.code).toBe(1);
+  expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+  expect(previous.is_active).toBe(true);
+});
+
+it("keeps the previous document active if the instance cannot prove ingestion after --wait", async () => {
+  const { args } = await replacement();
+  server.state.serveOperations = false;
+  const wait = [...args, "--wait"];
+  const preview = (await cli(sb, [...wait, "--json"])).json<{ confirm_token: string }>();
+  const result = await cli(sb, [...wait, "--confirm", preview.confirm_token, "--json"]);
+  expect(result.code).toBe(5);
+  expect(result.json()).toMatchObject({ settled: false, existing: [{ outcome: "stays_active" }] });
+  expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+});
+
+it.each(["cli", "mcp"])("reports a sent but unconfirmed batch separately from unsent files in %s", async mode => {
+  const { kb, args } = await replacement(41);
+  // No replacement gate needed here. Fail only the response of the second batch.
+  const upload = args.filter(arg => arg !== "--replace");
+  let sent = 0;
+  const original = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+    const reply = await original(input, options);
+    if (!String(input).endsWith("/documents/upload") || ++sent !== 2) return reply;
+    await reply.arrayBuffer();
+    return new Response("[", { status: 201, headers: { "content-type": "application/json" } });
+  });
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  try {
+    let data: unknown;
+    if (mcp) {
+      const result = await mcp.call("kb_upload", { kb, dir: "files" });
+      expect(result.isError).toBe(true);
+      data = result.data;
+    } else {
+      const result = await cli(sb, [...upload, "--json"]);
+      expect(result.code).toBe(8);
+      data = result.json();
+    }
+    expect(data).toMatchObject({ not_uploaded: [path.join("files", "note.md")],
+      unconfirmed_uploads: Array.from({ length: 20 }, (_, i) => path.join("files", `file-${i + 21}.md`)),
+      error: { code: "invalid_json_response", exit_code: 8 } });
+    expect(sent).toBe(2);
+    expect(server.state.documents).toHaveLength(41);
+  } finally { await mcp?.close(); }
+});
+
+it("refuses a missing or unsuitable API output parent before sending a write", async () => {
+  const routes = () => server.state.requests.filter(r => r.method === "POST" && r.path === "/api/v1/harnesses");
+  await fs.writeFile(path.join(sb.home, "file-parent"), "regular file");
+  for (const parent of ["absent", "file-parent"]) {
+    const result = await cli(sb, ["api", "create_harness", "--body", '{"name":"Local fixture","slug":"local-fixture"}',
+      "--output", `${parent}/response.json`, "--json"]);
+    expect(result.json()).toMatchObject({ error: { code: "output_write_failed", details: { sent: false } } });
+    expect(routes()).toHaveLength(0);
+  }
+  await fs.mkdir(path.join(sb.home, "valid"));
+  expect((await cli(sb, ["api", "create_harness", "--body", '{"name":"Local fixture","slug":"local-fixture"}',
+    "--output", "valid/response.json", "--json"])).code).toBe(0);
+  expect(routes()).toHaveLength(1);
+});
+
+it.each(["cli", "mcp"])("stops a replacement with an unreadable document list in %s", async mode => {
+  const { kb, args } = await replacement();
+  const route = `/api/v1/knowledge-bases/${kb}/documents`;
+  intercept(route, () => new Response("[", { headers: { "content-type": "application/json" } }));
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  try {
+    if (mcp) {
+      expect(await mcp.call("kb_upload", { dir: "files", kb, replace: true })).toMatchObject({
+        isError: true, data: { error: { code: "invalid_json_response" } },
+      });
+    } else {
+      const result = await cli(sb, [...args, "--json"]);
+      expect(result.code).toBe(8);
+      expect(result.json()).toMatchObject({ error: { code: "invalid_json_response" } });
+    }
+    expect(writeRequests()).toEqual([]);
+    vi.restoreAllMocks();
+    server.state.openapiWithout = ["GET /api/v1/knowledge-bases/{kb_id}/documents"];
+    const legacy = await cli(sb, [...args, "--json"], { env: { CAVELON_CACHE_DIR: path.join(sb.home, "older-cache") } });
+    expect(legacy.code).toBe(0);
+    expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+  } finally { await mcp?.close(); }
+});
+
+it("reads documented Markdown even when the instance labels the success as JSON", async () => {
+  const body = "# Local manual\n\nSynthetic documentation.\n";
+  const page = "/api/v1/docs/manual/local";
+  intercept(/^\/(?:llms\.txt|api\/v1\/docs\/manual\/local)$/, url =>
+    new Response(new URL(url).pathname === page ? body : `# Local docs\n\n## Manual\n- [Local](${server.url}${page})\n`,
+      { headers: { "content-type": "application/json" } }));
+  const mcp = await connect();
+  try {
+    const result = await cli(sb, ["docs", "get", "manual/local", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({ markdown: body });
+    expect(await mcp.call("docs_get", { page: "manual/local" })).toMatchObject({ data: { markdown: body } });
+  } finally { await mcp.close(); }
+});
+
+it("reports each credential store and explains the explicit file-only logout", async () => {
+  setKeyringFactoryForTests(() => ({
+    getPassword: () => { throw new Error("test store locked"); },
+    deletePassword: () => { throw new Error("test store locked"); },
+    setPassword: () => { throw new Error("test store locked"); },
+  }));
+  delete sb.env.CAVELON_CREDENTIAL_STORE;
+  const binary = await cli(sb, ["logout", "--all", "--json"]);
+  expect(binary.code).toBe(5);
+  expect(binary.json()).toMatchObject({ logged_out: [{
+    status: "unavailable", stores: { keyring: "unavailable", file: "removed" },
+    hint: expect.stringContaining("CAVELON_CREDENTIAL_STORE=file"),
+  }] });
+  expect((await loadUserConfig(sb.env)).instances).toHaveProperty([server.url]);
+  const fileOnly = await cli(sb, ["logout", "--json"], { env: { CAVELON_CREDENTIAL_STORE: "file" } });
+  expect(fileOnly.code).toBe(0);
+  expect(fileOnly.json()).toMatchObject({ logged_out: [{ status: "absent", stores: { keyring: "skipped", file: "absent" } }] });
 });

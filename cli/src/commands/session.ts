@@ -289,18 +289,29 @@ export const logout: CommandSpec = {
     else urls = [requireInstance(await ctx.session())];
     const results = [];
     for (const url of urls) {
-      const status = await deleteToken(env, url, config.instances[url]?.credential_store);
+      const preferred = config.instances[url]?.credential_store;
+      const { status, stores } = await deleteToken(env, url, preferred);
+      const hint = status !== "unavailable" ? undefined
+        : preferred === "file" && stores.keyring === "unavailable" && (stores.file === "removed" || stores.file === "absent")
+          ? "Unlock the keyring and retry. If this installation only uses the file store, set CAVELON_CREDENTIAL_STORE=file and retry logout."
+          : stores.keyring === "skipped" && preferred === "keyring"
+            ? "Unset CAVELON_CREDENTIAL_STORE=file, unlock the keyring and retry logout."
+            : stores.keyring === "skipped"
+              ? "Check the file store permissions and retry logout."
+              : "Unlock the keyring or check the file store permissions, then retry logout.";
       if (status !== "unavailable") {
         delete config.instances[url];
         if (config.current_instance === url) config.current_instance = undefined;
       }
-      results.push({ instance: url, deleted: status === "deleted", status });
+      results.push({ instance: url, deleted: status === "deleted", status, stores, ...(hint ? { hint } : {}) });
     }
     await saveUserConfig(env, config);
     if (env.CAVELON_TOKEN) ctx.warn("CAVELON_TOKEN is still set in the environment.");
     const text = results.map(r => {
-      if (r.status === "unavailable") return `Could not verify removal for ${r.instance}. Unlock the credential store or check its permissions, then retry logout.`;
-      return r.deleted ? `Logged out of ${r.instance}.` : `No stored token for ${r.instance}.`;
+      const where = `Keyring: ${r.stores.keyring}. File store: ${r.stores.file}.`;
+      if (r.status === "unavailable") return `Could not verify removal for ${r.instance}. ${where} ${r.hint}`;
+      const result = r.deleted ? `Logged out of ${r.instance}.` : `No stored token for ${r.instance}.`;
+      return `${result} ${where}`;
     }).join("\n");
     const failed = results.some(r => r.status === "unavailable");
     return { data: { logged_out: results }, text: text || "No stored logins.", exitCode: failed ? ExitCode.needsAction : ExitCode.ok };

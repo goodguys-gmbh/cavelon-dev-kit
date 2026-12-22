@@ -89,6 +89,8 @@ export interface Input {
 }
 
 export interface CommandResult {
+  /** An MCP failure that still has structured results to return. */
+  isError?: true;
   data: unknown;
   /** Text for a person; the JSON is printed when absent. */
   text?: string;

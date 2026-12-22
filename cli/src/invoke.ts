@@ -27,6 +27,9 @@ export interface CallArguments {
   timeoutMs?: number;
   /** Keep original response bytes too, including a JSON attachment. */
   preserveBytes?: boolean;
+  /** A download's successful body is a file, irrespective of the media type. */
+  rawDownload?: boolean;
+  signal?: AbortSignal;
   /** Platform calls send no tenant. */
   sendTenant?: boolean;
   /** False sends the request without asking for a confirmation id (sent again with the one the instance asked for). */
@@ -119,6 +122,7 @@ export function previewRequest(doc: OpenApiDoc | undefined, op: Operation, args:
 }
 
 export async function callOperation(ctx: Context, client: ApiClient, doc: OpenApiDoc | undefined, op: Operation, args: CallArguments): Promise<CallResult> {
+  args.signal?.throwIfAborted();
   const { path: target, query, headers } = buildRequest(op, args);
   let form: FormData | undefined;
   let json: unknown;
@@ -140,10 +144,13 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
   }
   // A change the person approved carries the instance's confirmation id (change-confirmation.ts).
   const { change, confirmed } = await client.confirmationBefore(op.method, target, { query, json, form, confirmation: args.confirmation });
-  const signal = AbortSignal.timeout(args.timeoutMs ?? (Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 30_000));
+  const timeout = AbortSignal.timeout(args.timeoutMs ?? (Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 30_000));
+  const signal = args.signal ? AbortSignal.any([args.signal, timeout]) : timeout;
   const response = await client.fetchRaw(op.method, target, { query, headers: { ...headers, ...confirmed }, json, form, sendTenant: args.sendTenant, signal });
   const contentType = response.headers.get("content-type") ?? "";
   const bytes = await bodyBytes(response, client.resolve(target), signal);
+  args.signal?.throwIfAborted();
+  if (response.ok && args.rawDownload) return { status: response.status, contentType, data: undefined, bytes, headers: response.headers };
   const mediaType = contentType.split(";", 1)[0]!.trim().toLowerCase();
   // OpenXML spreadsheets are ZIP bytes; "xml" inside their vendor MIME is not text.
   const isText = isJsonMediaType(mediaType) || mediaType.startsWith("text/") || /^application\/(?:[\w.+-]+\+)?(?:xml|yaml|x-yaml|markdown|event-stream)$/.test(mediaType) || bytes.length === 0;

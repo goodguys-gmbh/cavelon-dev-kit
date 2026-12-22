@@ -185,9 +185,10 @@ describe("kb upload", () => {
     try {
       const result = await cli(sb, ["kb", "upload", dir, "--kb", "FAQ", "--json"]);
       expect(result.code).toBe(8);
-      const data = result.json<{ operation_ids: string[]; not_uploaded: string[]; error: { code: string } }>();
+      const data = result.json<{ operation_ids: string[]; not_uploaded: string[]; unconfirmed_uploads: string[]; error: { code: string } }>();
       expect(data.operation_ids).toHaveLength(20);
-      expect(data.not_uploaded).toHaveLength(5);
+      expect(data.not_uploaded).toHaveLength(0);
+      expect(data.unconfirmed_uploads).toHaveLength(5);
       expect(data.error.code).toBe("server_error");
     } finally {
       server.state.uploadsBeforeFailure = Infinity;
@@ -202,9 +203,10 @@ describe("kb upload", () => {
     try {
       const result = await cli(sb, ["kb", "upload", dir, "--kb", "FAQ", "--json"]);
       expect(result.code, result.stdout).toBe(8);
-      const data = result.json<{ operation_ids: string[]; not_uploaded: string[]; error: { code: string } }>();
+      const data = result.json<{ operation_ids: string[]; not_uploaded: string[]; unconfirmed_uploads: string[]; error: { code: string } }>();
       expect(data.operation_ids).toHaveLength(20);
-      expect(data.not_uploaded).toHaveLength(5);
+      expect(data.not_uploaded).toHaveLength(0);
+      expect(data.unconfirmed_uploads).toHaveLength(5);
       expect(data.error.code).toBe("network_error");
     } finally {
       server.state.interruptions = [];

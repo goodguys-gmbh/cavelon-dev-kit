@@ -391,7 +391,7 @@ export function createMcpServer(io: Io, commands: CommandSpec[], updates: Sessio
         data = warnings.length ? withWarnings(data as Record<string, unknown>, warnings) : { ...(data as Record<string, unknown>) };
         if (result.exitCode) (data as Record<string, unknown>).exit_code = result.exitCode;
       }
-      return { body: data ?? null };
+      return { body: data ?? null, isError: result.isError };
     } catch (error) {
       return fail(error);
     }

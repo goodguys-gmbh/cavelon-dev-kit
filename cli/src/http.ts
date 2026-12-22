@@ -47,6 +47,8 @@ export interface RequestOptions {
   allow?: number[];
   /** The response contract explicitly allows an empty body on success. */
   allowEmptyJson?: boolean;
+  /** The endpoint publishes text. Ignore a mismatched media type on success. */
+  readText?: boolean;
   /** False sends the request as it is, without asking for a confirmation id (the request for one, and the request sent again with it). */
   confirmation?: false;
 }
@@ -208,7 +210,7 @@ export class ApiClient {
     } catch (error) {
       throw networkError(error, this.resolve(path), signal);
     }
-    const data = parseResponseBody(text, response, {
+    const data = options.readText && response.ok ? text : parseResponseBody(text, response, {
       readOnly: ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()),
       allowEmpty: method.toUpperCase() === "HEAD" || options.allowEmptyJson,
       sniffJson: true,

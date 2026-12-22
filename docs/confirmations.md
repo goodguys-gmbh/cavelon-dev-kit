@@ -119,8 +119,15 @@ steps. A draft label alone does not make every operation routine.
 
 When KB replacement includes separate deactivation, confirm with the exact
 preview token, including in your own terminal. The token covers the file
-contents. If a file changes before the verified copies are ready to send,
-request a fresh preview.
+contents and the deactivation timing. Copy the printed command with its
+`--wait` and `--timeout` if shown. With `--wait`, old documents stay active
+until the kit verifies successful ingestion. Get a fresh preview after
+changing a file or the wait policy.
+
+The kit verifies a private copy of every file before it sends the first batch.
+On an interrupt or termination signal the running upload stops and the kit
+cleans up its copies. The next replacement removes orphaned copies in the
+private upload cache after an uncatchable stop.
 
 ## What still needs your decision
 
