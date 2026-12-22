@@ -1,6 +1,5 @@
 import path from "node:path";
 import { Lexer } from "yaml";
-import { replayChange } from "../change-output.js";
 import { boolOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode } from "../errors.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
@@ -68,7 +67,7 @@ export const fmt: CommandSpec = {
   async run(ctx, input) {
     const session = await ctx.session();
     const project = requireSolution(session);
-    const instance = requireInstance(session);
+    requireInstance(session);
     const check = boolOption(input, "check");
     const disk = await readPackage(project.root, project.layout);
     const invalid = disk.findings.filter((f) => f.severity === "error");
@@ -145,7 +144,7 @@ export const fmt: CommandSpec = {
     const data = { check, changed: files, written: written.sort((a, b) => a.localeCompare(b, "en")), unchanged, comments_dropped: lost };
     const commentList = lost.map((d) => `${d.file} (${d.comments})`).join(", ");
     if (check) {
-      ctx.changePreview = files.length ? replayChange(ctx, { target: { instance }, token: null, options: { check: undefined } }) : {};
+      ctx.changePreview = { instruction: "Running cavelon fmt in this project folder formats all package files." };
       return {
         data,
         text: files.length

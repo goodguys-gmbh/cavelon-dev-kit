@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -275,13 +276,20 @@ async function replacement(count = 1) {
 const writeRequests = () => server.state.requests.filter(r => r.method !== "GET" && r.path.includes("/documents/"));
 it("prints and binds the wait policy for replacement and keeps old content when ingestion fails", async () => {
   const { args } = await replacement();
+  await fs.rename(path.join(sb.home, "files"), path.join(sb.home, "files with spaces"));
+  args[2] = "files with spaces";
+  sb.env.CAVELON_SHELL = "posix";
   const previous = server.state.documents[0]!;
   const wait = ["--wait", "--timeout", "2s"];
-  const preview = (await cli(sb, [...args, ...wait, "--json"])).json<{ confirm_token: string; confirm: string; deactivation: string }>();
+  const preview = (await cli(sb, [...args, ...wait, "--json"])).json<{ confirm_token: string; confirm: string; next_command: string; deactivation: string }>();
   expect(preview.confirm).toContain("--wait --timeout 2s");
+  expect(preview.next_command).toContain("--wait --timeout 2s");
+  expect(preview.next_command).toContain(`--confirm ${preview.confirm_token}`);
   expect(preview.deactivation).toBe("after_processing");
   const text = await cli(sb, [...args, ...wait]);
+  expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was saved.");
   expect(text.stdout).toContain("only after successful processing");
+  expect((await cli(sb, [...args, "--wait", "--json"])).json().next_command).toMatch(/--wait .*--timeout \d+ms/);
   expect((await cli(sb, [...args, "--json"])).json()).toMatchObject({ deactivation: "after_upload" });
   for (const changed of [[], ["--wait", "--timeout", "1s"]]) {
     const stale = await cli(sb, [...args, ...changed, "--confirm", preview.confirm_token, "--json"]);
@@ -290,9 +298,20 @@ it("prints and binds the wait policy for replacement and keeps old content when 
     expect(writeRequests()).toEqual([]);
   }
   server.state.defaultSteps = ["failed"];
-  const [binary, ...printed] = preview.confirm.split(" ");
-  expect(binary).toBe("cavelon");
-  const confirmed = await cli(sb, [...printed, "--json"]);
+  let confirmed;
+  if (process.platform !== "win32") {
+    const elsewhere = path.join(sb.home, "other directory");
+    await fs.mkdir(elsewhere);
+    const probe = `cavelon() { node -e 'process.stdout.write(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(1) }))' -- "$@"; }; `;
+    const shell = spawnSync("bash", ["-c", probe + preview.next_command], { cwd: elsewhere, encoding: "utf8" });
+    expect(shell.status, shell.stderr).toBe(0);
+    const invocation = JSON.parse(shell.stdout) as { args: string[]; cwd: string };
+    expect(invocation.cwd).toBe(await fs.realpath(sb.home));
+    expect(invocation.args[2]).toBe("files with spaces");
+    confirmed = await cli(sb, invocation.args, { cwd: invocation.cwd });
+  } else {
+    confirmed = await cli(sb, [...args, ...wait, "--confirm", preview.confirm_token, "--json"]);
+  }
   expect(confirmed.code).toBe(1);
   expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
   expect(previous.is_active).toBe(true);

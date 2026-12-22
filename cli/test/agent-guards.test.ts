@@ -364,9 +364,8 @@ describe("cavelon api and the api tool, run by an agent and by a person", () => 
         const shown = await tool(client, args);
         const token = shown.body.confirm_token as string;
         expect(shown.body).toMatchObject({ sent: false, needs_person: "client", confirm_token: expect.stringMatching(/^[0-9a-f]{12}$/) });
-        expect(shown.body.confirm).toBe(
-          `Call api again with the same arguments and confirm: "${token}": the client asks the person to approve exactly this change. Do not ask for an additional chat confirmation; nothing changes without the dialog's yes.`,
-        );
+        expect(shown.body.confirm).toMatch(/^Call api again with the same arguments and confirm: "[0-9a-f]{12}": the client asks the person/);
+        expect(JSON.parse(shown.body.next_command.slice("api ".length))).toMatchObject({ ...args, confirm: token });
         expect((await tool(client, { ...args, confirm: "000000000000" })).body).toMatchObject({ sent: false, token_mismatch: true, exit_code: 4 });
         expect(client.asked).toEqual([]);
         expect(changes(before)).toEqual([]);

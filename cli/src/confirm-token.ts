@@ -34,6 +34,7 @@ type GateOptions = PlatformTarget & {
   automatic?: boolean;
   requireToken?: boolean;
   replay?: Pick<Replay, "options" | "positionals" | "cwd">;
+  legacyClientConfirm?: (token: string) => string;
 };
 
 /** Whether `confirm` was given at all: a flag or a token in a terminal, a token (or a refused true) over MCP. */
@@ -136,14 +137,15 @@ export async function confirmation(
     fields: { target, ...gate.fields },
     where: targetLine(target),
     confirm(command) {
-      if (!ctx.invocation) return gate.confirm(command);
-      ctx.changePreview = replayChange(ctx, {
+      const legacyText = gate.confirm(command);
+      if (!ctx.invocation) return legacyText;
+      const handoff = replayChange(ctx, {
         ...options.replay, target, token: targetToken(target, tool, change), terminal: gate.fields.needs_person === "terminal",
       });
-      const { instruction, person_command, next_command } = ctx.changePreview;
-      if (instruction) return instruction;
-      if (person_command) return confirmInTerminal(person_command);
-      return ctx.mode === "cli" && next_command ? next_command : gate.confirm(command);
+      const { instruction, person_command, next_command } = handoff;
+      const displayText = instruction ?? (person_command ? confirmInTerminal(person_command) : next_command);
+      ctx.changePreview = { ...handoff, legacyText, displayText };
+      return legacyText;
     },
   };
 }
@@ -175,13 +177,18 @@ async function gateOf(
   if (driven?.by === "mcp" && given === true) throw confirmTokenRequired(tool);
   const target = await actingTarget(ctx, options);
   const token = targetToken(target, tool, change);
+  const session = await ctx.session();
+  // Keep the historical display field without using it to authorize a replay.
+  const displayToken = confirmToken({ url: session.url, tenant: session.tenant }, tool, change);
   const person = driven && options.person ? { ...options.person, route: personRoute(ctx, driven) } : undefined;
   if (person) {
     const fallback = ctx.invocation ? replayChange(ctx, { ...options.replay, target, token, terminal: true })
       : { person_command: personCommand(...person.words, ...(person.requireToken ? [token] : [])) };
     const command = fallback.person_command;
     const instruction = fallback.instruction;
-    const confirm = () => (person.route === "client" ? confirmThroughClient(tool, token) : command ? confirmInTerminal(command) : instruction!);
+    const confirm = () => person.route === "client"
+      ? options.legacyClientConfirm?.(displayToken) ?? confirmThroughClient(tool, displayToken)
+      : confirmInTerminal(personCommand(...person.words, ...(person.requireToken ? [displayToken] : [])));
     const fields = { ...(person.route === "client" ? { confirm_token: token } : {}), needs_person: person.route };
     if (given === true || given === "") {
       return {
@@ -205,7 +212,7 @@ async function gateOf(
       exitCode: ExitCode.conflict,
     };
   }
-  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, token) : driven || requireToken ? withToken(command, token) : command);
+  const confirm = (command: string) => (driven?.by === "mcp" ? confirmWith(tool, displayToken) : driven || requireToken ? withToken(command, displayToken) : command);
   if (given === true && (driven?.by === "agent" || requireToken)) {
     return {
       confirmed: false,

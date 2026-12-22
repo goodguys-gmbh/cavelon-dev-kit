@@ -1175,9 +1175,9 @@ describe("kb upload of a file named like an existing document", () => {
     const before = server.state.requests.length;
     const preview = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--json"]);
     expect(preview.code, preview.stderr).toBe(0);
-    const shown = preview.json<{ uploaded: boolean; confirm: string; confirm_token: string; existing: Match[] }>();
+    const shown = preview.json<{ uploaded: boolean; next_command: string; confirm_token: string; existing: Match[] }>();
     expect(shown).toMatchObject({ uploaded: false, existing: [{ document_id: old, plan: "deactivate" }] });
-    expect(shown.confirm).toMatch(/cavelon kb upload .*bergbahn-faq\.md['"]? --kb Bergbahn --replace .*--confirm [0-9a-f]{12}/);
+    expect(shown.next_command).toMatch(/cavelon kb upload .*bergbahn-faq\.md['"]? --kb Bergbahn --replace .*--confirm [0-9a-f]{12}/);
     expect(server.state.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
 
     const bare = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", "--json"]);

@@ -369,9 +369,8 @@ describe("cavelon mcp", () => {
     expect(shown).toMatchObject({ key: "agent_max_turns", previous: 25, value: 40, changed: false, sent: false, confirm_token: expect.stringMatching(/^[0-9a-f]{12}$/) });
     // A limit is the person's: the confirm asks them through the client, which the agent cannot answer.
     expect(shown.needs_person).toBe("client");
-    expect(shown.confirm).toBe(
-      `Call limits_set again with the same arguments and confirm: "${shown.confirm_token}": the client asks the person to approve exactly this change. Do not ask for an additional chat confirmation; nothing changes without the dialog's yes.`,
-    );
+    expect(shown.confirm).toMatch(/^Call limits_set again with the same arguments and confirm: "[0-9a-f]{12}": the client asks the person/);
+    expect(JSON.parse(shown.next_command.slice("limits_set ".length))).toMatchObject({ confirm: shown.confirm_token });
     // true is refused, never taken as yes; a token of another change confirms nothing.
     const bare = await client.callTool({ name: "limits_set", arguments: { key: "agent_max_turns", value: 40, confirm: true } });
     expect(bare.isError).toBe(true);

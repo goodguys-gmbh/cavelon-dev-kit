@@ -208,6 +208,7 @@ describe("loop start's Idempotency-Key", () => {
     expect(preview.json().next_command).toMatch(/--wait.*--timeout(?:=| )0/);
     const streamed = await cli(sb, [...args, "--input", "-"], { stdin: "{}" });
     expect(streamed.json()).not.toHaveProperty("next_command");
+    expect(streamed.json().confirmation_hint).toMatch(/the person.*own terminal.*same JSON payload.*--input -.*--confirm/i);
   });
 
   it("always sends one, and says which in --json", async () => {

@@ -380,11 +380,11 @@ describe("printed commands are quoted for the shell", () => {
 
     const preview = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo", "--json"]);
     expect(preview.code, preview.stdout).toBe(0);
-    expect(preview.json<{ confirm: string }>().confirm).toEqual(changeCommand("sandbox seed 'Orders lab 4073' seeds/demo"));
+    expect(preview.json<{ next_command: string }>().next_command).toEqual(changeCommand("sandbox seed 'Orders lab 4073' seeds/demo"));
 
     sb.env.CAVELON_SHELL = "cmd";
     const cmd = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo", "--harness", orders.allowed_harness_ids[0]!, "--json"]);
-    expect(cmd.json<{ confirm: string }>().confirm).toEqual(changeCommand(`sandbox seed "Orders lab 4073" seeds/demo --harness ${orders.allowed_harness_ids[0]}`));
+    expect(cmd.json<{ next_command: string }>().next_command).toEqual(changeCommand(`sandbox seed "Orders lab 4073" seeds/demo --harness ${orders.allowed_harness_ids[0]}`));
 
     sb.env.CAVELON_SHELL = "powershell";
     const ps = await cli(sb, ["sandbox", "seed", "Orders lab 4073", "seeds/demo"]);

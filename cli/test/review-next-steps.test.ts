@@ -92,7 +92,11 @@ it("renders a clear preview and one runnable handoff without changing confirmati
   expect(preview.stdout.split("\n")[0]).toMatch(/preview.*nothing was (saved|changed)/i);
   expect(preview.stdout).toContain("Template knowledge base: would be created.");
   const json = (await cli(sb, [...args, "--json"], { cwd })).json();
-  expect(json).toMatchObject({ sent: false, changed: false, next_command: expect.stringContaining("cavelon kb-order profile create") });
+  expect(json).toMatchObject({
+    sent: false, changed: false,
+    confirm: "cavelon kb-order profile create previewable --access tenant --confirm",
+    next_command: expect.stringContaining("cavelon kb-order profile create"),
+  });
   expect(preview.stdout.split("\n")).toContain(String(json.next_command).replace(" --json ", " "));
   const mcp = await connect();
   try {
@@ -109,6 +113,25 @@ it("renders a clear preview and one runnable handoff without changing confirmati
   const done = await cli(sb, [...args, "--confirm"], { cwd });
   expect(done.code).toBe(0);
   expect(done.stdout.split("\n")[0]).toMatch(/^Created KB order profile/);
+});
+
+it("reports MCP formatting scope without offering a tokenless write", async () => {
+  const { cwd } = project("formatting project", "review-one");
+  expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+  const agents = path.join(cwd, "package", "agents.yaml");
+  const original = "- {slug: helper, name: Helper, llm_model: gpt-4.1, llm_provider: openai, system_prompt: Hi}\n";
+  writeFileSync(agents, original);
+  const mcp = await connect(cwd);
+  try {
+    const shown = await mcp.call("fmt", { check: true });
+    expect(shown).toMatchObject({
+      changed: expect.arrayContaining(["package/agents.yaml"]),
+      written: [],
+      confirmation_hint: "Running cavelon fmt in this project folder formats all package files.",
+    });
+    expect(shown).not.toHaveProperty("next_command");
+    expect(readFileSync(agents, "utf8")).toBe(original);
+  } finally { await mcp.close(); }
 });
 
 it("replays the MCP default folder's change from a second project without touching its tenant", async () => {
@@ -158,10 +181,19 @@ it("requires a fresh stdin source and distinguishes accidental EOF from an expli
   const preview = (await cli(sb, args, { env: { CAVELON_AGENT: "1" }, stdin: "after\n" })).json();
   expect(preview).not.toHaveProperty("person_command");
   expect(preview).not.toHaveProperty("next_command");
-  expect(preview.confirm).toMatch(/standard input/i);
+  expect(preview.confirm).toBe("cavelon variables set stdin_value --stdin --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)");
   for (const flags of [[], ["--confirm"]]) expect((await cli(sb, [...args, ...flags], { stdin: "" })).code).toBe(2);
   expect((await cli(sb, ["variables", "set", "stdin_value", "", "--confirm"])).code).toBe(0);
   expect((await cli(sb, ["variables", "get", "stdin_value", "--json"])).json()).toMatchObject({ value: "" });
+});
+
+it("names the person, the original variable value and the flag needed to confirm streamed input", async () => {
+  await cli(sb, ["variables", "set", "manual_input", "before"]);
+  const args = ["variables", "set", "manual_input", "--stdin", "--json"];
+  const preview = (await cli(sb, args, { env: { CAVELON_AGENT: "1" }, stdin: "after\n" })).json();
+  expect(preview.confirmation_hint).toMatch(/the person.*own terminal.*same variable value.*--confirm/i);
+  const confirmed = await cli(sb, [...args, "--confirm"], { stdin: "after\n" });
+  expect(confirmed.json()).toMatchObject({ changed: true, value: "after" });
 });
 
 it("preserves API output options and withholds an executable command for streamed input", async () => {
@@ -184,7 +216,8 @@ it("preserves API output options and withholds an executable command for streame
   }
   const streamed = (await cli(sb, ["api", "create_harness", "--body", "-", "--json"], { ...options, stdin: '{"slug":"from-stream","name":"From Stream"}' })).json();
   expect(streamed).not.toHaveProperty("next_command");
-  expect(streamed.confirm).toMatch(/standard input/i);
+  expect(streamed.confirm).toMatch(/^cavelon api create_harness --body - --confirm [0-9a-f]{12}$/);
+  expect(streamed.confirmation_hint).toMatch(/same JSON request body.*standard input.*--confirm <token>/i);
 });
 
 it("withholds shell handoffs with percent expansion in cmd.exe", async () => {
@@ -192,10 +225,26 @@ it("withholds shell handoffs with percent expansion in cmd.exe", async () => {
   const args = ["variables", "set", "percent_value", "winter's \"quarter\" %SEASON%", "--json"];
   const cmd = await cli(sb, args, { env: { CAVELON_AGENT: "1", CAVELON_SHELL: "cmd" } });
   expect(cmd.json()).not.toHaveProperty("person_command");
-  expect(cmd.json().confirm).toContain("PowerShell");
+  expect(cmd.json().confirmation_hint).toContain("PowerShell");
   const ps = await cli(sb, args, { env: { CAVELON_AGENT: "1", CAVELON_SHELL: "powershell" } });
   expect(ps.json().person_command).toContain("winter''s");
   expect(ps.json().person_command).toContain("%SEASON%");
+});
+
+it("withholds cmd.exe handoffs for exclamation marks in either the value or the working folder", async () => {
+  await cli(sb, ["variables", "set", "bang_value", "before"]);
+  const { cwd } = project("folder!NAME!");
+  const env = { CAVELON_AGENT: "1", CAVELON_SHELL: "cmd" };
+  for (const [value, folder] of [["value !NAME!", sb.home], ["ordinary", cwd]] as const) {
+    const args = ["variables", "set", "bang_value", value];
+    const json = (await cli(sb, [...args, "--json"], { cwd: folder, env })).json();
+    expect(json).not.toHaveProperty("person_command");
+    expect(json).not.toHaveProperty("next_command");
+    expect(json.confirmation_hint).toContain("PowerShell");
+    expect((await cli(sb, args, { cwd: folder, env })).stdout).not.toContain("cavelon variables set");
+    const ps = await cli(sb, [...args, "--json"], { cwd: folder, env: { ...env, CAVELON_SHELL: "powershell" } });
+    expect(ps.json().person_command).toContain("!NAME!");
+  }
 });
 
 it("keeps an existing project unbound when initializing from a single-solution export", async () => {

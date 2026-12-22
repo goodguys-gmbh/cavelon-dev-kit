@@ -771,7 +771,7 @@ export const kbUpload: CommandSpec = {
     const gate = digests ? await confirmation(ctx, input, "kb_upload", {
       kb: kb.id, files: rel.map((file, index) => ({ file, sha256: digests[index] })), existing: planned,
       deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}),
-    }, { requireToken: true }) : undefined;
+    }, { requireToken: true, replay: { options: { timeout: printedTimeout } } }) : undefined;
     if (gate && !gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(
         "kb",

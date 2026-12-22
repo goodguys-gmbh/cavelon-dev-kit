@@ -2466,7 +2466,7 @@ async function defaultRouteAfterActivation(
     `Not the default route: ${current ? `the tenant's chat and widget answer with ${named(current)}` : "the tenant has none"} where a conversation names no solution.`,
     `Ask the person whether ${named(harness)} should answer there; that changes live traffic. Preview: ${commands.preview}`,
   ];
-  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: "Review the default route preview and follow its confirmation instructions." } }, lines };
+  return { data: { default_route: { is_default: route.isDefault, known: route.known, current, preview: commands.preview, confirm: commands.confirm } }, lines };
 }
 
 /** What already answers to a solution once it is active: its channels and the active triggers that start its runs. */

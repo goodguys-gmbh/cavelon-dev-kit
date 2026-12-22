@@ -197,7 +197,7 @@ describe("the default route", () => {
     expect(activated.stdout).toMatch(/Ask the person whether Support \(support\) should answer there; .*Preview: cavelon harness default support/);
 
     const json = await cli(sb, ["activate", "--json"], { cwd: dir });
-    expect(json.json()).toMatchObject({ already_active: true, default_route: { is_default: false, current: { slug: "default" }, confirm: "Review the default route preview and follow its confirmation instructions." } });
+    expect(json.json()).toMatchObject({ already_active: true, default_route: { is_default: false, current: { slug: "default" }, confirm: "cavelon harness default support --confirm" } });
 
     // --confirm without --make-default confirms no default route: an active solution stays as it is.
     expect((await cli(sb, ["activate", "--confirm"], { cwd: dir })).code).toBe(0);
@@ -383,6 +383,8 @@ describe("fmt", () => {
     const check = await cli(sb, ["fmt", "--check", "--json"], { cwd: dir });
     expect(check.code).toBe(3);
     expect(check.json<{ changed: string[]; comments_dropped: unknown[] }>()).toMatchObject({ changed: ["package/agents.yaml"], comments_dropped: [{ file: "package/agents.yaml", comments: 1 }] });
+    expect(check.json()).not.toHaveProperty("next_command");
+    expect(check.json().confirmation_hint).toBe("Running cavelon fmt in this project folder formats all package files.");
     expect((await cli(sb, ["fmt", "--check"], { cwd: dir })).stdout).toMatch(/^fmt would drop the comments of package\/agents\.yaml \(1\); keep notes you need elsewhere first\.$/m);
     expect(read(agents)).toMatch(/^# by hand/);
 

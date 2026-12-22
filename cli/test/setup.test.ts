@@ -52,13 +52,13 @@ it("reports a saved startup mode separately from a declined project update", asy
   expect(result.stdout).toContain("The project update was declined.");
 });
 
-it("reports what a noninteractive project update would change before asking for --yes", async () => {
+it("directs a noninteractive project update to the terminal to see the plan", async () => {
   writeFileSync(path.join(sb.home, "cavelon.yaml"), "instance: https://example.invalid\n");
   const result = await cli(sb, ["setup", "--update", "--non-interactive", "--json"]);
   expect(result.code).toBe(2);
   expect(result.json()).toMatchObject({ error: {
-    code: "yes_required", hint: expect.stringContaining("--yes"),
-    details: { preview: true },
+    code: "yes_required", hint: expect.stringMatching(/terminal.*without --non-interactive.*see the plan/),
+    details: { preview: true, solution: sb.home },
   } });
 });
 

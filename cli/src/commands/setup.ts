@@ -132,11 +132,11 @@ async function confirm(ctx: Context, question: string, defaultYes: boolean): Pro
   return answer.startsWith("y") || answer.startsWith("j");
 }
 
-function confirmationRequired(what: string, details: object): CavelonError {
+function confirmationRequired(what: string, details: object, hint = "Read the plan in details, then run the same command with --yes."): CavelonError {
   return new CavelonError(ExitCode.usage, {
     code: "yes_required",
     message: `Preview — this setup step was not applied. ${what}, and there is no terminal to ask.`,
-    hint: "Read the plan in details, then run the same command with --yes.",
+    hint,
     details: { ...details, preview: true },
   });
 }
@@ -315,7 +315,10 @@ async function runSetup(ctx: Context, input: Input) {
 async function runUpdate(ctx: Context, input: Input) {
   const project = await findProject(ctx.io.cwd);
   if (project && !boolOption(input, "yes")) {
-    if (!canAsk(ctx) || boolOption(input, "non-interactive")) throw confirmationRequired("updating also refreshes the current solution's generated setup", { solution: project.root });
+    if (!canAsk(ctx) || boolOption(input, "non-interactive")) {
+      throw confirmationRequired("updating also refreshes the current solution's generated setup", { solution: project.root },
+        "Open a terminal in the solution folder and rerun cavelon setup --update without --non-interactive to see the plan before approving.");
+    }
     ctx.io.stderr.write("Preview — the project has not been updated.\n");
     if (!(await confirm(ctx, `Update Cavelon plugins, owned skills and generated setup in ${project.root}?`, true))) {
       return { data: { agents: [], not_found: [], server: await serverCommand(ctx.io.env), declined: true, login: null, next: [] }, text: "The project update was declined.", exitCode: ExitCode.ok };

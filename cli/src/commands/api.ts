@@ -26,10 +26,10 @@ import { confinedPath } from "../paths.js";
 import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
 import type { OpenApiDoc } from "../contracts.js";
 import { harnessNotFoundError, lookupHarness } from "../harness-ref.js";
-import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, confirmTokenRequired, confirmWith, personApproves, personRoute } from "../confirm-token.js";
+import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, confirmTokenRequired, personApproves, personRoute } from "../confirm-token.js";
 import { actingTarget, targetLine } from "../acting.js";
 import { accessFor, operationAccess, type CredentialAccess, type OperationAccess } from "../access.js";
-import { cavelonCommand } from "../printed.js";
+import { cavelonCommand, personCommand } from "../printed.js";
 import { KB_ORDER_OPERATIONS, warnMissingEffectiveDescriptions } from "../kb-order-support.js";
 import { apiApproval } from "../api-approval-policy.js";
 import { yoloAllows } from "../automation-policy.js";
@@ -558,9 +558,25 @@ async function previewUnlessConfirmed(
   ctx.changePreview = route === "terminal" ? terminal : replayChange(ctx, { target, token, options: replayOptions });
   ctx.changePreview.status = "Preview — nothing was sent.";
   const { person_command, next_command, instruction } = ctx.changePreview;
-  const confirm = instruction && ctx.invocation ? instruction : route === "client" ? confirmThroughClient("api", token)
+  const display = instruction ?? (route === "client" ? confirmThroughClient("api", token)
     : person_command ? confirmInTerminal(person_command)
-    : next_command ?? (ctx.mode === "mcp" && !route ? confirmWith("api", token) : instruction);
+    : next_command);
+  const body = stringOption(input, "body");
+  const words = [
+    "api", ...(boolOption(input, "framework") ? ["--framework"] : []),
+    positional(input, "operation")!,
+    ...((input.positionals.params as string[] | undefined) ?? []),
+    ...listOption(input, "param").flatMap(param => ["-p", param]),
+    ...(body === undefined ? [] : ["--body", body]),
+    ...listOption(input, "file").flatMap(file => ["--file", file]),
+    ...files.flatMap(file => ["--file-sha256", file.sha256]),
+  ];
+  const session = await ctx.session();
+  const displayToken = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
+  const confirm = needsPerson
+    ? route === "client" ? confirmThroughClient("api", displayToken) : confirmInTerminal(personCommand(...words))
+    : driven?.by === "mcp" ? `Call api again with the same arguments and confirm: "${displayToken}". No personal approval is needed for this routine operation.`
+      : personCommand(...words, "--confirm", displayToken);
   const shown = { operation: op.alias, ...request, ...(files.length ? { files } : {}), target, sent: false };
   const lines = [`Would send ${request.method} ${request.path}. Nothing was sent.`, targetLine(target)];
   if (stale) lines.push("The confirm token is not this request's: the request changed since its preview, or the token is another one's.");
@@ -575,7 +591,7 @@ async function previewUnlessConfirmed(
   if (Object.keys(request.headers).length) lines.push(`Headers: ${JSON.stringify(request.headers)}`);
   if (request.body !== null) lines.push("Body:", JSON.stringify(request.body, null, 2));
   for (const f of files) lines.push(`File: ${f.field} = ${f.file} (SHA-256 ${f.sha256})`);
-  if (confirm) lines.push(confirm);
+  if (display) lines.push(display);
   return {
     data: {
       ...shown,

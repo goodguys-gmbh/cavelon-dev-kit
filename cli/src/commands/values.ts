@@ -257,7 +257,7 @@ export const variablesSet: CommandSpec = {
             `Variable ${name}: ${JSON.stringify(clip(previous.value, LIST_VALUE_CHARS))} → ${JSON.stringify(clip(value, LIST_VALUE_CHARS))}.`,
             "It is tenant-wide: every solution of the tenant that names {{var:" + name + "}}, active ones included, reads the new value.",
             gate.where, ...(gate.mismatch ? [gate.mismatch] : []),
-            `Nothing was changed. Show this to a person; with their yes: ${confirm}${fromStdin ? " (with the same value on standard input)" : ""}`,
+            `Nothing was changed. Show this to a person; with their yes: ${confirm}`,
           ].join("\n"),
           ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
         };

@@ -33,12 +33,14 @@ the MCP tool call with its arguments. When `needs_person: "terminal"` is
 present, copy `person_command` instead, which is the shell command for the
 person. Shell handoffs bind the original folder, instance and tenant, and
 preserve the effective options. They carry the actual confirmation value where
-one is required. An existing `confirm` field is display text. A blocked
-preview has no confirmation command. An input read from standard input must
-be supplied again in the previewed project. The kit gives guidance without a
-copyable command for that case. Read `confirmation_hint` when it is returned.
-Use PowerShell if a Windows command in
-`cmd.exe` would have to pass a percent sign literally.
+one is required. The existing `confirm` field keeps its original display
+text for compatibility. Read `confirmation_hint` for manual steps, including
+who reruns a command that used standard input, what data to supply again and
+how to confirm. A blocked preview has no confirmation command. Running
+`cavelon fmt` in the project folder formats all package files. Its
+`--check` output only describes what would change at the time of the check.
+Use PowerShell if `cmd.exe` would have to pass a percent sign or an
+exclamation mark literally.
 
 A refusal or unanswered dialog changes nothing. The agent must not retry to
 obtain a different answer or treat an earlier approval as consent to another

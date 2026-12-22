@@ -92,8 +92,8 @@ describe("--confirm when a coding agent runs cavelon in its shell", () => {
 
   it("holds for harness default (--confirm=<token> too), variables delete and activate --make-default", async () => {
     harness("support").status = "active";
-    const shown = (await cli(sb, ["harness", "default", "support", "--json"], { env: AGENT })).json<{ confirm: string }>();
-    expect(shown.confirm).toMatch(/cavelon harness default support[^\n]*--confirm [0-9a-f]{12}[^\n]*\(the person runs it in their own terminal/);
+    const shown = (await cli(sb, ["harness", "default", "support", "--json"], { env: AGENT })).json<{ person_command: string }>();
+    expect(shown.person_command).toEqual(changeCommand("harness default support"));
     expect((await cli(sb, ["harness", "default", "support", "--confirm"], { env: AGENT })).code).toBe(5);
     expect((await cli(sb, ["harness", "default", "support", "--confirm=0123456789ab"], { env: AGENT })).code).toBe(4);
     expect(harness("support").is_default).toBe(false);

@@ -255,6 +255,9 @@ export const kbOrderProfileCreate: CommandSpec = {
     const gate = await confirmation(ctx, input, "kb_order_profile_create", change, {
       person: { what, words },
       replay: { options: { "copy-of-version": version, "idempotency-key": previewKey } },
+      ...(version && {
+        legacyClientConfirm: (token: string) => `Call ${cavelonCommand(...words, token)} to ask the person to approve this copy in the client dialog.`,
+      }),
     });
     const key = keyed && (previewKey || gate.confirmed) ? previewKey ?? randomUUID() : undefined;
     let plan: J | undefined;

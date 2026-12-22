@@ -53,7 +53,7 @@ describe("a printed command acts where the command that printed it did", () => {
   it("limits set --env prod --tenant beta: the confirm command keeps --tenant beta, and changes beta", async () => {
     const preview = await cli(sb, ["limits", "set", "agent_max_turns", "7", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir });
     expect(preview.code, preview.stderr).toBe(0);
-    const { confirm } = preview.json<{ confirm: string }>();
+    const { next_command: confirm } = preview.json<{ next_command: string }>();
     expect(confirm).toEqual(changeCommand("limits set agent_max_turns 7 --env prod"));
     const result = await cli(sb, printedArgs(confirm), { cwd: dir });
     expect(result.code, result.stderr).toBe(0);
@@ -68,10 +68,10 @@ describe("a printed command acts where the command that printed it did", () => {
     };
     const preview = await cli(sb, ["limits", "set", "max_concurrent_agent_runs_per_tenant", "11", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir, env });
     expect(preview.code, preview.stderr).toBe(0);
-    const data = preview.json<{ confirm: string; operation: { path: string } }>();
+    const data = preview.json<{ next_command: string; operation: { path: string } }>();
     expect(data.operation.path).toBe("/api/v1/tenants/{tenant_id}/limits");
-    expect(data.confirm).toContain(`--tenant ${beta}`);
-    const result = await cli(sb, printedArgs(data.confirm), { cwd: dir, env });
+    expect(data.next_command).toContain(`--tenant ${beta}`);
+    const result = await cli(sb, printedArgs(data.next_command), { cwd: dir, env });
     expect(result.code, result.stderr).toBe(0);
     const sent = server.state.requests.filter((r) => r.method === "PATCH");
     expect(sent.map((r) => r.path)).toEqual([`/api/v1/tenants/${beta}/limits`]);
@@ -81,7 +81,7 @@ describe("a printed command acts where the command that printed it did", () => {
     server.state.models.push(modelRow(beta, { model_id: "llama-70b", base_url: "http://vllm.internal:8000/v1" }));
     const preview = await cli(sb, ["models", "set-limit", "llama-70b", "4", "--env", "prod", "--tenant", "beta", "--json"], { cwd: dir });
     expect(preview.code, preview.stderr).toBe(0);
-    const { confirm } = preview.json<{ confirm: string }>();
+    const { next_command: confirm } = preview.json<{ next_command: string }>();
     expect(confirm).toEqual(changeCommand("models set-limit llama-70b 4 --env prod"));
     expect((await cli(sb, printedArgs(confirm), { cwd: dir })).code).toBe(0);
     expect(changesIn(beta).map((r) => r.method)).toEqual(["PATCH"]);
@@ -116,7 +116,7 @@ describe("a printed command acts where the command that printed it did", () => {
     mkdirSync(elsewhere, { recursive: true });
     const preview = await cli(sb, ["limits", "set", "agent_max_turns", "7", "--instance", server.url, "--tenant", "beta", "--json"], { cwd: elsewhere });
     expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.json<{ confirm: string }>().confirm).toContain(`--instance ${server.url} --tenant ${beta}`);
+    expect(preview.json<{ next_command: string }>().next_command).toContain(`--instance ${server.url} --tenant ${beta}`);
   });
 });
 

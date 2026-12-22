@@ -270,7 +270,7 @@ describe("loop start", () => {
     const bare = await cli(sb, ["loop", "start", "gate-loop", "--confirm", "--json"], { env: AGENT });
     expect(bare.code).toBe(5);
     const token = bare.json<{ confirm_token: string }>().confirm_token;
-    expect(bare.json<{ confirm: string }>().confirm).toMatch(new RegExp(`cavelon loop start gate-loop.*--confirm ${token}`));
+    expect(bare.json<{ next_command: string }>().next_command).toMatch(new RegExp(`cavelon loop start gate-loop.*--confirm ${token}`));
     // Another payload is another run.
     expect((await cli(sb, ["loop", "start", "gate-loop", "--input", '{"n": 2}', "--confirm", token, "--json"], { env: AGENT })).code).toBe(4);
     expect(posts(/\/triggers\/[^/]+\/run$/)).toHaveLength(0);

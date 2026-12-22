@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { ActingTarget } from "./acting.js";
+import { drivenByAgent } from "./agent-env.js";
 import { GLOBAL_OPTIONS, ownsTenant, propertyName, type CommandResult, type CommandSpec, type Context, type Input } from "./command.js";
 import { currentShell, shellWord } from "./shell.js";
 
@@ -15,15 +16,28 @@ export interface ChangePreview {
   person_command?: string;
   instruction?: string;
   status?: string;
+  legacyText?: string;
+  displayText?: string;
 }
 
 export interface Replay {
-  target: ActingTarget | { instance: string };
-  token: true | string | null;
+  target: ActingTarget;
+  token: string;
   terminal?: boolean;
   options?: Input["options"];
   positionals?: Input["positionals"];
   cwd?: string;
+}
+
+function stdinInstruction(ctx: Context, input: Input, terminal: boolean | undefined): string | undefined {
+  const source = input.options.stdin === true ? "variable value using --stdin"
+    : input.options.input === "-" ? "JSON payload using --input -"
+    : input.options.body === "-" ? "JSON request body using --body -" : undefined;
+  if (!source) return undefined;
+  if (terminal || !drivenByAgent(ctx) || ctx.mode === "mcp") {
+    return `Have the person repeat the command in their own terminal in the previewed project, supplying the same ${source} on standard input and adding --confirm.`;
+  }
+  return `Repeat the command in the agent's terminal in the previewed project, supplying the same ${source} on standard input and adding --confirm <token> with this preview's confirm_token.`;
 }
 
 /** Assemble the replay from the parsed invocation before doing any quoting. */
@@ -31,23 +45,22 @@ export function replayChange(ctx: Context, replay: Replay): ChangePreview {
   const invocation = ctx.invocation;
   if (!invocation) return { instruction: "Repeat the preview in the original project and follow its confirmation requirements." };
   const { spec, input, solutionDir } = invocation;
-  const opts: Input["options"] = { ...input.options, ...replay.options, confirm: replay.token ?? undefined };
+  const opts: Input["options"] = { ...input.options, ...replay.options };
   if (spec.options?.env && ctx.globals.solutionEnv) opts.env = ctx.globals.solutionEnv;
   const pos = { ...input.positionals, ...replay.positionals };
-  if (input.options.stdin === true || input.options.input === "-" || input.options.body === "-") {
-    return { instruction: "Repeat the command in the previewed project with the same data on standard input, then confirm as prompted." };
-  }
+  const instruction = stdinInstruction(ctx, input, replay.terminal);
+  if (instruction) return { instruction };
   const { target } = replay;
-  if ("mode" in target && ((!target.tenant && target.mode !== "platform") || !target.instance)) {
+  if ((!target.tenant && target.mode !== "platform") || !target.instance) {
     return { instruction: "Select and verify the target in the intended project, then preview and confirm again." };
   }
-  const tenant = !spec.tenantless && !ownsTenant(spec) && "tenant" in target ? target.tenant?.id : opts.tenant;
+  const tenant = !spec.tenantless && !ownsTenant(spec) ? target.tenant?.id : opts.tenant;
   delete opts.instance;
   delete opts.tenant;
   delete opts.confirm;
   opts.instance = target.instance;
   opts.tenant = tenant;
-  opts.confirm = replay.token ?? undefined;
+  opts.confirm = replay.token;
   const definitions = { ...GLOBAL_OPTIONS, ...spec.options };
   const mcp = ctx.mode === "mcp" && !replay.terminal;
   if (mcp) {
@@ -84,8 +97,8 @@ export function replayChange(ctx: Context, replay: Replay): ChangePreview {
     return { instruction: "Open the project folder again, then repeat the preview and confirm there." };
   }
   const shell = currentShell();
-  if (shell === "cmd" && [cwd, ...words].some(word => word.includes("%"))) {
-    return { instruction: "Use PowerShell to repeat the preview and confirm the change. cmd.exe can expand a percent sign in this folder or command." };
+  if (shell === "cmd" && [cwd, ...words].some(word => /[%!]/.test(word))) {
+    return { instruction: "Use PowerShell to repeat the preview and confirm the change. cmd.exe can expand percent signs and exclamation marks in this folder or command." };
   }
   if ([cwd, ...words].some(word => /[\r\n\0]/.test(word))) {
     return { instruction: "Repeat the original input in the previewed project and confirm it there. The arguments cannot be displayed as a single shell line." };
@@ -101,10 +114,16 @@ export function replayChange(ctx: Context, replay: Replay): ChangePreview {
 export function renderChangePreview(ctx: Context, result: CommandResult): CommandResult {
   const preview = ctx.changePreview;
   if (!preview) return result;
-  const { status, instruction, ...fields } = preview;
-  const command = fields.person_command ?? fields.next_command ?? instruction;
-  const lines = result.text?.split("\n") ?? [];
+  const { status, instruction, legacyText, displayText, ...fields } = preview;
+  const command = fields.person_command ?? fields.next_command;
+  let shown = result.text ?? "";
+  if (legacyText && displayText) {
+    const at = shown.lastIndexOf(legacyText);
+    if (at >= 0) shown = shown.slice(0, at) + displayText + shown.slice(at + legacyText.length);
+  }
+  const lines = shown ? shown.split("\n") : [];
   if (command && !lines.includes(command)) lines.push(command);
+  else if (!command && instruction && !shown.includes(instruction)) lines.push(instruction);
   lines.splice(result.previewAfterWrite ? 1 : 0, 0, result.previewAfterWrite ?? status ?? "Preview — nothing was saved.");
   return {
     ...result,
