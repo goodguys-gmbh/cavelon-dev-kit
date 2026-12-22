@@ -120,9 +120,10 @@ steps. A draft label alone does not make every operation routine.
 When KB replacement includes separate deactivation, confirm with the exact
 preview token, including in your own terminal. The token covers the file
 contents and the deactivation timing. Copy the printed command with its
-`--wait` and `--timeout` if shown. With `--wait`, old documents stay active
-until the kit verifies successful ingestion. Get a fresh preview after
-changing a file or the wait policy.
+`--wait` and `--timeout` if shown. With `--wait`, the kit waits for verified
+ingestion before deactivating old documents separately. When the instance
+performs the replacement itself, it retires the old documents when it accepts
+the upload. Get a fresh preview after changing a file or the wait policy.
 
 After confirmation, the kit checks every file before the first upload and
 checks each batch again just before sending it. If a check fails, the kit

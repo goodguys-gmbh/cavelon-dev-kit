@@ -19,8 +19,14 @@ CLI, the skills and the plugin.
   before the first upload and each batch again before sending. Copy the full
   command, including `--wait` and `--timeout` when shown. Request a new
   preview after editing files or changing the wait policy. With `--wait`,
-  unverified ingestion leaves the old documents active. An unreadable
-  document list stops a replacement when the instance offers the list.
+  the kit waits for verified ingestion before deactivating old documents
+  separately. Instance-managed replacements still retire the old documents
+  when the upload is accepted. An unreadable document list stops a
+  replacement when the instance offers the list.
+- Fix a longstanding KB upload error that could report a different file as
+  identical and skip its separate deactivation. If the upload response cannot
+  be matched to an input, the kit reports the ambiguity and keeps documents
+  whose replacement it cannot verify active.
 - ZIP uploads accept the instance's list of extracted documents, which can
   contain more documents than input files. A failed KB upload can return
   `confirmed_uploads` together with `unconfirmed_uploads` or

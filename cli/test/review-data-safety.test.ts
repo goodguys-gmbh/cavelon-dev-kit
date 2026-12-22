@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -462,4 +462,75 @@ it("accepts an empty documented upload list without deactivating an unconfirmed 
   expect(result.code).toBe(0);
   expect(result.json()).toMatchObject({ documents: [], existing: [{ outcome: "stays_active" }] });
   expect(writeRequests()).toEqual([]);
+});
+
+it.each([
+  ["cli", "later change"], ["mcp", "later change"],
+  ["cli", "new version"], ["mcp", "new version"],
+  ["cli", "new version in same batch"], ["mcp", "new version in same batch"],
+  ["cli", "same file"], ["mcp", "same file"],
+  ["cli", "ambiguous"], ["mcp", "ambiguous"],
+] as const)("attributes a deduplicated upload to its input in %s (%s)", async (mode, scenario) => {
+  const count = scenario === "same file" ? 1 : scenario === "ambiguous" || scenario === "new version in same batch" ? 2 : 21;
+  const { kb, args } = await replacement(count);
+  const old = server.state.documents[0]!;
+  const note = path.join("files", "note.md");
+  const duplicate = scenario === "same file" ? note : path.join("files", "file-01.md");
+  const original = "the old document's bytes";
+  const latest = "the new version's distinct bytes";
+  const otherId = randomUUID();
+  old.sha256 = createHash("sha256").update(original).digest("hex");
+  if (scenario === "ambiguous") {
+    server.state.documents.push({ ...old, id: otherId, filename: "other.md", sha256: createHash("sha256").update(latest).digest("hex") });
+  }
+  server.state.uploadDedup = true;
+  server.state.documentHashes = scenario === "later change" || scenario === "new version";
+  await fs.writeFile(path.join(sb.home, note), latest);
+  await fs.writeFile(path.join(sb.home, duplicate), original);
+
+  const mcp = mode === "mcp" ? await connect() : undefined;
+  const upload = async (confirm?: string) => {
+    if (mcp) return mcp.call("kb_upload", { kb, dir: "files", replace: true, ...(confirm ? { confirm } : {}) });
+    const result = await cli(sb, [...args, ...(confirm ? ["--confirm", confirm] : []), "--json"]);
+    return { data: result.json(), isError: result.code !== 0 };
+  };
+  try {
+    const preview = await upload();
+    expect(preview.data.confirm_token).toEqual(expect.any(String));
+    const newVersion = scenario === "new version" || scenario === "new version in same batch";
+    if (scenario === "later change") {
+      const fetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+        const response = await fetch(input, options);
+        if (options?.method === "POST" && String(input).endsWith("/documents/upload")) {
+          await fs.writeFile(path.join(sb.home, note), "changed after the first batch");
+        }
+        return response;
+      });
+    }
+    const result = await upload(preview.data.confirm_token);
+    if (scenario === "later change") {
+      expect(result.isError).toBe(true);
+      expect(result.data).toMatchObject({
+        error: { code: "upload_file_changed", exit_code: 4 },
+        not_uploaded: [note], existing: [{ file: note, outcome: "not_uploaded" }],
+      });
+      expect(writeRequests().map(r => r.method)).toEqual(["POST"]);
+    } else {
+      expect(result.isError).not.toBe(true);
+      expect(result.data).toMatchObject({ existing: [{ file: note, outcome:
+        scenario === "same file" ? "identical" : newVersion ? "deactivated" : "stays_active",
+      }] });
+      expect(writeRequests().map(r => r.method)).toEqual([
+        "POST", ...(scenario === "new version" ? ["POST"] : []), ...(newVersion ? ["PATCH"] : []),
+      ]);
+    }
+    if (scenario === "ambiguous") {
+      expect(result.data).toMatchObject({ unattributed_deduplications: expect.arrayContaining([old.id, otherId]) });
+      expect(result.data.deduplicated_uploads).toBeUndefined();
+    } else {
+      expect(result.data).toMatchObject({ deduplicated_uploads: [{ file: duplicate, document_id: old.id }] });
+    }
+    expect(server.state.documents.find(d => d.id === old.id)?.is_active).toBe(!newVersion);
+  } finally { await mcp?.close(); }
 });
