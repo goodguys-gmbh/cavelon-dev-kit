@@ -798,7 +798,13 @@ it("reports safe Framework diagnostics in CLI and MCP without retrying a refused
   status = 404;
   expect((await invoke()).hint).toContain("visibility");
   reason = "order_resource_disabled";
-  expect(await invoke()).toMatchObject({ details: { reason_code: reason }, hint: expect.stringContaining("read_capabilities") });
+  const sharedRefusal = { details: { reason_code: reason }, hint: expect.stringMatching(/check.*external reference.*then.*tenant.*read_capabilities/i) };
+  expect(await invoke()).toMatchObject(sharedRefusal);
+  const again = await connect();
+  try {
+    const refused = await again.callTool({ name: "api", arguments: { framework: true, operation: "get_order_by_ref", params: ["external_ref=library"] } });
+    expect(JSON.parse((refused.content as { text: string }[])[0]!.text)).toMatchObject({ error: sharedRefusal });
+  } finally { await again.close(); }
   status = 503;
   write(item.path, source);
   const before = calls;

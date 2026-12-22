@@ -162,6 +162,9 @@ Check progress with `cavelon api --framework get_order_by_ref external_ref=libra
 or MCP `api` with `{"framework":true,"operation":"get_order_by_ref","params":["external_ref=library"]}`.
 Use the same reference as the upload. A 404 with `unknown_knowledge_base`
 appears as `framework_not_found` with `error.details.order_code` in both clients.
+If `error.details.reason_code` is `order_resource_disabled`, check the
+external reference first, then the tenant's **Knowledge base orders**
+setting. The by-reference response can cover either cause.
 An unbound reference can return only `{"detail":"Collection not found"}`
 on placement, status or upload. Check the key binding and exact reference
 without assuming that the collection exists. Preparation adds the profile
@@ -233,8 +236,8 @@ CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
 | 401 during a service call | Check expiry and revocation of the service key and any required proof. Renew only the affected entry. |
 | 403 on `models list` or `models_list` | Standalone Framework calls do not require model administration. For an agent in a Solution, ask a Tenant Owner or Builder with `agents.manage_llm_config` to verify its model. |
 | 403 during a service call | Check the tenant grant, key scope, resource binding and user permissions with the operator. |
-| 404 with `order_resource_disabled` | Run `cavelon api read_capabilities --json` with the personal login. Check `kb_order_profiles.preparation_enabled_for_tenant` for the target tenant. |
-| 404 with `unknown_knowledge_base` on status or upload | Check the external reference, the key binding and whether the first order was accepted. |
+| 404 with reason code `order_resource_disabled` | Check the external reference first. Then run `cavelon api read_capabilities --json` with the personal login and check `kb_order_profiles.preparation_enabled_for_tenant` for the target tenant. |
+| 404 with `unknown_knowledge_base` and no reason code on status or upload | Check the external reference, the key binding and whether the first order was accepted. |
 | Other 404 or 405 after discovery | Verify routing and visibility. A 404 alone does not establish whether a resource exists. |
 | 409 | Read the accepted order or current resource again before deciding on a new request. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |

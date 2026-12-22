@@ -300,6 +300,23 @@ describe("orders", () => {
     expect(text.stdout).not.toContain("source-token");
   });
 
+  it("explains both by-reference order refusal causes and checks the reference first", async () => {
+    const code = "order_resource_disabled";
+    const result = await cli(sb, ["explain", code, "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({
+      code,
+      message: expect.stringMatching(/reference.*or.*tenant/i),
+      hint: expect.stringMatching(/check.*reference.*then.*tenant/i),
+    });
+
+    const message = "The reference is unknown to this tenant or the knowledge-base order resource is not enabled for this tenant.";
+    const unknown = new CavelonError(ExitCode.failure, { code: "unknown_knowledge_base", status: 404, message });
+    const disabled = new CavelonError(ExitCode.failure, { code: unknown.code, status: 404, message, details: { reason_code: code } });
+    expect(kbOrderRefusal("order.by-ref", unknown)).toBe(unknown);
+    expect(kbOrderRefusal("order.by-ref", disabled)).toMatchObject({ hint: expect.stringMatching(/check.*reference.*then.*tenant/i) });
+  });
+
   it("reads the latest report by external reference, and says when the feature is off", async () => {
     await profile("court");
     seed({ externalRef: "AZ-5", profileSlug: "court" });
@@ -726,6 +743,10 @@ describe("over MCP", () => {
       for (const tool of tools) expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
+      expect(await body("explain", { code: "order_resource_disabled" })).toMatchObject({
+        message: expect.stringMatching(/reference.*or.*tenant/i),
+        hint: expect.stringMatching(/check.*reference.*then.*tenant/i),
+      });
       expect(await body("kb_order_profiles", {})).toMatchObject({ items: [{ slug: "court", access_mode: "tenant" }] });
       server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
       const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });

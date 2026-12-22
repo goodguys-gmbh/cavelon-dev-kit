@@ -43,6 +43,13 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- `variables set` and `variables_set` use conditional writes where the
+  instance advertises them. Confirm replacements with the preview's token.
+  A concurrent creation or change returns exit 4 so you can review a new
+  preview.
+- `explain order_resource_disabled` and the by-reference order hints ask
+  you to check the external reference first, then the tenant's Knowledge
+  base orders setting.
 - `api --output` requires a new file path in an existing writable directory
   and checks it before sending the operation. Scripts that reused an export path should write to
   a new path and replace their destination separately after a successful save.

@@ -10,10 +10,10 @@ import {
   type Context,
 } from "../command.js";
 import { refuseForAgent } from "../agent-env.js";
-import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
+import { confirmation, confirmGiven, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError, validationError } from "../errors.js";
 import { clip, keyValues, moreHint, table } from "../format.js";
-import { callStable, workflowOperation } from "../invoke.js";
+import { callOperation, callStable, callStableResult, workflowOperation } from "../invoke.js";
 import { readAll } from "../io.js";
 import { schemaErrors } from "../openapi.js";
 import { readPrincipal } from "../principal.js";
@@ -50,6 +50,7 @@ const CONFIRM_OPTION = {
 const TOKEN_PREFIXES = ["cbp_", "cvpat_"];
 /** A variable's value in a list is cut here; `variables get` returns it whole. */
 const LIST_VALUE_CHARS = 200;
+const VARIABLE_PATH = "/api/v1/variables/{name}";
 
 interface Variable {
   name: string;
@@ -94,10 +95,11 @@ export function variableSetCommand(name: string, env?: string | null): string {
 }
 
 /** Check a name against the schema the instance publishes for the route's `name`, before anything is sent or asked. */
-async function checkName(ctx: Context, method: string, template: string, what: string, name: string): Promise<void> {
-  const { doc, op } = await workflowOperation(ctx, method, template, what);
+async function checkName(ctx: Context, method: string, template: string, what: string, name: string, options?: { refresh?: boolean }) {
+  const contract = await workflowOperation(ctx, method, template, what, options);
+  const { doc, op } = contract;
   const param = op.parameters.find((p) => p.name === "name");
-  if (!doc || !param?.schema) return;
+  if (!doc || !param?.schema) return contract;
   const errors = schemaErrors(doc, param.schema, name);
   if (errors.length) {
     throw validationError(
@@ -106,6 +108,7 @@ async function checkName(ctx: Context, method: string, template: string, what: s
       param.description,
     );
   }
+  return contract;
 }
 
 function notFound(error: unknown): boolean {
@@ -116,9 +119,10 @@ function notFound(error: unknown): boolean {
 // variables
 // ---------------------------------------------------------------------------
 
-async function readVariable(ctx: Context, name: string): Promise<Variable | undefined> {
+async function readVariable(ctx: Context, name: string): Promise<(Variable & { etag?: string }) | undefined> {
   try {
-    return await callStable<Variable>(ctx, "GET", "/api/v1/variables/{name}", "tenant variables", { params: { name: [name] } });
+    const result = await callStableResult(ctx, "GET", VARIABLE_PATH, "tenant variables", { params: { name: [name] } });
+    return { ...(result.data as Variable), etag: result.headers?.get("etag") ?? undefined };
   } catch (error) {
     if (notFound(error)) return undefined;
     throw error;
@@ -190,19 +194,20 @@ export const variablesGet: CommandSpec = {
 
 export const variablesSet: CommandSpec = {
   name: "variables set",
-  summary: "Create a tenant variable, or replace one (previews first, --confirm replaces it).",
+  summary: "Create a tenant variable, or preview and confirm a replacement.",
   description:
     "The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable,\n" +
     "use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument.\n" +
     "To set an empty value, pass an explicit quoted empty string as the value. Empty standard input is refused.\n" +
-    "A new variable is created at once. Replacing another value needs --confirm: without it nothing changes, and the preview\n" +
-    "shows the old and the new value. A variable is tenant-wide, so every solution that names it, active ones included, reads\n" +
-    "the new value: show the preview to a person and confirm only with their yes.\n" +
+    "A new variable is created at once. To replace another value, review the old and new values in the preview and use its\n" +
+    "confirmation command. A variable is tenant-wide: every solution that names it, active ones included, reads the new value.\n" +
+    "Where the instance advertises conditional writes, use the preview's token. A concurrent change can cause a conflict\n" +
+    "(exit 4). Run without --confirm to preview again. Older instances can still change between the read and the write.\n" +
     PERSON_CONFIRMS_HELP,
   readOnly: false,
   idempotent: true,
   mcpTool: "variables_set",
-  operations: ["PUT /api/v1/variables/{name}"],
+  operations: [`PUT ${VARIABLE_PATH}`],
   positionals: [
     { name: "name", description: "The variable's name, as {{var:<name>}} uses it.", required: true },
     { name: "value", description: "The value (plain text, not a credential)." },
@@ -210,12 +215,17 @@ export const variablesSet: CommandSpec = {
   options: {
     stdin: { type: "boolean", description: "Read the value from standard input.", cliOnly: true },
     env: ENV_OPTION,
-    confirm: { type: "boolean", mcpToken: true, description: "Replace an existing value (after a person saw the preview); a new variable needs none." },
+    confirm: {
+      type: "boolean",
+      mcpToken: true,
+      requireConfirmToken: true,
+      description: "Confirm the previewed replacement. On an instance without conditional writes, a person can also use a bare --confirm.",
+      mcpDescription: "Confirm the previewed replacement.",
+    },
   },
   examples: [
     "cavelon variables set crm_base_url https://crm.example.com",
     "cavelon variables set greeting --stdin < greeting.txt",
-    "cavelon variables set crm_base_url https://crm2.example.com --confirm",
     "cavelon variables set crm_base_url https://crm2.example.com --confirm <token>",
   ],
   async run(ctx, input) {
@@ -232,19 +242,32 @@ export const variablesSet: CommandSpec = {
         `Keep credentials in a secret, which a person sets: ${secretStep(name, await secretsSetInAdmin(ctx))}. If this was a real token, revoke it.`,
       );
     }
-    await checkName(ctx, "PUT", "/api/v1/variables/{name}", "setting tenant variables", name);
+    // A cached contract can outlive a deployment that silently ignores these headers.
+    const { doc, op } = await checkName(ctx, "PUT", VARIABLE_PATH, "setting tenant variables", name, { refresh: true });
     const previous = await readVariable(ctx, name);
-    if ((!previous || previous.value === value) && typeof input.options.confirm === "string" && input.options.confirm !== "") {
+    const hasHeader = (name: string) => op.parameters.some((p) => p.in === "header" && p.name.toLowerCase() === name);
+    const conditionalReplace = hasHeader("if-match");
+    const etag = previous?.etag;
+    if ((!previous || previous.value === value) && confirmGiven(input) && (conditionalReplace || typeof input.options.confirm === "string")) {
       throw new CavelonError(ExitCode.conflict, {
         code: "token_mismatch",
         message: "The variable no longer needs the replacement shown in the preview. Nothing was sent.",
         hint: "Check its current value and decide whether to preview a new change.",
       });
     }
+    // A missing or malformed tag cannot prove which revision the user saw.
+    if (conditionalReplace && previous && (!etag || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag))) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "variable_etag_missing",
+        message: "The instance advertises conditional replacement but did not return a strong ETag. Nothing was changed.",
+        hint: "Read a new preview. If the ETag is still missing, ask the instance operator to check the response headers.",
+      });
+    }
     if (previous && previous.value !== value) {
       const words = ["variables", "set", name, ...(fromStdin ? ["--stdin"] : [value]), "--confirm"];
-      const gate = await confirmation(ctx, input, "variables_set", { name, previous: previous.value, value }, {
+      const gate = await confirmation(ctx, input, "variables_set", { name, previous: previous.value, value, ...(conditionalReplace && { etag }) }, {
         person: {
+          requireToken: conditionalReplace,
           what: `Replace the tenant variable ${name}, which every solution of the tenant reads: ${JSON.stringify(clip(previous.value, LIST_VALUE_CHARS))} → ${JSON.stringify(clip(value, LIST_VALUE_CHARS))}.`,
           words,
         },
@@ -263,12 +286,25 @@ export const variablesSet: CommandSpec = {
         };
       }
     }
-    const saved = await callStable<Variable>(ctx, "PUT", "/api/v1/variables/{name}", "setting tenant variables", {
+    const headers: Record<string, string> = {};
+    if (previous && conditionalReplace && etag) headers["If-Match"] = etag;
+    if (!previous && hasHeader("if-none-match")) headers["If-None-Match"] = "*";
+    const result = await callOperation(ctx, await ctx.client(), doc, op, {
       params: { name: [name] },
       body: { value },
+      headers,
     }).catch((error: unknown) => {
+      if (error instanceof CavelonError && error.status === 412) {
+        throw new CavelonError(ExitCode.conflict, {
+          code: "precondition_failed",
+          status: 412,
+          message: "The variable changed since it was read. Nothing was changed by this command.",
+          hint: "Run the command again without confirmation to get a new preview of the current value.",
+        });
+      }
       throw variablesRefusedForRole(error, "set", name, fromStdin ? undefined : value);
     });
+    const saved = result.data as Variable;
     const changed = previous?.value !== saved.value;
     let text = `Variable ${saved.name} already had this value.`;
     if (!previous) text = `Created variable ${saved.name}.`;

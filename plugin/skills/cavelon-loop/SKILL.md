@@ -84,7 +84,9 @@ On a missing route ask the operator about the published contract.
   manage the tenant's settings, as for a secret: a Builder's may not, and
   `cavelon whoami` then says "may set variables: no". Then tell the person
   that a tenant Owner sets it, in the Admin under Settings › Variables or with
-  their own token.
+  their own token. Use the preview's confirmation command for replacement.
+  On exit 4, obtain a fresh preview before confirming. Older instances
+  may allow concurrent changes between the last read and the write.
 - **Pass on an update warning.** The first MCP result of a session may warn
   that `cavelon`, the Cavelon plugin or this folder's skills are behind the
   latest release (`… is out; this is …`, `The Cavelon plugin is …`), with the

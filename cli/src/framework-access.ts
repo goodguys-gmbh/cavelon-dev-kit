@@ -191,7 +191,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const reason = error?.reason_code;
   const missingDelivery = delivery && status === 404;
   const unknownOrder = missingDelivery && error?.code === "unknown_knowledge_base";
-  const disabled = missingDelivery && reason === "order_resource_disabled";
+  const unavailableOrderResource = missingDelivery && reason === "order_resource_disabled";
   const preparation = binding.route.endsWith("/preparation");
   const missingProfile = missingDelivery && preparation && reason === "not_found";
   const neutral = missingDelivery && !preparation && !error && refusal?.detail === "Collection not found";
@@ -205,7 +205,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     ...(wait && { retry_after_seconds: Number(delay) }),
     ...(unknownOrder && { order_code: "unknown_knowledge_base" }),
     ...(missingProfile && { reason_code: "not_found" }),
-    ...(disabled && { reason_code: "order_resource_disabled" }),
+    ...(unavailableOrderResource && { reason_code: "order_resource_disabled" }),
   };
   const denied = status === 401 || status === 403;
   const missing = status === 404 || status === 405;
@@ -214,8 +214,8 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     hint = `Check expiry and revocation of ${scope}${proof ? " and " + proof : ""}. Renew the affected entry with cavelon framework login.`;
   } else if (status === 403) {
     hint = `Check the tenant grant, ${scope} and the resource binding${proof ? " and user permissions" : ""} with the operator.`;
-  } else if (disabled) {
-    hint = "Delivery is disabled for this tenant. Check kb_order_profiles.preparation_enabled_for_tenant with cavelon api read_capabilities --json.";
+  } else if (unavailableOrderResource) {
+    hint = "Check the external reference first, then check the tenant's Knowledge base orders setting (kb_order_profiles.preparation_enabled_for_tenant) with cavelon api read_capabilities --json.";
   } else if (unknownOrder) {
     hint = "Check the external reference, key binding and whether the first order was accepted.";
   } else if (missingProfile) {

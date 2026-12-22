@@ -23,19 +23,21 @@ export interface ChangePreview {
 export interface Replay {
   target: ActingTarget;
   token: string;
+  requireToken?: boolean;
   terminal?: boolean;
   options?: Input["options"];
   positionals?: Input["positionals"];
   cwd?: string;
 }
 
-function stdinInstruction(ctx: Context, input: Input, terminal: boolean | undefined): string | undefined {
+function stdinInstruction(ctx: Context, input: Input, replay: Replay): string | undefined {
   const source = input.options.stdin === true ? "variable value using --stdin"
     : input.options.input === "-" ? "JSON payload using --input -"
     : input.options.body === "-" ? "JSON request body using --body -" : undefined;
   if (!source) return undefined;
-  if (terminal || !drivenByAgent(ctx) || ctx.mode === "mcp") {
-    return `Have the person repeat the command in their own terminal in the previewed project, supplying the same ${source} on standard input and adding --confirm.`;
+  if (replay.terminal || !drivenByAgent(ctx) || ctx.mode === "mcp") {
+    const flag = replay.requireToken ? `--confirm ${replay.token}` : "--confirm";
+    return `Have the person repeat the command in their own terminal in the previewed project, supplying the same ${source} on standard input and adding ${flag}.`;
   }
   return `Repeat the command in the agent's terminal in the previewed project, supplying the same ${source} on standard input and adding --confirm <token> with this preview's confirm_token.`;
 }
@@ -48,7 +50,7 @@ export function replayChange(ctx: Context, replay: Replay): ChangePreview {
   const opts: Input["options"] = { ...input.options, ...replay.options };
   if (spec.options?.env && ctx.globals.solutionEnv) opts.env = ctx.globals.solutionEnv;
   const pos = { ...input.positionals, ...replay.positionals };
-  const instruction = stdinInstruction(ctx, input, replay.terminal);
+  const instruction = stdinInstruction(ctx, input, replay);
   if (instruction) return { instruction };
   const { target } = replay;
   if ((!target.tenant && target.mode !== "platform") || !target.instance) {

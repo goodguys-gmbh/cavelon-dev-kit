@@ -497,7 +497,6 @@ function preparationWriteHint(operation: KbOrderOperation, status: number, code:
 
 /** Primary codes whose own explanation fits every reason they carry. */
 const REASONED_CODES = new Set([
-  "order_resource_disabled",
   "profile_conflict", "profile_in_use", "profile_step_busy", "profile_exists", "knowledge_base_exists",
   "profile_invalid", "profile_required", "profile_answer_harness_unavailable", "profile_extractor_unavailable",
   "profile_vision_model_unavailable", "order_settings_invalid", "tenant_capacity_exhausted",
