@@ -394,8 +394,10 @@ The preview binds the collection, action, selected IDs, timestamps and any
 note. If a finding changes or closes, review the current findings and approve
 a new preview. The generic `api` command requires a person for every
 `findings/judge` POST. Without that route, use the available reads only.
-On a 403, check the selected tenant and credential. A 404 with
-`order_resource_disabled` means KB orders are off for this tenant.
+On a 403, check the selected tenant and credential. A by-reference 404
+with reason code `order_resource_disabled` can mean an unknown reference
+or disabled orders. Check the external reference first, then the tenant's
+**Knowledge base orders** setting.
 
 ### Every changing command and its guard
 
@@ -413,7 +415,7 @@ your requested work; critical previews are presented in the approval step.
 | Command | MCP tool | What it changes | Guard |
 |---|---|---|---|
 | `tenant create` | `tenant_create` | adds a tenant to the platform (Platform mode) | preview, always, and your yes |
-| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes when it replaces another value; a new variable is created at once |
+| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes for replacement. Creation proceeds immediately. See [when write preconditions apply](concepts.md#variables-and-secrets). |
 | `variables delete` | none | removes a tenant variable | preview, always, and your yes |
 | `secrets set` | none | a secret's value | a person only: refused under a coding agent, and for every token where the instance lets only the Admin set it; the value is read from a terminal or stdin |
 | `secrets delete` | none | removes a secret's value | a person only, and a preview |

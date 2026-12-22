@@ -926,6 +926,22 @@ describe("kb-order judge and reprepare-findings", () => {
 describe("kb-order reprepare", () => {
   const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
 
+  it("accepts the token shown in a person's terminal and in an agent's handoff", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId, "--tenant", `kb-order-write-${tenants}`];
+    const human = (await run(args)).json<J>();
+    const token = human.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+    expect(token).toMatch(/^[0-9a-f]{12}$/);
+    const handoff = (await cli(sb, [...args, "--json"], { env: { CAVELON_AGENT: "1" } })).json<J>();
+    expect(handoff.confirm).toContain(`--confirm ${token}`);
+    expect(handoff.person_command).toContain(`--confirm ${token}`);
+    expect(human.next_command).toContain(`--confirm ${token}`);
+    const accepted = await run([...args, "--confirm", token]);
+    expect(accepted.code, accepted.stdout).toBe(0);
+    expect(token).toBe(human.confirm_token);
+    expect(starts()).toHaveLength(1);
+  });
+
   it.each(["main", "m5"] as const)("previews and follows the exact accepted ID on %s and resumes a stop with a new key", async release => {
     server.state.kbOrders.release = release;
     const c = await staleCollection();
@@ -1172,7 +1188,7 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
 });
 
 describe("over MCP", () => {
-  async function connect() {
+  async function connect(person: "approves" | "cannot ask" = "approves") {
     const mcp = createMcpServer(
       {
         stdout: { write: () => true },
@@ -1188,13 +1204,29 @@ describe("over MCP", () => {
       { yolo: true },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    const client = askingClient();
+    const client = askingClient({ person });
     await mcp.connect(serverSide);
     await client.connect(clientSide);
     const body = async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;
     return { client, body };
   }
+
+  it("passes the exact token from a client without a dialog to the person's terminal", async () => {
+    const c = await staleCollection();
+    const { client, body } = await connect("cannot ask");
+    try {
+      const args = { slug: "court", knowledge_base_id: c.knowledgeBaseId, tenant: `kb-order-write-${tenants}` };
+      const shown = await body("kb_order_reprepare", args);
+      expect(shown.needs_person).toBe("terminal");
+      const token = shown.confirm.match(/--confirm ([0-9a-f]{12})/)?.[1];
+      expect(token).toMatch(/^[0-9a-f]{12}$/);
+      expect(shown.person_command).toContain(`--confirm ${token}`);
+      expect(await body("kb_order_reprepare", { ...args, confirm: token })).toMatchObject({ error: { code: "confirm_needs_person" } });
+      const accepted = await run(["kb-order", "reprepare", args.slug, args.knowledge_base_id, "--tenant", args.tenant, "--confirm", token]);
+      expect(accepted.code, accepted.stdout).toBe(0);
+    } finally { await client.close(); }
+  });
 
   it.each(["main", "e4fd4f90c"] as const)("follows metadata without restarting it and explains actual stops on %s", async release => {
     server.state.kbOrders.release = release;
@@ -1435,7 +1467,9 @@ describe("over MCP", () => {
       expect(server.state.kbOrders.profiles.size).toBe(1);
       const fresh = await create({});
       expect(fresh.copy_of_version).not.toBe(version);
-      const approved = { copy_of_version: fresh.copy_of_version, idempotency_key: fresh.idempotency_key, confirm: fresh.confirm_token };
+      const displayed = fresh.confirm.match(/"confirm":"([0-9a-f]{12})"/)?.[1];
+      expect(displayed).toBe(fresh.confirm_token);
+      const approved = { copy_of_version: fresh.copy_of_version, idempotency_key: fresh.idempotency_key, confirm: displayed };
       expect(await create(approved)).toMatchObject({ created: true, copy_of_version: fresh.copy_of_version });
       expect(client.asked[0]).toContain(version);
       expect(client.asked[1]).toContain(fresh.copy_of_version);

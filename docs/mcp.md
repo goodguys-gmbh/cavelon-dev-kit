@@ -602,6 +602,11 @@ repeat them:
   startup choice for agent-managed launches; restart the agent to apply it.
   `--no-yolo` overrides the preference for one process. It is never an MCP
   tool argument, and a running session never rereads the preference.
+- **Concurrent variable writes.** On instances that enforce write
+  preconditions, `variables_set` creates only if the name is still absent
+  and uses a strong ETag when the instance returns one for an existing
+  variable. A `precondition_failed` result has `error.exit_code: 4`. Call
+  `variables_set` again without `confirm` to review a fresh preview.
 - **What needs your yes.** A preview token identifies a change, not your consent.
   A change that reaches live traffic, the whole tenant, or cannot be taken
   back also needs your own yes, which the agent cannot give: `tenant_create`,

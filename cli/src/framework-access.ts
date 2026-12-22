@@ -215,7 +215,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   } else if (status === 403) {
     hint = `Check the tenant grant, ${scope} and the resource binding${proof ? " and user permissions" : ""} with the operator.`;
   } else if (disabled) {
-    hint = "Delivery is disabled for this tenant. Check kb_order_profiles.preparation_enabled_for_tenant with cavelon api read_capabilities --json.";
+    hint = "Check the external reference first, then check the tenant's Knowledge base orders setting (kb_order_profiles.preparation_enabled_for_tenant) with cavelon api read_capabilities --json.";
   } else if (unknownOrder) {
     hint = "Check the external reference, key binding and whether the first order was accepted.";
   } else if (missingProfile) {

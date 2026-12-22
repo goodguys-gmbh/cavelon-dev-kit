@@ -550,8 +550,8 @@ export const kbOrderStatus: CommandSpec = {
   summary: "Read the latest order report of an ordered collection by its external reference, reading state included.",
   description:
     "The report the source system polls: state, progress, difference, failed items, completeness and, where the instance\n" +
-    "reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for\n" +
-    "the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (API key scope knowledge_bases.order).",
+    "reports it, how far each item was read and condensed. On a 404, check the external reference first. If the reason is\n" +
+    "order_resource_disabled, also check the tenant's Knowledge base orders setting. Needs knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,
   idempotent: true,
   mcpTool: "kb_order_status",
@@ -568,7 +568,7 @@ export const kbOrderStatus: CommandSpec = {
         throw new CavelonError(error.exitCode, {
           code: error.code,
           message: error.message,
-          hint: `No ordered collection with this external reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). \`${cavelonCommand("kb-order", "orders", "--ref-contains", fill("part"))}\` finds its orders.`,
+          hint: `${error.hint ?? "Check the external reference in this tenant."} \`${cavelonCommand("kb-order", "orders", "--ref-contains", fill("part"))}\` finds its orders.`,
           status: error.status,
           details: error.details,
         });

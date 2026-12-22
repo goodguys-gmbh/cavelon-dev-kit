@@ -192,6 +192,9 @@ route is missing too, the API provides no preparation information by
 external reference. Where the read is available, check
 `collection.first_changed_step` and `collection.preparation` for the first
 difference and progress. Follow a `preparing` run with the available reads.
+For a by-reference 404 with reason code `order_resource_disabled`, check
+the external reference first, then the tenant's **Knowledge base orders**
+setting. The same refusal can cover either cause.
 
 Where supported, preview one collection with
 `kb-order reprepare <slug> <knowledge-base-id>` (`kb_order_reprepare`).
