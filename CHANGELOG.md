@@ -7,6 +7,26 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Fixed
+
+- `api --output` requires a new file path and refuses an existing path before
+  sending the operation. Scripts that reused an export path should write to
+  a new path and replace their destination separately after a successful save.
+  If a file appears during the request, check the operation's result before
+  retrying. The request completed even though the save failed.
+- KB replacement that separately deactivates documents verifies file contents
+  before sending. Request a fresh preview after editing a file or upgrading
+  from an earlier kit. Use its token with `--confirm` in your own terminal too.
+- `logout` and `logout --all` keep instances listed when credential removal
+  cannot be verified. Scripts should handle exit 5, use the per-instance
+  `status` field in `logged_out` and retry after restoring store access.
+  Framework logout explains how to retry if the personal account cannot be verified.
+- An invalid or unexpectedly empty JSON success response now returns
+  `invalid_json_response` with exit 8 and an MCP error. Scripts should handle
+  the error and read the current state before retrying a change.
+- `kb download` saves original response bytes in both download modes. Normalize
+  text or JSON explicitly if your scripts relied on the prior re-encoding.
+
 ### Added
 
 - Create standalone or mixed projects with `init --framework`, validate

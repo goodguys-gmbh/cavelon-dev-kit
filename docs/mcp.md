@@ -785,6 +785,10 @@ error whose text is `{"error": {"code", "message", "hint", "exit_code", …}}`,
 the same shape as the CLI's `--json` errors; the codes are explained in
 [Troubleshooting](troubleshooting.md).
 
+An unusable JSON success response returns `invalid_json_response` with
+`isError` and exit code 8. For a changing operation, read the current state
+before deciding whether to repeat it.
+
 The first result of a session, a failed one too, may carry one more warning:
 that `cavelon`, the Cavelon plugin or the skills `cavelon init --agents` wrote
 in the solution folder are behind, with the commands that update each, for the

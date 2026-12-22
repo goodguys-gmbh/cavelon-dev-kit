@@ -45,6 +45,8 @@ export interface RequestOptions {
   accept?: string;
   /** Statuses returned to the caller instead of thrown. */
   allow?: number[];
+  /** The response contract explicitly allows an empty body on success. */
+  allowEmptyJson?: boolean;
   /** False sends the request as it is, without asking for a confirmation id (the request for one, and the request sent again with it). */
   confirmation?: false;
 }
@@ -206,7 +208,11 @@ export class ApiClient {
     } catch (error) {
       throw networkError(error, this.resolve(path), signal);
     }
-    const data = parseBody(text, response.headers.get("content-type"));
+    const data = parseResponseBody(text, response, {
+      readOnly: ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()),
+      allowEmpty: method.toUpperCase() === "HEAD" || options.allowEmptyJson,
+      sniffJson: true,
+    });
     if (response.status >= 300 && response.status < 400 && !options.allow?.includes(response.status)) {
       throw new CavelonError(ExitCode.server, {
         code: "unexpected_redirect",
@@ -341,16 +347,34 @@ function askedFor(data: unknown): Record<string, unknown> | undefined {
   return body.code === CONFIRMATION_REQUIRED || inner.code === CONFIRMATION_REQUIRED ? { ...inner, ...body } : undefined;
 }
 
-function parseBody(text: string, contentType: string | null): unknown {
-  if (!text) return null;
-  if (contentType?.includes("json") || /^\s*[[{]/.test(text)) {
+export function isJsonMediaType(mediaType: string): boolean {
+  return mediaType.endsWith("/json") || mediaType.endsWith("+json");
+}
+
+export function parseResponseBody(
+  text: string,
+  response: Response,
+  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean },
+): unknown {
+  const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
+  const announcedJson = isJsonMediaType(mediaType);
+  if (!text && (options.allowEmpty || response.status === 204 || response.status === 205)) return null;
+  if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
       return JSON.parse(text);
     } catch {
-      return text;
+      if (response.ok && announcedJson) {
+        throw new CavelonError(ExitCode.server, {
+          code: "invalid_json_response",
+          status: response.status,
+          message: "The instance reported success but returned empty or invalid JSON." +
+            (options.readOnly ? "" : " The change may already have taken effect."),
+          hint: options.readOnly ? "Check the instance or any proxy in front of it." : "Read the current state before retrying.",
+        });
+      }
     }
   }
-  return text;
+  return text || null;
 }
 
 /**

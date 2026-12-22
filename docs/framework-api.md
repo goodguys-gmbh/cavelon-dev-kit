@@ -88,7 +88,9 @@ Use `framework logout <scope-or-proof>` to remove any legacy entry from the
 private credentials file before signing in again. Logout checks both stores
 independently. If either still has the entry or cannot be checked, logout
 reports `framework_logout_incomplete` (exit 5) with the status of each store.
-Restore access and repeat logout. Keep config and cache directories outside
+If the instance or the personal login cannot verify the account, any saved
+entry stays in place. Restore access, sign in as the same person in the same
+tenant and retry Framework logout. Keep config and cache directories outside
 the project. Each entry belongs to
 the instance, verified tenant, personal user and named scope or proof.
 Use one dedicated key per scope you need. Storing a key does not test its

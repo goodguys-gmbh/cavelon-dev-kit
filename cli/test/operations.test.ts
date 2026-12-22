@@ -1168,12 +1168,15 @@ describe("kb upload of a file named like an existing document", () => {
     const before = server.state.requests.length;
     const preview = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--json"]);
     expect(preview.code, preview.stderr).toBe(0);
-    const shown = preview.json<{ uploaded: boolean; confirm: string; existing: Match[] }>();
+    const shown = preview.json<{ uploaded: boolean; confirm: string; confirm_token: string; existing: Match[] }>();
     expect(shown).toMatchObject({ uploaded: false, existing: [{ document_id: old, plan: "deactivate" }] });
-    expect(shown.confirm).toMatch(/^cavelon kb upload .*bergbahn-faq\.md"? --kb Bergbahn --replace --confirm$/);
+    expect(shown.confirm).toMatch(/^cavelon kb upload .*bergbahn-faq\.md"? --kb Bergbahn --replace --confirm [0-9a-f]{12}$/);
     expect(server.state.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
 
-    const result = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", "--json"]);
+    const bare = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", "--json"]);
+    expect(bare.code).toBe(5);
+    expect(server.state.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
+    const result = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", shown.confirm_token, "--json"]);
     expect(result.code, result.stderr).toBe(0);
     expect(result.json<{ existing: Match[] }>().existing).toMatchObject([{ document_id: old, outcome: "deactivated" }]);
     expect(active().map((d) => d.id)).not.toContain(old);
@@ -1188,7 +1191,7 @@ describe("kb upload of a file named like an existing document", () => {
       { document_id: newer, plan: "replace_by_id" },
       { document_id: older, plan: "deactivate" },
     ]);
-    const result = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", "--json"]);
+    const result = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--replace", "--confirm", preview.json<{ confirm_token: string }>().confirm_token, "--json"]);
     expect(result.code, result.stderr).toBe(0);
     expect(active().map((d) => d.filename)).toEqual(["bergbahn-faq.md"]);
   });

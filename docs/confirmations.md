@@ -117,6 +117,11 @@ particular, replacing knowledge-base documents, replacing a Sandbox workspace,
 cancelling runs and deleting connections retain their preview and confirmation
 steps. A draft label alone does not make every operation routine.
 
+When KB replacement includes separate deactivation, confirm with the exact
+preview token, including in your own terminal. The token covers the file
+contents. If a file changes before the verified copies are ready to send,
+request a fresh preview.
+
 ## What still needs your decision
 
 The existing critical gates remain: live routing and activation effects,

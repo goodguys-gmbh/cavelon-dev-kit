@@ -180,14 +180,22 @@ export async function readToken(
   return undefined;
 }
 
-export async function deleteToken(env: Env, url: string): Promise<boolean> {
-  let deleted = false;
-  for (const store of await credentialStores(env)) {
-    try {
-      deleted = (await store.delete(url)) || deleted;
-    } catch {
-      // Nothing to delete there.
-    }
+export async function removeEntry(store: CredentialStore | undefined, name: string) {
+  if (!store) return "unavailable";
+  try {
+    if (!await store.has(name)) return "absent";
+    await store.delete(name);
+    return await store.has(name) ? "remaining" : "removed";
+  } catch {
+    return "unavailable";
   }
-  return deleted;
+}
+
+export async function deleteToken(env: Env, url: string, preferred?: CredentialStore["kind"]): Promise<"deleted" | "absent" | "unavailable"> {
+  const stores = await credentialStores(env);
+  const results = [];
+  for (const store of stores) results.push(await removeEntry(store, url));
+  if ((preferred && !stores.some(store => store.kind === preferred)) ||
+      results.some(result => result === "remaining" || result === "unavailable")) return "unavailable";
+  return results.includes("removed") ? "deleted" : "absent";
 }

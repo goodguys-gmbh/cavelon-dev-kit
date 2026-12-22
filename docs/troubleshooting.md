@@ -30,6 +30,14 @@ Two commands help with any code:
 
 ## Exit codes
 
+When a success response announces JSON but its body is invalid or unexpectedly
+empty, the CLI returns `invalid_json_response` with exit 8. Check the current
+state before retrying a change. The instance may have accepted the request.
+
+`api --output` needs a new path. Exit 4 with `output_exists` means the path
+is taken. If the file appeared after the request was sent, the error says the
+request completed and only the local save failed.
+
 Scripts, CI jobs and agents may branch on these; a code never changes its
 meaning.
 

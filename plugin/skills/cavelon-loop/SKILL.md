@@ -310,7 +310,8 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    `kb files <document-id> --kb <kb>` lists conversion file ids and a privacy
    summary. `kb download <document-id> --kb <kb> --file <file-id> --output <new-path>`
    saves a readable PDF/workbook inside the solution; omit `--file` for the
-   instance's normal (redacted where configured) download. The vault and
+   instance's normal (redacted where configured) download. Both download routes
+   save the response bytes unchanged. The vault and
    conversion report stay with a dashboard person.
    For ordered collections, follow the
    [KB order profile workflow](../cavelon-authoring/references/kb-orders.md)
@@ -327,7 +328,8 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
      `--replace`: where the instance's upload can replace by id, the old
      document is replaced once the new file is verified; where it cannot,
      `--replace` shows the documents it would deactivate after the upload and
-     needs `--confirm`: show the person that first.
+     needs `--confirm <token>` even in the person's own terminal. If a file
+     changes after the preview, get a new token before sending it.
    - A file whose content is already an active document is not uploaded
      again: "identical to the active document …; nothing new was created
      (deduplicated)", with nothing to wait for and nothing replaced. Where the
@@ -597,6 +599,10 @@ cavelon-long-running.
 0 ok · 1 other error · 2 usage · 3 validation failed · 4 conflict or stale
 preview · 5 needs a person · 6 timed out (still running) · 7 not authorised ·
 8 server or network error.
+
+For `invalid_json_response` on a changing operation, read the current instance
+state before trying again. A success status with unreadable JSON may follow a
+change that took effect.
 
 ## Where to read more
 

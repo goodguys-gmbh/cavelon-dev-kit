@@ -74,7 +74,7 @@ export const kbFiles: CommandSpec = {
 
 export const kbDownload: CommandSpec = {
   name: "kb download",
-  summary: "Save a document or one of its readable conversion files without overwriting a local file.",
+  summary: "Save the original response bytes of a document or readable conversion file to a new local file.",
   description: "Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.",
   readOnly: true,
   mcpTool: "kb_download",
@@ -109,8 +109,11 @@ export const kbDownload: CommandSpec = {
     }
     let bytes: number;
     try {
-      const response = await callOperation(ctx, await ctx.client(), doc, op, { params: { kb_id: [kb], doc_id: [document], ...(file ? { file_id: [file.id] } : {}) } });
-      const body = response.bytes ?? Buffer.from(typeof response.data === "string" ? response.data : response.data == null ? "" : JSON.stringify(response.data));
+      const { bytes: body } = await callOperation(ctx, await ctx.client(), doc, op, {
+        params: { kb_id: [kb], doc_id: [document], ...(file ? { file_id: [file.id] } : {}) },
+        preserveBytes: true,
+      });
+      if (!body) throw new Error("Document download did not retain the response bytes.");
       await handle.writeFile(body);
       bytes = body.length;
     } catch (error) {

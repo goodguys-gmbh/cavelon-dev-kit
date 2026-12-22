@@ -1,7 +1,7 @@
 import { accessOf, operationAccess } from "./access.js";
 import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
-import { credentialStores, type CredentialStore } from "./credentials.js";
+import { credentialStores, removeEntry } from "./credentials.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
 import { ApiClient } from "./http.js";
 import { callOperation, type CallArguments } from "./invoke.js";
@@ -72,22 +72,20 @@ async function frameworkStore(ctx: Context) {
   return store;
 }
 
-async function removeEntry(store: CredentialStore | undefined, name: string) {
-  if (!store) return "unavailable";
-  try {
-    if (!await store.has(name)) return "absent";
-    await store.delete(name);
-    return await store.has(name) ? "remaining" : "removed";
-  } catch {
-    return "unavailable";
-  }
-}
-
 async function manage(ctx: Context, input: Input, remove: boolean) {
   refuseForAgent(ctx, "Managing Framework credentials", remove ? "cavelon framework logout <scope>" : "cavelon framework login <scope>");
   const slot = positional(input, "scope")!;
   if (!slots.includes(slot)) throw usageError("Unknown Framework credential name.", slotHelp);
-  const { prefix } = await account(ctx);
+  const { prefix } = await account(ctx).catch((error: unknown) => {
+    if (!remove || !(error instanceof CavelonError)) throw error;
+    throw new CavelonError(error.exitCode, {
+      code: "framework_logout_incomplete",
+      status: error.status,
+      message: `Could not verify the Framework identity for ${slot}. Any stored entry was left in place.`,
+      hint: "Restore access to the instance, sign in as the same person in the same tenant, then retry Framework logout.",
+      details: { scope: slot, reason: error.code },
+    });
+  });
   if (remove) {
     // A legacy file entry can coexist with a keyring entry. Verify both independently.
     const stores = await credentialStores(ctx.io.env);
@@ -275,7 +273,8 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
     }
     return result;
   } catch (error) {
-    if (error instanceof CavelonError && (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status) throw error;
+    if (error instanceof CavelonError && (error.code === "invalid_json_response" ||
+        (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status)) throw error;
     if (error instanceof FrameworkRefusal) throw error;
     throw new CavelonError(ExitCode.server, {
       code: "framework_request_failed",

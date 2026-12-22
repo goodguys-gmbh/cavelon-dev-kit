@@ -4,7 +4,7 @@ import { CERTIFICATE } from "./client-certificate-routes.js";
 import type { Context } from "./command.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, usageError, validationError } from "./errors.js";
-import { bodyBytes, isPlatformRoute, type ApiClient, type QueryValue } from "./http.js";
+import { bodyBytes, isJsonMediaType, isPlatformRoute, parseResponseBody, type ApiClient, type QueryValue } from "./http.js";
 import { coerceParameter, deref, isArrayParameter, operationAt, validateBody, type Operation } from "./openapi.js";
 import { confirmationRefused } from "./change-confirmation.js";
 import { cavelonCommand } from "./printed.js";
@@ -146,16 +146,12 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
   const bytes = await bodyBytes(response, client.resolve(target), signal);
   const mediaType = contentType.split(";", 1)[0]!.trim().toLowerCase();
   // OpenXML spreadsheets are ZIP bytes; "xml" inside their vendor MIME is not text.
-  const isText = mediaType.startsWith("text/") || /^application\/(?:[\w.+-]+\+)?(?:json|xml|yaml|x-yaml|markdown|event-stream)$/.test(mediaType) || bytes.length === 0;
+  const isText = isJsonMediaType(mediaType) || mediaType.startsWith("text/") || /^application\/(?:[\w.+-]+\+)?(?:xml|yaml|x-yaml|markdown|event-stream)$/.test(mediaType) || bytes.length === 0;
   const text = isText ? new TextDecoder().decode(bytes) : "";
-  let data: unknown = text;
-  if (contentType.includes("json") && text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = text;
-    }
-  }
+  const published = op.responses[String(response.status)] ?? op.responses[`${Math.floor(response.status / 100)}XX`];
+  const contract = doc && published ? deref(doc, published) as typeof published : published;
+  const allowEmpty = op.method === "HEAD" || Boolean(contract && !Object.keys(contract.content ?? {}).length);
+  const data = isText ? parseResponseBody(text, response, { readOnly: op.readOnly, allowEmpty }) : undefined;
   if (!response.ok) {
     if (args.refusal) throw args.refusal(response.status, response.headers, data);
     if (await client.tenantMoved(op.method, target, response.status, { sendTenant: args.sendTenant })) return callOperation(ctx, client, doc, op, args);
@@ -174,9 +170,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
     });
     throw confirmationRefused(error, Boolean(confirmed) || args.confirmation === false);
   }
-  let responseData: unknown;
-  if (isText) responseData = text ? data : null;
-  return { status: response.status, contentType, data: responseData, bytes: !isText || args.preserveBytes ? bytes : undefined, headers: response.headers };
+  return { status: response.status, contentType, data, bytes: !isText || args.preserveBytes ? bytes : undefined, headers: response.headers };
 }
 
 /**

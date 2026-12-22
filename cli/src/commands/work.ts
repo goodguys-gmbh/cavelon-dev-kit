@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { createReadStream, promises as fs } from "node:fs";
+import { createReadStream, openAsBlob, promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   boolOption,
@@ -164,6 +165,52 @@ async function sha256Of(file: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
   return hash.digest("hex");
+}
+
+function uploadFileChanged(file: string, cwd: string): CavelonError {
+  return new CavelonError(ExitCode.conflict, {
+    code: "upload_file_changed",
+    message: `"${path.relative(cwd, file)}" could not be verified against the upload preview. Nothing was sent.`,
+    hint: "Check the file and request a new preview before uploading.",
+  });
+}
+
+async function uploadDigests(files: string[], cwd: string): Promise<string[]> {
+  const digests = [];
+  for (const file of files) digests.push(await sha256Of(file).catch(() => { throw uploadFileChanged(file, cwd); }));
+  return digests;
+}
+
+async function uploadFileVersion(file: string): Promise<string> {
+  const { dev, ino, size, mtimeNs, ctimeNs } = await fs.stat(file, { bigint: true });
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
+
+async function stageConfirmedUploads(dir: string, files: string[], digests: string[], cwd: string): Promise<Map<string, Blob>> {
+  const uploads = new Map<string, Blob>();
+  const versions = new Map<string, string>();
+  // Verify every batch before the first request. The private copies keep the
+  // approved bytes stable without buffering the whole upload in memory.
+  for (const [index, file] of files.entries()) {
+    const copy = path.join(dir, String(index));
+    versions.set(file, await uploadFileVersion(file).catch(() => { throw uploadFileChanged(file, cwd); }));
+    try {
+      await fs.copyFile(file, copy);
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw uploadFileChanged(file, cwd);
+      throw new CavelonError(ExitCode.failure, {
+        code: "upload_staging_failed",
+        message: "Could not stage the confirmed files in the temporary directory. Nothing was sent.",
+        hint: "Check permissions and free space in the temporary directory.",
+      });
+    }
+    if (await sha256Of(copy) !== digests[index]) throw uploadFileChanged(file, cwd);
+    uploads.set(file, await openAsBlob(copy));
+  }
+  for (const [file, version] of versions) {
+    if (await uploadFileVersion(file).catch(() => undefined) !== version) throw uploadFileChanged(file, cwd);
+  }
+  return uploads;
 }
 
 /**
@@ -598,7 +645,8 @@ export const kbUpload: CommandSpec = {
     "A file named like an active document of the knowledge base is listed, with what happens to that document. An\n" +
     "instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays\n" +
     "active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit\n" +
-    "deactivates the old document after the upload (after the wait with --wait), and then only with --confirm.\n" +
+    "deactivates the old document after the upload (after the wait with --wait). That needs the exact preview token\n" +
+    "with --confirm, even in your own terminal. If a file changes, get a fresh preview before uploading.\n" +
     "--dry-run also names each file identical to an active document, which the upload would not create again, where the\n" +
     "instance publishes its documents' file hashes.",
   readOnly: false,
@@ -611,7 +659,7 @@ export const kbUpload: CommandSpec = {
     ext: { type: "string", multiple: true, value: "<ext>", description: "Only these file extensions (pdf, md, …)." },
     replace: { type: "boolean", description: "Replace active documents with the same file name." },
     "keep-both": { type: "boolean", description: "Keep active documents with the same file name next to the new ones." },
-    confirm: { type: "boolean", mcpToken: true, description: "With --replace, deactivate the old documents the instance does not replace itself; without it nothing is sent." },
+    confirm: { type: "boolean", mcpToken: true, requireConfirmToken: true, description: "With --replace, deactivate the old documents the instance does not replace itself; without confirmation nothing is sent." },
     "dry-run": { type: "boolean", description: "List what would be uploaded, replaced and found identical; upload nothing." },
     wait: WAIT_OPTION,
     timeout: TIMEOUT_OPTION,
@@ -681,11 +729,15 @@ export const kbUpload: CommandSpec = {
           ),
           ...differing.map(plannedLine),
           ...(dryHint ? [dryHint] : []),
-          ...(dryDeactivations.length ? [`The kit deactivates ${dryDeactivations.length === 1 ? "that document" : "those documents"} only with --replace --confirm.`] : []),
+          ...(dryDeactivations.length ? [`The kit deactivates ${dryDeactivations.length === 1 ? "that document" : "those documents"} only after an exact replacement preview is confirmed.`] : []),
         ].join("\n"),
       };
     }
-    const gate = deactivations.length ? await confirmation(ctx, input, "kb_upload", { kb: kb.id, files: rel, existing: planned }) : undefined;
+    const suppliedToken = mode === "replace" && typeof input.options.confirm === "string" && input.options.confirm !== "";
+    const digests = deactivations.length || suppliedToken ? await uploadDigests(files, ctx.io.cwd) : undefined;
+    const gate = digests ? await confirmation(ctx, input, "kb_upload", {
+      kb: kb.id, files: rel.map((file, index) => ({ file, sha256: digests[index] })), existing: planned,
+    }, { requireToken: true }) : undefined;
     if (gate && !gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(
         "kb",
@@ -709,45 +761,53 @@ export const kbUpload: CommandSpec = {
         ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
       };
     }
-    // Batches keep each request bounded in size and time.
-    const batches: string[][] = [];
-    let current: string[] = [];
-    let bytes = 0;
-    for (const file of files) {
-      const size = (await fs.stat(file)).size;
-      if (current.length && (current.length >= BATCH_FILES || bytes + size > BATCH_BYTES)) {
-        batches.push(current);
-        current = [];
-        bytes = 0;
-      }
-      current.push(file);
-      bytes += size;
-    }
-    if (current.length) batches.push(current);
     const documents: UploadedDocument[] = [];
     const uploadedFiles = new Set<string>();
     let failure: { error: CavelonError; notUploaded: string[] } | undefined;
-    for (const [index, batch] of batches.entries()) {
-      const names = new Set(batch.map((f) => path.basename(f)));
-      const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
-      const fields: Record<string, unknown> = {};
-      if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
-      if (mode === "keep-both" && support.byName) fields.replace_existing = false;
-      try {
-        const uploaded = await callStable<UploadedDocument[]>(ctx, "POST", UPLOAD_ROUTE, "document upload", {
-          params: { kb_id: [kb.id] },
-          body: Object.keys(fields).length ? fields : undefined,
-          files: batch.map((f) => ({ field: "files", path: f })),
-          timeoutMs: 300_000,
-        });
-        documents.push(...uploaded);
-        for (const f of batch) uploadedFiles.add(path.relative(ctx.io.cwd, f) || f);
-      } catch (error) {
-        if (!(error instanceof CavelonError) || documents.length === 0) throw error;
-        // Earlier batches are uploaded and ingesting: report them, and what is left.
-        failure = { error, notUploaded: batches.slice(index).flat().map((f) => path.relative(ctx.io.cwd, f) || f) };
-        break;
+    const staging = digests ? await fs.mkdtemp(path.join(tmpdir(), "cavelon-upload-")) : undefined;
+    try {
+      const staged = staging && digests ? await stageConfirmedUploads(staging, files, digests, ctx.io.cwd) : undefined;
+      // Batches keep each request bounded in size and time.
+      const batches: string[][] = [];
+      let current: string[] = [];
+      let bytes = 0;
+      for (const file of files) {
+        const size = staged?.get(file)?.size ?? (await fs.stat(file)).size;
+        if (current.length && (current.length >= BATCH_FILES || bytes + size > BATCH_BYTES)) {
+          batches.push(current);
+          current = [];
+          bytes = 0;
+        }
+        current.push(file);
+        bytes += size;
       }
+      if (current.length) batches.push(current);
+      for (const [index, batch] of batches.entries()) {
+        const names = new Set(batch.map((f) => path.basename(f)));
+        const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
+        const fields: Record<string, unknown> = {};
+        if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
+        if (mode === "keep-both" && support.byName) fields.replace_existing = false;
+        try {
+          const uploaded = await callStable<UploadedDocument[]>(ctx, "POST", UPLOAD_ROUTE, "document upload", {
+            params: { kb_id: [kb.id] },
+            body: Object.keys(fields).length ? fields : undefined,
+            files: batch.map((f) => ({ field: "files", path: f, content: staged?.get(f) })),
+            timeoutMs: 300_000,
+          });
+          documents.push(...uploaded);
+          for (const f of batch) uploadedFiles.add(path.relative(ctx.io.cwd, f) || f);
+        } catch (error) {
+          if (!(error instanceof CavelonError) || documents.length === 0) throw error;
+          // Earlier batches are uploaded and ingesting: report them, and what is left.
+          failure = { error, notUploaded: batches.slice(index).flat().map((f) => path.relative(ctx.io.cwd, f) || f) };
+          break;
+        }
+      }
+    } finally {
+      if (staging) await fs.rm(staging, { recursive: true, force: true }).catch(() => {
+        ctx.warn("Could not remove the temporary copy of the confirmed upload.");
+      });
     }
     settleMatches(matches, documents, uploadedFiles);
     const before = new Set((existing ?? []).map((d) => d.id));

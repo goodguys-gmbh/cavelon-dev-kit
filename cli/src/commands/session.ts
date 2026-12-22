@@ -275,7 +275,7 @@ export const login: CommandSpec = {
 export const logout: CommandSpec = {
   name: "logout",
   tenantless: true,
-  summary: "Delete the stored token for an instance.",
+  summary: "Delete the stored token for an instance. A failed removal keeps the instance listed for retry.",
   readOnly: false,
   destructive: true,
   idempotent: true,
@@ -289,15 +289,21 @@ export const logout: CommandSpec = {
     else urls = [requireInstance(await ctx.session())];
     const results = [];
     for (const url of urls) {
-      const deleted = await deleteToken(env, url);
-      delete config.instances[url];
-      if (config.current_instance === url) config.current_instance = undefined;
-      results.push({ instance: url, deleted });
+      const status = await deleteToken(env, url, config.instances[url]?.credential_store);
+      if (status !== "unavailable") {
+        delete config.instances[url];
+        if (config.current_instance === url) config.current_instance = undefined;
+      }
+      results.push({ instance: url, deleted: status === "deleted", status });
     }
     await saveUserConfig(env, config);
     if (env.CAVELON_TOKEN) ctx.warn("CAVELON_TOKEN is still set in the environment.");
-    const text = results.map((r) => (r.deleted ? `Logged out of ${r.instance}.` : `No stored token for ${r.instance}.`)).join("\n");
-    return { data: { logged_out: results }, text: text || "No stored logins." };
+    const text = results.map(r => {
+      if (r.status === "unavailable") return `Could not verify removal for ${r.instance}. Unlock the credential store or check its permissions, then retry logout.`;
+      return r.deleted ? `Logged out of ${r.instance}.` : `No stored token for ${r.instance}.`;
+    }).join("\n");
+    const failed = results.some(r => r.status === "unavailable");
+    return { data: { logged_out: results }, text: text || "No stored logins.", exitCode: failed ? ExitCode.needsAction : ExitCode.ok };
   },
 };
 
