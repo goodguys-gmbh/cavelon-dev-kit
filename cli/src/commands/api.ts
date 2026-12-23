@@ -307,6 +307,14 @@ export const api: CommandSpec = {
     "Framework API\n" +
     "Use --framework to send the scoped service key and any signed proof from your credential store.\n" +
     "Use cavelon login for the catalog and cavelon framework login for each required credential.\n" +
+    "For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter.\n" +
+    "On restored_work_review_required, pause submissions and contact the installation operator with the request ID. " +
+    "Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading.\n" +
+    "If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. " +
+    "Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs.\n" +
+    "If an upload returns 409 with tenant_capacity_exhausted, pause uploads and ask the installation operator to resolve the tenant's storage quota. " +
+    "Include the request ID. Once capacity is available, check the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend.\n" +
+    "If place_order returns 409 with tenant_capacity_exhausted, do not resend until the installation operator has resolved the tenant's capacity. Include the request ID.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +
@@ -707,7 +715,7 @@ function accessFields(mark: OperationAccess) {
 export const apiDescribe: CommandSpec = {
   name: "api describe",
   summary: "Show one operation's parameters, body and responses.",
-  description: "Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
+  description: "Shows published fields, including optional page diagnostics for doc2md and OCR on platforms that offer them. Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
   readOnly: true,
   idempotent: true,
   mcpTool: "api_describe",
@@ -722,7 +730,7 @@ export const apiDescribe: CommandSpec = {
     const responses = Object.fromEntries(
       Object.entries(op.responses)
         .filter(([code]) => code.startsWith("2"))
-        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema)]),
+        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema, "response")]),
     );
     // Who may send it: the instance's own marker, else the kit's rule for an instance that marks none.
     const kept = keptForPerson(op, operations(doc));
@@ -747,12 +755,13 @@ export const apiDescribe: CommandSpec = {
         in: p.in,
         required: Boolean(p.required),
         type: schemaTypes(p.schema).filter((t) => t !== "null").join("|") || "string",
+        ...(p.schema?.default !== undefined ? { default: p.schema.default } : {}),
         description: p.in === "header" && p.name.toLowerCase() === "x-end-user-token"
           ? "Supplied by the host application's end-user sign-in. CLI and MCP parameters cannot carry it."
           : p.description ?? (p.schema?.description as string | undefined) ?? null,
       })),
       body: op.requestBody
-        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema) }
+        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema, "body") }
         : null,
       responses,
     };
@@ -776,7 +785,9 @@ export const apiDescribe: CommandSpec = {
     }
     if (data.description && data.description !== op.summary) lines.push("", data.description);
     if (data.parameters.length) {
-      lines.push("", "Parameters:", table(data.parameters, ["name", "in", "required", "type", "description"]));
+      const columns = ["name", "in", "required", "type"];
+      if (data.parameters.some(p => "default" in p)) columns.push("default");
+      lines.push("", "Parameters:", table(data.parameters, [...columns, "description"]));
     }
     if (data.body) lines.push("", `Body (${bodyTypes.join(", ")}${data.body.required ? ", required" : ""}):`, JSON.stringify(data.body.schema, null, 2));
     if (Object.keys(responses).length) lines.push("", "Responses:", JSON.stringify(responses, null, 2));

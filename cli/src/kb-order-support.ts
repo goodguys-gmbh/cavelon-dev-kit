@@ -251,7 +251,7 @@ export function judgementHint(support: KbOrderSupport, ref: string): string {
   const offer = support.judgement;
   return [
     offer?.actions.length ? `Review a judgement with ${cavelonCommand("kb-order", "judge", ref, fill("action"), "--finding-id", fill("uuid"))}.` : "Use Admin to judge findings.",
-    offer?.prepareAgain && `Separately preview whole-collection preparation without judgement with ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}.`,
+    offer?.prepareAgain && `Separately preview ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}. The server sets the scope at acceptance.`,
   ].filter(Boolean).join(" ");
 }
 

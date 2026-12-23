@@ -1,8 +1,8 @@
 # The Dev-Kit
 
-> Installing the Cavelon dev-kit, also from this instance without GitHub, logging in with a personal access token, how it picks a tenant, and where to copy a tenant's or a solution's ID and slug
+> Install the dev-kit, choose a tenant and build a Solution, a Framework API application or a combination of both.
 
-The Cavelon dev-kit lets a developer build, test and ship solutions from a git repository, with a coding agent such as Claude Code or Codex, instead of clicking through the Admin. It has two parts: `cavelon`, a command-line tool and local MCP server, and a plugin that teaches the coding agent the development loop. The kit's [README](https://github.com/goodguys-gmbh/cavelon-dev-kit#readme) describes it in full; this page covers what happens on this instance.
+Use the Cavelon dev-kit to develop a Solution, work with the [Framework API](#framework-api) in your own application, or combine the two. The CLI and local MCP server expose the instance's operations. The plugin guides your coding agent. See the [dev-kit README](https://github.com/goodguys-gmbh/cavelon-dev-kit#readme) for installation options.
 
 ## Installing cavelon
 
@@ -70,6 +70,104 @@ The kit signs in with a [personal access token](/docs/administration/personal-ac
 
 The dialog fills in this instance's address. For a token limited to one tenant, the `login` line adds `--tenant` with that tenant's slug, and for a platform operator's token the slug of the tenant you have open.
 
+## Framework API
+
+[Download the Framework examples](/api/v1/docs/framework-examples.zip) for this server version. Extract the ZIP into an empty folder, open `index.html` and run `python3 -I -B -S verify.py` with Python 3.11 or newer. The first check works offline. The archive includes the API reference and Python examples. Install the CLI separately. [Developer guide (PDF)](/api/v1/docs/framework-guides/Cavelon-Framework-Developer-Guide.pdf) [Visual guide (PDF)](/api/v1/docs/framework-guides/Cavelon-Framework-Visual-Guide.pdf)
+
+The Framework API lets your backend use individual Cavelon services over HTTP. Your application decides which steps to run, when to call a Solution and where the result goes. Start with a test tenant and synthetic data.
+
+| What you want to build | Where to start |
+| --- | --- |
+| Framework only | Use your own application folder. Try one document conversion. You do not need a Solution, webhook or Solution package. |
+| Framework with a Solution | Start with the same conversion. Delegate the steps that need a shared workflow to a Solution. Keep both sets of tests in the same repository. |
+| Solution only | Use the [existing Solution workflow](#bringing-a-solution-into-a-repository). No Framework key is required. |
+
+### 1. Start locally
+
+[Install the kit](#installing-cavelon). In a closed network, [install from this instance](#installing-from-this-instance). Check `cavelon init --help` for `--framework`. If it is missing, skip the project commands below and use the HTTP examples in steps 2 and 3. Your installed kit and the instance can have different capabilities.
+
+With Framework project support, start in an empty application folder. These commands work offline.
+
+```bash
+cavelon init --framework
+cavelon validate
+cavelon framework test --json
+```
+
+Look for `framework/app.mjs`, `framework/invoices.json` and `framework/cavelon-invoices.json`. The example works in integer cents. Expect ten correct decisions for B and zero Solution runs. The result is marked `simulated`. This checks the fixtures and comparison rules. It does not execute your application, convert a file or contact a Solution.
+
+### 2. Check the target
+
+[Sign in](#logging-in) with your personal access token. Check the tenant before trying a call.
+
+```bash
+cavelon whoami
+cavelon api list --tag Framework
+cavelon api describe framework_doc2md
+```
+
+Look for the conversion operation, its file input and the required scope. If the list is empty, describe the operation by name. An older catalogue can lack the tag. See [tenant checks and MCP equivalents](/docs/reference/framework-overview) to check availability, limits and model settings.
+
+### 3. Make a first conversion
+
+Ask a settings manager for an expiring **Framework · Document to Markdown** key with scope `framework.tools.doc2md`. Store it in the application backend. Follow [the conversion example](/docs/reference/framework-tools) with a sample PDF or DOCX. Check for HTTP 200, readable text and the expected invoice number and total. On HTTP 415, check the file type. A scan sent directly to the OCR endpoint uses a separate OCR key.
+
+If `cavelon api --help` lists `--framework`, you can also try the call from the kit. Put a synthetic DOCX named `invoice.docx` in the project folder. Run these commands in your own terminal. Enter the service key only at the hidden prompt. Look for the invoice number and total in the returned text.
+
+To store Framework service keys and signed proofs with the kit, you need an available, unlocked system keyring. The kit has no file fallback for these credentials. If the kit reports that the keyring is unavailable, start or unlock the keyring and unset `CAVELON_CREDENTIAL_STORE=file`. Direct HTTP calls use the credentials supplied by your application and work independently of the kit's keyring.
+
+```bash
+cavelon framework login framework.tools.doc2md
+cavelon api --framework framework_doc2md --file file=invoice.docx
+cavelon framework logout framework.tools.doc2md
+```
+
+The last command removes the local grant for this account and tenant. It does not revoke the key on the server. With dev-kit 0.2.20, use the personal login for discovery and the HTTP example for execution. Using a service key for personal login can return HTTP 403 while the kit reads instance information. Keep keys, webhook secrets and signed user tokens out of commands, prompts and source files.
+
+For MCP, use `init` with `framework: true`, then `validate` and `framework_test` in the same folder. After a person sets up local access, use `api` with `framework: true` and the operation name. Review the target, file and operation before confirming a preview. An agent's terminal may only show a preview and ask you to run the call yourself.
+
+### 4. Choose the next operation
+
+| Task | What to provide |
+| --- | --- |
+| [Search and open a passage](/docs/reference/framework-search) | A search key bound to the collection and a signed reader token for each request. Reopen the returned version and compare the text. |
+| [Deliver a collection](/docs/reference/framework-orders) | An enabled tenant, a delivery key bound to your source and profile, and the complete source data. Read the accepted order before retrying. |
+| [Read a Solution result or attachment](/docs/reference/framework-runs) | A run key bound to the Solution and a signed assertion for the person. The run ID alone grants no access. |
+
+### Combining a Solution with Framework calls
+
+With Framework project support, keep the same folder. Check the tenant and find the existing Solution in `cavelon harness list`. Replace `invoice-pilot` with its exact slug. An unknown name can create a new draft.
+
+```bash
+cavelon init --harness invoice-pilot
+cavelon pull
+cavelon validate
+cavelon framework test --json
+```
+
+Expect simulated run counts of 10 for A, 0 for B and 6 for C. To start from an existing Solution checkout instead, run `cavelon init --framework` there. Keep application code outside `package/`. Older kits can use the [Solution workflow](#bringing-a-solution-into-a-repository) in a separate subfolder.
+
+Test the actual Solution in a test tenant. Configure a synchronous response and use a separate webhook secret. Keep the application key for conversion. Run the application with real test documents and compare its decisions with the recorded Solution runs.
+
+For example, compare invoice and order amounts in integer cents. Close matching invoices locally. For a known order, send only the reference, a stable event ID and the signed difference to the Solution. A missing total also needs review. Send `null` for the difference and keep an unknown order reference for manual review. Configure webhook idempotency using the event ID. After a lost response, reconcile the original event before retrying.
+
+In the ten-invoice example, expect four local matches, three differences and three missing totals. The combined path starts six Solution runs. A repeat of the same event must not start another run.
+
+### Look up all ten operations
+
+```bash
+cavelon api describe framework_doc2md
+cavelon api describe framework_ocr
+cavelon api describe search_knowledge_base
+cavelon api describe open_framework_passage
+cavelon api describe place_order
+cavelon api describe get_order_by_ref
+cavelon api describe submit_order_item
+cavelon api describe get_order_preparation
+cavelon api describe framework_read_run
+cavelon api describe framework_read_artifact
+```
+
 ## Bringing a solution into a repository
 
 On the **Solutions** page, the selected solution's card has **Use with the dev-kit**. It shows the installer lines, then the commands for this instance, the tenant and that solution, each with a copy button, and the `npx` alternative:
@@ -84,6 +182,10 @@ cavelon pull
 `setup` or `login` is needed once per instance. Run `init` and `pull` in an empty folder: `init` records the instance, tenant and solution in `cavelon.yaml`, and `pull` writes the solution's package into the folder. The tenant goes by its slug, which the kit resolves for every kind of token; the panel shows the tenant's ID beside it, to copy for an older kit.
 
 The import preview counts canvas-note additions, edits and removals, including a change that touches only `package/canvas_notes.yaml`. Notes are replaced within the target solution or the solutions declared by the package, in both import modes. An explicit `canvas_notes: []` removes notes in that scope; omitting the section keeps them. An empty graph fragment that names no solution does not clear the tenant's notes. An explicitly empty section in a full-configuration restore does. Reordering unchanged notes produces no changes.
+
+### Configuring citations for an answer
+
+With **Source citations** enabled, write your citation prompt for references in the answer text. The platform writes the sources list from the retrieved evidence. For numbered inline citations, ask the agent to copy the `[n]` from each document search result it uses. The platform renumbers the references and list together in order of first use. Check the completed answer with synthetic fixtures that include two pages with the same title and a page found by more than one search. [Persona citation policy](/docs/concepts/personas#citation-and-image-policy)
 
 ## Changes you confirm
 

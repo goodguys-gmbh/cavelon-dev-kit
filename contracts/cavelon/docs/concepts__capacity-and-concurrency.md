@@ -34,11 +34,11 @@ These docs, the Admin and the API use the following names for the three limits y
 
 The endpoint limit is the one that protects a model server. It belongs to a model in the registry, and only to a model with its own **Base URL**: models that reach a provider through the platform's own routes (OpenAI, Anthropic through the gateway) are bounded by that provider's rate limits instead.
 
-- **Everything counts.** Every request to the endpoint takes a slot: chat turns, triggered and channel runs, guardrail and utility calls, and the contextual prefixes and metadata extraction of ingestion — whenever the model they use is this one. The count is held in Redis, so the API and every worker share it.
+- **Everything counts.** Every request to the endpoint takes a slot: chat turns, triggered and channel runs, guardrail and utility calls, and the contextual prefixes and metadata extraction of ingestion — whenever the model they use is this one. The count is held in Valkey, so the API and every worker share it.
 - **One count per server and API key.** Every model that sends the same API key (or none) to the same Base URL (same scheme, host, port and path) shares the count, in this tenant and in any other. Each model applies its own limit to it, so give every model on one server the same number. Models with different keys on one URL are different accounts, at a public gateway for example, and are counted separately; so are several virtual keys in front of one server.
 - **First come, first served.** A request beyond the limit waits in line instead of reaching the server. A streamed answer keeps its slot until the stream ends.
 - **Bounded wait.** A request that finds no free slot within `MODEL_ENDPOINT_SLOT_WAIT_SECONDS` (120 seconds by default) fails like a provider's rate limit, with the code `model_endpoint_busy`, and is not retried by the model client.
-- **Self-healing.** A slot whose process crashed is freed within 30 seconds. If Redis cannot be reached, requests go out without a slot rather than stopping every model call.
+- **Self-healing.** A slot whose process crashed is freed within 30 seconds. If Valkey cannot be reached, requests go out without a slot rather than stopping every model call.
 
 What a refusal looks like depends on who is waiting:
 

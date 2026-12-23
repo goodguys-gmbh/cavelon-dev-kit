@@ -56,6 +56,7 @@ export interface FakeCollection {
   indexLists?: J[];
   pin?: Record<string, string>;
   pages?: number;
+  notReadCompletely?: string[];
   findings?: J[];
   progress?: J;
   batch?: J;
@@ -1990,10 +1991,13 @@ function collectionsPage(rc: KbOrderRoute, slug: string, rows: FakeCollection[])
   const ref = rc.url.searchParams.get("card_for");
   if (ref !== null) {
     const row = ref ? collections.find(c => c.external_ref === ref) : collections.find(c => c.open_findings) ?? collections[0];
-    if (row) Object.assign(row, { card: {
-      documents: row.documents, pages: row.pages, size: "small", groups: 0, pages_unknown: 0,
-      not_read_completely: [], not_read_completely_total: 0, level_summaries: false, search_signposts: false,
-    } });
+    if (row) {
+      const gaps = rows.find(c => c.externalRef === row.external_ref)?.notReadCompletely ?? [];
+      Object.assign(row, { card: {
+        documents: row.documents, pages: row.pages, size: "small", groups: 0, pages_unknown: 0,
+        not_read_completely: gaps, not_read_completely_total: gaps.length, level_summaries: false, search_signposts: false,
+      } });
+    }
   }
   return {
     profile_slug: slug, collection_count: rows.length, documents_total: rows.reduce((n, c) => n + c.documents, 0),

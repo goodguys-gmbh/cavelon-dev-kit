@@ -5,7 +5,7 @@ import type { FileAction } from "./commands/init.js";
 import { usageError, validationError } from "./errors.js";
 import { solutionPath, solutionPaths } from "./file-boundary.js";
 import { privateDirs } from "./paths.js";
-import { invoiceApplication } from "./invoice-application.js";
+import { invoiceApplication, invoiceTotalAmount, invoiceTotalCandidate } from "./invoice-application.js";
 
 interface Invoice {
   reference: string;
@@ -28,10 +28,39 @@ const invoices = cases.map(([ordered, amount, expected], index) => {
 const marker = "framework/cavelon-invoices.json";
 const fixtures = "framework/invoices.json";
 const application = "framework/app.mjs";
+const invoiceReviewNote = "Page coverage does not guarantee text or digit accuracy. The example never pays or approves invoices.";
 const files = {
   [fixtures]: JSON.stringify(invoices, null, 2) + "\n",
   [application]: invoiceApplication,
   [marker]: '{"format":"cavelon-invoices-v1"}\n',
+  "framework/README.md": `# Invoice comparison example
+
+Run \`cavelon framework test\` from the project root for the offline comparison.
+The simulation uses the synthetic totals in \`invoices.json\`.
+
+In a trusted Node.js backend, import \`checkInvoice\` from \`app.mjs\` and pass
+the HTTPS origin, reference, ordered integer cents, document bytes and a scoped
+key from your secret manager. Set \`documentType\` to \`pdf\`, \`png\`, \`jpg\`
+or \`jpeg\` for paginated inputs. The default \`docx\` is for the controlled
+invoice layout. Use a doc2md key for PDFs and DOCX or an OCR key for images.
+The title and total lines may start with one to six Markdown heading markers
+and a space. The parser needs exactly one total line beginning with
+\`Total EUR\` after that optional prefix, with a readable amount and two
+decimal places.
+
+The application requests optional page diagnostics. PDF and image inputs
+need a platform that returns complete and consistent diagnostics. Genuine
+blank pages can be covered. Review \`manual\` cases against the source before
+proceeding. A controlled DOCX also works with a legacy Markdown response
+whose page count is null. Each comparison attempts conversion once.
+
+Path B compares locally. To use path C, supply a synchronous review webhook's
+trigger ID, secret and an immutable event ID for the invoice version. The
+application sends only differences or missing amounts eligible for review.
+Reconcile uncertain delivery before retrying with the same event ID.
+
+${invoiceReviewNote}
+`,
 };
 
 async function exists(file: string) {
@@ -99,9 +128,9 @@ export async function frameworkInvoices(ctx: Context, root: string): Promise<Inv
 function compare({ text, ordered, reference }: Invoice): number | null | "manual" {
   const title = text.trim().split("\n", 1)[0]!.replace(/^#{1,6} /, "");
   if (title !== "Invoice " + reference || text.match(/\bINV-[0-9]+\b/g)?.length !== 1) return "manual";
-  const totals = [...text.matchAll(/^Total EUR ([0-9]{1,9})\.([0-9]{2})$/gm)];
-  if (totals.length !== 1) return null;
-  return Number(totals[0]![1]) * 100 + Number(totals[0]![2]) - ordered;
+  const [candidate, duplicate] = text.matchAll(invoiceTotalCandidate);
+  const amount = !duplicate && candidate?.[0].match(invoiceTotalAmount);
+  return amount ? Number(amount[1]) * 100 + Number(amount[2]) - ordered : null;
 }
 
 // Keep the offline command data-only. Never import or execute a project's code over MCP.
@@ -126,7 +155,7 @@ function simulate(mode: "A" | "B" | "C", rows: Invoice[]) {
 export const frameworkTest: CommandSpec = {
   name: "framework test",
   summary: "Check synthetic invoices offline with simulated conversion and Solution runs.",
-  description: "Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs.",
+  description: "Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs. " + invoiceReviewNote,
   readOnly: true, idempotent: true, mcpTool: "framework_test",
   async run(ctx) {
     const { project } = await ctx.session();
@@ -136,6 +165,7 @@ export const frameworkTest: CommandSpec = {
     const passed = results.every(r => r.passed);
     const lines = results.map(r => `${r.mode}  ${r.correct}/${r.total} correct, ${r.solution_runs} simulated Solution runs`);
     if (!passed) lines.push("Check references, totals and expected differences in framework/invoices.json. Use --json for individual decisions.");
-    return { data: { passed, simulated: true, results }, text: lines.join("\n"), exitCode: passed ? 0 : 3 };
+    lines.push(invoiceReviewNote);
+    return { data: { passed, simulated: true, results, note: invoiceReviewNote }, text: lines.join("\n"), exitCode: passed ? 0 : 3 };
   },
 };

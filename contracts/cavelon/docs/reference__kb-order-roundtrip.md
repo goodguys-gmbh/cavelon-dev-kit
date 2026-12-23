@@ -550,12 +550,13 @@ Polling remains authoritative even when all callback attempts fail.
 The order integration returns the nested envelope `{"error":{"code":"…","message":"…"}}`
 (distinct from framework HTTP errors), optionally including `reason_code` (on
 profile-related refusals, capacity/existence refusals, and
-`order_resource_disabled` when the feature flag is off — note that
-`POST /by-ref/{external_ref}/items` currently also returns
-`order_resource_disabled` for an unknown reference, whereas
+`order_resource_disabled`), `field`, `current_fingerprint`, and the caller's
+`request_id`. On `POST /by-ref/{external_ref}/items`, the same
+`404 unknown_knowledge_base` with `order_resource_disabled` covers an unknown
+reference and disabled orders for the tenant, so check the reference first,
+then the tenant's **Knowledge base orders** setting.
 `GET /by-ref/{external_ref}/preparation` distinguishes an unknown reference
-from a disabled flag), `field`, `current_fingerprint`, and the caller's
-`request_id`. Branch on `error.reason_code` when present and fall back to
+from a disabled flag. Branch on `error.reason_code` when present and fall back to
 `error.code`. For framework responses without a nested error, check `code`
 or `detail.code` and use the HTTP status when neither is present. For the published `x-reason-codes`
 discovery catalog and tool integration routes, see

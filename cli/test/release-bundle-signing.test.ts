@@ -19,18 +19,24 @@ it.runIf(process.platform === "linux")("includes both verified Framework PDFs in
     mkdirSync(path.join(dir, "release"));
     writeFileSync(path.join(dir, "release/cavelon-linux-x64"), "executable");
     const developer = "docs/Cavelon-Framework-Developer-Guide.pdf";
-    for (const name of [developer, "docs/Cavelon-Framework-Visual-Guide.pdf", "docs/SHA256SUMS", "install.sh", "install.ps1"]) {
+    const examples = "docs/framework-examples.zip";
+    for (const name of [developer, "docs/Cavelon-Framework-Visual-Guide.pdf", examples, "docs/SHA256SUMS", "install.sh", "install.ps1"]) {
       cpSync(path.join(root, name), path.join(dir, name));
     }
     const run = () => spawnSync("bash", ["-e", "-c", prepare.run], { cwd: dir, encoding: "utf8" });
     const result = run();
     expect(result.status, result.stderr).toBe(0);
     const checksums = readFileSync(path.join(dir, "release/checksums.txt"), "utf8").trim().split("\n");
-    for (const line of readFileSync(path.join(dir, "docs/SHA256SUMS"), "utf8").trim().split("\n")) {
+    const pdfSums = readFileSync(path.join(dir, "docs/SHA256SUMS"), "utf8").trim().split("\n").filter(line => line.endsWith(".pdf"));
+    expect(pdfSums).toHaveLength(2);
+    for (const line of pdfSums) {
       expect(checksums).toContain(line);
     }
-    writeFileSync(path.join(dir, developer), "changed");
-    expect(run().status).not.toBe(0);
+    for (const name of [developer, examples]) {
+      writeFileSync(path.join(dir, name), "changed");
+      expect(run().status, name).not.toBe(0);
+      cpSync(path.join(root, name), path.join(dir, name));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

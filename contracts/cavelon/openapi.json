@@ -3043,32 +3043,32 @@
         ],
         "summary": "Convert a document to Markdown",
         "operationId": "framework_doc2md_api_v1_framework_tools_doc2md_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "file"
-                ]
-              }
+        "parameters": [
+          {
+            "name": "diagnostics",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Diagnostics"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedDocument"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConvertedDocument"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DiagnosedDocument"
+                    }
+                  ],
+                  "title": "Response Framework Doc2Md Api V1 Framework Tools Doc2Md Post"
                 }
               }
             }
@@ -3077,11 +3077,147 @@
           "401": {},
           "403": {},
           "408": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "detail"
+                  ],
+                  "properties": {
+                    "detail": {
+                      "type": "string",
+                      "const": "restored_work_review_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "413": {},
           "415": {},
           "422": {},
-          "429": {},
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "oneOf": [
+                    {
+                      "required": [
+                        "detail"
+                      ],
+                      "properties": {
+                        "detail": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "const": "Conversion capacity in use"
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "error",
+                                "code",
+                                "scope",
+                                "group",
+                                "retry_after_seconds",
+                                "message",
+                                "limit",
+                                "remaining",
+                                "reset_at"
+                              ],
+                              "properties": {
+                                "error": {
+                                  "type": "string",
+                                  "const": "rate_limit_exceeded"
+                                },
+                                "code": {
+                                  "type": "string",
+                                  "const": "RATE_LIMIT_EXCEEDED"
+                                },
+                                "scope": {
+                                  "type": "string",
+                                  "const": "tenant"
+                                },
+                                "group": {
+                                  "type": "string",
+                                  "const": "admin"
+                                },
+                                "retry_after_seconds": {
+                                  "type": "integer",
+                                  "minimum": 1
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "type": "integer"
+                                },
+                                "reset_at": {
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "rate_limit_exceeded"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "503": {}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3093,32 +3229,32 @@
         ],
         "summary": "Read text from a scan",
         "operationId": "framework_ocr_api_v1_framework_tools_ocr_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "file"
-                ]
-              }
+        "parameters": [
+          {
+            "name": "diagnostics",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Diagnostics"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedDocument"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConvertedDocument"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DiagnosedDocument"
+                    }
+                  ],
+                  "title": "Response Framework Ocr Api V1 Framework Tools Ocr Post"
                 }
               }
             }
@@ -3127,11 +3263,147 @@
           "401": {},
           "403": {},
           "408": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "detail"
+                  ],
+                  "properties": {
+                    "detail": {
+                      "type": "string",
+                      "const": "restored_work_review_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "413": {},
           "415": {},
           "422": {},
-          "429": {},
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "oneOf": [
+                    {
+                      "required": [
+                        "detail"
+                      ],
+                      "properties": {
+                        "detail": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "const": "Conversion capacity in use"
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "error",
+                                "code",
+                                "scope",
+                                "group",
+                                "retry_after_seconds",
+                                "message",
+                                "limit",
+                                "remaining",
+                                "reset_at"
+                              ],
+                              "properties": {
+                                "error": {
+                                  "type": "string",
+                                  "const": "rate_limit_exceeded"
+                                },
+                                "code": {
+                                  "type": "string",
+                                  "const": "RATE_LIMIT_EXCEEDED"
+                                },
+                                "scope": {
+                                  "type": "string",
+                                  "const": "tenant"
+                                },
+                                "group": {
+                                  "type": "string",
+                                  "const": "admin"
+                                },
+                                "retry_after_seconds": {
+                                  "type": "integer",
+                                  "minimum": 1
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "type": "integer"
+                                },
+                                "reset_at": {
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "rate_limit_exceeded"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "503": {}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4446,7 +4718,33 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
+                }
+              }
+            }
+          },
+          "503": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -4490,7 +4788,7 @@
                       "$ref": "#/components/schemas/OrderReport"
                     },
                     {
-                      "$ref": "#/components/schemas/DeliveryReport"
+                      "$ref": "#/components/schemas/DeliveryOrderStatus"
                     }
                   ],
                   "title": "Response 200 Get Order By Ref Api V1 Knowledge Bases By Ref  External Ref  Order Get"
@@ -4808,6 +5106,35 @@
                     }
                   ],
                   "title": "Response 404 Place Order Api V1 Knowledge Bases By Ref  External Ref  Order Post"
+                }
+              }
+            }
+          },
+          "409": {
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "expected_fingerprint_required": {
+                    "value": {
+                      "error": {
+                        "code": "expected_fingerprint_required",
+                        "message": "A full order that changes a known corpus must name expected_fingerprint.",
+                        "current_fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "request_id": "manifest-change-probe"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/OrderError"
                 }
               }
             }
@@ -10981,6 +11308,38 @@
               "pattern": "^[\\w.\\-]+$",
               "title": "Name"
             }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "name": "if-none-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "requestBody": {
@@ -11003,6 +11362,7 @@
               }
             }
           },
+          "412": {},
           "422": {}
         }
       },
@@ -19329,6 +19689,77 @@
         ],
         "title": "ConversionCoverage"
       },
+      "ConversionDiagnostics": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial",
+              "unknown",
+              "not_paginated"
+            ],
+            "title": "Status"
+          },
+          "page_status": {
+            "items": {
+              "$ref": "#/components/schemas/ConvertedPage"
+            },
+            "type": "array",
+            "title": "Page Status"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "page_status",
+          "warnings"
+        ],
+        "title": "ConversionDiagnostics"
+      },
+      "ConversionWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "partial_conversion",
+              "page_failed",
+              "image_text_unread",
+              "page_without_text",
+              "page_unverified",
+              "ocr_step_failed"
+            ],
+            "title": "Code"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "page"
+        ],
+        "title": "ConversionWarning"
+      },
       "ConvertedDocument": {
         "properties": {
           "format": {
@@ -19355,6 +19786,7 @@
             "title": "Pages"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "format",
@@ -19362,6 +19794,33 @@
           "pages"
         ],
         "title": "ConvertedDocument"
+      },
+      "ConvertedPage": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "title": "Page"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "text",
+              "blank",
+              "no_text",
+              "failed",
+              "unknown"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "status"
+        ],
+        "title": "ConvertedPage"
       },
       "CurrentFingerprints": {
         "properties": {
@@ -21765,6 +22224,29 @@
             "type": "string",
             "title": "Document Id"
           },
+          "received": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received"
+          },
+          "receipt_hold": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "restored_work_held"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Hold"
+          },
           "reading": {
             "$ref": "#/components/schemas/DeliveryReading"
           },
@@ -21890,6 +22372,85 @@
         ],
         "title": "DeliveryListIndex"
       },
+      "DeliveryOrderStatus": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "title": "Order Id"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "in_progress",
+              "completed",
+              "incomplete",
+              "failed",
+              "superseded"
+            ],
+            "title": "State"
+          },
+          "chat_ready": {
+            "type": "boolean",
+            "title": "Chat Ready"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/DifferenceReport"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressReport"
+          },
+          "failed_items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedItemReport"
+            },
+            "type": "array",
+            "title": "Failed Items"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "work_hold": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "restored_work_held"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Hold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "external_ref",
+          "fingerprint",
+          "state",
+          "chat_ready",
+          "difference",
+          "progress"
+        ],
+        "title": "DeliveryOrderStatus"
+      },
       "DeliveryPreparationPage": {
         "properties": {
           "external_ref": {
@@ -21973,6 +22534,18 @@
               }
             ],
             "title": "Sections Total"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "preparation_timeout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
           }
         },
         "type": "object",
@@ -22069,6 +22642,45 @@
           "state"
         ],
         "title": "DeliveryStage"
+      },
+      "DiagnosedDocument": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "text"
+            ],
+            "title": "Format"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/ConversionDiagnostics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "format",
+          "text",
+          "pages",
+          "diagnostics"
+        ],
+        "title": "DiagnosedDocument"
       },
       "DifferenceReport": {
         "properties": {

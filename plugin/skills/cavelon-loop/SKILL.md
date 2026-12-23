@@ -21,10 +21,34 @@ MCP init keeps draft creation separate.
 
 For instance work, inspect `api_list` with tag `Framework` and `api_describe`
 under the personal login. Use `api` with `framework: true` for service calls.
+For doc2md and OCR, use `params: ["diagnostics=true"]` to request optional
+page diagnostics when `api_describe` lists the parameter. Use a single
+`file` multipart field. Older platforms may lack the option or the result.
 A person stores each required scope and signed proof through `cavelon framework login`
 in their own terminal. Never collect credentials or substitute another login.
 Respect previews and personal approval. On 403 check the grant and proof.
 On a missing route ask the operator about the published contract.
+On HTTP 409 with `restored_work_review_required`, pause submissions and
+contact the installation operator with the request ID. Wait for confirmation
+that new work is admitted. The code is in `error.details.reason_code` for
+doc2md and OCR and `error.details.order_code` for uploads.
+After a Framework upload returns 503 with `storage_unavailable`, respect
+the minimum delay in `error.details.retry_after_seconds` if supplied.
+Reconcile the order and receipts before uploading after either refusal.
+Read `work_hold` with `get_order_by_ref` and `documents[].receipt_hold` on
+every page of `get_order_preparation`. If either reports `restored_work_held`
+or an upload returns that `order_code`, leave receipts open and pause all
+uploads for the order, even items with `received: false`. Ask the operator
+how to proceed with this work and provide the available request ID, order
+reference and item IDs. Admission of new work can leave the holds in place.
+If a Framework upload returns 409 with `tenant_capacity_exhausted` in
+`error.details.order_code`, pause uploads and ask the installation operator
+to resolve the tenant's storage quota. Include the request ID. Once capacity
+is available, check the order with `get_order_by_ref` and the receipt with
+`get_order_preparation` before deciding whether to resend.
+If `place_order` returns 409 with `tenant_capacity_exhausted` in
+`error.details.order_code`, do not resend until the installation operator
+has resolved the tenant's capacity. Include the request ID.
 
 ## Before anything
 

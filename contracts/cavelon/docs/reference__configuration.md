@@ -100,7 +100,7 @@ Two of them — the fleet limit and the default working window — are **not** e
 | `API_REQUEST_MAX_TIMEOUT_SECONDS` | `120` | Ceiling a builder-configured API Request timeout may not exceed |
 | `API_REQUEST_MAX_RESPONSE_BYTES` | `1048576` | Maximum response body size (bytes) an API Request node accepts |
 | `API_REQUEST_MAX_TOTAL_SECONDS` | `600.0` | Longest an API Request node may take over all its attempts, retries and backoff included |
-| `LLM_REQUEST_TIMEOUT_SECONDS` | `180.0` | How long one HTTP request to a model provider may take; per request, not per run |
+| `LLM_REQUEST_TIMEOUT_SECONDS` | `180.0` | Default HTTP request timeout for model calls, including interactive chat. [Ordered collection preparation](/docs/reference/limits-and-quotas#preparation-reading-condensing-and-register-limits) uses its own 3,600-second total deadline per call |
 | `API_REQUEST_PRIVATE_ALLOWLIST` | (empty) | Comma-separated exact ASCII/punycode hosts, IP literals, or canonical IPv4/IPv6 CIDRs that may admit otherwise-private API Request, webhook, and remote MCP targets and a custom mailbox's IMAP or SMTP host, each optionally limited to a port or an inclusive port range (`192.168.9.1:8790`, `records.corp.example:8000-8100`, `[fd00::1]:8443`). No schemes, paths, wildcard hosts, or CIDRs with host bits. See [Reaching a service in a private network](#reaching-a-service-in-a-private-network). DNS answers and the connected peer are checked independently; the peer check blocks response consumption but cannot recall request bytes already sent, so network egress policy remains the hard boundary for blind side effects (the residual documented in issue #2031). Entries apply platform-wide, so keep them narrow. |
 | `API_REQUEST_ALLOW_PRIVATE_NETWORKS` | `false` | Deprecated one-release compatibility alias for `0.0.0.0/0,::/0`. It opens private egress for every tenant-controlled outbound call and logs a startup warning; migrate to `API_REQUEST_PRIVATE_ALLOWLIST`. |
 
@@ -126,6 +126,14 @@ API_REQUEST_PRIVATE_ALLOWLIST=records.corp.example:8443,gateway.corp.example:800
 - The list applies to every tenant on the instance. On a shared instance, list only services that every tenant may call, and keep the service's own authentication in place: the allowlist decides where the platform may connect, not who may use the service.
 
 **Don't work around the check.** Do not make an internal service reachable from the internet, through a port forward, a public reverse proxy or a tunnel, just so the platform sees a public address. The call is no safer that way: the service is now open to everyone on the internet, and the platform's check protects nothing. The same goes for a public DNS name that points at a private address (the answer is checked and refused), a proxy that relays to the internal network, and the deprecated `API_REQUEST_ALLOW_PRIVATE_NETWORKS`, which opens every address to every tenant. A narrow allowlist entry is the supported way, and network egress rules on the host remain the outer boundary.
+
+### Framework access to an internal identity provider
+
+Verify HTTPS connectivity from the API to the identity provider's signing key endpoint (JWKS) and the dashboard token endpoint. For private endpoints, list only the required hosts and ports in `API_REQUEST_PRIVATE_ALLOWLIST`. Check the impact on every tenant before changing this installation-wide setting.
+
+For an internal certificate authority, set `OUTBOUND_CA_BUNDLE` to the path of a PEM bundle readable by the services. The bundle replaces the default trust roots for clients using this setting. Include all required roots, keep private keys out of the bundle and retest other outbound integrations after restarting. The example client's `PILOT_CA_FILE` applies only to its own connection to the API.
+
+Test dashboard sign-in and the [Framework reader checks](/docs/reference/framework-overview#connect-an-internal-identity-provider) with a test identity. Verify access again after the group is withdrawn.
 
 ## Chat and history
 

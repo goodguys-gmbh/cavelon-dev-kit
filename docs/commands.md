@@ -226,7 +226,7 @@ Check synthetic invoices offline with simulated conversion and Solution runs.
 cavelon framework test
 ```
 
-Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs.
+Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs. Page coverage does not guarantee text or digit accuracy. The example never pays or approves invoices.
 
 ## Solution as code
 
@@ -246,7 +246,7 @@ Framework API --framework alone writes only framework/ offline. Add --harness fo
 
 | Option | Description | MCP |
 |---|---|---|
-| `--framework` | Create a standalone application example and local invoice fixtures. Without --harness, skip Solution setup entirely. | yes |
+| `--framework` | Create a standalone application example, README and local invoice fixtures. Without --harness, skip Solution setup entirely. | yes |
 | `--harness <harness>` | The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. One that is not on the instance yet is created as a draft with that name, unless an existing solution's name is close to it: then init refuses, naming that one, and --new creates the new one. Without it, init asks on a terminal. | yes |
 | `--new` | Create the solution --harness names as a new draft, even when an existing solution has a similar name (refused when one has that very name or slug). | yes |
 | `--agents <list>` | Write the fallback for these agents: claude, codex, cursor, copilot, gemini, kiro, omp, goose, kilo, opencode, pi, qwen, cline, other or all (comma-separated). Repeatable. | yes |
@@ -2198,7 +2198,7 @@ Show one operation's parameters, body and responses.
 cavelon api describe <operation>
 ```
 
-Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.
+Shows published fields, including optional page diagnostics for doc2md and OCR on platforms that offer them. Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.
 
 | Argument | Description |
 |---|---|
@@ -2214,7 +2214,7 @@ Call any operation the instance publishes in its OpenAPI.
 cavelon api <operation> [params...] [options]
 ```
 
-Framework API Use --framework to send the scoped service key and any signed proof from your credential store. Use cavelon login for the catalog and cavelon framework login for each required credential. The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
+Framework API Use --framework to send the scoped service key and any signed proof from your credential store. Use cavelon login for the catalog and cavelon framework login for each required credential. For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter. On restored_work_review_required, pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading. If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs. If an upload returns 409 with tenant_capacity_exhausted, pause uploads and ask the installation operator to resolve the tenant's storage quota. Include the request ID. Once capacity is available, check the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend. If place_order returns 409 with tenant_capacity_exhausted, do not resend until the installation operator has resolved the tenant's capacity. Include the request ID. The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
 
 | Argument | Description |
 |---|---|
@@ -2538,7 +2538,7 @@ Use the profile slug and collection UUID from kb-order collections. A stopped ru
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2571,7 +2571,7 @@ Without selection this only previews. Review every page. Select --all or repeat 
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this batch until all members finish or the wait times out. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2799,7 +2799,7 @@ Read a page of preparation findings for an ordered collection by external refere
 cavelon kb-order findings <external-ref> [options]
 ```
 
-Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. The instance closes findings when the underlying gap is resolved. Use --state closed to see them. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2852,7 +2852,7 @@ cavelon kb-order judge AZ-2026-17 acknowledged --finding-id 12345678-1234-4123-8
 
 ### cavelon kb-order reprepare-findings
 
-Preview and confirm preparation of the whole collection from selected findings, without judgement.
+Preview and confirm a preparation request from selected findings.
 
 **changing** · MCP tool: `kb_order_reprepare_findings`
 
@@ -2860,7 +2860,7 @@ Preview and confirm preparation of the whole collection from selected findings, 
 cavelon kb-order reprepare-findings <external-ref> [options]
 ```
 
-Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget. There is no server preview or retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Available where the instance offers prepare_again. The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. A new run on a current profile may retry only matching open reading gaps from the selection or be refused. With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. This can spend tenant model budget. Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair. Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set. There is no retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -2872,7 +2872,7 @@ Where prepare_again is offered, start or resume with the documents present at st
 | `--cursor <cursor>` | Start selection at this cursor from kb-order findings --state all. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
