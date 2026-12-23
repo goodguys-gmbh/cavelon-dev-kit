@@ -45,6 +45,8 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Interactive login and setup show the instance's personal access token page
+  before asking for the token. Token refusals during login also link to the page.
 - Codex setup limits its plugin query to the Cavelon marketplace. If a
   plugin-state query fails, setup names the failed command and leaves that
   agent's setup unchanged.

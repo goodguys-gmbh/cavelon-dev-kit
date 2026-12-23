@@ -680,17 +680,39 @@ describe("login and --check", () => {
 
   it("logs in through login, asking for the address and the token", async () => {
     const { env } = agentHome("linux");
-    const address = server.url.replace(/^http:\/\//, "http://");
     const result = await onPlatform("linux", () =>
-      cli(sb, ["setup", "--agents", "cursor"], { env, tty: true, stdin: `\n${address}\n${token}\n\n` }),
+      cli(sb, ["setup", "--agents", "cursor"], { env, tty: true, stdin: `\n${server.url}/\n${token}\n\n` }),
     );
     expect(result.code, result.stderr + result.stdout).toBe(0);
-    expect(result.stderr).toMatch(/Personal access tokens/);
+    expect(result.stderr).toContain(`On ${server.url}/account/access-tokens choose "Create token" for a personal access token.\n` +
+      "It is shown once. Paste it below. Your input is hidden.\nToken (input hidden): ");
+    expect(result.stderr.match(/Create token/g)).toHaveLength(1);
     expect(result.stdout).toMatch(/Logged in to /);
     expect(result.stdout).not.toContain(token);
     expect(result.stderr).not.toContain(token);
     const again = await onPlatform("linux", () => cli(sb, ["setup", "--yes", "--agents", "cursor"], { env }));
     expect(again.stdout).toMatch(/Already logged in to /);
+  });
+
+  it("skips the login prompt for a token supplied by the environment", async () => {
+    const { env } = agentHome("linux");
+    const result = await onPlatform("linux", () => cli(sb, ["setup", "--yes", "--agents", "cursor"], {
+      env: { ...env, CAVELON_URL: server.url, CAVELON_TOKEN: token }, tty: true, stdin: "\n",
+    }));
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(`Already logged in to ${server.url}.`);
+    expect(result.stdout + result.stderr).not.toMatch(/access-tokens|Token \(input hidden\)/);
+    expect(result.stdout + result.stderr).not.toContain(token);
+  });
+
+  it("refuses to log in from an agent terminal before asking for the instance address", async () => {
+    const { env } = agentHome("linux");
+    const result = await onPlatform("linux", () => cli(sb, ["setup", "--yes", "--agents", "cursor"], {
+      env: { ...env, CAVELON_AGENT: "1" }, tty: true,
+    }));
+    expect(result.code).toBe(5);
+    expect(result.stdout).toContain("A person runs this in their own terminal");
+    expect(result.stdout + result.stderr).not.toMatch(/Cavelon address \(|access-tokens|Token \(input hidden\)/);
   });
 
   it("an operator's token that reaches every tenant: Enter at the tenant question logs in without a tenant", async () => {

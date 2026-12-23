@@ -78,6 +78,7 @@ export async function cli(sb: Sandbox, args: string[], options: RunOptions = {})
   let stderr = "";
   const stdin = Readable.from(options.stdin !== undefined ? [options.stdin] : []) as unknown as InStream;
   stdin.isTTY = options.tty ?? false;
+  if (stdin.isTTY) stdin.setRawMode = () => stdin;
   const io: Io = {
     stdout: { write: (s: string) => ((stdout += s), true), isTTY: options.tty ?? false },
     stderr: { write: (s: string) => ((stderr += s), true), isTTY: options.tty ?? false },

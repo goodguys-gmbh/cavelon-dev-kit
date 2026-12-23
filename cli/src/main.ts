@@ -278,7 +278,8 @@ function printError(io: Io, json: boolean, err: CavelonError, warnings: string[]
     lines.push(`blockers:${detailedBlockerLines(err.blockerDetails.slice(0, 10))}${more > 0 ? `\n  … ${more} more (--json)` : ""}`);
   }
   else if (err.blockers?.length) lines.push(blockerLines(err.blockers));
-  if (err.hint) lines.push(`hint: ${err.hint}`);
+  const hint = err.textHint ?? err.hint;
+  if (hint) lines.push(`hint: ${hint}`);
   if (err.docs) lines.push(`docs: ${err.docs}`);
   io.stderr.write(`${lines.join("\n")}\n`);
 }

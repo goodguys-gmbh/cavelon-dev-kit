@@ -181,8 +181,9 @@ async function loginStep(ctx: Context, nonInteractive = false): Promise<LoginRep
   }
   let url = session.url;
   const err = ctx.io.stderr;
-  err.write("\nLog in to Cavelon.\n");
-  if (!url) {
+  const person = !agentVariable(ctx.io.env);
+  if (person) err.write("\nLog in to Cavelon.\n");
+  if (!url && person) {
     err.write("Your Cavelon address is the one you open Cavelon at in the browser, for example https://cavelon.example.com.\n");
     for (let tries = 0; tries < 3 && !url; tries++) {
       const typed = await readLine(ctx.io, "Cavelon address (Enter to log in later): ", "Cancelled; the agents are set up, logging in is not.");
@@ -192,24 +193,21 @@ async function loginStep(ctx: Context, nonInteractive = false): Promise<LoginRep
     }
     if (!url) return { status: "skipped", instance: null, next: `Log in later: ${cavelonCommand("login", "--instance", "https://cavelon.example.com")}` };
   }
-  err.write(
-    `In Cavelon (${url}), open your user menu, then Personal access tokens, then Create token. Copy the token and paste it below.\n` +
-      "It is not shown while you paste, and it is kept in your system's credential store, never in a file of your project.\n",
-  );
   const sub = createContext(ctx.io, { ...ctx.globals, json: ctx.json, instance: url });
   try {
     const result = await login.run(sub, { positionals: {}, options: {} });
     for (const warning of sub.warnings) ctx.warn(warning);
-    return { status: "logged_in", instance: url, text: result.text, ...(result.exitCode ? { exitCode: result.exitCode } : {}) };
+    return { status: "logged_in", instance: url ?? null, text: result.text, ...(result.exitCode ? { exitCode: result.exitCode } : {}) };
   } catch (error) {
     for (const warning of sub.warnings) ctx.warn(warning);
     const err = asCavelonError(error);
+    const hint = err.textHint ?? err.hint;
     return {
       status: "failed",
-      instance: url,
+      instance: url ?? null,
       error: err.toJSON(),
-      text: `Not logged in: ${err.message}${err.hint ? `\n  ${err.hint}` : ""}`,
-      next: `Log in again: ${cavelonCommand("login", "--instance", url)}`,
+      text: `Not logged in: ${err.message}${hint ? `\n  ${hint}` : ""}`,
+      next: `Log in again: ${cavelonCommand("login", "--instance", url ?? "https://cavelon.example.com")}`,
       exitCode: err.exitCode,
     };
   }

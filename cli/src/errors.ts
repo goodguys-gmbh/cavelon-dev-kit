@@ -26,6 +26,8 @@ export interface ErrorDetails {
   code: string;
   message: string;
   hint?: string;
+  /** A hint for terminal output when the JSON response must keep its existing wording. */
+  textHint?: string;
   docs?: string;
   /** The HTTP status, when the error came from the instance. */
   status?: number;
@@ -41,6 +43,7 @@ export class CavelonError extends Error {
   readonly exitCode: ExitCodeValue;
   readonly code: string;
   readonly hint?: string;
+  readonly textHint?: string;
   readonly docs?: string;
   readonly status?: number;
   readonly details?: unknown;
@@ -53,6 +56,7 @@ export class CavelonError extends Error {
     this.exitCode = exitCode;
     this.code = details.code;
     this.hint = details.hint;
+    this.textHint = details.textHint;
     this.docs = details.docs;
     this.status = details.status;
     this.details = details.details;
