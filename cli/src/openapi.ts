@@ -386,14 +386,16 @@ export function isArrayParameter(param: Parameter): boolean {
 
 /**
  * The object schema of an array field's items, through `$ref` and a
- * nullable `anyOf`; undefined when the field is no array of objects.
+ * nullable `anyOf`. Include explicitly closed response items even when
+ * they declare no properties.
  */
-function arrayItemObject(doc: OpenApiDoc, field: Record<string, unknown>): Record<string, unknown> | undefined {
+function arrayItemObject(doc: OpenApiDoc, field: Record<string, unknown>, includeClosed: boolean): Record<string, unknown> | undefined {
   const options = [field, ...((field.anyOf ?? field.oneOf ?? []) as Array<Record<string, unknown>>).map((b) => deref(doc, b) as Record<string, unknown>)];
   const array = options.find((o) => o?.type === "array" && o.items);
   if (!array) return undefined;
   const items = deref(doc, array.items) as Record<string, unknown> | undefined;
-  return items && typeof items.properties === "object" ? (array.items as Record<string, unknown>) : undefined;
+  return items && (typeof items.properties === "object" || (includeClosed && items.additionalProperties === false))
+    ? (array.items as Record<string, unknown>) : undefined;
 }
 
 function responseLowerBounds(doc: OpenApiDoc, field: Record<string, unknown>): string[] {
@@ -426,6 +428,7 @@ export function describeSchema(
   const resolved = deref(doc, schema) as Record<string, unknown>;
   const props = resolved.properties as Record<string, Record<string, unknown>> | undefined;
   const ref = typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
+  const closed = mode === "response" && resolved.additionalProperties === false ? { additionalProperties: false } : {};
   // Named alternatives can carry separate sets of required fields.
   const keyword = mode === "response" && Array.isArray(resolved.oneOf) ? "oneOf" : "anyOf";
   const variants = resolved[keyword];
@@ -435,14 +438,14 @@ export function describeSchema(
     : {};
   if (!props) {
     if (resolved.type === "array" && resolved.items) return { type: "array", items: describeSchema(doc, resolved.items as Record<string, unknown>, mode, depth + 1) };
-    return { ...(ref ? { name: ref } : {}), type: resolved.type ?? (schemaTypes(resolved).join("|") || "any"), ...alternatives };
+    return { ...(ref ? { name: ref } : {}), type: resolved.type ?? (schemaTypes(resolved).join("|") || "any"), ...closed, ...alternatives };
   }
   const required = new Set((resolved.required as string[] | undefined) ?? []);
   const fields: Record<string, unknown> = {};
   for (const [name, p] of Object.entries(props)) {
     const sub = deref(doc, p) as Record<string, unknown>;
     const subRef = typeof p.$ref === "string" ? p.$ref.split("/").pop() : undefined;
-    const items = arrayItemObject(doc, sub);
+    const items = arrayItemObject(doc, sub, mode === "response");
     const itemName = items && typeof items.$ref === "string" ? items.$ref.split("/").pop() : undefined;
     const types = schemaTypes(sub);
     const fieldType = sub.type === "null" ? "null" : types.filter(t => t !== "null").join("|") || "object";
@@ -457,7 +460,9 @@ export function describeSchema(
     fields[name] = parts.join(", ");
     // Bound the walk for schemas that refer to themselves.
     if (items && depth < 3) fields[`${name}[]`] = describeSchema(doc, items, mode, depth + 1);
-    if (mode === "response" && sub.properties && depth < 3) fields[`${name}{}`] = describeSchema(doc, p, mode, depth + 1);
+    if (mode === "response" && depth < 3 && (sub.properties || sub.additionalProperties === false)) {
+      fields[`${name}{}`] = describeSchema(doc, p, mode, depth + 1);
+    }
   }
-  return { ...(ref ? { name: ref } : {}), type: "object", fields, ...alternatives };
+  return { ...(ref ? { name: ref } : {}), type: "object", ...closed, fields, ...alternatives };
 }

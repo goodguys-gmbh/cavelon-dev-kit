@@ -253,9 +253,16 @@ it.each(["pdf", "png", "jpg", "jpeg", "docx"])("checks coverage and makes one co
   } else {
     const complete = image ? ocrExample : blank;
     await check("complete", { ...complete, text }, "match");
-    await check("only blank pages with invoice text", { ...complete, text, diagnostics: {
-      ...complete.diagnostics, page_status: complete.diagnostics.page_status.map(entry => ({ ...entry, status: "blank" })),
-    } }, "manual");
+    const allBlank = { ...complete.diagnostics,
+      page_status: complete.diagnostics.page_status.map(entry => ({ ...entry, status: "blank" })),
+    };
+    for (const [label, invoiceText] of [
+      ["only blank pages with invoice text", text],
+      ["only blank pages with a different total", "Invoice INV-001\nTotal EUR 981.00"],
+      ["only blank pages with a missing total", "Invoice INV-001"],
+    ] as const) {
+      await check(label, { ...complete, text: invoiceText, diagnostics: allBlank }, "manual");
+    }
     for (const [label, body] of paginatedCases) {
       await check(label, { ...body, format, text, ...("pages" in body && image && body.pages === 2 ? { pages: 1 } : {}) }, "manual");
     }
@@ -1164,6 +1171,32 @@ it("describes inclusive response bounds and preserves the request body display",
   });
 });
 
+it("describes only explicitly closed response objects", () => {
+  const doc = { openapi: "3.1.0", paths: {} };
+  const closed = { type: "object", additionalProperties: false };
+  const schema = {
+    ...closed, properties: {
+      nested: { ...closed, properties: { note: { type: "string" } } },
+      items: { type: "array", items: closed },
+      unspecified: { type: "object", properties: {} },
+      open: { type: "object", properties: {}, additionalProperties: true },
+      mapped: { type: "object", properties: {}, additionalProperties: { type: "string" } },
+    },
+  };
+  expect(describeSchema(doc, schema, "body")).toEqual({
+    type: "object", fields: { nested: "object", items: "array", unspecified: "object", open: "object", mapped: "object" },
+  });
+  expect(describeSchema(doc, schema, "response")).toEqual({
+    type: "object", additionalProperties: false, fields: {
+      nested: "object", "nested{}": { type: "object", additionalProperties: false, fields: { note: "string" } },
+      items: "array of object", "items[]": { type: "object", additionalProperties: false },
+      unspecified: "object", "unspecified{}": { type: "object", fields: {} },
+      open: "object", "open{}": { type: "object", fields: {} },
+      mapped: "object", "mapped{}": { type: "object", fields: {} },
+    },
+  });
+});
+
 it.each([false, true])("uses the published doc2md and OCR parameter in CLI and MCP (published: %s)", async published => {
   if (published) fake.state.openapiEdit = withPageDiagnostics;
   await personal();
@@ -1196,17 +1229,17 @@ it.each([false, true])("uses the published doc2md and OCR parameter in CLI and M
             name: "diagnostics", in: "query", type: "boolean", required: false, default: false,
           })]),
           responses: { "200": { anyOf: [
-            { name: "ConvertedDocument", fields: {
+            { name: "ConvertedDocument", additionalProperties: false, fields: {
               format: "string, required, one of markdown, text", text: "string, required", pages: "integer, required, nullable",
             } },
-            { name: "DiagnosedDocument", fields: {
+            { name: "DiagnosedDocument", additionalProperties: false, fields: {
               diagnostics: "ConversionDiagnostics, required",
-              "diagnostics{}": { name: "ConversionDiagnostics", fields: {
+              "diagnostics{}": { name: "ConversionDiagnostics", additionalProperties: false, fields: {
                 status: "string, required, one of complete, partial, unknown, not_paginated",
-                "page_status[]": { name: "ConvertedPage", fields: {
+                "page_status[]": { name: "ConvertedPage", additionalProperties: false, fields: {
                   page: "integer, required, > 0", status: "string, required, one of text, blank, no_text, failed, unknown",
                 } },
-                "warnings[]": { name: "ConversionWarning", fields: {
+                "warnings[]": { name: "ConversionWarning", additionalProperties: false, fields: {
                   page: "integer, required, nullable, > 0",
                   code: "string, required, one of partial_conversion, page_failed, image_text_unread, page_without_text, page_unverified, ocr_step_failed",
                 } },
@@ -1219,6 +1252,9 @@ it.each([false, true])("uses the published doc2md and OCR parameter in CLI and M
         expect(human.stdout).toContain("one of complete, partial, unknown, not_paginated");
         expect(human.stdout).toContain('"page": "integer, required, > 0"');
         expect(human.stdout).toContain('"page": "integer, required, nullable, > 0"');
+        const humanResponses = JSON.parse(human.stdout.split("\nResponses:\n")[1]!);
+        expect(humanResponses).toEqual(description.responses);
+        expect(humanResponses["200"].anyOf[0].fields).not.toHaveProperty("diagnostics");
       } else {
         expect(description.parameters).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: "diagnostics" })]));
         expect(JSON.stringify(description.responses)).not.toContain("diagnostics");
