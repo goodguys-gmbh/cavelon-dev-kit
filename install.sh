@@ -120,30 +120,39 @@ else
   base="https://github.com/$REPOSITORY/releases/latest/download"
 fi
 
-download() { # url file
-  case "$1" in
+download() ( # url file [show-progress]
+  url=$1 file=$2
+  progress=0
+  if [ "${3:-}" = progress ] && [ "$non_interactive" = 0 ] && [ -z "${CI:-}" ] && [ -t 2 ]; then
+    progress=1
+  fi
+  case "$url" in
     https://*) https_only=1 ;;
     *://*) https_only=0 ;;
     # A local folder, such as the offline bundle's bin. Only the content is
     # copied: macOS's cp would carry over a quarantine flag.
-    *) cat "$1" >"$2"; return ;;
+    *) cat "$url" >"$file"; return ;;
   esac
   if command -v curl >/dev/null 2>&1; then
+    set -- --silent
+    if [ "$progress" = 1 ]; then set -- --progress-bar; fi
     if [ "$https_only" = 1 ]; then
-      curl --fail --location --silent --show-error --retry 3 --proto '=https' --tlsv1.2 --output "$2" "$1"
-    else
-      curl --fail --location --silent --show-error --retry 3 --output "$2" "$1"
+      set -- "$@" --proto '=https' --tlsv1.2
     fi
+    curl --fail --location --show-error --retry 3 "$@" --output "$file" "$url"
   elif command -v wget >/dev/null 2>&1; then
-    if [ "$https_only" = 1 ]; then
-      wget --quiet --https-only --tries=3 --output-document="$2" "$1"
-    else
-      wget --quiet --tries=3 --output-document="$2" "$1"
+    set -- --quiet
+    if [ "$progress" = 1 ] && wget --help 2>&1 | grep -q -- '--show-progress'; then
+      set -- "$@" --show-progress
     fi
+    if [ "$https_only" = 1 ]; then
+      set -- "$@" --https-only
+    fi
+    wget --tries=3 "$@" --output-document="$file" "$url" >&2
   else
     fail "neither curl nor wget is installed; install one of them and run this again."
   fi
-}
+)
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -163,7 +172,7 @@ trap 'exit 130' INT TERM
 
 say "Downloading $asset${version:+ $version} from $base ..."
 download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download $base/checksums.txt${version:+ (is $version a released version?)}."
-download "$base/$asset" "$tmp/$asset" || fail "could not download $base/$asset."
+download "$base/$asset" "$tmp/$asset" progress || fail "could not download $base/$asset."
 
 expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp/checksums.txt")"
 [ -n "$expected" ] || fail "checksums.txt lists no $asset."
@@ -264,6 +273,7 @@ fi
 
 say ""
 if "$target" setup --help 2>/dev/null | grep -q -- '--installer'; then
+  setup_failure="CLI installed successfully, but agent setup was incomplete. See the setup details above for the cause and next steps."
   set -- setup --installer
   case "$update_agents" in 1) set -- "$@" --update ;; 0) set -- "$@" --skip-update ;; esac
   [ -z "$mcp_mode" ] || set -- "$@" --mcp-mode "$mcp_mode"
@@ -282,13 +292,13 @@ if "$target" setup --help 2>/dev/null | grep -q -- '--installer'; then
       esac
     fi
     if [ -n "$terminal" ] && ( : <"$terminal" ) 2>/dev/null; then
-      "$target" "$@" <"$terminal" || fail "CLI installed successfully, but agent setup was incomplete. Retry with $target setup --installer."
+      "$target" "$@" <"$terminal" || fail "$setup_failure"
     else
       say "Could not find a usable terminal device. Keeping unspecified setup choices; run $target setup --installer in your terminal to choose them."
-      "$target" "$@" --non-interactive || fail "CLI installed successfully, but agent setup was incomplete. Retry with $target setup --installer."
+      "$target" "$@" --non-interactive || fail "$setup_failure"
     fi
   else
-    "$target" "$@" --non-interactive || fail "CLI installed successfully, but agent setup was incomplete. Retry with $target setup --installer."
+    "$target" "$@" --non-interactive || fail "$setup_failure"
   fi
 elif [ -n "$update_agents$mcp_mode" ]; then
   fail "CLI installed successfully, but this older release does not support installer agent updates or the saved MCP mode. Run cavelon setup manually."

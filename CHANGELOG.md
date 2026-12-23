@@ -17,6 +17,8 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- Standalone installers show executable download progress on interactive
+  terminals. Agent setup shows plain progress lines on stderr in text mode.
 - Write previews put the no-write status first and offer a copyable
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured
@@ -43,6 +45,9 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Codex setup limits its plugin query to the Cavelon marketplace. If a
+  plugin-state query fails, setup names the failed command and leaves that
+  agent's setup unchanged.
 - `variables set` and `variables_set` use write preconditions when
   creating a variable or replacing a value read with a strong ETag.
   A supporting instance can return a conflict (exit 4) so you can review

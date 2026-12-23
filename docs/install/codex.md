@@ -39,7 +39,7 @@ Once, in a terminal of your own: `cavelon login --instance https://cavelon.examp
 ## Check
 
 ```bash
-codex plugin list    # cavelon@cavelon-dev-kit  installed, enabled
+codex plugin list --marketplace cavelon-dev-kit --json  # installed and enabled
 codex mcp list       # cavelon  sh  -c if command -v cavelon …  enabled
 cavelon setup --check --agents codex
 ```

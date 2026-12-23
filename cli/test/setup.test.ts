@@ -1,11 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
 import { removeBlock, removeJsonEntry, upsertBlock, upsertJsonEntry } from "../src/markers.js";
 import { GEMINI_SOURCE, MARKETPLACE, MARKETPLACE_SOURCE, PLUGIN_ID } from "../src/setup-agents.js";
 import { KIT_VERSION } from "../src/version.js";
+import { runProgram } from "../src/run-program.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -21,7 +22,10 @@ const FAKE_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-a
 const NPX = { command: "npx", args: ["-y", "@cavelon/cli@0.4", "mcp"] };
 const NPX_WINDOWS = { command: "cmd", args: ["/c", "npx", "-y", "@cavelon/cli@0.4", "mcp"] };
 const INSTALLED = { command: "cavelon", args: ["mcp"] };
+const CODEX_LIST = `plugin list --marketplace ${MARKETPLACE} --json`;
 const SKILLS = ["cavelon-authoring", "cavelon-long-running", "cavelon-loop", "cavelon-testing"];
+
+vi.mock("../src/run-program.js", { spy: true });
 
 let sb: Sandbox;
 
@@ -29,6 +33,73 @@ beforeEach(() => {
   sb = sandbox();
 });
 afterEach(() => sb.cleanup());
+
+it.each(["slow", "slow-scoped"])("queries only the Cavelon marketplace when Codex has a %s list", async (mode) => {
+  const { runProgram: realRunProgram } = await vi.importActual<typeof import("../src/run-program.js")>("../src/run-program.js");
+  vi.mocked(runProgram).mockImplementation((program, args, options) => realRunProgram(program, args, { ...options, timeoutMs: 1_000 }));
+  try {
+    const env = { ...pathEnv(fakeBin(["codex"])), FAKE_CODEX_LIST: mode };
+    writeFileSync(path.join(sb.home, ".fake-codex.json"), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID] }));
+    const result = await cli(sb, ["setup", "--agents", "codex", "--yes", "--json"], { env });
+    const scopedTimeout = mode === "slow-scoped";
+    expect(result.code, result.stdout).toBe(scopedTimeout ? 1 : 0);
+    expect(result.json<any>().agents[0].changes[0].outcome).toBe(scopedTimeout ? "failed" : "unchanged");
+    expect(log("codex")).toEqual(scopedTimeout ? [CODEX_LIST] : [CODEX_LIST, "plugin marketplace list --json"]);
+  } finally {
+    vi.mocked(runProgram).mockReset();
+  }
+});
+
+it("uses the legacy Codex list only after the parser rejects the marketplace option", async () => {
+  const env = { ...pathEnv(fakeBin(["codex"])), FAKE_CODEX_LIST: "legacy" };
+  writeFileSync(path.join(sb.home, ".fake-codex.json"), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID] }));
+  const result = await cli(sb, ["setup", "--agents", "codex", "--yes", "--json"], { env });
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.json<any>().agents[0].changes[0].outcome).toBe("unchanged");
+  expect(log("codex")).toEqual([CODEX_LIST, "plugin list --json", "plugin marketplace list --json"]);
+});
+
+it.each([CODEX_LIST, "plugin marketplace list --json"])("reports a failed Codex query (%s) and leaves the plugin alone", async (query) => {
+  const env = { ...pathEnv(fakeBin(["codex"])), FAKE_AGENT_FAIL: query };
+  const args = ["setup", "--update", "--agents", "codex", "--yes"];
+  const text = await cli(sb, args, { env });
+  const json = await cli(sb, [...args, "--json"], { env });
+  const target = `codex ${query}`;
+  expect(text.code).toBe(1);
+  expect(json.code).toBe(1);
+  expect(text.stderr).toBe("Checking Codex...\n");
+  expect(text.stdout).toContain(`could not read the Cavelon plugin state with \`${target}\``);
+  expect(text.stdout).toContain(`run: ${target}`);
+  expect(json.stderr).toBe("");
+  expect(json.json<any>().agents[0].changes).toEqual([{
+    kind: "plugin", summary: "could not read the Cavelon plugin state", target, outcome: "failed",
+    reason: "codex: could not reach github.com. Setup installed or changed nothing for Codex.",
+  }]);
+  expect(json.json<any>().next).toEqual([expect.stringContaining(`run: ${target}`)]);
+  expect(log("codex")).toEqual(query === CODEX_LIST ? [query, query] : [CODEX_LIST, query, CODEX_LIST, query]);
+  expect(existsSync(path.join(sb.env.CAVELON_CONFIG_DIR!, "setup.json"))).toBe(false);
+});
+
+it("checks a disabled Codex plugin through the Cavelon marketplace", async () => {
+  const env = pathEnv(fakeBin(["codex", "cavelon"]));
+  writeFileSync(path.join(sb.home, ".fake-codex.json"), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID], disabledPlugins: [PLUGIN_ID] }));
+  const result = await cli(sb, ["setup", "--check", "--agents", "codex", "--json"], { env });
+  expect(result.code).toBe(1);
+  expect(result.json<any>().agents[0]).toMatchObject({ ok: false, details: [expect.stringContaining("installed but turned off")] });
+  expect(log("codex")).toEqual([CODEX_LIST, "plugin marketplace list --json"]);
+});
+
+it("keeps the query diagnosis visible in the installer follow-up and default setup check", async () => {
+  const env = { ...pathEnv(fakeBin(["codex", "cavelon"])), FAKE_AGENT_FAIL: CODEX_LIST };
+  const update = await cli(sb, ["setup", "--installer", "--update", "--non-interactive"], { env });
+  const check = await cli(sb, ["setup", "--check"], { env });
+  for (const result of [update, check]) {
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(`could not read the Cavelon plugin state with \`codex ${CODEX_LIST}\``);
+    expect(result.stdout).toContain(`run: codex ${CODEX_LIST}`);
+  }
+  expect(log("codex")).toEqual([CODEX_LIST, CODEX_LIST]);
+});
 
 /** Run as if on another operating system: paths and entries depend on it. */
 async function onPlatform<T>(platform: NodeJS.Platform, run: () => Promise<T>): Promise<T> {
@@ -82,16 +153,21 @@ it("reports recorded removal steps without prompting when noninteractive", async
 });
 
 it.each(["claude", "codex"])("updates an existing %s plugin without acquiring removal ownership", async name => {
-  const env = pathEnv(fakeBin([name]));
-  writeFileSync(path.join(sb.home, `.fake-${name}.json`), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID] }));
+  const env = { ...pathEnv(fakeBin([name])), FAKE_CODEX_MARKET_VERSION: KIT_VERSION };
+  const stateFile = path.join(sb.home, `.fake-${name}.json`);
+  writeFileSync(stateFile, JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID], version: "0.3.0" }));
   const result = await cli(sb, ["setup", "--update", "--yes", "--agents", name, "--json"], { env });
   expect(result.code, result.stdout + result.stderr).toBe(0);
   expect(log(name)).toContain(`plugin marketplace ${name === "claude" ? "update" : "upgrade"} ${MARKETPLACE}`);
   expect(log(name)).toContain(name === "claude" ? `plugin update ${PLUGIN_ID} --scope user` : `plugin add ${PLUGIN_ID}`);
+  if (name === "codex") {
+    expect(log(name)[0]).toBe(CODEX_LIST);
+    expect(readJson(stateFile).version).toBe(KIT_VERSION);
+  }
   expect(result.json()).toMatchObject({ login: null });
   const removed = await cli(sb, ["setup", "--remove", "--yes", "--agents", name], { env });
   expect(removed.code).toBe(0);
-  expect(readJson(path.join(sb.home, `.fake-${name}.json`)).plugins).toEqual([PLUGIN_ID]);
+  expect(readJson(stateFile).plugins).toEqual([PLUGIN_ID]);
   expect(log(name).some(call => call.startsWith("plugin uninstall") || call.startsWith("plugin remove"))).toBe(false);
 });
 
@@ -427,6 +503,7 @@ describe("Claude Code and Codex get the plugin through their own commands", () =
       { kind: "plugin", summary: expect.any(String), target: `claude plugin install ${PLUGIN_ID} --scope user`, outcome: "done" },
     ]);
     expect(plugin("codex").map((c: any) => c.target)).toEqual([`codex plugin marketplace add ${MARKETPLACE_SOURCE}`, `codex plugin add ${PLUGIN_ID}`]);
+    expect(log("codex")).toEqual([CODEX_LIST, "plugin marketplace list --json", `plugin marketplace add ${MARKETPLACE_SOURCE}`, `plugin add ${PLUGIN_ID}`]);
     expect(log("claude")).toEqual([
       "plugin list --json",
       "plugin marketplace list --json",

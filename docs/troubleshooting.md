@@ -454,6 +454,22 @@ After updating, restart/reconnect the agent so its existing MCP process uses
 the new executable. Keep a single intended server entry instead of adding
 duplicate MCP servers to work around a failure.
 
+## Setup could not read the Codex plugin state
+
+The setup result names the failed read command and its error. Setup leaves
+Codex unchanged when it cannot read the plugin state. Run the exact command
+shown in the result to inspect Codex's own diagnostics. For the plugin list,
+the command is usually:
+
+```bash
+codex plugin list --marketplace cavelon-dev-kit --json
+```
+
+An unconfigured Cavelon marketplace returns an empty list in current Codex.
+First-time setup can then register the marketplace and install the plugin.
+If the installer already confirmed that the CLI was installed, the separately
+reported agent setup failure leaves the CLI available.
+
 ## After upgrading to 0.4, an agent still runs 0.3
 
 The session warns that the plugin or a solution's skills are behind, or

@@ -80,6 +80,7 @@ function namedAgents(input: Input, agents: SetupAgent[]): SetupAgent[] {
 }
 
 function changeLine(change: Change): string {
+  if (change.query) return `${change.summary} with \`${change.target}\``;
   if (change.kind === "plugin" || change.kind === "marketplace") return `${change.summary}: runs \`${change.target}\``;
   return `${change.summary} ${change.target}`;
 }
@@ -233,7 +234,12 @@ async function runSetup(ctx: Context, input: Input) {
   const command = await serverCommand(env);
   const state = await loadState(env);
   const plans: AgentPlan[] = [];
-  for (const { agent, found: where } of chosen) plans.push(await planAgent(agent, where, env, command, skills, process.platform, state.agents[agent.name], boolOption(input, "update")));
+  for (const { agent, found: where } of chosen) {
+    progress(ctx, `Checking ${agent.label}...`);
+    plans.push(await planAgent(agent, where, env, command, skills, process.platform, state.agents[agent.name], boolOption(input, "update")));
+  }
+  const diagnostics = plans.flatMap((plan) => plan.changes.filter((change) => change.query)
+    .map((change) => `To investigate the ${plan.agent.label} plugin state, run: ${change.target}`));
   const pending = plans.some((p) => p.changes.some((c) => c.outcome === "planned"));
 
   let results = plans.map((plan) => ({ plan, changes: plan.changes }));
@@ -241,8 +247,10 @@ async function runSetup(ctx: Context, input: Input) {
   if (pending) {
     if (!boolOption(input, "yes")) {
       if (!canAsk(ctx) || boolOption(input, "non-interactive")) {
-        if (!ctx.json) ctx.io.stderr.write(`Preview — nothing was saved. cavelon setup would change this:\n${planText(plans, notFound)}\n`);
-        throw confirmationRequired("setup changes your coding agents' settings only when you agree", { agents: plans.map((p) => planJson(p)), server: command });
+        if (!ctx.json) ctx.io.stderr.write(`Preview — nothing was saved. cavelon setup would change this:\n${planText(plans, notFound)}\n${diagnostics.length ? diagnostics.join("\n") + "\n" : ""}`);
+        throw confirmationRequired("setup changes your coding agents' settings only when you agree", {
+          agents: plans.map((p) => planJson(p)), server: command, ...(diagnostics.length ? { next: diagnostics } : {}),
+        });
       }
       ctx.io.stderr.write(`Preview — nothing was saved. cavelon setup would change this:\n${planText(plans, notFound)}\nNothing else in these files changes, and \`cavelon setup --remove\` undoes it.\n`);
       declined = !(await confirm(ctx, "Make these changes?", true));
@@ -251,7 +259,8 @@ async function runSetup(ctx: Context, input: Input) {
       results = [];
       for (const plan of plans) {
         const record: AgentRecord = (state.agents[plan.agent.name] ??= {});
-        results.push({ plan, changes: await applyPlan(plan, env, command, skills, record) });
+        results.push({ plan, changes: await applyPlan(plan, env, command, skills, record,
+          (change) => progress(ctx, `Setting up ${plan.agent.label} (${change.kind})...`)) });
         // Saved after each agent, so an interrupted run can still be undone.
         await saveState(env, state);
       }
@@ -270,7 +279,7 @@ async function runSetup(ctx: Context, input: Input) {
   const failed = results.some((r) => r.changes.some((c) => c.outcome === "failed"));
   const ready = results.filter((r) => r.changes.length && r.changes.every((c) => c.outcome === "done" || c.outcome === "unchanged"));
   const changed = results.filter((r) => r.changes.some((c) => c.outcome === "done"));
-  const next: string[] = [];
+  const next = [...diagnostics];
   if (declined) next.push(`Nothing was changed. Run ${cavelonCommand("setup")} again when you are ready.`);
   else {
     if (loginReport?.next) next.push(loginReport.next);
@@ -309,6 +318,10 @@ async function runSetup(ctx: Context, input: Input) {
     text: lines.join("\n"),
     exitCode,
   };
+}
+
+function progress(ctx: Context, message: string): void {
+  if (!ctx.json) ctx.io.stderr.write(`${message}\n`);
 }
 
 /** Updating uses the same ownership checks as init, only in the current solution. */
@@ -385,9 +398,10 @@ async function runFollowUp(ctx: Context, input: Input) {
   const modeStatus = changed ? `Saved MCP startup mode: ${selected}.` : `MCP startup mode: ${selected}.`;
   try {
     const report = update ? await runUpdate(ctx, { ...input, options: { ...input.options, update: true, ...(installer ? { yes: true } : {}) } }) : undefined;
+    const restart = report?.exitCode ? undefined : "Next: restart your coding agent or reconnect its Cavelon tools to use the installed CLI, skills and startup mode.";
     return {
       data: { updated_agents: Boolean(report && !report.data.declined && report.exitCode === ExitCode.ok), mcp_mode: selected, mode_changed: changed, ...(report ? { update: report.data } : {}) },
-      text: [modeStatus, report?.text, "Next: restart your coding agent or reconnect its Cavelon tools to use the installed CLI, skills and startup mode.", ...(!update ? ["Run cavelon setup --update to refresh plugins and skills later; cavelon setup also guides first-time login."] : [])].filter(Boolean).join("\n\n"),
+      text: [modeStatus, report?.text, restart, ...(!update ? ["Run cavelon setup --update to refresh plugins and skills later; cavelon setup also guides first-time login."] : [])].filter(Boolean).join("\n\n"),
       exitCode: report?.exitCode ?? ExitCode.ok,
     };
   } catch (error) {
@@ -417,7 +431,7 @@ async function runCheck(ctx: Context, input: Input) {
   const checks: Array<AgentCheck & { skipped?: true }> = [];
   for (const agent of named.length ? named : agents) {
     const record = state.agents[agent.name];
-    const check = await checkAgent(agent, env, record);
+    const check = await checkAgent(agent, env, record, process.platform, () => progress(ctx, `Checking ${agent.label}...`));
     if (!named.length && !check.found && !record) continue;
     // Found on this computer, but neither set up by setup nor working: an agent the person does not use with
     // Cavelon. It is reported and skipped, unless named with --agents or --strict asks for every agent found.
@@ -432,6 +446,7 @@ async function runCheck(ctx: Context, input: Input) {
   if (!servers.length) servers.push(await serverCommand(env));
   const probes = [];
   for (const server of servers) {
+    progress(ctx, "Checking that the Cavelon tools start...");
     const probe = await probeMcpServer(server.command, server.args, { env, cwd: ctx.io.cwd, timeoutMs: PROBE_TIMEOUT_MS, clientVersion: KIT_VERSION });
     probes.push({ command: [server.command, ...server.args].join(" "), ...probe });
   }
@@ -457,7 +472,7 @@ async function runCheck(ctx: Context, input: Input) {
   if (!checks.length) lines.push(`${mark(false)}No coding agent found, and setup has set up none.`);
   else if (!counted.length) lines.push(`${mark(false)}No coding agent is set up for Cavelon.`);
   for (const check of checks) {
-    if (check.skipped) {
+    if (check.skipped && !check.pluginQueryFailed) {
       lines.push(`skip  ${check.label}: found, not set up for Cavelon (${cavelonCommand("setup", "--agents", check.name)} sets it up)`);
       continue;
     }
@@ -473,12 +488,12 @@ async function runCheck(ctx: Context, input: Input) {
       ? `${mark(true)}Logged in to ${loginCheck.instance}${loginCheck.who ? ` as ${loginCheck.who}` : ""}${loginCheck.tenant ? `, tenant ${loginCheck.tenant}` : ""}`
       : `${mark(false)}Login: ${loginCheck.problem}`,
   );
-  if (!ok) lines.push("", `Run ${cavelonCommand("setup")} to set up what is missing.`);
+  if (!ok && !checks.some((check) => check.pluginQueryFailed)) lines.push("", `Run ${cavelonCommand("setup")} to set up what is missing.`);
   return {
     data: {
       ok,
       session_connection: "not_checked",
-      agents: checks.map(({ servers: _servers, ...c }) => c),
+      agents: checks.map(({ servers: _servers, pluginQueryFailed: _pluginQueryFailed, ...c }) => c),
       server: probes,
       login: loginCheck,
     },
@@ -528,6 +543,7 @@ async function runRemove(ctx: Context, input: Input) {
   );
   const results: Array<{ agent: SetupAgent; changes: Change[] }> = [];
   for (const agent of targets) {
+    progress(ctx, `Removing Cavelon setup from ${agent.label}...`);
     results.push({ agent, changes: await removeAgent(agent, state.agents[agent.name]!, env, skills, shared) });
     await saveState(env, state);
   }
