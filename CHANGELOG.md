@@ -80,6 +80,9 @@ the kit sends `If-Match` only when the read returns a strong ETag.
 - The Framework invoice example and offline comparison accept a total
   formatted as a Markdown heading. A second total line makes the amount
   unresolved even when that line is empty or unreadable.
+- The testing skill documents preparation notices in the answer language.
+  On current instances, status-check failures appear in diagnostics. In
+  structured CLI and MCP answers, use the notice's `code`.
 - Standalone installers show executable download progress on interactive
   terminals. Agent setup shows plain progress lines on stderr in text mode.
 ### Fixed
