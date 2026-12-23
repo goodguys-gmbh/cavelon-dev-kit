@@ -384,10 +384,15 @@ findings and counts. During a findings read the instance may refresh
 derived findings and save a checkpoint. The kit sends only a read request.
 Where offered, `kb-order judge` changes the selected findings across the
 tenant. Even clearing a judgement or marking a finding harmless requires
-personal approval. `kb-order reprepare-findings` separately starts or resumes
-the whole collection without judging it. This can spend model budget.
-The server rechecks the selected findings and uses the documents present
-at start. This route has no server plan preview or retry key.
+personal approval. `kb-order reprepare-findings` separately requests
+preparation without judgement. The server rechecks the selected findings
+and sets the scope at acceptance. The preview shows no work plan. For a
+new run with a current profile, supporting instances may retry only
+matching open reading gaps from the selection. An ineligible selection
+or an instance without targeted repair results in `collection_profile_current`.
+With a changed profile, preparation can cover the whole collection,
+including documents added before start. This can spend tenant model budget.
+This route has no retry key.
 
 Both commands also require `settings.manage` or API key scope `admin`.
 The preview binds the collection, action, selected IDs, timestamps and any
@@ -445,7 +450,7 @@ your requested work; critical previews are presented in the approval step.
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
 | `kb-order judge` | `kb_order_judge` | changes the selected findings across the tenant | exact preview token and your approval, including in YOLO mode |
-| `kb-order reprepare-findings` | `kb_order_reprepare_findings` | starts or resumes the whole collection without judgement | exact preview token and your approval, including in YOLO mode |
+| `kb-order reprepare-findings` | `kb_order_reprepare_findings` | requests preparation without judgement, potentially covering the whole collection | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare` | `kb_order_reprepare` | starts or resumes one collection at its previewed target | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare-batch` | `kb_order_reprepare_batch` | prepares all stale collections of a profile | explicit selection, exact preview token and your approval, including in YOLO mode |
 | `kb-order cancel-batch` | `kb_order_cancel_batch` | cancels only waiting batch members | separate preview token and your approval, including in YOLO mode |

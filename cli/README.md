@@ -192,7 +192,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order preparation <external-ref> [--include <part>] [--limit <n>] [--cursor <cursor>]` | read-only | Check the pin, run progress, document evidence and index state. Use `--include findings` for counts where offered. |
 | `kb-order findings <external-ref> [--state <state>] [--kind <kind>] [--document <id>] [--limit <n>] [--cursor <cursor>]` | read-only | Read visible preparation findings and counts. |
 | `kb-order judge <external-ref> <action> --finding-id <uuid> [--cursor <cursor>] [--note <text>] [--confirm <token>]` | changing | Preview a judgement for the selected versions. Repeat the ID option for multiple findings. |
-| `kb-order reprepare-findings <external-ref> --finding-id <uuid> [--cursor <cursor>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Separately approve preparation of the whole collection without judgement. |
+| `kb-order reprepare-findings <external-ref> --finding-id <uuid> [--cursor <cursor>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Separately approve preparation from findings without judgement. The server sets the scope at acceptance. |
 | `kb-order settings show` | read-only | Show retrieval sources, callback targets, defaults and the sign-in gate. |
 | `kb-order settings set [--retrieval-source <name>=<url>] [--remove-retrieval-source <name>] [--callback-target <name>=<url>] [--remove-callback-target <name>] [--default-profile <slug\|none>] [--default-answer <solution\|none>] [--confirm [<token>]]` | changing | Change retrieval sources, callback targets, the default profile or the default answering solution. |
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |
@@ -537,9 +537,21 @@ Costs are estimates. Documents added since preview are included at start.
 Use `kb-order findings <external-ref>` to select active findings. Where
 offered, preview `kb-order judge <external-ref> acknowledged --finding-id <uuid>`
 or use `harmless` or `unjudged`. Check the IDs and timestamps before confirming.
-A judgement starts no run. Separately, `kb-order reprepare-findings` can
-start or resume the whole collection without judgement. If an older instance
-returns no run ID, check `kb-order preparations <slug>` by reference.
+A judgement starts no run. Separately, `kb-order reprepare-findings` requests
+preparation without judgement. The server sets the scope at acceptance and
+the preview shows no work plan. For a new run with a current profile,
+supporting instances may retry only selected, still-open failed reading
+sections or timed-out list windows, keeping confirmed results. A single
+ineligible finding or an instance without targeted repair results in
+`collection_profile_current`. With a changed profile, preparation can cover
+the whole collection, including documents added before start. This can spend
+tenant model budget.
+
+Use `kb-order reprepare` to preview resuming saved work. From findings, a
+stopped reading repair is replanned for the selected remaining gaps on its
+saved target. A different collection pin causes refusal. Other stopped runs
+resume on the saved target and reconcile the document set. If an older
+instance returns no run ID, check `kb-order preparations <slug>` by reference.
 
 All `kb-order` changes are live across the tenant. Preview each change without
 `--confirm` first. A person must confirm it, even in YOLO mode. Only a person

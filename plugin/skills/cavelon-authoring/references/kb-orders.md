@@ -190,10 +190,21 @@ the judgement and note. A judgement starts no preparation. Without the
 judgement route, stay read-only.
 
 Only on explicit request, preview `kb-order reprepare-findings <external-ref>
---finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. Explain
-that this starts or resumes the **whole collection** without judgement.
-The server checks the findings again and includes documents present at
-start. There is no server plan preview or retry key. Follow the returned
+--finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. This
+requests preparation without judgement. The server rechecks the findings
+and sets the scope at acceptance. The preview shows no work plan. For a
+new run with a current profile, supporting instances may retry only
+matching open reading gaps from the selection and keep confirmed results.
+An ineligible selection or an instance without targeted repair results in
+`collection_profile_current`. With a changed profile, preparation can
+cover the whole collection, including documents added before start. This
+can spend tenant model budget.
+
+Use `kb-order reprepare` to preview resuming saved work. From findings, a
+stopped reading repair is replanned for the selected remaining gaps on its
+saved target. A different collection pin causes refusal. Other stopped runs
+resume on the saved target and reconcile the document set.
+There is no retry key. Follow the returned
 `operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
 If the ID is absent, inspect `kb-order preparations <slug>` by reference.
 Never restart automatically. If the action is unavailable, use the single

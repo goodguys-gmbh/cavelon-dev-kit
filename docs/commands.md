@@ -2852,7 +2852,7 @@ cavelon kb-order judge AZ-2026-17 acknowledged --finding-id 12345678-1234-4123-8
 
 ### cavelon kb-order reprepare-findings
 
-Preview and confirm preparation of the whole collection from selected findings, without judgement.
+Request preparation from selected findings without judgement. The server sets the scope at acceptance.
 
 **changing** · MCP tool: `kb_order_reprepare_findings`
 
@@ -2860,7 +2860,7 @@ Preview and confirm preparation of the whole collection from selected findings, 
 cavelon kb-order reprepare-findings <external-ref> [options]
 ```
 
-Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget. There is no server preview or retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Available where the instance offers prepare_again. For preparation without judgement, the server sets the scope at acceptance and the preview shows no work plan. For a new run with a current profile, the server may retry only matching open reading gaps from the selection, or refuse if the selection is ineligible or retries are unsupported. With a changed profile, preparation can cover the whole collection, including documents added before start. This can spend tenant model budget. Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. With a current profile, a single ineligible finding is enough for the server to refuse a new run with collection_profile_current. Older instances without targeted repair also refuse a new run with a current profile. Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set. There is no retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|

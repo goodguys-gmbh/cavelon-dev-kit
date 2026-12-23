@@ -524,11 +524,22 @@ approve, including in YOLO mode.
   or `unjudged`. The first two allow a `note` of up to 1,000 characters after
   trimming. The last clears the judgement and note. A judgement returns
   updated findings and counts without starting a run.
-- Use `kb_order_reprepare_findings` only on an explicit request to start or
-  resume the **whole collection** without judging it. Supply the same
-  `external_ref` and `finding_id` array. The server checks the findings
-  again and uses the documents present at start. There is no server plan
-  preview or retry key. The tool checks the accepted `operation_id` once.
+- Use `kb_order_reprepare_findings` only on an explicit request for
+  preparation without judgement. Supply the same `external_ref` and
+  `finding_id` array. The server rechecks the findings and sets the scope
+  at acceptance. The preview shows no work plan. For a new run with a
+  current profile, supporting instances may retry only matching open
+  reading gaps from the selection and keep confirmed results. An
+  ineligible selection or an instance without targeted repair results in
+  `collection_profile_current`. With a changed profile, preparation can
+  cover the whole collection, including documents added before start.
+  This can spend tenant model budget.
+
+  Use `kb_order_reprepare` to preview resuming saved work. From findings,
+  a stopped reading repair is replanned for the selected remaining gaps
+  on its saved target. A different collection pin causes refusal. Other
+  stopped runs resume on the saved target and reconcile the document set.
+  There is no retry key. The tool checks the accepted `operation_id` once.
   If an older instance omits the ID, inspect `kb_order_preparations` with
   the returned `slug` and match the external reference before any further
   action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.

@@ -59,6 +59,9 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Explain the server-determined scope of `kb-order reprepare-findings` in
+  CLI and MCP previews and help, including targeted reading retries and
+  possible collection-wide preparation.
 - Interactive login and setup show the instance's personal access token page
   before asking for the token. Token refusals during login also link to the page.
 - Codex setup limits its plugin query to the Cavelon marketplace. If a
@@ -135,7 +138,7 @@ review `manifest.left_out` for omitted settings.
   cancels only queued work.
 - With personal approval, `kb-order judge` records a judgement on selected
   finding versions. A separate approval lets `kb-order reprepare-findings`
-  start or resume preparation of the whole collection without judging it.
+  request preparation without judgement.
 - Review list sources and warnings before saving a profile. Check older
   collections even when no steps differ. `kb-order preparation --include indexes`
   shows where each list and its counts come from.

@@ -2,7 +2,10 @@ import { CURSOR_OPTION, intOption, listOption, positional, stringOption, type Co
 import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
+import {
+  callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint,
+  REPREPARE_FINDINGS_EFFECT, reprepareHint, requireKbOrder,
+} from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import { ACCESS, followRun, START_OPTIONS, startOptions } from "./kb-order-preparation.js";
@@ -113,9 +116,11 @@ export const kbOrderJudge: CommandSpec = {
 
 export const kbOrderReprepareFindings: CommandSpec = {
   name: "kb-order reprepare-findings",
-  summary: "Preview and confirm preparation of the whole collection from selected findings, without judgement.",
-  description: "Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget.\n" +
-    "There is no server preview or retry key. Check kb-order preparations before retrying.\n" + REVIEW,
+  summary: "Request preparation from selected findings without judgement. The server sets the scope at acceptance.",
+  description: "Available where the instance offers prepare_again. " + REPREPARE_FINDINGS_EFFECT + "\n" +
+    "Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. With a current profile, a single ineligible finding is enough for the server to refuse a new run with collection_profile_current. Older instances without targeted repair also refuse a new run with a current profile.\n" +
+    "Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set.\n" +
+    "There is no retry key. Check kb-order preparations before retrying.\n" + REVIEW,
   readOnly: false,
   mcpTool: "kb_order_reprepare_findings",
   operations: operationsOf("findings.list", "findings.judge", "preparation", "preparations.list"),
@@ -215,7 +220,7 @@ async function statusProfile(ctx: Context, ref: string) {
 
 function findingEffect(action: string, note?: string) {
   if (action === "prepare_again") {
-    return "Prepare or resume the whole collection without judgement. This can spend tenant model budget. Documents added before start are included.";
+    return REPREPARE_FINDINGS_EFFECT;
   }
   const message = `Set the tenant-wide judgement to ${action}. No preparation will start.`;
   return note ? `${message} Note: ${JSON.stringify(note)}` : message;
