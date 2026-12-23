@@ -1,7 +1,7 @@
 import { closest, displayName, MAX_LISTED, pick } from "./choose.js";
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode } from "./errors.js";
-import type { ApiClient } from "./http.js";
+import { accessTokensUrl, type ApiClient } from "./http.js";
 import { readTenantless, type ReachableTenant, type Tenantless } from "./principal.js";
 import { canAsk } from "./prompt.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -123,7 +123,7 @@ export function noTenantError(url: string, atLogin = true): CavelonError {
     code: "no_tenant_reached",
     message: `This token reaches no tenant on ${url}${atLogin ? ", so nothing was stored" : ""}.`,
     hint:
-      `Open ${url}/account/access-tokens, create a token for the tenant you work in (or ask a tenant administrator to add you to one), ` +
+      `Open ${accessTokensUrl(url)}, create a token for the tenant you work in (or ask a tenant administrator to add you to one), ` +
       "then run `cavelon login` again with the new token.",
   });
 }

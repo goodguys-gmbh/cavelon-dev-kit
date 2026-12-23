@@ -79,6 +79,8 @@ placeholder throughout. `login` asks for the token without showing what you type
 instance, and stores it in your system's credential store:
 
 ```text
+On https://cavelon.example.com/account/access-tokens choose "Create token" for a personal access token.
+It is shown once. Paste it below. Your input is hidden.
 Token (input hidden):
 This token reaches 2 tenants on https://cavelon.example.com:
    1  Acme Support  acme-support  (tenant_admin)

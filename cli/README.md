@@ -72,7 +72,8 @@ This page is a compact reference.
    `https://cavelon.example.com` stands for your instance's address, the URL you
    open Cavelon at in the browser.
 
-   It asks for the token without echoing it. `--token-stdin` reads it from
+   It shows the full address of the token page before asking for the token
+   without echoing it. `--token-stdin` reads it from
    standard input instead. **`cavelon` never takes a token as an argument**, so it
    stays out of shell history. Run it in a terminal of your own: an agent's
    shell (`!` in Claude Code) has no terminal to type the token into.

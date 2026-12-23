@@ -191,8 +191,9 @@ for each, and asks once; Enter means yes.
 It changes nothing else in those files, and `cavelon setup --remove` undoes
 what it did.
 
-Then it logs you in: enter your Cavelon address and paste the token when it
-asks. The token is not shown as you paste it, and it is kept in your system's
+Then it logs you in. Enter your Cavelon address and `setup` shows the full
+address of the token page before asking you to paste the token. The token
+is hidden as you paste it and is kept in your system's
 credential store, never in a file of yours. If the token reaches several
 tenants, choose yours from the list by number or name. `cavelon setup --check`
 shows what is set up and working.
