@@ -10,6 +10,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
 import { invoiceApplication } from "../src/invoice-application.js";
 import { createMcpServer } from "../src/mcp.js";
+import { describeSchema } from "../src/openapi.js";
 import { withKbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
 import diagnosticsExamples from "./fixtures/framework-page-diagnostics-examples.json" with { type: "json" };
@@ -1148,6 +1149,21 @@ it("describes required Solution user proofs and both order response variants to 
   } finally { await client.close(); }
 });
 
+it("describes inclusive response bounds and preserves the request body display", () => {
+  const doc = { openapi: "3.1.0", paths: {} };
+  const schema = { type: "object", properties: {
+    direct: { type: "integer", minimum: 1 },
+    nullable: { anyOf: [{ type: "integer", minimum: 2 }, { type: "null" }] },
+    legacy: { type: "integer", exclusiveMinimum: true },
+  } };
+  expect(describeSchema(doc, schema, "body")).toEqual({
+    type: "object", fields: { direct: "integer", nullable: "integer", legacy: "integer" },
+  });
+  expect(describeSchema(doc, schema, "response")).toEqual({
+    type: "object", fields: { direct: "integer, minimum 1", nullable: "integer, nullable, minimum 2", legacy: "integer" },
+  });
+});
+
 it.each([false, true])("uses the published doc2md and OCR parameter in CLI and MCP (published: %s)", async published => {
   if (published) fake.state.openapiEdit = withPageDiagnostics;
   await personal();
@@ -1179,19 +1195,19 @@ it.each([false, true])("uses the published doc2md and OCR parameter in CLI and M
           parameters: expect.arrayContaining([expect.objectContaining({
             name: "diagnostics", in: "query", type: "boolean", required: false, default: false,
           })]),
-          responses: { "200": { oneOf: [
-            { name: "ConvertedDocumentLegacy", fields: {
-              format: "string, required, one of markdown, text", text: "string, required", pages: "integer, required, nullable, minimum 1",
+          responses: { "200": { anyOf: [
+            { name: "ConvertedDocument", fields: {
+              format: "string, required, one of markdown, text", text: "string, required", pages: "integer, required, nullable",
             } },
-            { name: "ConvertedDocumentWithDiagnostics", fields: {
-              diagnostics: "PageDiagnostics, required",
-              "diagnostics{}": { fields: {
+            { name: "DiagnosedDocument", fields: {
+              diagnostics: "ConversionDiagnostics, required",
+              "diagnostics{}": { name: "ConversionDiagnostics", fields: {
                 status: "string, required, one of complete, partial, unknown, not_paginated",
-                "page_status[]": { fields: {
-                  page: "integer, required, minimum 1", status: "string, required, one of text, blank, no_text, failed, unknown",
+                "page_status[]": { name: "ConvertedPage", fields: {
+                  page: "integer, required, > 0", status: "string, required, one of text, blank, no_text, failed, unknown",
                 } },
-                "warnings[]": { fields: {
-                  page: "integer, required, nullable, minimum 1",
+                "warnings[]": { name: "ConversionWarning", fields: {
+                  page: "integer, required, nullable, > 0",
                   code: "string, required, one of partial_conversion, page_failed, image_text_unread, page_without_text, page_unverified, ocr_step_failed",
                 } },
               } },
@@ -1201,6 +1217,8 @@ it.each([false, true])("uses the published doc2md and OCR parameter in CLI and M
         const human = await cli(sb, ["api", "describe", operation], { cwd });
         expect(human.stdout).toMatch(/diagnostics\s+query\s+false\s+boolean\s+false/);
         expect(human.stdout).toContain("one of complete, partial, unknown, not_paginated");
+        expect(human.stdout).toContain('"page": "integer, required, > 0"');
+        expect(human.stdout).toContain('"page": "integer, required, nullable, > 0"');
       } else {
         expect(description.parameters).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: "diagnostics" })]));
         expect(JSON.stringify(description.responses)).not.toContain("diagnostics");

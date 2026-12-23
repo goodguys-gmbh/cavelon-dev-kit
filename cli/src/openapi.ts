@@ -396,6 +396,24 @@ function arrayItemObject(doc: OpenApiDoc, field: Record<string, unknown>): Recor
   return items && typeof items.properties === "object" ? (array.items as Record<string, unknown>) : undefined;
 }
 
+function responseLowerBounds(doc: OpenApiDoc, field: Record<string, unknown>): string[] {
+  const schemas = [field];
+  if (Array.isArray(field.anyOf) && field.anyOf.length === 2) {
+    const variants = field.anyOf.map(value => deref(doc, value) as Record<string, unknown> | undefined);
+    // A numeric bound on the only non-null branch also describes the field.
+    if (variants.some(variant => variant?.type === "null")) {
+      const value = variants.find(variant => variant && variant.type !== "null");
+      if (value) schemas.push(value);
+    }
+  }
+  const bounds = new Set<string>();
+  for (const { minimum, exclusiveMinimum } of schemas) {
+    if (typeof minimum === "number") bounds.add(`minimum ${minimum}`);
+    if (typeof exclusiveMinimum === "number") bounds.add(`> ${exclusiveMinimum}`);
+  }
+  return [...bounds];
+}
+
 /**
  * A compact description of a schema for `api describe`: top-level fields and
  * types, with array item fields under `<field>[]` and nested response
@@ -433,7 +451,7 @@ export function describeSchema(
     if (required.has(name)) parts.push("required");
     if (mode === "response" && types.includes("null") && fieldType !== "null") parts.push("nullable");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);
-    if (mode === "response" && typeof sub.minimum === "number") parts.push(`minimum ${sub.minimum}`);
+    if (mode === "response") parts.push(...responseLowerBounds(doc, sub));
     if (sub.default !== undefined) parts.push(`default ${JSON.stringify(sub.default)}`);
     if (secretPaths(doc, p).includes("(body)")) parts.push("secret value (x-cavelon-secret): a person enters it");
     fields[name] = parts.join(", ");
