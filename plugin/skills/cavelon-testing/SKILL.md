@@ -400,13 +400,15 @@ when a routing assertion failed.
 Before changing a prompt, check the chat answer for preparation notices.
 `collection_preparation_incomplete` means a collection used for this answer
 is being prepared again or preparation has stopped. Its indexes and summaries
-may be incomplete. `collection_preparation_status_unknown` means the instance
-could not check. Read `cavelon kb-order preparations <slug>` for the profile,
+may be incomplete. A failed status check goes to diagnostics on current
+instances. Older instances can report it as `collection_preparation_status_unknown`.
+Read `cavelon kb-order preparations <slug>` for the profile,
 then `cavelon kb-order preparation <ref>` for the collection. Recheck the
 answer once preparation finishes. Follow the same running ID across the
 45-minute metadata admission limit. A stopped `time_limit` needs a resume
-preview and approval. Check other reasons with `cavelon explain <code>`. Prose can include the notice directly.
-For structured answers, read `notices` alongside `response` in JSON or MCP.
+preview and approval. Check other reasons with `cavelon explain <code>`.
+Prose can include a localized notice. For structured answers, read `notices`
+alongside `response` in JSON or MCP and use the notice's `code` to identify it.
 
 Preview a representative draft with `kb-order guide-preview` or
 `kb_order_guide_preview`. Compare each prepared collection or document
