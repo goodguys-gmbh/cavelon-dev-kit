@@ -85,6 +85,9 @@ the kit sends `If-Match` only when the read returns a strong ETag.
   structured CLI and MCP answers, use the notice's `code`.
 - Standalone installers show executable download progress on interactive
   terminals. Agent setup shows plain progress lines on stderr in text mode.
+- Update the MCP SDK to 1.32.3, the optional native keyring to 2.1.3, and
+  Hono to 4.13.28. The Hono update includes upstream security fixes.
+
 ### Fixed
 
 - Explain the server-determined scope of `kb-order reprepare-findings` in
