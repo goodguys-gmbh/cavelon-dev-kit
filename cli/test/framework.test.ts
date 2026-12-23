@@ -1121,6 +1121,7 @@ it.each(["10", undefined, "0", "-1", "3.5", "10, 20", "9999999999", "private"])(
 
 const workReview = "restored_work_review_required";
 const workHeld = "restored_work_held";
+const storageCapacity = "tenant_capacity_exhausted";
 const serverId = "e9c21443-16db-4c85-8e53-efabfc2fa382";
 const bodyId = "27655f8c-fb7d-4fac-abab-8ed20438f27e";
 const privateText = "Unpublished invoice text";
@@ -1140,6 +1141,10 @@ const orderError = (code: unknown) => ({ error: { code, request_id: bodyId, mess
 const reviewHint = "Pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted.";
 const uploadReviewHint = reviewHint + " Then reconcile the order with get_order_by_ref and the receipt with get_order_preparation before uploading.";
 const heldHint = "Leave the receipt open and do not resend. Ask the installation operator how to proceed with this held work. Include the request ID, order reference and item ID.";
+const capacityHint = "Pause uploads and ask the installation operator to resolve the tenant's storage quota. Include the request ID. Once capacity is available, reconcile the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend.";
+const capacityMessage = "The upload would exceed the tenant's storage limit (HTTP 409, tenant_capacity_exhausted).";
+const capacityBody = { error: { ...orderError(storageCapacity).error, reason_code: storageCapacity,
+  message: "This upload would use 654321 bytes of tenant storage. The limit is 123456 bytes." } };
 const ordinaryOrderHint = "Read the accepted order with get_order_by_ref before resubmitting.";
 const ordinaryToolHint = "Read the current state again before retrying.";
 
@@ -1150,6 +1155,7 @@ interface RefusalProbe {
   status?: number;
   details?: Record<string, unknown>;
   hint: string;
+  message?: string;
 }
 
 it.each<{ label: string } & RefusalProbe>([
@@ -1165,6 +1171,25 @@ it.each<{ label: string } & RefusalProbe>([
     details: { order_code: workHeld }, hint: heldHint },
   { label: "held upload with a non-UUID header", call: "upload", body: orderError(workHeld), requestId: "caller-label",
     details: { order_code: workHeld }, hint: heldHint },
+  { label: "upload exceeds storage capacity with a server ID", call: "upload", body: capacityBody, requestId: serverId,
+    details: { order_code: storageCapacity }, hint: capacityHint, message: capacityMessage },
+  { label: "upload exceeds storage capacity with body ID only", call: "upload", body: capacityBody,
+    details: { order_code: storageCapacity }, hint: capacityHint, message: capacityMessage },
+  { label: "upload exceeds storage capacity with a non-UUID header", call: "upload", body: capacityBody, requestId: "caller-label",
+    details: { order_code: storageCapacity }, hint: capacityHint, message: capacityMessage },
+  { label: "capacity code on the manifest route", call: "order", requestId: serverId,
+    body: { error: { ...capacityBody.error, message: "This tenant may hold no further ordered corpus (123456/123456 knowledge bases)." } },
+    hint: ordinaryOrderHint, message: "Framework request failed (HTTP 409). No automatic retry." },
+  { label: "capacity code on the OCR route", call: "ocr", body: capacityBody, hint: ordinaryToolHint },
+  { label: "capacity code in the upload detail", call: "upload", body: { detail: storageCapacity }, hint: ordinaryOrderHint },
+  { label: "capacity code in the upload reason_code", call: "upload", body: { error: { reason_code: storageCapacity } },
+    hint: ordinaryOrderHint },
+  { label: "array where the upload capacity code should be a string", call: "upload", body: orderError([storageCapacity]),
+    hint: ordinaryOrderHint },
+  { label: "capacity code at the wrong status", call: "upload", body: capacityBody, status: 422,
+    hint: "Check parameters, file type and size against cavelon api describe and the instance limits." },
+  { label: "capacity code with HTTP 503 and Retry-After", call: "upload", body: capacityBody, status: 503,
+    hint: "Check service availability with the operator. Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again." },
   { label: "item outside the manifest", call: "upload", body: orderError("item_not_in_manifest"), hint: ordinaryOrderHint },
   { label: "unexpected predecessor", call: "order", body: orderError("unexpected_predecessor"), hint: ordinaryOrderHint },
   { label: "unknown error code", call: "upload", body: orderError("future_order_code"), hint: ordinaryOrderHint },
@@ -1186,7 +1211,7 @@ it.each<{ label: string } & RefusalProbe>([
     details: { order_code: "storage_unavailable", retry_after_seconds: 10 },
     hint: "Wait at least 10 seconds before retrying. Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again." },
 ])("reports Framework 409 holds safely in CLI and MCP ($label)", async ({
-  call, body, requestId, status = 409, details, hint,
+  call, body, requestId, status = 409, details, hint, message,
 }) => {
   const binding = frameworkCalls[call];
   const { operation, route, scope } = binding;
@@ -1205,8 +1230,10 @@ it.each<{ label: string } & RefusalProbe>([
   const exitCode = status === 409 ? 4 : status === 422 ? 3 : 8;
   const expectedDetails = { ...details, ...(requestId === serverId && { request_id: serverId }) };
   const reason = details?.reason_code ?? details?.order_code;
+  const expectedMessage = message && message + (requestId === serverId ? ` Request ID ${serverId}.` : "");
   const assertPrivate = (output: string) => {
-    for (const value of [privateText, bodyId, "caller-label", "future_order_code"]) expect(output).not.toContain(value);
+    for (const value of [privateText, bodyId, "caller-label", "future_order_code", "654321", "123456"]) expect(output).not.toContain(value);
+    if (reason !== storageCapacity) expect(output).not.toContain(storageCapacity);
   };
   const count = (n: number) => expect(frameworkRequests().map(req => req.method + " " + req.path))
     .toEqual(Array<string>(n).fill("POST /api/v1" + route));
@@ -1214,6 +1241,7 @@ it.each<{ label: string } & RefusalProbe>([
   count(1);
   expect(plain.code).toBe(exitCode);
   expect.soft(plain.stderr).toContain(hint);
+  if (expectedMessage) expect.soft(plain.stderr).toContain(expectedMessage);
   if (reason && status === 409) expect.soft(plain.stderr).toContain(reason);
   if (requestId === serverId) expect(plain.stderr).toContain(serverId);
   else expect(plain.stderr).not.toContain("Request ID ");
@@ -1225,6 +1253,7 @@ it.each<{ label: string } & RefusalProbe>([
   expect(json.code).toBe(exitCode);
   const error = json.json<{ error: Record<string, unknown> }>().error;
   expect.soft(error).toMatchObject({ status, exit_code: exitCode, code: "framework_request_failed", hint });
+  if (expectedMessage) expect.soft(error.message).toBe(expectedMessage);
   expect.soft(error.details).toEqual(Object.keys(expectedDetails).length ? expectedDetails : undefined);
   assertPrivate(json.stdout + json.stderr);
   if (!reason) expect(json.stdout + plain.stderr).not.toMatch(/restored_work_(held|review_required)/);

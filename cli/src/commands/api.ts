@@ -312,6 +312,8 @@ export const api: CommandSpec = {
     "Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading.\n" +
     "If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. " +
     "Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs.\n" +
+    "If an upload returns 409 with tenant_capacity_exhausted, pause uploads and ask the installation operator to resolve the tenant's storage quota. " +
+    "Include the request ID. Once capacity is available, check the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +

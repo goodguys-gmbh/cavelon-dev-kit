@@ -117,6 +117,11 @@ guides published by the connected instance. Pass these page IDs to
    operator how to proceed with the held work before sending any further
    item for that order. Include the available request ID, order reference
    and affected item IDs. Admission of new work can leave the holds in place.
+   If a Framework upload returns 409 with `tenant_capacity_exhausted` in
+   `error.details.order_code`, pause uploads and ask the installation operator
+   to resolve the tenant's storage quota. Include the request ID. Once
+   capacity is available, check the order with `get_order_by_ref` and the
+   receipt with `get_order_preparation` before deciding whether to resend.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks

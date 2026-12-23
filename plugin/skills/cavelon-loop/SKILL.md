@@ -41,6 +41,11 @@ or an upload returns that `order_code`, leave receipts open and pause all
 uploads for the order, even items with `received: false`. Ask the operator
 how to proceed with this work and provide the available request ID, order
 reference and item IDs. Admission of new work can leave the holds in place.
+If a Framework upload returns 409 with `tenant_capacity_exhausted` in
+`error.details.order_code`, pause uploads and ask the installation operator
+to resolve the tenant's storage quota. Include the request ID. Once capacity
+is available, check the order with `get_order_by_ref` and the receipt with
+`get_order_preparation` before deciding whether to resend.
 
 ## Before anything
 

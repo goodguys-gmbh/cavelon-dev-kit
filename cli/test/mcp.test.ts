@@ -193,6 +193,7 @@ describe("cavelon mcp", () => {
     const apiDescription = tools.find(t => t.name === "api")?.description;
     expect(apiDescription).toContain("On restored_work_review_required, pause submissions");
     expect(apiDescription).toContain("If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order.");
+    expect(apiDescription).toContain("If an upload returns 409 with tenant_capacity_exhausted, pause uploads");
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
