@@ -4,7 +4,7 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
 import {
   callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint,
-  REPREPARE_FINDINGS_EFFECT, reprepareHint, requireKbOrder,
+  reprepareHint, requireKbOrder,
 } from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
@@ -114,11 +114,17 @@ export const kbOrderJudge: CommandSpec = {
   run: (ctx, input) => reviewFindings(ctx, input, false),
 };
 
+const REPREPARE_FINDINGS_EFFECT =
+  "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
+  "A new run on a current profile may retry only matching open reading gaps from the selection or be refused. " +
+  "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
+  "This can spend tenant model budget.";
+
 export const kbOrderReprepareFindings: CommandSpec = {
   name: "kb-order reprepare-findings",
-  summary: "Request preparation from selected findings without judgement. The server sets the scope at acceptance.",
+  summary: "Preview and confirm a preparation request from selected findings.",
   description: "Available where the instance offers prepare_again. " + REPREPARE_FINDINGS_EFFECT + "\n" +
-    "Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. With a current profile, a single ineligible finding is enough for the server to refuse a new run with collection_profile_current. Older instances without targeted repair also refuse a new run with a current profile.\n" +
+    "Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair.\n" +
     "Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set.\n" +
     "There is no retry key. Check kb-order preparations before retrying.\n" + REVIEW,
   readOnly: false,

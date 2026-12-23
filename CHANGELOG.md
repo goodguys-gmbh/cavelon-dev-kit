@@ -138,7 +138,7 @@ review `manifest.left_out` for omitted settings.
   cancels only queued work.
 - With personal approval, `kb-order judge` records a judgement on selected
   finding versions. A separate approval lets `kb-order reprepare-findings`
-  request preparation without judgement.
+  start or resume preparation of the whole collection without judging it.
 - Review list sources and warnings before saving a profile. Check older
   collections even when no steps differ. `kb-order preparation --include indexes`
   shows where each list and its counts come from.

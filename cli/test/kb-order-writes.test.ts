@@ -803,9 +803,9 @@ async function selectedFindings() {
 const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
 const judgements = () => sent("POST", findingsPath + "/judge");
 const reprepareFindingsEffect =
-  "For preparation without judgement, the server sets the scope at acceptance and the preview shows no work plan. " +
-  "For a new run with a current profile, the server may retry only matching open reading gaps from the selection, or refuse if the selection is ineligible or retries are unsupported. " +
-  "With a changed profile, preparation can cover the whole collection, including documents added before start. " +
+  "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
+  "A new run on a current profile may retry only matching open reading gaps from the selection or be refused. " +
+  "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
 
 describe("kb-order judge and reprepare-findings", () => {

@@ -543,15 +543,16 @@ the preview shows no work plan. For a new run with a current profile,
 supporting instances may retry only selected, still-open failed reading
 sections or timed-out list windows, keeping confirmed results. A single
 ineligible finding or an instance without targeted repair results in
-`collection_profile_current`. With a changed profile, preparation can cover
-the whole collection, including documents added before start. This can spend
-tenant model budget.
+`collection_profile_current`. With a changed profile or when resuming a
+stopped run, preparation can cover the whole collection, including newly
+added documents. This can spend tenant model budget.
 
 Use `kb-order reprepare` to preview resuming saved work. From findings, a
 stopped reading repair is replanned for the selected remaining gaps on its
 saved target. A different collection pin causes refusal. Other stopped runs
-resume on the saved target and reconcile the document set. If an older
-instance returns no run ID, check `kb-order preparations <slug>` by reference.
+resume on the saved target and reconcile the document set, which can include
+documents added while the run was stopped. If an older instance returns no
+run ID, check `kb-order preparations <slug>` by reference.
 
 All `kb-order` changes are live across the tenant. Preview each change without
 `--confirm` first. A person must confirm it, even in YOLO mode. Only a person

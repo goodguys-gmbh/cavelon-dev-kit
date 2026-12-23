@@ -191,9 +191,9 @@ describe("cavelon mcp", () => {
   it("describes the scope of preparation from findings in the MCP tool description", async () => {
     const { tools } = await client.listTools();
     const description = tools.find(t => t.name === "kb_order_reprepare_findings")?.description;
-    expect(description).toContain("the server sets the scope at acceptance and the preview shows no work plan");
+    expect(description).toContain("the preview shows no work plan");
     expect(description).toContain("matching open reading gaps");
-    expect(description).toContain("can cover the whole collection");
+    expect(description).toContain("when resuming a stopped run, preparation can cover the whole collection");
     expect(description).toContain("stopped reading repair");
     expect(description).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);
   });

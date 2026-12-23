@@ -412,9 +412,9 @@ describe("hidden managed objects", () => {
 describe("profile collections and preparations", () => {
   it("describes preparation scope and stopped runs in the findings command help", async () => {
     const help = await cli(sb, ["kb-order", "reprepare-findings", "--help"]);
-    expect(help.stdout).toContain("the server sets the scope at acceptance and the preview shows no work plan");
+    expect(help.stdout).toContain("the preview shows no work plan");
     expect(help.stdout).toContain("matching open reading gaps");
-    expect(help.stdout).toContain("can cover the whole collection");
+    expect(help.stdout).toContain("when resuming a stopped run, preparation can cover the whole collection");
     expect(help.stdout).toContain("stopped reading repair");
     expect(help.stdout).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);
   });
@@ -624,7 +624,8 @@ describe("profile collections and preparations", () => {
     for (const value of [first.id, first.updated_at, "Page 1", "active", "acknowledged", "confirmed_loss", "reading_incomplete",
       "counts.open includes evidence_check", "kb-order judge AZ-1", "kb-order reprepare-findings AZ-1", "open 2"]) expect(one.stdout).toContain(value);
     expect(one.stdout).toMatch(/Total matching:\s+1/);
-    expect(one.stdout).toContain("the server sets the scope at acceptance and the preview shows no work plan");
+    expect.soft(one.stdout).toContain("The server sets the scope at acceptance.");
+    expect(one.stdout).not.toMatch(/the preview shows no work plan|matching open reading gaps|This can spend tenant model budget/);
     const prep = await cli(sb, ["kb-order", "preparation", "AZ-1", "--include", "findings"]);
     expect(prep.stdout).toMatch(/Collection open_findings:\s+1/);
     expect(prep.stdout).toMatch(/Collection findings:\s+open 2, .*evidence_check 1/);

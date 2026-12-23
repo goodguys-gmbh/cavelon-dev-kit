@@ -247,17 +247,11 @@ function publishedJudgement(doc: OpenApiDoc, canFollow: boolean) {
   };
 }
 
-export const REPREPARE_FINDINGS_EFFECT =
-  "For preparation without judgement, the server sets the scope at acceptance and the preview shows no work plan. " +
-  "For a new run with a current profile, the server may retry only matching open reading gaps from the selection, or refuse if the selection is ineligible or retries are unsupported. " +
-  "With a changed profile, preparation can cover the whole collection, including documents added before start. " +
-  "This can spend tenant model budget.";
-
 export function judgementHint(support: KbOrderSupport, ref: string): string {
   const offer = support.judgement;
   return [
     offer?.actions.length ? `Review a judgement with ${cavelonCommand("kb-order", "judge", ref, fill("action"), "--finding-id", fill("uuid"))}.` : "Use Admin to judge findings.",
-    offer?.prepareAgain && `Separately preview ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}. ${REPREPARE_FINDINGS_EFFECT}`,
+    offer?.prepareAgain && `Separately preview ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}. The server sets the scope at acceptance.`,
   ].filter(Boolean).join(" ");
 }
 

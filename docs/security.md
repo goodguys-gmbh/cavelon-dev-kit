@@ -390,8 +390,9 @@ and sets the scope at acceptance. The preview shows no work plan. For a
 new run with a current profile, supporting instances may retry only
 matching open reading gaps from the selection. An ineligible selection
 or an instance without targeted repair results in `collection_profile_current`.
-With a changed profile, preparation can cover the whole collection,
-including documents added before start. This can spend tenant model budget.
+With a changed profile or when resuming a stopped run, preparation can
+cover the whole collection, including newly added documents.
+This can spend tenant model budget.
 This route has no retry key.
 
 Both commands also require `settings.manage` or API key scope `admin`.
