@@ -25,17 +25,13 @@ describe.each(["CLI", "MCP"])("variable preconditions through %s", (surface) => 
     sb = sandbox();
     sb.env.CAVELON_SHELL = "posix";
     advertise = false;
-    // Keep both fixture variants independent of the bundled snapshot's release.
+    // Older instances omit the two preconditions from their OpenAPI.
     server.state.openapiEdit = (doc) => {
+      if (advertise) return;
       const put = doc.paths[route].put;
-      put.parameters = put.parameters.filter((p: { in: string }) => p.in !== "header");
+      put.parameters = put.parameters.filter((p: { in: string; name: string }) =>
+        p.in !== "header" || !["if-match", "if-none-match"].includes(p.name));
       delete put.responses["412"];
-      if (!advertise) return;
-      put.parameters.push(
-        { name: "if-none-match", in: "header", schema: { type: "string" } },
-        { name: "if-match", in: "header", schema: { type: "string" } },
-      );
-      put.responses["412"] = { description: "Variable precondition failed" };
     };
     server.state.variableEtag = tag;
     tenant = server.addTenant("team", "Team");

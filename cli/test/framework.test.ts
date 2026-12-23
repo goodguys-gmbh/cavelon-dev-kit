@@ -14,7 +14,6 @@ import { describeSchema } from "../src/openapi.js";
 import { withKbOrderRelease } from "./fake-kb-orders.js";
 import { openapiSnapshot, startFakeServer, type FakeServer, type RecordedRequest } from "./fake-server.js";
 import diagnosticsExamples from "./fixtures/framework-page-diagnostics-examples.json" with { type: "json" };
-import { withPageDiagnostics } from "./fixtures/framework-page-diagnostics.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 const keyring = new Map<string, string>();
@@ -1460,7 +1459,7 @@ it("describes required Solution user proofs and both order response variants to 
         });
       } else {
         const types = operation === "get_order_preparation"
-          ? ["PreparationPage", "DeliveryPreparationPage"] : ["OrderReport", "DeliveryReport"];
+          ? ["PreparationPage", "DeliveryPreparationPage"] : ["OrderReport", operation === "get_order_by_ref" ? "DeliveryOrderStatus" : "DeliveryReport"];
         for (const code of operation === "place_order" ? ["200", "202"] : ["200"]) {
           expect(data.responses[code]?.anyOf?.map(v => v.name)).toEqual(types);
         }
@@ -1511,7 +1510,24 @@ it("describes only explicitly closed response objects", () => {
 });
 
 it.each([false, true])("uses the published doc2md and OCR parameter in CLI and MCP (published: %s)", async published => {
-  if (published) fake.state.openapiEdit = withPageDiagnostics;
+  if (!published) {
+    fake.state.openapiEdit = doc => {
+      // Serve the converter contract from before page diagnostics were published.
+      for (const tool of ["doc2md", "ocr"]) {
+        const operation = doc.paths[`/api/v1/framework/tools/${tool}`].post;
+        delete operation.parameters;
+        operation.responses["200"].content["application/json"].schema = {
+          $ref: "#/components/schemas/ConvertedDocument",
+        };
+      }
+      const schemas = doc.components.schemas;
+      delete schemas.ConvertedDocument.additionalProperties;
+      delete schemas.ConvertedPage;
+      delete schemas.ConversionWarning;
+      delete schemas.ConversionDiagnostics;
+      delete schemas.DiagnosedDocument;
+    };
+  }
   await personal();
   await store(tools, randomUUID());
   await store(ocr, randomUUID());

@@ -326,6 +326,17 @@ describe("orders", () => {
     expect(kbOrderRefusal("order.by-ref", primary)).toMatchObject({ hint: expect.stringMatching(/check.*reference.*then.*tenant/i) });
   });
 
+  it("explains collection_profile_current with the published findings guidance", async () => {
+    const code = "collection_profile_current";
+    const result = await cli(sb, ["explain", code, "--json"]);
+    expect(result.code, result.stdout).toBe(0);
+    expect(result.json()).toMatchObject({
+      code,
+      kind: "api",
+      hint: expect.stringMatching(/earlier profile.*refresh the findings list.*failed reading sections or list windows still open after a timeout/i),
+    });
+  });
+
   it("reads the latest report by external reference, and says when the feature is off", async () => {
     await profile("court");
     seed({ externalRef: "AZ-5", profileSlug: "court" });

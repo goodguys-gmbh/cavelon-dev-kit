@@ -23,6 +23,9 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- Refresh the contract snapshots, documentation and Framework downloads
+  for ChatFlow 2026.12.7. The error catalog explains variable precondition
+  failures and how to review findings when the collection profile is current.
 - CLI and MCP can request and describe optional doc2md and OCR page
   diagnostics on platforms that publish them. The Node invoice example
   requires complete, consistent coverage for PDF and images before comparing
