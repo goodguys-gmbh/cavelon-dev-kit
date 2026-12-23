@@ -75,11 +75,12 @@ function readTar(gz: Buffer): TarEntry[] {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-// The Framework ZIP embeds the files pinned in docs/SHA256SUMS.
+// The Framework ZIP embeds the two PDF guides.
 const guides = [
   ["Cavelon-Framework-Developer-Guide.pdf", "4025ede082554ed1e676d06a68d52ed32e9e99cdf6772b41397d0bbae37048a9"],
   ["Cavelon-Framework-Visual-Guide.pdf", "ebc56e17ab5750fbfc016fb0be738c103fdb984cdd499bdbf0c61379ee1534d1"],
 ] as const;
+const examplesZip = ["framework-examples.zip", "c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8"] as const;
 
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
@@ -138,7 +139,7 @@ describe("the offline bundle", () => {
   });
 
   it("ships the verified PDF guides as direct GitHub downloads and local bundle links", () => {
-    const sums = guides.map(([name, hash]) => `${hash}  ${name}\n`).join("");
+    const sums = [...guides, examplesZip].map(([name, hash]) => `${hash}  ${name}\n`).join("");
     expect(readFileSync(path.join(ROOT, "docs/SHA256SUMS"), "utf8")).toBe(sums);
     expect(file("docs/SHA256SUMS")!.content.toString()).toBe(sums);
     for (const [name, hash] of guides) {
@@ -155,12 +156,13 @@ describe("the offline bundle", () => {
   });
 
   it("always includes the complete Framework developer package with the kit", () => {
-    const archive = "docs/framework-examples.zip";
+    const [name, hash] = examplesZip;
+    const archive = `docs/${name}`;
     const bytes = file(archive)?.content;
     expect(bytes, archive).toBeDefined();
     expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
     // Pin the verified snapshot so a checkout that rewrites line endings fails here.
-    expect(sha256(bytes!)).toBe("c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8");
+    expect(sha256(bytes!)).toBe(hash);
     expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
     expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
     expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
