@@ -5,7 +5,7 @@ import type { FileAction } from "./commands/init.js";
 import { usageError, validationError } from "./errors.js";
 import { solutionPath, solutionPaths } from "./file-boundary.js";
 import { privateDirs } from "./paths.js";
-import { invoiceApplication } from "./invoice-application.js";
+import { invoiceApplication, invoiceTotalAmount, invoiceTotalCandidate } from "./invoice-application.js";
 
 interface Invoice {
   reference: string;
@@ -43,6 +43,10 @@ the HTTPS origin, reference, ordered integer cents, document bytes and a scoped
 key from your secret manager. Set \`documentType\` to \`pdf\`, \`png\`, \`jpg\`
 or \`jpeg\` for paginated inputs. The default \`docx\` is for the controlled
 invoice layout. Use a doc2md key for PDFs and DOCX or an OCR key for images.
+The title and total lines may start with one to six Markdown heading markers
+and a space. The parser needs exactly one total line beginning with
+\`Total EUR\` after that optional prefix, with a readable amount and two
+decimal places.
 
 The application requests optional page diagnostics. PDF and image inputs
 need a platform that returns complete and consistent diagnostics. Genuine
@@ -124,9 +128,9 @@ export async function frameworkInvoices(ctx: Context, root: string): Promise<Inv
 function compare({ text, ordered, reference }: Invoice): number | null | "manual" {
   const title = text.trim().split("\n", 1)[0]!.replace(/^#{1,6} /, "");
   if (title !== "Invoice " + reference || text.match(/\bINV-[0-9]+\b/g)?.length !== 1) return "manual";
-  const totals = [...text.matchAll(/^Total EUR ([0-9]{1,9})\.([0-9]{2})$/gm)];
-  if (totals.length !== 1) return null;
-  return Number(totals[0]![1]) * 100 + Number(totals[0]![2]) - ordered;
+  const [candidate, duplicate] = text.matchAll(invoiceTotalCandidate);
+  const amount = !duplicate && candidate?.[0].match(invoiceTotalAmount);
+  return amount ? Number(amount[1]) * 100 + Number(amount[2]) - ordered : null;
 }
 
 // Keep the offline command data-only. Never import or execute a project's code over MCP.

@@ -1,3 +1,7 @@
+// Count all candidate lines before checking the amount, including empty or unreadable totals.
+export const invoiceTotalCandidate = /^(?:#{1,6} )?Total EUR.*/gm;
+export const invoiceTotalAmount = /^(?:#{1,6} )?Total EUR ([0-9]{1,9})\.([0-9]{2})$/;
+
 /** A portable Node example. Only a trusted backend should supply origins and credentials. */
 export const invoiceApplication = String.raw`// Controlled synthetic layout only. Never use this example to approve payments.
 // Page coverage does not guarantee text or digit accuracy.
@@ -58,8 +62,9 @@ export async function checkInvoice({ origin, reference, ordered, document, docum
     const { text } = converted;
     if (text.trim().split("\n", 1)[0].replace(/^#{1,6} /, "") !== "Invoice " + reference ||
         text.match(/\bINV-[0-9]+\b/g)?.length !== 1) return manual;
-    const amounts = [...text.matchAll(/^Total EUR ([0-9]{1,9})\.([0-9]{2})$/gm)];
-    const delta = amounts.length === 1 ? Number(amounts[0][1]) * 100 + Number(amounts[0][2]) - ordered : null;
+    const [candidate, duplicate] = text.matchAll(${invoiceTotalCandidate});
+    const amount = !duplicate && candidate?.[0].match(${invoiceTotalAmount});
+    const delta = amount ? Number(amount[1]) * 100 + Number(amount[2]) - ordered : null;
     const decision = delta === null ? "missing" : delta ? "difference" : "match";
     if (trigger === undefined || delta === 0) return { decision, delta };
     if (!secret || !eventId || !/^[a-f0-9-]{36}$/i.test(trigger)) return manual;

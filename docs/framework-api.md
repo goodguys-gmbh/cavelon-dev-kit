@@ -284,7 +284,12 @@ be completed and synchronous with matching `reference`, `decision` and
 `delta` in `result.structured_output`. On a timeout, duplicate or invalid
 reply, keep the case open and reconcile the existing event before any retry.
 The webhook secret belongs only to the backend. The parser expects the
-controlled invoice layout for every document type.
+controlled invoice layout for every document type. The title and total can
+start with one to six Markdown heading markers followed by a space. The
+parser requires exactly one line beginning with `Total EUR` after the
+optional prefix. The amount must fill the remaining line and include two
+decimal places. A second such line leaves the total unresolved even when
+that line is empty or unreadable.
 
 ## Troubleshooting
 

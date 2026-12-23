@@ -28,6 +28,9 @@ CLI, the skills and the plugin.
   requires complete, consistent coverage for PDF and images before comparing
   totals. A genuine blank page is allowed. The controlled DOCX example
   still accepts a legacy Markdown result with a null page count.
+- The Framework invoice example and offline comparison accept a total
+  formatted as a Markdown heading. A second total line makes the amount
+  unresolved even when that line is empty or unreadable.
 - Write previews put the no-write status first and offer a copyable
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured

@@ -292,6 +292,95 @@ it.each(["pdf", "png", "jpg", "jpeg", "docx"])("checks coverage and makes one co
   await check("older server rejects diagnostics", {}, "manual", 422);
 });
 
+// Synthetic bodies recorded from doc2md with and without full page coverage.
+const headingComplete = {
+  ...blank,
+  text: "## Invoice INV-001\n\n## Total EUR 980.00\n\n## Appendix CONTROL 73914",
+  diagnostics: { ...blank.diagnostics, page_status: [{ page: 1, status: "text" }, { page: 2, status: "text" }] },
+};
+const headingPartial = { ...partialPdf, text: "## Invoice INV-001\n\n## Total EUR 980.00\n\n<!-- image -->" };
+const sum = "Total EUR 980.00";
+const otherSum = "Total EUR 981.23";
+const invoiceLayouts = [
+  ["measured complete PDF with a heading total", headingComplete.text, 0],
+  ["heading total with a difference", "Invoice INV-001\n###### " + otherSum, 123],
+  ["plain title and total", "Invoice INV-001\n" + sum, 0],
+  ["empty total", "Invoice INV-001\n## Total EUR", null],
+  ["unreadable total", "Invoice INV-001\n## Total EUR 9?0.00", null],
+  ["absent total", "Invoice INV-001", null],
+  ["duplicate plain totals", "Invoice INV-001\n" + sum + "\n" + sum, null],
+  ["different plain totals", "Invoice INV-001\n" + sum + "\n" + otherSum, null],
+  ["duplicate heading totals", "Invoice INV-001\n## " + sum + "\n# " + sum, null],
+  ["different heading totals", "Invoice INV-001\n## " + sum + "\n# " + otherSum, null],
+  ["duplicate plain and heading totals", "Invoice INV-001\n" + sum + "\n## " + sum, null],
+  ["different plain and heading totals", "Invoice INV-001\n" + sum + "\n## " + otherSum, null],
+  ["readable and unreadable totals", "Invoice INV-001\n" + sum + "\n## Total EUR 9?0.00", null],
+  ["readable and empty totals", "Invoice INV-001\n" + sum + "\n## Total EUR", null],
+  ["total with trailing text", "Invoice INV-001\n## " + sum + " due", null],
+  ["total without exact cents", "Invoice INV-001\n## Total EUR 980.0", null],
+  ["total with a single heading marker followed by CRLF", "Invoice INV-001\n# " + sum + "\r\n", 0],
+] as const;
+const nonTotalLines = [
+  ["seven heading markers", "####### " + otherSum],
+  ["heading marker without a space", "#" + otherSum],
+  ["subtotal", "Subtotal EUR 981.23"],
+  ["total words inside a line", "Due: " + otherSum],
+] as const;
+
+const invoiceLayoutCases = [
+  ...invoiceLayouts,
+  ...nonTotalLines.flatMap(([label, line]) => [
+    [label + " alone", "Invoice INV-001\n" + line, null] as const,
+    [label + " alongside a valid total", "Invoice INV-001\n" + line + "\n" + sum, 0] as const,
+  ]),
+];
+
+it.each([...invoiceLayoutCases, ["measured partial PDF", headingPartial.text, "manual"] as const])(
+  "compares invoice totals in B and C for %s", async (_label, text, expected) => {
+    const { checkInvoice } = await import("data:text/javascript;base64," + Buffer.from(invoiceApplication).toString("base64"));
+    const origin = "https://example.invalid", trigger = randomUUID();
+    const conversionUrl = origin + "/api/v1/framework/tools/doc2md?diagnostics=true";
+    const webhookUrl = origin + "/api/v1/triggers/webhook/" + trigger;
+    const converted = expected === "manual" ? headingPartial : { ...headingComplete, text };
+    const decision = expected === "manual" ? "manual" : expected === null ? "missing" : expected === 0 ? "match" : "difference";
+    const result = { decision, delta: expected === "manual" ? null : expected };
+    const input = {
+      origin, reference: "INV-001", ordered: 98000, document: new Uint8Array(), documentType: "pdf", key: randomUUID(),
+    };
+    const webhookInputs: unknown[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (url === conversionUrl) return Response.json(converted);
+      if (url !== webhookUrl) throw new Error("Unexpected request");
+      const event = JSON.parse(String(init?.body));
+      webhookInputs.push(event);
+      return Response.json({ mode: "sync", status: "completed", result: { structured_output: {
+        reference: event.reference, delta: event.delta, decision: event.delta === null ? "missing" : "difference",
+      } } });
+    });
+    expect.soft(await checkInvoice(input), "B decision").toEqual(result);
+    expect.soft(fetch.mock.calls.map(([url]) => url), "B requests").toEqual([conversionUrl]);
+    fetch.mockClear();
+    expect.soft(await checkInvoice({ ...input, trigger, secret: randomUUID(), eventId: "invoice-layout" }), "C decision").toEqual(result);
+    const shouldNotify = decision === "difference" || decision === "missing";
+    expect.soft(fetch.mock.calls.map(([url]) => url), "C requests")
+      .toEqual(shouldNotify ? [conversionUrl, webhookUrl] : [conversionUrl]);
+    expect.soft(webhookInputs, "webhook payloads").toEqual(shouldNotify
+      ? [{ event_id: "invoice-layout", reference: "INV-001", delta: expected }]
+      : []);
+  },
+);
+
+it("uses the same total grammar in the offline invoice comparison", async () => {
+  await run("init", "--framework");
+  const rows = invoiceLayoutCases.map(([, text, expected], index) => {
+    const reference = "INV-" + String(index + 1).padStart(3, "0");
+    return { reference, text: text.replace("INV-001", reference), ordered: 98000, expected };
+  });
+  write("framework/invoices.json", JSON.stringify(rows));
+  const result = await run("framework", "test");
+  expect(result.json()).toMatchObject({ passed: true, results: [{ mode: "B", correct: rows.length, solution_runs: 0 }] });
+});
+
 it("runs the standalone HTTP application on ten cases and reconciles uncertain delivery without retries", async () => {
   await run("init", "--framework");
   expect(read("framework/app.mjs")).toBe(invoiceApplication);
