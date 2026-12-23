@@ -188,8 +188,22 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it("describes the scope of preparation from findings in the MCP tool description", async () => {
+    const { tools } = await client.listTools();
+    const description = tools.find(t => t.name === "kb_order_reprepare_findings")?.description;
+    expect(description).toContain("the preview shows no work plan");
+    expect(description).toContain("matching open reading gaps");
+    expect(description).toContain("when resuming a stopped run, preparation can cover the whole collection");
+    expect(description).toContain("stopped reading repair");
+    expect(description).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);
+  });
+
   it("offers coarse tools, one per workflow command plus api and docs_search, with annotations", async () => {
     const { tools } = await client.listTools();
+    const apiDescription = tools.find(t => t.name === "api")?.description;
+    expect(apiDescription).toContain("On restored_work_review_required, pause submissions");
+    expect(apiDescription).toContain("If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order.");
+    expect(apiDescription).toContain("If an upload returns 409 with tenant_capacity_exhausted, pause uploads");
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [

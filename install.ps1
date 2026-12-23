@@ -121,9 +121,39 @@ function Install-Cavelon {
   # A local folder (the offline bundle's bin) is copied from; PowerShell 7's
   # Invoke-WebRequest takes no file: URL.
   $local = $base -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://'
-  function Get-ReleaseFile([string]$Name, [string]$OutFile) {
-    if ($local) { Copy-Item -LiteralPath (Join-Path $base $Name) -Destination $OutFile }
-    else { Invoke-WebRequest -UseBasicParsing -Uri "$base/$Name" -OutFile $OutFile }
+  function Get-ReleaseFile([string]$Name, [string]$OutFile, [bool]$ShowProgress = $false) {
+    if ($local) {
+      Copy-Item -LiteralPath (Join-Path $base $Name) -Destination $OutFile
+    } elseif ($ShowProgress -and -not $NonInteractive -and -not $env:CI -and -not [Console]::IsErrorRedirected) {
+      # Poll the file while the same downloader runs with progress disabled.
+      # Windows PowerShell 5.1's per-read progress rendering slows downloads.
+      $request = [PowerShell]::Create()
+      $lastBytes = 0
+      try {
+        [void]$request.AddScript({
+          param($Uri, $File)
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $File -ErrorAction Stop
+        }).AddArgument("$base/$Name").AddArgument($OutFile)
+        $pending = $request.BeginInvoke()
+        while (-not $pending.AsyncWaitHandle.WaitOne(500)) {
+          $file = [IO.FileInfo]::new($OutFile)
+          if ($file.Exists -and $file.Length -gt $lastBytes) {
+            $lastBytes = $file.Length
+            [Console]::Error.Write(("`rDownloaded {0:F1} MiB" -f ($lastBytes / 1MB)))
+          }
+        }
+        [void]$request.EndInvoke($pending)
+      } catch {
+        if ($request.Streams.Error.Count) { throw $request.Streams.Error[0] }
+        throw
+      } finally {
+        if ($lastBytes -gt 0) { [Console]::Error.WriteLine() }
+        $request.Dispose()
+      }
+    } else {
+      Invoke-WebRequest -UseBasicParsing -Uri "$base/$Name" -OutFile $OutFile
+    }
   }
 
   # Windows PowerShell 5.1 may still offer TLS 1.0 only; GitHub needs 1.2.
@@ -145,7 +175,7 @@ function Install-Cavelon {
     }
     $download = Join-Path $tmp $asset
     try {
-      Get-ReleaseFile $asset $download
+      Get-ReleaseFile $asset $download $true
     } catch {
       throw "Could not download $base/$asset`: $($_.Exception.Message)"
     }
@@ -257,7 +287,7 @@ function Install-Cavelon {
     & $target @setupArgs
     $setupExit = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($setupExit -ne 0) { throw "CLI installed successfully, but agent setup was incomplete. Retry with & '$target' setup --installer." }
+    if ($setupExit -ne 0) { throw 'CLI installed successfully, but agent setup was incomplete. See the setup details above for the cause and next steps.' }
   } elseif ($UpdateAgents -or $SkipAgentUpdate -or $McpMode -ne 'keep') {
     throw 'CLI installed successfully, but this older release does not support installer agent updates or the saved MCP mode. Run cavelon setup manually.'
   } elseif ((Invoke-Cavelon $target @('commands', '--json')).Text -match '"command":"setup"') {

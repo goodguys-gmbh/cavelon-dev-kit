@@ -100,7 +100,31 @@ guides published by the connected instance. Pass these page IDs to
    source integration submits the order, or a person can submit a
    token-free test order through `cavelon api place_order`. Send documents
    through the configured retrieval source or deliver accepted items directly
-   with `submit_order_item`.
+   with `submit_order_item`. A Framework upload returning 202 is staged.
+   On 503 with `storage_unavailable`, respect the `Retry-After` delay
+   reported by the kit in `error.details.retry_after_seconds` when available.
+   During reconciliation, check `work_hold` in `get_order_by_ref` and
+   `documents[].receipt_hold` on every page of `get_order_preparation`.
+   If either reports `restored_work_held`, leave receipts open and pause
+   all uploads for the order, including items with `received: false`.
+   Only explicit `received: false` identifies missing bytes. If unknown,
+   reconcile the fingerprint and upload records.
+   For HTTP 409, read `error.details.order_code`. On
+   `restored_work_review_required`, pause submissions and contact the
+   installation operator with the request ID. Wait for confirmation that
+   new work is admitted, then reconcile the order and its receipts.
+   On `restored_work_held` in an upload or during reconciliation, ask the
+   operator how to proceed with the held work before sending any further
+   item for that order. Include the available request ID, order reference
+   and affected item IDs. Admission of new work can leave the holds in place.
+   If a Framework upload returns 409 with `tenant_capacity_exhausted` in
+   `error.details.order_code`, pause uploads and ask the installation operator
+   to resolve the tenant's storage quota. Include the request ID. Once
+   capacity is available, check the order with `get_order_by_ref` and the
+   receipt with `get_order_preparation` before deciding whether to resend.
+   If `place_order` returns 409 with `tenant_capacity_exhausted` in
+   `error.details.order_code`, do not resend until the installation operator
+   has resolved the tenant's capacity. Include the request ID.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
@@ -134,6 +158,17 @@ Use `kb-order preparation <external-ref> --include findings` for
 see fewer findings and smaller counts. The instance may refresh and store
 derived findings while serving the list.
 
+Read each `summary` for affected sections (`reading_incomplete`) or
+list continuations (`reading_list_cut`). A Framework reading can report
+`preparation_timeout`. Where the extended deadline applies, the 60-minute
+budget covers one model call including transport retries. Check
+`summary_incomplete` for missing or unfinished document, group or collection
+summaries and `search_chunks_lost` for missing search passages or pending or
+failed reading search pointers. The instance closes these findings once the
+underlying gap is resolved. Review them with `--state closed` or MCP
+`state: "closed"`. The overview card's `not_read_completely` entries can
+include a model timeout.
+
 - Filter with `--state` (default `active`, also `open`, `unjudged`,
   `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`
   (manifest ID or stored document UUID). Keep filters and pass
@@ -155,10 +190,21 @@ the judgement and note. A judgement starts no preparation. Without the
 judgement route, stay read-only.
 
 Only on explicit request, preview `kb-order reprepare-findings <external-ref>
---finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. Explain
-that this starts or resumes the **whole collection** without judgement.
-The server checks the findings again and includes documents present at
-start. There is no server plan preview or retry key. Follow the returned
+--finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. This
+requests preparation without judgement. The server rechecks the findings
+and sets the scope at acceptance. The preview shows no work plan. For a
+new run with a current profile, supporting instances may retry only
+matching open reading gaps from the selection and keep confirmed results.
+An ineligible selection or an instance without targeted repair results in
+`collection_profile_current`. With a changed profile or when resuming a
+stopped run, preparation can cover the whole collection, including newly
+added documents. This can spend tenant model budget.
+
+Use `kb-order reprepare` to preview resuming saved work. From findings, a
+stopped reading repair is replanned for the selected remaining gaps on its
+saved target. A different collection pin causes refusal. Other stopped runs
+resume on the saved target and reconcile the document set.
+There is no retry key. Follow the returned
 `operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
 If the ID is absent, inspect `kb-order preparations <slug>` by reference.
 Never restart automatically. If the action is unavailable, use the single
@@ -205,9 +251,12 @@ YOLO mode. Only the person can approve the exact preview in the client or
 run the printed command with its token in their terminal. After a conflict,
 read again and present a fresh preview. Never start automatically.
 Match the accepted ID to `progress.id` in `kb-order preparations`. The CLI
-can also poll with `--wait --timeout 5m`. Reaching the wait limit leaves the
-run alone. After 45 minutes metadata extraction closes admission to new
-calls. Admitted calls can finish. On supporting instances progress or a
+can also poll with `--wait` (90 seconds by default, up to 1 hour with
+`--timeout`). When that local wait ends, keep following the accepted ID with
+`kb-order preparations <slug> --operation-id <uuid>`. Preparation can take
+longer than a single 60-minute model call. After 45 minutes metadata
+extraction closes admission to new calls. Admitted calls can finish. On
+supporting instances progress or a
 capacity wait allows automatic continuation from saved work. Follow the
 same `running` ID. Without progress or a capacity wait, the run can stop
 with `time_limit`. Check for `stopped` before previewing a resume.

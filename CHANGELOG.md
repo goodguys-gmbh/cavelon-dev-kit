@@ -14,9 +14,28 @@ CLI, the skills and the plugin.
   scoped Framework access in CLI and MCP, including staged order uploads.
   The offline bundle includes the Framework examples and both PDF guides.
   The Developer Guide and Visual Guide are also separate GitHub release assets.
+- Check Framework upload receipts before resending. On a 503 storage
+  refusal, CLI and MCP show the wait in seconds from a valid `Retry-After`
+  header. The updated Developer Guide and offline examples include the
+  delivery evidence and reading timeout fields.
+- Read finding summaries directly in `kb-order findings`, including
+  affected sections and list continuations when a model request times out.
 
 ### Changed
 
+- Refresh the contract snapshots, documentation and Framework downloads
+  for ChatFlow 2026.12.7. The error catalog explains variable precondition
+  failures and how to review findings when the collection profile is current.
+- CLI and MCP can request and describe optional doc2md and OCR page
+  diagnostics on platforms that publish them. The Node invoice example
+  requires complete, consistent coverage for PDF and images before comparing
+  totals. A genuine blank page is allowed. The controlled DOCX example
+  still accepts a legacy Markdown result with a null page count.
+- The Framework invoice example and offline comparison accept a total
+  formatted as a Markdown heading. A second total line makes the amount
+  unresolved even when that line is empty or unreadable.
+- Standalone installers show executable download progress on interactive
+  terminals. Agent setup shows plain progress lines on stderr in text mode.
 - Write previews put the no-write status first and offer a copyable
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured
@@ -43,6 +62,14 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Explain the server-determined scope of `kb-order reprepare-findings` in
+  CLI and MCP previews and help, including targeted reading retries and
+  possible collection-wide preparation.
+- Interactive login and setup show the instance's personal access token page
+  before asking for the token. Token refusals during login also link to the page.
+- Codex setup limits its plugin query to the Cavelon marketplace. If a
+  plugin-state query fails, setup names the failed command and leaves that
+  agent's setup unchanged.
 - `variables set` and `variables_set` use write preconditions when
   creating a variable or replacing a value read with a strong ETag.
   A supporting instance can return a conflict (exit 4) so you can review

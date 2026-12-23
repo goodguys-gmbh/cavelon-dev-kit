@@ -2381,7 +2381,7 @@
       "code": "collection_profile_current",
       "area": "knowledge_base",
       "message": "The collection already uses this profile state.",
-      "hint": "Preview another collection marked as prepared with an earlier profile.",
+      "hint": "For a profile change, preview collections prepared with an earlier profile. If you selected findings, refresh the findings list and check the selection for failed reading sections or list windows still open after a timeout.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2837,6 +2837,13 @@
       "area": "testing",
       "message": "A test case made from a conversation is approved only once its reviewer confirms that no personal data beyond the case file is left.",
       "hint": "Read the case, replace what is left, and send personal_data_checked with its id.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "precondition_failed",
+      "area": "request",
+      "message": "The resource is not in the state the request's If-Match or If-None-Match names.",
+      "hint": "Read the resource again (GET returns its current ETag) and decide on its current state.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {

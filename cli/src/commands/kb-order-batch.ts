@@ -8,7 +8,7 @@ import { canonical } from "../package-format.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import {
-  ACCESS, LIST_OPTIONS, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
+  ACCESS, LIST_OPTIONS, PREPARATION_WAIT_LIMIT, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
   preparationNote, previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
 } from "./kb-order-preparation.js";
 import { operationsOf } from "./kb-orders.js";
@@ -67,7 +67,7 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
         const note = row.batch?.status === "running" && row.preparation_note;
         return [`${row.external_ref} (${row.knowledge_base_id}): ${status}`, note].filter(Boolean).join(" ");
       }),
-      `${refused} of ${page.total} refused.`, timedOut && "Wait limit reached.", next,
+      `${refused} of ${page.total} refused.`, timedOut && PREPARATION_WAIT_LIMIT, next,
     ].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : outcome,
   };

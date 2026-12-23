@@ -7,14 +7,14 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, keyValues } from "../format.js";
 import { callStable } from "../invoke.js";
 import { formatQuota, formatValue, limitRef, readLimits, readQuotas, type Limit, type PublishedLimits, type Quota } from "../limits.js";
-import { ApiClient, tokensDisabledError } from "../http.js";
+import { accessTokensUrl, ApiClient, tokensDisabledError } from "../http.js";
 import { readAll } from "../io.js";
 import { listPreviews, readPull } from "../local-state.js";
 import type { Operation } from "../operations.js";
 import { solutionState, solutionStateLines, type SolutionState } from "./solution.js";
 import { expiryOf, readPrincipal, readTenantless, type Tenantless } from "../principal.js";
 import { maySetSecrets } from "../secret-access.js";
-import { readHidden } from "../prompt.js";
+import { canAsk, readHidden } from "../prompt.js";
 import { isUuid, knownTenantId, lookupTenantId, requireInstance, requireToken, tenantRequiredError, type FoundTenant, type Session } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { choicesOf, chooseTenant, commandLines, describeTenant, listsTenants, type Reach, noTenantError, tenantOpenError, tenantRef, tenantTitle } from "../tenant-choice.js";
@@ -49,6 +49,7 @@ async function readMe(client: ApiClient): Promise<Me | undefined> {
       status: 401,
       message: `${client.url} refused the token.`,
       hint: "It may be expired or revoked; a person creates a new one on /account/access-tokens and runs `cavelon login`.",
+      textHint: `It may be expired or revoked. A person creates a new one on ${accessTokensUrl(client.url)} and runs \`cavelon login\`.`,
     });
   }
   // An instance without /meta/principal refuses a token that works only inside a tenant here too.
@@ -68,12 +69,16 @@ function actingTenant(tenantless: Tenantless | undefined, me: Me | undefined): {
   return { id, name: tenants.find((t) => t.tenant_id === id)?.tenant_name, others };
 }
 
-async function readToken(ctx: Context, fromStdin: boolean): Promise<string> {
+async function readToken(ctx: Context, url: string, fromStdin: boolean): Promise<string> {
   let token: string;
   if (fromStdin) {
     token = (await readAll(ctx.io.stdin)).trim();
     if (!token) throw usageError("--token-stdin read nothing from standard input.");
-  } else if (ctx.io.stdin.isTTY && ctx.io.stderr.isTTY && !ctx.json) {
+  } else if (canAsk(ctx)) {
+    if (!ctx.io.env.CAVELON_TOKEN) {
+      ctx.io.stderr.write(`On ${accessTokensUrl(url)} choose "Create token" for a personal access token.\n` +
+        "It is shown once. Paste it below. Your input is hidden.\n");
+    }
     token = (await readHidden(ctx.io, "Token (input hidden): ")).trim();
     if (!token) throw usageError("No token entered.");
   } else {
@@ -92,7 +97,7 @@ export const login: CommandSpec = {
   tenantless: true,
   summary: "Store a token for an instance (a person runs this, never the agent).",
   description:
-    "Asks for the token without echoing it, or reads it from standard input with --token-stdin. It is never an argument.\n" +
+    "Shows the instance's token page before asking for the token without echoing it, or reads it from standard input with --token-stdin. It is never an argument.\n" +
     "A coding agent's shell is refused before reading input or contacting the instance; log in from your own terminal.\n" +
     "Create a personal access token (cvpat_…) on /account/access-tokens; a tenant API key (cbp_…) also works.\n" +
     "The token is kept in the operating system's credential store, or in a file only you can read.\n" +
@@ -115,11 +120,11 @@ export const login: CommandSpec = {
     const session = await ctx.session();
     const url = session.url;
     if (!url) throw usageError("Which instance?", "Pass --instance <url> (or set CAVELON_URL).");
-    const token = await readToken(ctx, boolOption(input, "token-stdin"));
+    const token = await readToken(ctx, url, boolOption(input, "token-stdin"));
     const kind = tokenKind(token);
     if (kind === "unknown") ctx.warn("The token starts with neither cvpat_ nor cbp_; the instance may refuse it.");
 
-    const client = new ApiClient({ url, token }, ctx.io.env);
+    const client = new ApiClient({ url, token, ...(kind === "api_key" ? {} : { accessTokenPage: accessTokensUrl(url) }) }, ctx.io.env);
     const contracts = new Contracts(client, ctx.io.env, ctx.io.now);
     // A key acts only in its own tenant: one that --tenant (or the folder) names otherwise is refused before the key is stored.
     if (kind === "api_key") await checkKeyTenant(client, { ...session, token, tokenKind: kind }, (m) => ctx.warn(m));

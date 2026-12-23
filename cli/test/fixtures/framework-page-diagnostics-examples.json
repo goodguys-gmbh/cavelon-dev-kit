@@ -1,0 +1,147 @@
+{
+  "legacy": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2
+  },
+  "partialPdf": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2,
+    "diagnostics": {
+      "status": "partial",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        },
+        {
+          "page": 2,
+          "status": "no_text"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "page_without_text",
+          "page": 2
+        }
+      ]
+    }
+  },
+  "localized": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2,
+    "diagnostics": {
+      "status": "partial",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        },
+        {
+          "page": 2,
+          "status": "failed"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "page_failed",
+          "page": 2
+        }
+      ]
+    }
+  },
+  "unlocalized": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2,
+    "diagnostics": {
+      "status": "partial",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        },
+        {
+          "page": 2,
+          "status": "text"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "partial_conversion",
+          "page": null
+        }
+      ]
+    }
+  },
+  "blank": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2,
+    "diagnostics": {
+      "status": "complete",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        },
+        {
+          "page": 2,
+          "status": "blank"
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "unknown": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": 2,
+    "diagnostics": {
+      "status": "unknown",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        },
+        {
+          "page": 2,
+          "status": "unknown"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "page_unverified",
+          "page": 2
+        }
+      ]
+    }
+  },
+  "docx": {
+    "format": "markdown",
+    "text": "Invoice 980 EUR",
+    "pages": null,
+    "diagnostics": {
+      "status": "not_paginated",
+      "page_status": [],
+      "warnings": []
+    }
+  },
+  "ocr": {
+    "format": "text",
+    "text": "Invoice 980 EUR",
+    "pages": 1,
+    "diagnostics": {
+      "status": "complete",
+      "page_status": [
+        {
+          "page": 1,
+          "status": "text"
+        }
+      ],
+      "warnings": []
+    }
+  }
+}

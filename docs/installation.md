@@ -70,6 +70,11 @@ The install script:
    `~/.config/fish/conf.d/` for fish), on Windows your user `PATH`;
 5. prints the next step.
 
+When stderr is a terminal, the executable download shows progress. CI and
+non-interactive installs keep a plain download message. Agent setup writes
+short progress lines to stderr while it checks each agent and applies changes.
+The CLI omits those lines in `--json` mode.
+
 It sends nothing anywhere but the two downloads. Open a new terminal (on
 Windows, the one you installed from works at once), then check it:
 
@@ -495,7 +500,7 @@ claude mcp list                                 # plugin:cavelon:cavelon: sh -c 
 ```bash
 codex plugin marketplace add goodguys-gmbh/cavelon-dev-kit
 codex plugin add cavelon@cavelon-dev-kit
-codex plugin list    # cavelon@cavelon-dev-kit  installed, enabled
+codex plugin list --marketplace cavelon-dev-kit --json  # installed and enabled
 codex mcp list       # cavelon  sh  -c if command -v cavelon …  enabled
 ```
 

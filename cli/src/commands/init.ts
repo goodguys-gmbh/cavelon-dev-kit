@@ -926,7 +926,7 @@ export const init: CommandSpec = {
   idempotent: true,
   mcpTool: "init",
   options: {
-    framework: { type: "boolean", description: "Create a standalone application example and local invoice fixtures. Without --harness, skip Solution setup entirely." },
+    framework: { type: "boolean", description: "Create a standalone application example, README and local invoice fixtures. Without --harness, skip Solution setup entirely." },
     harness: {
       type: "string",
       value: "<harness>",

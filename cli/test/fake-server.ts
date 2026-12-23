@@ -862,7 +862,9 @@ function operationView(op: FakeOperation, advance: boolean) {
   };
 }
 
-export async function startFakeServer(): Promise<FakeServer> {
+export async function startFakeServer(
+  respond?: (request: RecordedRequest) => { status: number; body?: unknown; headers?: Record<string, string> } | undefined,
+): Promise<FakeServer> {
   function releaseContract(name: string): string {
     if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const catalog = JSON.parse(readContract(name));
@@ -1006,7 +1008,13 @@ export async function startFakeServer(): Promise<FakeServer> {
     const p = url.pathname;
     const method = req.method ?? "GET";
     const body = method === "GET" ? { raw: Buffer.alloc(0) } : await readBody(req);
-    state.requests.push({ method, path: p, query: url.searchParams, headers: req.headers, body: body.json ?? (body.form ? "multipart" : undefined) });
+    const request = { method, path: p, query: url.searchParams, headers: req.headers, body: body.json ?? (body.form ? "multipart" : undefined) };
+    state.requests.push(request);
+    const response = respond?.(request);
+    if (response) {
+      res.writeHead(response.status, { "content-type": "application/json", ...response.headers });
+      return res.end(JSON.stringify(response.body));
+    }
     const failure = state.failures.find((f) => f.method === method && f.path.test(p) && f.remaining !== 0);
     if (failure?.remaining !== undefined) failure.remaining--;
     if (failure) return send(res, failure.status, { detail: failure.detail ?? "Internal Server Error", ...(failure.code ? { code: failure.code } : {}) });

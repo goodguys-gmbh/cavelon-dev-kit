@@ -26,10 +26,14 @@ Three properties matter for security:
 
 Every key carries one or more scopes, and scope enforcement is strict: a request to an endpoint outside the key's granted scopes is rejected with `403 Forbidden`. There is no partial access or graceful degradation.
 
-`admin` includes `knowledge_base` and `chat`, which are separate from each other: a `knowledge_base` key cannot chat, and a `chat` key cannot manage documents. `knowledge_base` in turn includes `knowledge_bases.read`. Three more scopes stand outside this:
+`admin` includes `knowledge_base` and `chat`, which are separate from each other: a `knowledge_base` key cannot chat, and a `chat` key cannot manage documents. `knowledge_base` in turn includes `knowledge_bases.read`. The table also lists the scopes that follow separate rules.
 
 | Scope | Grants access to |
 |-------|------------------|
+| framework.search.read | [Search selected knowledge bases](/docs/reference/framework-search) with a dedicated expiring key and a signed reader token. |
+| framework.tools.doc2md, framework.tools.ocr | [Convert a document or scan](/docs/reference/framework-tools). Each tool requires its own expiring key. |
+| framework.orders.write | [Submit and inspect deliveries](/docs/reference/framework-orders) for the bound service, source, order profile and external references. The tenant must offer knowledge base orders. |
+| framework.runs.read | [Read existing Solution runs and published artifacts](/docs/reference/framework-runs) with an expiring key bound to the Solution and a signed Solution user assertion. |
 | chat | Chat and widget endpoints, voice tokens and sessions, and conversation management (`/api/v1/chat`, `/api/v1/widget`, `/api/v1/conversations`, `/api/v1/voice/*`, `/api/v1/realtime/*`, and the end-user self-service routes) |
 | knowledge_base | Knowledge base and document management, and scraping (`/api/v1/knowledge-bases`, `/api/v1/scraping`) |
 | knowledge_bases.read | Read access to the supported `GET` endpoints under `/api/v1/knowledge-bases` and `POST /api/v1/knowledge-bases/{kb_id}/search`. Every upload, edit, re-index, release and delete there is refused with `403`, and so is every other surface ([details](#a-key-that-only-reads-knowledge-bases)) |
@@ -166,7 +170,9 @@ A key always acts in its own tenant; an `X-Tenant-Id` header does not change tha
 
 To revoke a key, find it by name in the **API Keys** section and delete it. Revocation takes effect immediately: the next request with that key is rejected. A key deactivated outside this list (an Academy reseed replaces a learner's keys this way) stays listed with an **Inactive** badge and no longer authenticates.
 
-A key can also carry an optional **expiry** — once past it, the key is rejected with `401 API key expired` even if still active. The creation form sets a name, scopes and workflows only, so keys made there do not expire; a time-boxed key is provisioned out-of-band (for example by an operator). Deleting the key is the everyday revocation control.
+Set **Expires** in local time when creating a key to limit its lifetime. The key list shows the expiry in your time zone. At that instant the server refuses new requests with `401 API key expired`. Delete a key to revoke it earlier.
+
+Single-key and widget batch requests accept `expires_at` as a future timestamp with a time zone. A widget batch applies the same deadline to each issued chat key. Omitting the field keeps the existing behavior for these keys, with no expiry.
 
 > [!NOTE]
 > Pair API keys with the tenant's **allowed origins** as defense in depth. When a tenant configures allowed origins, browser requests from other origins are blocked even with a valid key — the key remains the primary control, the origin check is a second gate. Configure allowed origins in tenant settings; see [tenants](/docs/administration/tenants#tenant-settings).

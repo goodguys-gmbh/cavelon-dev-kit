@@ -411,7 +411,8 @@ approve, including in YOLO mode.
   binding edits are missing from the standard text.
 - `kb_order_collections` takes a profile `slug`. Pass `card_for` with an external
   reference or an empty string for the initial collection. When available, the
-  selected `card` appears at the top level even on another page. An absent
+  selected `card` appears at the top level even on another page. Its
+  `not_read_completely` entries can include a model timeout. An absent
   card gives no evidence about the collection. Older instances reject the
   option in the kit before sending a request. The tool returns profile totals
   and a page of `collections` with external references, knowledge base IDs,
@@ -453,7 +454,10 @@ approve, including in YOLO mode.
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
   and refusals. Completed runs can appear even when no steps differ.
-  Read `preparation_note` when present. After 45 minutes metadata extraction
+  Poll with this read after a start returns. An ordered preparation model call
+  can take up to 60 minutes including transport retries on supporting
+  instances, and the full preparation can take longer. Read
+  `preparation_note` when present. After 45 minutes metadata extraction
   stops taking new calls. Supporting instances can continue automatically
   under the same running ID after progress or a capacity wait. Keep polling.
   Without progress or a capacity wait, the run can stop with `time_limit`.
@@ -497,6 +501,12 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  Read `summary` for section timeouts in `reading_incomplete` and list
+  continuation timeouts in `reading_list_cut`. Filter by a published `kind`
+  such as `summary_incomplete` for missing or unfinished summaries or
+  `search_chunks_lost` for missing search passages or pending or failed
+  reading search pointers. The instance closes the finding once the gap is
+  resolved. Use `state: "closed"` to review it.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.
@@ -514,11 +524,22 @@ approve, including in YOLO mode.
   or `unjudged`. The first two allow a `note` of up to 1,000 characters after
   trimming. The last clears the judgement and note. A judgement returns
   updated findings and counts without starting a run.
-- Use `kb_order_reprepare_findings` only on an explicit request to start or
-  resume the **whole collection** without judging it. Supply the same
-  `external_ref` and `finding_id` array. The server checks the findings
-  again and uses the documents present at start. There is no server plan
-  preview or retry key. The tool checks the accepted `operation_id` once.
+- Use `kb_order_reprepare_findings` only on an explicit request for
+  preparation without judgement. Supply the same `external_ref` and
+  `finding_id` array. The server rechecks the findings and sets the scope
+  at acceptance. The preview shows no work plan. For a new run with a
+  current profile, supporting instances may retry only matching open
+  reading gaps from the selection and keep confirmed results. An
+  ineligible selection or an instance without targeted repair results in
+  `collection_profile_current`. With a changed profile or when resuming a
+  stopped run, preparation can cover the whole collection, including newly
+  added documents. This can spend tenant model budget.
+
+  Use `kb_order_reprepare` to preview resuming saved work. From findings,
+  a stopped reading repair is replanned for the selected remaining gaps
+  on its saved target. A different collection pin causes refusal. Other
+  stopped runs resume on the saved target and reconcile the document set.
+  There is no retry key. The tool checks the accepted `operation_id` once.
   If an older instance omits the ID, inspect `kb_order_preparations` with
   the returned `slug` and match the external reference before any further
   action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
@@ -538,7 +559,14 @@ approve, including in YOLO mode.
   keeps them in the tenant's settings, which the kit only reads.
 
 Use `api_describe` for the published `place_order` and `submit_order_item`
-contracts. Use `docs_get` for `concepts/kb-orders` (profile settings and
+contracts. If a Framework upload returns 503 with
+`error.details.order_code` set to `storage_unavailable`, wait at least
+`error.details.retry_after_seconds` when present. This value comes only
+from the `Retry-After` header. Check the target with `get_order_by_ref`
+and the receipt with `get_order_preparation` before requesting another
+upload. See [Framework deliveries](framework-api.md#reading-and-preparation).
+
+Use `docs_get` for `concepts/kb-orders` (profile settings and
 answering), `reference/kb-management-api` (administration and preparation
 state), and `reference/kb-order-roundtrip` (source integration).
 See [Ordering document revisions](document-processing.md#ordering-document-revisions)
