@@ -48,6 +48,7 @@ try {
   Assert (@(& $exe --version)[0] -eq $Version) "installed $Version"
   Assert ($out -match "Installed cavelon $Version") 'said what it installed'
   Assert ($out -match 'Next: ') 'printed the next step'
+  Assert ($out -notmatch 'Downloaded [0-9]') 'non-interactive download has no progress display'
   Assert ((Count-InUserPath $dir) -eq 1) 'added the folder to the user PATH once'
   Assert ((Get-Command cavelon).Source -eq $exe) 'this session finds cavelon'
 
@@ -96,6 +97,12 @@ try {
   $code = Install-File @()
   Assert ($code -eq 1) "exit code 1 (was $code)"
   Assert ((Get-FileHash $exe).Hash -eq $before) 'the installed cavelon is unchanged'
+
+  Write-Host '== an asset that cannot be downloaded'
+  $env:CAVELON_DOWNLOAD_URL = "$Base/missing-asset"
+  $code = Install-File @()
+  Assert ($code -eq 1) "the missing asset failed with exit code 1 (was $code)"
+  Assert ((Get-FileHash $exe).Hash -eq $before) 'the failed download left cavelon unchanged'
   $env:CAVELON_DOWNLOAD_URL = $Base
 
   & (Join-Path $PSScriptRoot 'test-install-sharing.ps1') -Base $Base -Version $Version

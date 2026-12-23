@@ -3,7 +3,7 @@
 // files listed at start are served, under their paths relative to the folder.
 //
 //   node .github/scripts/serve.mjs <port>
-import { createReadStream, readdirSync } from "node:fs";
+import { createReadStream, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -23,6 +23,6 @@ createServer((req, res) => {
     res.writeHead(404).end("not found\n");
     return;
   }
-  res.writeHead(200, { "Content-Type": "application/octet-stream" });
+  res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": statSync(file).size });
   createReadStream(file).pipe(res);
 }).listen(port, "127.0.0.1", () => process.stdout.write(`Serving ${root} on http://127.0.0.1:${port}\n`));

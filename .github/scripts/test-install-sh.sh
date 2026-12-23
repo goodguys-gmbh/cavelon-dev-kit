@@ -30,11 +30,12 @@ check() {
 }
 
 echo "== curl | sh, with $SHELL"
-out="$(curl -fsSL "$base/install.sh" | sh)"
+out="$(curl -fsSL "$base/install.sh" | sh 2>"$home/stderr")"
 printf '%s\n' "$out"
 test "$("$bin" --version | head -n 1)" = "$version"
 grep -q "Installed cavelon $version" <<<"$out"
 grep -q "Next: " <<<"$out"
+test ! -s "$home/stderr"
 test "$(grep -c 'Added by the cavelon installer' "$rc")" = 1
 # shellcheck disable=SC2016 # the line as written, unexpanded
 grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' "$rc"
@@ -89,6 +90,16 @@ test "$code" = 1
 grep -q "does not match" <<<"$out"
 test "$(cksum <"$bin")" = "$before"
 check "refused, the installed cavelon is unchanged"
+
+echo "== download failure"
+set +e
+out="$(CAVELON_DOWNLOAD_URL="$base/missing-asset" sh "$repo/install.sh" 2>&1)"
+code=$?
+set -e
+test "$code" = 1
+grep -q 'could not download.*missing-asset/cavelon-' <<<"$out"
+test "$(cksum <"$bin")" = "$before"
+check "reported the failed asset download and left the installed cavelon in place"
 
 echo "== --dir and --no-modify-path"
 cp "$rc" "$home/rc.before"
