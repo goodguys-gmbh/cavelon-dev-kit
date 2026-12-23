@@ -49,6 +49,7 @@ describe("person-only login", () => {
       const exit = await run(["login", ...(tokenStdin ? ["--token-stdin"] : [])], io);
       expect(exit, marker.agent).toBe(5);
       expect(output).toContain("own terminal");
+      expect(output).not.toMatch(/access-tokens|Token \(input hidden\)/);
       expect(reads, marker.agent).toBe(0);
       (stdin as unknown as Readable).destroy();
     }

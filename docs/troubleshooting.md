@@ -135,7 +135,7 @@ the installer is no longer running, then repeat setup.
 |---|---|---|
 | `not_logged_in` | 7 | No token for this instance. A person runs `cavelon login --instance <url>`, or sets `CAVELON_URL` and `CAVELON_TOKEN`. |
 | `personal_access_tokens_disabled` | 7 | The instance has personal access tokens turned off, so it refuses every `cvpat_` token. Its operator turns them on (`PERSONAL_ACCESS_TOKENS_ENABLED`). Until then, a tenant API key (`cbp_…`) works for the commands that accept one. |
-| `unauthorized` (401) | 7 | The token is missing, expired or revoked. Create a new one on `/account/access-tokens` and run `cavelon login` again. `cavelon whoami` shows when a token expires and warns seven days before. |
+| `unauthorized` (401) | 7 | The token is missing, expired or revoked. A refused personal access token at `cavelon login` shows the full address of the token page in terminal output. Create a new token there and run `cavelon login` again. `cavelon whoami` shows when a token expires and warns seven days before. |
 | `forbidden` (403) | 7 | The credential does not reach this: another tenant, or a permission it lacks. The hint names the permission, from the refusal or from what the instance publishes about the credential (`details.permissions`), and says it by the credential's kind: a personal access token acts with the lesser of its owner's role and its ceiling; a tenant API key only with what its scopes grant, so a tenant administrator issues a key that may, or a person does it. An operation the instance keeps for a person says so, with the instance's reason. `cavelon whoami` lists the credential's permissions and scopes. On a platform route (creating tenants, the platform's settings) the tenant does not matter: the hint says the route needs a token that allows Platform mode, and `cavelon whoami` shows whether this one does. |
 | `token_activation_refused` | 7 | The token was created without **May activate**. A person activates in the Admin, or creates a token that may. |
 | `default_route_deactivate` | 5 | `cavelon deactivate` refused the tenant's default route; nothing was sent. Ask the person which solution should answer in the tenant's chat and widget instead, make it the default with `cavelon harness default <solution>` (previews first), then deactivate. |
@@ -453,6 +453,22 @@ broken. Check `cavelon --version` and update through the method it prints.
 After updating, restart/reconnect the agent so its existing MCP process uses
 the new executable. Keep a single intended server entry instead of adding
 duplicate MCP servers to work around a failure.
+
+## Setup could not read the Codex plugin state
+
+The setup result names the failed read command and its error. Setup leaves
+Codex unchanged when it cannot read the plugin state. Run the exact command
+shown in the result to inspect Codex's own diagnostics. For the plugin list,
+the command is usually:
+
+```bash
+codex plugin list --marketplace cavelon-dev-kit --json
+```
+
+An unconfigured Cavelon marketplace returns an empty list in current Codex.
+First-time setup can then register the marketplace and install the plugin.
+If the installer already confirmed that the CLI was installed, the separately
+reported agent setup failure leaves the CLI available.
 
 ## After upgrading to 0.4, an agent still runs 0.3
 

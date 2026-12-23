@@ -444,6 +444,16 @@ async function store(slot: string, value: string) {
   return cli(sb, ["framework", "login", slot, "--token-stdin", "--json"], { cwd, stdin: value });
 }
 
+it("asks for a Framework credential without displaying the personal token page", async () => {
+  await personal();
+  const credential = randomUUID();
+  const result = await cli(sb, ["framework", "login", tools], { cwd, tty: true, stdin: `${credential}\n` });
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("Framework credential (hidden): ");
+  expect(result.stdout + result.stderr).not.toContain("/account/access-tokens");
+  expect(result.stdout + result.stderr).not.toContain(credential);
+});
+
 const source = "# Synthetic guide";
 const digest = (data: string) => "sha256:" + createHash("sha256").update(data).digest("hex");
 const item = { document_id: "Guide", ordnungsnummer: "1", version: "v1", path: "guide.md",

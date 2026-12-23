@@ -5,7 +5,7 @@ import { readJsonFile, readTextFile, withoutBom, writeFileAtomic } from "./fsuti
 import { findProgram } from "./git.js";
 import { isGenerated, removeBlock, removeJsonEntry, upsertBlock, upsertJsonEntry, type BlockResult } from "./markers.js";
 import { cacheDir, homeDir } from "./paths.js";
-import { runProgram } from "./run-program.js";
+import { runProgram, type ProgramResult } from "./run-program.js";
 import { KIT_VERSION } from "./version.js";
 import { NATIVE_CLIENTS, nativeClient, hasNativeApprovalAdapter, readNativeMcp, resolveNativeMcp, type NativeMcpConfig } from "./native-clients.js";
 import { decodeMcpEntry, encodeMcpEntry, isKitMcpEntry } from "./mcp-entry.js";
@@ -262,6 +262,8 @@ export interface Change {
   target: string;
   outcome: "planned" | "done" | "unchanged" | "skipped" | "failed" | "removed";
   reason?: string;
+  /** The target is a state query, so it can also serve as a diagnostic command. */
+  query?: true;
   /** Exact reviewed plugin command; refreshes do not acquire removal ownership. */
   refresh?: boolean;
 }
@@ -284,6 +286,11 @@ interface PluginState {
   marketplaceSource?: { sourceType?: string; source?: string };
 }
 
+interface PluginReadError {
+  target: string;
+  error: string;
+}
+
 const RUN_TIMEOUT_MS = 180_000;
 const LIST_TIMEOUT_MS = 60_000;
 
@@ -292,14 +299,19 @@ function display(program: string, args: string[]): string {
 }
 
 /** The plugin's state as the agent reports it, or why it could not be read. */
-async function pluginState(kind: PluginKind, program: string, env: Env): Promise<PluginState | { error: string }> {
-  const read = async (args: string[]): Promise<{ value: unknown } | { error: string }> => {
-    const result = await runProgram(program, args, { env, timeoutMs: LIST_TIMEOUT_MS });
-    if (result.code !== 0) return { error: result.error ?? `\`${display(program, args)}\` failed: ${firstLine(result.stderr || result.stdout)}` };
+async function pluginState(kind: PluginKind, program: string, env: Env): Promise<PluginState | PluginReadError> {
+  const run = (args: string[]) => runProgram(program, args, { env, timeoutMs: LIST_TIMEOUT_MS });
+  const read = (args: string[], result: ProgramResult): { value: unknown } | PluginReadError => {
+    const target = display(program, args);
+    if (result.code !== 0) {
+      const output = result.stderr || result.stdout;
+      const diagnostic = kind === "codex" ? output.match(/^error:.*$/im)?.[0] : undefined;
+      return { target, error: result.error ?? (firstLine(diagnostic ?? output) || `exit ${result.code}`) };
+    }
     try {
       return { value: JSON.parse(result.stdout) as unknown };
     } catch {
-      return { error: `\`${display(program, args)}\` did not answer in JSON` };
+      return { target, error: "the command did not answer in JSON" };
     }
   };
   if (kind === "gemini") {
@@ -308,13 +320,23 @@ async function pluginState(kind: PluginKind, program: string, env: Env): Promise
     // Gemini CLI has no marketplace: the extension names its source itself.
     return { marketplace: true, installed: manifest?.name === GEMINI_EXTENSION, enabled: true };
   }
-  const plugins = await read(["plugin", "list", "--json"]);
-  if ("error" in plugins) return { error: plugins.error };
-  const markets = await read(["plugin", "marketplace", "list", "--json"]);
-  if ("error" in markets) return { error: markets.error };
+  const fullList = ["plugin", "list", "--json"];
+  let list = kind === "codex" ? ["plugin", "list", "--marketplace", MARKETPLACE, "--json"] : fullList;
+  let result = await run(list);
+  // Only a parser rejection warrants the legacy query. A missing marketplace
+  // already returns an empty list, and a timeout can affect the full catalog.
+  if (kind === "codex" && result.code === 2 && /^error: unexpected argument '--marketplace' found\s*$/m.test(result.stderr)) {
+    list = fullList;
+    result = await run(list);
+  }
+  const plugins = read(list, result);
+  if ("error" in plugins) return plugins;
+  const marketList = ["plugin", "marketplace", "list", "--json"];
+  const markets = read(marketList, await run(marketList));
+  if ("error" in markets) return markets;
   if (kind === "claude") {
-    const list = Array.isArray(plugins.value) ? (plugins.value as Array<{ id?: string; scope?: string; enabled?: boolean }>) : [];
-    const mine = list.find((p) => p.id === PLUGIN_ID && p.scope === "user");
+    const installed = Array.isArray(plugins.value) ? (plugins.value as Array<{ id?: string; scope?: string; enabled?: boolean }>) : [];
+    const mine = installed.find((p) => p.id === PLUGIN_ID && p.scope === "user");
     const names = Array.isArray(markets.value) ? (markets.value as Array<{ name?: string }>).map((m) => m.name) : [];
     return { marketplace: names.includes(MARKETPLACE), installed: Boolean(mine), enabled: mine?.enabled !== false };
   }
@@ -437,7 +459,8 @@ export async function planAgent(agent: SetupAgent, found: Found, env: Env, comma
     const program = found.program!;
     const commands = pluginCommands(kind);
     if ("error" in state) {
-      plan.changes.push({ kind: "plugin", summary: "install the Cavelon plugin", target: display(program, commands.install), outcome: "failed", reason: state.error });
+      plan.changes.push({ kind: "plugin", summary: "could not read the Cavelon plugin state", target: state.target, outcome: "failed",
+        reason: `${state.error}. Setup installed or changed nothing for ${agent.label}.`, query: true });
       return plan;
     }
     plan.plugin = state;
@@ -573,7 +596,7 @@ async function skillsChange(dir: string, skills: Skill[], apply: boolean, state?
 }
 
 /** Make the planned changes for one agent; a failure is reported and stops only that agent. */
-export async function applyPlan(plan: AgentPlan, env: Env, command: ServerCommand, skills: Skill[], record: AgentRecord): Promise<Change[]> {
+export async function applyPlan(plan: AgentPlan, env: Env, command: ServerCommand, skills: Skill[], record: AgentRecord, onChange?: (change: Change) => void): Promise<Change[]> {
   const done: Change[] = [];
   for (const change of plan.changes) {
     if (change.outcome !== "planned") {
@@ -581,6 +604,7 @@ export async function applyPlan(plan: AgentPlan, env: Env, command: ServerComman
       done.push(change);
       continue;
     }
+    onChange?.(change);
     try {
       if (change.kind === "marketplace" || change.kind === "plugin") {
         const kind = plan.agent.plugin!;
@@ -770,13 +794,15 @@ export interface AgentCheck {
   method: "plugin" | "files" | null;
   ok: boolean;
   details: string[];
+  pluginQueryFailed?: true;
   /** The server commands its entries name, for the start check. */
   servers: ServerCommand[];
 }
 
-export async function checkAgent(agent: SetupAgent, env: Env, record: AgentRecord | undefined, platform: NodeJS.Platform = process.platform): Promise<AgentCheck> {
+export async function checkAgent(agent: SetupAgent, env: Env, record: AgentRecord | undefined, platform: NodeJS.Platform = process.platform, onCheck?: () => void): Promise<AgentCheck> {
   const found = await findAgent(agent, env, platform);
   const check: AgentCheck = { name: agent.name, label: agent.label, found: Boolean(found.program || found.folder), method: null, ok: true, details: [], servers: [] };
+  if (check.found || record) onCheck?.();
   check.details.push(...(agent.notes ?? []));
   const state = agent.plugin && found.program ? await pluginState(agent.plugin, found.program, env) : undefined;
   // Gemini CLI without the extension may have the files instead (setup's fallback).
@@ -786,7 +812,8 @@ export async function checkAgent(agent: SetupAgent, env: Env, record: AgentRecor
     check.method = "plugin";
     if ("error" in state) {
       check.ok = false;
-      check.details.push(`could not ask ${agent.label} about its plugins: ${state.error}`);
+      check.pluginQueryFailed = true;
+      check.details.push(`could not read the Cavelon plugin state with \`${state.target}\` (${state.error}). Setup changed nothing for ${agent.label}. To investigate, run: ${state.target}`);
     } else if (!state.installed) {
       check.ok = false;
       check.details.push(`the Cavelon ${what} is not installed`);

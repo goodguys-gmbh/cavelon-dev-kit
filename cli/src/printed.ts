@@ -272,9 +272,10 @@ export function spokenHints<T>(value: T): T {
 export function spokenError(error: unknown): unknown {
   if (!(error instanceof CavelonError) || !current.getStore()) return error;
   const hint = error.hint === undefined ? undefined : spoken(error.hint);
+  const textHint = error.textHint === undefined ? undefined : spoken(error.textHint);
   const details = spokenHints(error.details);
   const blockerDetails = spokenHints(error.blockerDetails);
-  if (hint === error.hint && JSON.stringify(details) === JSON.stringify(error.details) && JSON.stringify(blockerDetails) === JSON.stringify(error.blockerDetails)) return error;
+  if (hint === error.hint && textHint === error.textHint && JSON.stringify(details) === JSON.stringify(error.details) && JSON.stringify(blockerDetails) === JSON.stringify(error.blockerDetails)) return error;
   const { exitCode, code, message, docs, status, blockers } = error;
-  return new CavelonError(exitCode, { code, message, hint, docs, status, details, blockers, blockerDetails });
+  return new CavelonError(exitCode, { code, message, hint, textHint, docs, status, details, blockers, blockerDetails });
 }
