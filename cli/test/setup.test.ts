@@ -772,7 +772,7 @@ describe("login and --check", () => {
     const result = await cli(sb, ["setup", "--check"], { env: { PATH: "" } });
     expect(result.code).toBe(1);
     expect(result.stdout).toMatch(/No coding agent found/);
-    expect(result.stdout).toMatch(/no {2}The Cavelon tools start: (cmd \/c )?npx -y @cavelon\/cli@0\.4 mcp \(/);
+    expect(result.stdout).toMatch(/no {2}The Cavelon tools start: (cmd \/c )?npx -y @cavelon\/cli@0\.5 mcp \(/);
     expect(result.stdout).toMatch(/Login: not logged in/);
   });
 });
