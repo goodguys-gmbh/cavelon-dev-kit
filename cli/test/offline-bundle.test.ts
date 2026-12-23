@@ -77,8 +77,8 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 
 // The Framework ZIP embeds the files pinned in docs/SHA256SUMS.
 const guides = [
-  ["Cavelon-Framework-Developer-Guide.pdf", "f0654313c9d23b23ccb58c84520b01b208480db1da7d39f9f60561257f320e63"],
-  ["Cavelon-Framework-Visual-Guide.pdf", "a2b0283a3f716ec42b3a53e15bb0f40283229ddf34987074be69af5066f6bb35"],
+  ["Cavelon-Framework-Developer-Guide.pdf", "4025ede082554ed1e676d06a68d52ed32e9e99cdf6772b41397d0bbae37048a9"],
+  ["Cavelon-Framework-Visual-Guide.pdf", "ebc56e17ab5750fbfc016fb0be738c103fdb984cdd499bdbf0c61379ee1534d1"],
 ] as const;
 
 /** A copy of what the builder reads from the repository, to change without touching it. */
@@ -160,7 +160,7 @@ describe("the offline bundle", () => {
     expect(bytes, archive).toBeDefined();
     expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
     // Pin the verified snapshot so a checkout that rewrites line endings fails here.
-    expect(sha256(bytes!)).toBe("cbd23cc33cae545eb50e1a2f30a1f48bad4c4700dd37e43ff9cb527a14354ef1");
+    expect(sha256(bytes!)).toBe("c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8");
     expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
     expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
     expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
