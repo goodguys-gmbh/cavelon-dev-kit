@@ -330,6 +330,7 @@ const GENERIC_WEIGHT = 0.3;
  */
 const IN_CONTEXT: Array<{ all: string[]; any: string[]; add: string[]; damp: string[] }> = [
   { all: ["key"], any: ["tool", "webhook", "integration", "mcp"], add: ["secret"], damp: ["api", "key"] },
+  { all: ["default", "solution"], any: ["answer", "reply"], add: ["harness"], damp: ["user"] },
 ];
 
 /** A word in a simple base form, so "documents" meets "document" and "testing" meets "test". */
