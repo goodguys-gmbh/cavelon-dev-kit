@@ -33,10 +33,10 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Version 0.4.0** adds CLI commands and MCP tools to prepare collections,
-> judge findings and preview research guides with the tool descriptions
-> an agent receives. The full set requires instance release 2026.12.6. See the
-> [changelog](CHANGELOG.md#040---2026-12-21).
+> **Version 0.5.0** adds standalone and mixed Framework projects and aligns
+> CLI and MCP with ChatFlow 2026.12.7. See the
+> [upgrade notes](CHANGELOG.md#upgrading-from-040) for changes to confirmation
+> tokens, exit codes and JSON output.
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -64,7 +64,7 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 
 ## Framework API
 
-The Framework commands below require a build after 0.4.0.
+The Framework commands below require kit version 0.5.0 or later.
 The Framework API client supports standalone applications
 and projects that also use Solutions. The instance hosts the API and controls
 access. The [offline handbook and examples](docs/framework-examples.zip)
@@ -220,7 +220,7 @@ run `cavelon setup --update` after updating the CLI; it also offers the YOLO
 choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. Version 0.4 moves the MCP pin used by
+need their own `cavelon init --update`. Version 0.5 moves the MCP pin used by
 the plugin and generated entries. See
 [Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 

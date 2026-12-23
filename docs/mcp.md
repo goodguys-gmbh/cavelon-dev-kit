@@ -42,7 +42,7 @@ or receive project assets and references. See [Agents without a plugin](installa
 ```json
 {
   "mcpServers": {
-    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.4", "mcp"] }
+    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.5", "mcp"] }
   }
 }
 ```
@@ -51,15 +51,15 @@ With `cavelon` installed (the one-line install, Homebrew or `npm i -g`),
 `{ "command": "cavelon", "args": ["mcp"] }` works as well, without Node.js, and
 `cavelon init --update` keeps an entry changed to it. In Claude Code:
 `claude mcp add cavelon -- cavelon mcp`, or
-`claude mcp add cavelon -- npx -y @cavelon/cli@0.4 mcp`. The plugin's entry
+`claude mcp add cavelon -- npx -y @cavelon/cli@0.5 mcp`. The plugin's entry
 starts the installed `cavelon` when there is one, and `npx` otherwise.
 
-The entry pins the kit's minor version (`@0.4`). A new minor version may
+The entry pins the kit's minor version (`@0.5`). A new minor version may
 change behaviour. Update the plugin or run `cavelon setup` or
 `cavelon init --update` to move generated entries. The server's first result
 of a session says when an update is due ([Results and errors](#results-and-errors)).
-`setup` and `init --update` move entries that match the kit's 0.1, 0.2 or 0.3
-forms to 0.4 and preserve customized entries. See
+`setup` and `init --update` move entries that match the kit's 0.1 through 0.4
+forms to 0.5 and preserve customized entries. See
 [Moving to a new minor version](installation.md#moving-to-a-new-minor-version).
 
 ## Before the agent starts

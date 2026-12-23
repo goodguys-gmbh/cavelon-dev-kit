@@ -35,7 +35,7 @@ The CLI, the skills and the plugin share one version.
      `CAVELON_PLUGIN_VERSION` in `plugin/.mcp.json` (the plugin's version that
      `cavelon mcp` compares with the latest release), which the tests hold in
      step;
-   - for a new minor version, moves the MCP entry's pin (`@cavelon/cli@0.4`)
+   - for a new minor version, updates the MCP entry's release-line pin
      in `plugin/.mcp.json` and `cli/src/mcp-command.ts`, and adds the line it
      leaves to `EARLIER_RELEASE_LINES` there, so `setup` and `init --update`
      move entries of that line and `setup --remove` takes them out; the tests

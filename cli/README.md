@@ -896,7 +896,7 @@ tools; a person runs them.
 ```json
 {
   "mcpServers": {
-    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.4", "mcp"] }
+    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.5", "mcp"] }
   }
 }
 ```

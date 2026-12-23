@@ -12,14 +12,14 @@ the repository, and the token from its secret store. Other clients:
 
 | With | Run | Needs |
 |---|---|---|
-| npx | `npx -y @cavelon/cli@0.4 <command>` | Node.js 20.3 or newer |
-| uvx | `uvx 'cavelon>=0.4,<0.5' <command>` | uv |
+| npx | `npx -y @cavelon/cli@0.5 <command>` | Node.js 20.3 or newer |
+| uvx | `uvx 'cavelon>=0.5,<0.6' <command>` | uv |
 
-Both take the newest 0.4 release. Before moving to 0.4, confirm that it is
+Both take the newest 0.5 release. Before moving to 0.5, confirm that it is
 published to the registry you use. For npm, run `npm view @cavelon/cli version`.
-Until then, keep `@0.3` for npx and `'cavelon>=0.3,<0.4'` for uvx.
-To use a specific release, choose `@cavelon/cli@0.4.0` for npx or
-`cavelon@0.4.0` for uvx. In uvx, `cavelon@0.4` means exactly 0.4.0.
+Until then, keep `@0.4` for npx and `'cavelon>=0.4,<0.5'` for uvx.
+To use a specific release, choose `@cavelon/cli@0.5.0` for npx or
+`cavelon@0.5.0` for uvx. In uvx, `cavelon@0.5` means exactly 0.5.0.
 
 **The skills and the MCP server** for a cloud agent come from the repository it
 works on: commit what `cavelon init --agents` writes into the solution folder
@@ -30,11 +30,11 @@ cavelon init --agents claude,codex,copilot,cursor
 ```
 
 It writes the skills to `.agents/skills/` and `.claude/skills/`, an MCP entry
-per agent that starts `npx -y @cavelon/cli@0.4 mcp`, and a Cavelon block in
+per agent that starts `npx -y @cavelon/cli@0.5 mcp`, and a Cavelon block in
 `AGENTS.md`, so Claude Code on the web, Codex cloud, GitHub's Copilot coding
 agent or Cursor's background agents find them when they open the repository.
 Where the environment has uv instead of Node.js, change the entry to
-`{ "command": "uvx", "args": ["cavelon>=0.4,<0.5", "mcp"] }`; `cavelon init --update`
+`{ "command": "uvx", "args": ["cavelon>=0.5,<0.6", "mcp"] }`; `cavelon init --update`
 keeps an entry you changed.
 
 ## Log in
@@ -65,16 +65,16 @@ A GitHub Actions job, for example:
     CAVELON_URL: ${{ vars.CAVELON_URL }}
     CAVELON_TOKEN: ${{ secrets.CAVELON_TOKEN }}
   run: |
-    npx -y @cavelon/cli@0.4 validate
-    npx -y @cavelon/cli@0.4 test run --wait --timeout 10m --json
+    npx -y @cavelon/cli@0.5 validate
+    npx -y @cavelon/cli@0.5 test run --wait --timeout 10m --json
 ```
 
 ## Check
 
 ```bash
-npx -y @cavelon/cli@0.4 --version        # the version, and "installed with: npx"
-npx -y @cavelon/cli@0.4 whoami --json    # as whom, in which tenant
-uvx 'cavelon>=0.4,<0.5' whoami --json
+npx -y @cavelon/cli@0.5 --version        # the version, and "installed with: npx"
+npx -y @cavelon/cli@0.5 whoami --json    # as whom, in which tenant
+uvx 'cavelon>=0.5,<0.6' whoami --json
 ```
 
 `whoami` exits 7 without a token and 2 without an instance
@@ -86,7 +86,7 @@ from [Install the kit in your coding agent](README.md)).
 
 On a fresh runner, `npx` and `uvx` take the newest release of the range each
 time. Where uv's cache stays between runs, `uvx` reuses the release it cached:
-add `--refresh` to look again. Move the range (`0.3` to `0.4`) when you choose
+add `--refresh` to look again. Move the range (`0.4` to `0.5`) when you choose
 to, and run `cavelon init --update` in the solution folder to refresh the
 committed skills and entries; an entry you changed (such as to `uvx`) keeps
 its old range until you move it yourself.

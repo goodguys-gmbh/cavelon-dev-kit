@@ -470,12 +470,12 @@ First-time setup can then register the marketplace and install the plugin.
 If the installer already confirmed that the CLI was installed, the separately
 reported agent setup failure leaves the CLI available.
 
-## After upgrading to 0.4, an agent still runs 0.3
+## After upgrading to 0.5, an agent still runs 0.4
 
 The session warns that the plugin or a solution's skills are behind, or
 `cavelon setup --check` shows an agent's tools starting
-`npx -y @cavelon/cli@0.3 mcp`. Something that starts the server still names
-the 0.3 release line:
+`npx -y @cavelon/cli@0.4 mcp`. Something that starts the server still names
+the 0.4 release line:
 
 - **The plugin**: update it with the client's own commands, then start a new
   session. See the **Update** section of [your client's install guide](install/README.md).
@@ -487,7 +487,7 @@ the 0.3 release line:
   entry that is exactly a form the kit writes, in a file they manage. One
   with other options, another command or a `uvx` range, or one in a file they
   do not manage, stays as it is. Change it to `cavelon mcp` or
-  `@cavelon/cli@0.4` by hand.
+  `@cavelon/cli@0.5` by hand.
 
 A `cavelon` installed in more than one way can also hide the new one: the
 plugin starts the first `cavelon` on the `PATH`, and `cavelon --version` names
