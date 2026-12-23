@@ -33,7 +33,7 @@ Linux x86_64 and the checked-in PDFs in `examples/framework/guides/` with
 `python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
 Run `python -I -B -S verify.py` from the extracted archive and use
 `(cd docs && sha256sum --strict -c SHA256SUMS)` for the direct PDF downloads and examples ZIP.
-Both direct PDF downloads match the ZIP. The Visual Guide is unchanged.
+Both direct PDF downloads are dated 2026-12-23 and match their copies in the ZIP.
 The Developer Guide attachment and the ZIP's `framework-openapi.json` match
 ChatFlow's `docs/framework-openapi.json` byte for byte. Refresh the snapshot,
 ZIP, both guides and the hashes in `cli/test/offline-bundle.test.ts` together.
