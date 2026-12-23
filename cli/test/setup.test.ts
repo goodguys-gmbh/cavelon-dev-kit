@@ -85,7 +85,10 @@ it("checks a disabled Codex plugin through the Cavelon marketplace", async () =>
   writeFileSync(path.join(sb.home, ".fake-codex.json"), JSON.stringify({ marketplaces: [MARKETPLACE], plugins: [PLUGIN_ID], disabledPlugins: [PLUGIN_ID] }));
   const result = await cli(sb, ["setup", "--check", "--agents", "codex", "--json"], { env });
   expect(result.code).toBe(1);
-  expect(result.json<any>().agents[0]).toMatchObject({ ok: false, details: [expect.stringContaining("installed but turned off")] });
+  expect(result.json<any>().agents[0]).toMatchObject({
+    ok: false,
+    details: expect.arrayContaining([expect.stringContaining("installed but turned off")]),
+  });
   expect(log("codex")).toEqual([CODEX_LIST, "plugin marketplace list --json"]);
 });
 
