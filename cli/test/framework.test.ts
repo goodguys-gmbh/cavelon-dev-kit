@@ -1155,6 +1155,10 @@ const capacityHint = "Pause uploads and ask the installation operator to resolve
 const capacityMessage = "The upload would exceed the tenant's storage limit (HTTP 409, tenant_capacity_exhausted).";
 const capacityBody = { error: { ...orderError(storageCapacity).error, reason_code: storageCapacity,
   message: "This upload would use 654321 bytes of tenant storage. The limit is 123456 bytes." } };
+const orderCapacityHint = "Do not resend until the installation operator has resolved the tenant's capacity. Include the request ID.";
+const orderCapacityMessage = "The order request would exceed the tenant's capacity (HTTP 409, tenant_capacity_exhausted).";
+const orderCapacityBody = { error: { ...orderError(storageCapacity).error,
+  message: "This tenant may hold no further ordered corpus (123456/123456 knowledge bases)." } };
 const ordinaryOrderHint = "Read the accepted order with get_order_by_ref before resubmitting.";
 const ordinaryToolHint = "Read the current state again before retrying.";
 
@@ -1187,9 +1191,21 @@ it.each<{ label: string } & RefusalProbe>([
     details: { order_code: storageCapacity }, hint: capacityHint, message: capacityMessage },
   { label: "upload exceeds storage capacity with a non-UUID header", call: "upload", body: capacityBody, requestId: "caller-label",
     details: { order_code: storageCapacity }, hint: capacityHint, message: capacityMessage },
-  { label: "capacity code on the manifest route", call: "order", requestId: serverId,
-    body: { error: { ...capacityBody.error, message: "This tenant may hold no further ordered corpus (123456/123456 knowledge bases)." } },
-    hint: ordinaryOrderHint, message: "Framework request failed (HTTP 409). No automatic retry." },
+  { label: "order exceeds tenant capacity with a server ID", call: "order", body: orderCapacityBody, requestId: serverId,
+    details: { order_code: storageCapacity }, hint: orderCapacityHint, message: orderCapacityMessage },
+  { label: "order exceeds tenant capacity with body ID only", call: "order", body: orderCapacityBody,
+    details: { order_code: storageCapacity }, hint: orderCapacityHint, message: orderCapacityMessage },
+  { label: "order exceeds tenant capacity with a non-UUID header", call: "order", body: orderCapacityBody, requestId: "caller-label",
+    details: { order_code: storageCapacity }, hint: orderCapacityHint, message: orderCapacityMessage },
+  { label: "capacity code in the order reason_code", call: "order", body: { error: { reason_code: storageCapacity } },
+    hint: ordinaryOrderHint },
+  { label: "capacity code in the order detail", call: "order", body: { detail: storageCapacity }, hint: ordinaryOrderHint },
+  { label: "array where the order capacity code should be a string", call: "order", body: orderError([storageCapacity]),
+    hint: ordinaryOrderHint },
+  { label: "order capacity code at the wrong status", call: "order", body: orderCapacityBody, status: 422,
+    hint: "Check parameters, file type and size against cavelon api describe and the instance limits." },
+  { label: "order capacity code with HTTP 503 and Retry-After", call: "order", body: orderCapacityBody, status: 503,
+    hint: "Check service availability with the operator. Check the existing order with get_order_by_ref before sending again." },
   { label: "capacity code on the OCR route", call: "ocr", body: capacityBody, hint: ordinaryToolHint },
   { label: "capacity code in the upload detail", call: "upload", body: { detail: storageCapacity }, hint: ordinaryOrderHint },
   { label: "capacity code in the upload reason_code", call: "upload", body: { error: { reason_code: storageCapacity } },
@@ -1251,7 +1267,7 @@ it.each<{ label: string } & RefusalProbe>([
   count(1);
   expect(plain.code).toBe(exitCode);
   expect.soft(plain.stderr).toContain(hint);
-  if (expectedMessage) expect.soft(plain.stderr).toContain(expectedMessage);
+  if (expectedMessage) expect.soft(plain.stderr).toBe(`error: ${expectedMessage}\nhint: ${hint}\n`);
   if (reason && status === 409) expect.soft(plain.stderr).toContain(reason);
   if (requestId === serverId) expect(plain.stderr).toContain(serverId);
   else expect(plain.stderr).not.toContain("Request ID ");

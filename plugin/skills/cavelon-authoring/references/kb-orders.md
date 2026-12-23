@@ -122,6 +122,9 @@ guides published by the connected instance. Pass these page IDs to
    to resolve the tenant's storage quota. Include the request ID. Once
    capacity is available, check the order with `get_order_by_ref` and the
    receipt with `get_order_preparation` before deciding whether to resend.
+   If `place_order` returns 409 with `tenant_capacity_exhausted` in
+   `error.details.order_code`, do not resend until the installation operator
+   has resolved the tenant's capacity. Include the request ID.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
