@@ -103,9 +103,20 @@ guides published by the connected instance. Pass these page IDs to
    with `submit_order_item`. A Framework upload returning 202 is staged.
    On 503 with `storage_unavailable`, respect the `Retry-After` delay
    reported by the kit in `error.details.retry_after_seconds` when available.
-   Check the current target with `get_order_by_ref` and the document in
-   `get_order_preparation`. Only explicit `received: false` identifies
-   missing bytes. If unknown, reconcile the fingerprint and upload records.
+   During reconciliation, check `work_hold` in `get_order_by_ref` and
+   `documents[].receipt_hold` on every page of `get_order_preparation`.
+   If either reports `restored_work_held`, leave receipts open and pause
+   all uploads for the order, including items with `received: false`.
+   Only explicit `received: false` identifies missing bytes. If unknown,
+   reconcile the fingerprint and upload records.
+   For HTTP 409, read `error.details.order_code`. On
+   `restored_work_review_required`, pause submissions and contact the
+   installation operator with the request ID. Wait for confirmation that
+   new work is admitted, then reconcile the order and its receipts.
+   On `restored_work_held` in an upload or during reconciliation, ask the
+   operator how to proceed with the held work before sending any further
+   item for that order. Include the available request ID, order reference
+   and affected item IDs. Admission of new work can leave the holds in place.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks

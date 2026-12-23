@@ -308,6 +308,10 @@ export const api: CommandSpec = {
     "Use --framework to send the scoped service key and any signed proof from your credential store.\n" +
     "Use cavelon login for the catalog and cavelon framework login for each required credential.\n" +
     "For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter.\n" +
+    "On restored_work_review_required, pause submissions and contact the installation operator with the request ID. " +
+    "Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading.\n" +
+    "If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. " +
+    "Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +

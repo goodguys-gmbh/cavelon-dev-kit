@@ -180,8 +180,11 @@ export function prepareFramework(op: Operation, args: CallArguments) {
 }
 
 // Service responses can include document content. Keep only the server-generated
-// request ID, a numeric delay and known delivery error identifiers.
+// request ID, a numeric delay and known refusal codes for their specific routes.
 class FrameworkRefusal extends CavelonError {}
+
+const workReview = "restored_work_review_required";
+const workHeld = "restored_work_held";
 
 function frameworkRefusal(binding: Binding, credentials: string[], status: number, headers: Headers, body: unknown) {
   const { scope, proof } = binding;
@@ -193,6 +196,10 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const unknownOrder = missingDelivery && error?.code === "unknown_knowledge_base";
   const upload = binding === bindings.get("submit_order_item");
   const storagePending = upload && status === 503 && error?.code === "storage_unavailable";
+  const uploadHold = status === 409 && upload && (error?.code === workReview || error?.code === workHeld) ? error.code : undefined;
+  const toolReview = status === 409 && refusal?.detail === workReview &&
+    (binding === bindings.get("framework_doc2md") || binding === bindings.get("framework_ocr"));
+  const hold = uploadHold ?? (toolReview ? workReview : undefined);
   const disabled = missingDelivery && reason === "order_resource_disabled";
   const preparation = binding.route.endsWith("/preparation");
   const missingProfile = missingDelivery && preparation && reason === "not_found";
@@ -207,6 +214,8 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     ...(wait && { retry_after_seconds: Number(delay) }),
     ...(unknownOrder && { order_code: "unknown_knowledge_base" }),
     ...(storagePending && { order_code: "storage_unavailable" }),
+    ...(uploadHold && { order_code: uploadHold }),
+    ...(toolReview && { reason_code: workReview }),
     ...(missingProfile && { reason_code: "not_found" }),
     ...(disabled && { reason_code: "order_resource_disabled" }),
   };
@@ -227,6 +236,11 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     hint = "Check the exact external reference and the delivery key binding. This response does not establish whether the collection exists.";
   } else if (missing) {
     hint = "Check resource visibility, the ID and the published route. This response does not establish whether the resource exists.";
+  } else if (hold === workReview) {
+    hint = "Pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted.";
+    if (upload) hint += " Then reconcile the order with get_order_by_ref and the receipt with get_order_preparation before uploading.";
+  } else if (hold === workHeld) {
+    hint = "Leave the receipt open and do not resend. Ask the installation operator how to proceed with this held work. Include the request ID, order reference and item ID.";
   } else if (status === 409) {
     hint = delivery ? "Read the accepted order with get_order_by_ref before resubmitting." : "Read the current state again before retrying.";
   } else if (wait) {
@@ -245,10 +259,13 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
       ? " Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again."
       : " Check the existing order with get_order_by_ref before sending again.";
   }
+  const message = hold === workReview ? `New Framework work is paused after a restore (HTTP 409, ${hold}).`
+    : hold === workHeld ? `The upload receipt is held after a restore (HTTP 409, ${hold}).`
+    : `Framework request failed (HTTP ${status}). No automatic retry.`;
   return new FrameworkRefusal(exitCodeForStatus(status), {
     code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",
     status, hint, details: Object.keys(details).length ? details : undefined,
-    message: `Framework request failed (HTTP ${status}). No automatic retry.${request ? " Request ID " + id + "." : ""}`,
+    message: message + (request ? " Request ID " + id + "." : ""),
   });
 }
 

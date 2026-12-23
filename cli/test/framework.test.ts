@@ -12,15 +12,16 @@ import { invoiceApplication } from "../src/invoice-application.js";
 import { createMcpServer } from "../src/mcp.js";
 import { describeSchema } from "../src/openapi.js";
 import { withKbOrderRelease } from "./fake-kb-orders.js";
-import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
+import { openapiSnapshot, startFakeServer, type FakeServer, type RecordedRequest } from "./fake-server.js";
 import diagnosticsExamples from "./fixtures/framework-page-diagnostics-examples.json" with { type: "json" };
 import { withPageDiagnostics } from "./fixtures/framework-page-diagnostics.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 const keyring = new Map<string, string>();
+let frameworkResponse: ((request: RecordedRequest) => { status: number; body?: unknown; headers?: Record<string, string> }) | undefined;
 let fake: FakeServer, sb: Sandbox, cwd: string, tenant: string;
 beforeAll(async () => {
-  fake = await startFakeServer();
+  fake = await startFakeServer(request => request.headers["x-api-key"] ? frameworkResponse?.(request) : undefined);
   tenant = fake.addTenant("acme", "Acme");
 });
 afterAll(() => fake.close());
@@ -38,6 +39,7 @@ beforeEach(() => {
   fake.state.requests.length = 0;
 });
 afterEach(() => {
+  frameworkResponse = undefined;
   setKeyringFactoryForTests(undefined);
   fake.state.kbOrders.release = "main";
   vi.restoreAllMocks();
@@ -1116,6 +1118,173 @@ it.each(["10", undefined, "0", "-1", "3.5", "10, 20", "9999999999", "private"])(
     } finally { await client.close(); }
   },
 );
+
+const workReview = "restored_work_review_required";
+const workHeld = "restored_work_held";
+const serverId = "e9c21443-16db-4c85-8e53-efabfc2fa382";
+const bodyId = "27655f8c-fb7d-4fac-abab-8ed20438f27e";
+const privateText = "Unpublished invoice text";
+const orderRef = "external_ref=library";
+const frameworkCalls = {
+  doc2md: { operation: "framework_doc2md", file: "file=invoice.docx", route: "/framework/tools/doc2md", scope: tools },
+  ocr: { operation: "framework_ocr", file: "file=scan.png", route: "/framework/tools/ocr", scope: ocr },
+  upload: { operation: "submit_order_item", file: "content=guide.md", route: "/knowledge-bases/by-ref/library/items", scope: orders },
+  order: { operation: "place_order", route: "/knowledge-bases/by-ref/library/order", scope: orders },
+};
+
+function frameworkRequests() {
+  return fake.state.requests.filter(request => request.headers["x-api-key"]);
+}
+
+const orderError = (code: unknown) => ({ error: { code, request_id: bodyId, message: privateText, hint: privateText } });
+const reviewHint = "Pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted.";
+const uploadReviewHint = reviewHint + " Then reconcile the order with get_order_by_ref and the receipt with get_order_preparation before uploading.";
+const heldHint = "Leave the receipt open and do not resend. Ask the installation operator how to proceed with this held work. Include the request ID, order reference and item ID.";
+const ordinaryOrderHint = "Read the accepted order with get_order_by_ref before resubmitting.";
+const ordinaryToolHint = "Read the current state again before retrying.";
+
+interface RefusalProbe {
+  call: keyof typeof frameworkCalls;
+  body?: unknown;
+  requestId?: string;
+  status?: number;
+  details?: Record<string, unknown>;
+  hint: string;
+}
+
+it.each<{ label: string } & RefusalProbe>([
+  { label: "doc2md review with server ID", call: "doc2md", body: { detail: workReview }, requestId: serverId,
+    details: { reason_code: workReview }, hint: reviewHint },
+  { label: "OCR review without a header ID", call: "ocr", body: { detail: workReview, request_id: bodyId },
+    details: { reason_code: workReview }, hint: reviewHint },
+  { label: "new upload with distinct body and server IDs", call: "upload", body: orderError(workReview), requestId: serverId,
+    details: { order_code: workReview }, hint: uploadReviewHint },
+  { label: "new upload with body ID only", call: "upload", body: orderError(workReview),
+    details: { order_code: workReview }, hint: uploadReviewHint },
+  { label: "held upload with server ID", call: "upload", body: orderError(workHeld), requestId: serverId,
+    details: { order_code: workHeld }, hint: heldHint },
+  { label: "held upload with a non-UUID header", call: "upload", body: orderError(workHeld), requestId: "caller-label",
+    details: { order_code: workHeld }, hint: heldHint },
+  { label: "item outside the manifest", call: "upload", body: orderError("item_not_in_manifest"), hint: ordinaryOrderHint },
+  { label: "unexpected predecessor", call: "order", body: orderError("unexpected_predecessor"), hint: ordinaryOrderHint },
+  { label: "unknown error code", call: "upload", body: orderError("future_order_code"), hint: ordinaryOrderHint },
+  { label: "bodyless conflict", call: "upload", hint: ordinaryOrderHint },
+  { label: "object where the tool detail should be a string", call: "doc2md", body: { detail: { code: workReview } },
+    hint: ordinaryToolHint },
+  { label: "array where the upload code should be a string", call: "upload", body: orderError([workHeld]), hint: ordinaryOrderHint },
+  { label: "review code in the upload detail", call: "upload", body: { detail: workReview }, hint: ordinaryOrderHint },
+  { label: "review code in the upload reason_code", call: "upload", body: { error: { reason_code: workReview } },
+    hint: ordinaryOrderHint },
+  { label: "review code in the tool error", call: "ocr", body: orderError(workReview), hint: ordinaryToolHint },
+  { label: "held code in the tool detail", call: "doc2md", body: { detail: workHeld }, hint: ordinaryToolHint },
+  { label: "review code on the manifest route", call: "order", body: orderError(workReview), hint: ordinaryOrderHint },
+  { label: "review code mixed with document text", call: "ocr", body: { detail: workReview + " " + privateText },
+    hint: ordinaryToolHint },
+  { label: "hold code at the wrong status", call: "upload", body: orderError(workHeld), status: 422,
+    hint: "Check parameters, file type and size against cavelon api describe and the instance limits." },
+  { label: "storage unavailable", call: "upload", body: orderError("storage_unavailable"), status: 503,
+    details: { order_code: "storage_unavailable", retry_after_seconds: 10 },
+    hint: "Wait at least 10 seconds before retrying. Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again." },
+])("reports Framework 409 holds safely in CLI and MCP ($label)", async ({
+  call, body, requestId, status = 409, details, hint,
+}) => {
+  const binding = frameworkCalls[call];
+  const { operation, route, scope } = binding;
+  const file = "file" in binding ? binding.file : undefined;
+  const params = scope === orders ? [orderRef] : [];
+  const payload = call === "upload" ? itemBody : call === "order" ? JSON.stringify(order) : undefined;
+  const args = ["api", "--framework", operation, ...params, ...(file ? ["--file", file] : []), ...(payload ? ["--body", payload] : [])];
+  await personal();
+  await store(scope, randomUUID());
+  writeConverters();
+  write(item.path, source);
+  frameworkResponse = () => ({ status, body, headers: {
+    ...(requestId && { "X-Request-ID": requestId }), ...(status === 503 && { "Retry-After": "10" }),
+  } });
+
+  const exitCode = status === 409 ? 4 : status === 422 ? 3 : 8;
+  const expectedDetails = { ...details, ...(requestId === serverId && { request_id: serverId }) };
+  const reason = details?.reason_code ?? details?.order_code;
+  const assertPrivate = (output: string) => {
+    for (const value of [privateText, bodyId, "caller-label", "future_order_code"]) expect(output).not.toContain(value);
+  };
+  const count = (n: number) => expect(frameworkRequests().map(req => req.method + " " + req.path))
+    .toEqual(Array<string>(n).fill("POST /api/v1" + route));
+  const plain = await cli(sb, args, { cwd });
+  count(1);
+  expect(plain.code).toBe(exitCode);
+  expect.soft(plain.stderr).toContain(hint);
+  if (reason && status === 409) expect.soft(plain.stderr).toContain(reason);
+  if (requestId === serverId) expect(plain.stderr).toContain(serverId);
+  else expect(plain.stderr).not.toContain("Request ID ");
+  assertPrivate(plain.stdout + plain.stderr);
+  if (reason && status === 409) expect.soft(plain.stderr).not.toMatch(/before (resubmitting|retrying)/);
+
+  const json = await run(...args);
+  count(2);
+  expect(json.code).toBe(exitCode);
+  const error = json.json<{ error: Record<string, unknown> }>().error;
+  expect.soft(error).toMatchObject({ status, exit_code: exitCode, code: "framework_request_failed", hint });
+  expect.soft(error.details).toEqual(Object.keys(expectedDetails).length ? expectedDetails : undefined);
+  assertPrivate(json.stdout + json.stderr);
+  if (!reason) expect(json.stdout + plain.stderr).not.toMatch(/restored_work_(held|review_required)/);
+
+  const client = await connect();
+  try {
+    const invoke = (confirm?: string) => client.callTool({ name: "api", arguments: {
+      framework: true, operation, params, ...(file && { file: [file] }), ...(payload && { body: payload }), confirm,
+    } });
+    const preview = await invoke();
+    const previewData = JSON.parse((preview.content as { text: string }[])[0]!.text);
+    expect(previewData.sent).toBe(false);
+    count(2);
+    const reply = await invoke(previewData.confirm_token);
+    count(3);
+    expect(reply.isError).toBe(true);
+    const mcpText = (reply.content as { text: string }[])[0]!.text;
+    assertPrivate(mcpText);
+    expect(JSON.parse(mcpText)).toEqual({ error });
+  } finally { await client.close(); }
+});
+
+it.each([true, false])("preserves Framework reconciliation across pages in CLI and MCP (holds: %s)", async holds => {
+  await personal();
+  await store(orders, randomUUID());
+  const status = { ...delivery, ...(holds && { work_hold: workHeld }) };
+  const page = { external_ref: "library", target_fingerprint: delivery.fingerprint, collection: {} };
+  const first = { ...page, documents: [{ document_id: "Guide", ...(holds && { receipt_hold: workHeld }) }], next_cursor: "Guide" };
+  const second = { ...page, documents: [{ document_id: "Other", received: false }], next_cursor: null };
+  frameworkResponse = request => ({ status: 200, body: request.path.endsWith("/order") ? status :
+    request.query.get("after") === "Guide" ? second : first });
+  const client = await connect();
+  try {
+    let count = 0;
+    for (const [operation, route, paging, expected] of [
+      ["get_order_by_ref", "order", [], status],
+      ["get_order_preparation", "preparation", ["limit=1"], first],
+      ["get_order_preparation", "preparation", ["limit=1", "after=Guide"], second],
+    ] as const) {
+      const params = [orderRef, ...paging];
+      const args = ["api", "--framework", operation, ...params];
+      const plain = await cli(sb, args, { cwd });
+      expect(plain.code).toBe(0);
+      expect(JSON.parse(plain.stdout)).toEqual(expected);
+      expect(frameworkRequests()).toHaveLength(++count);
+      const json = await run(...args);
+      expect(json.code).toBe(0);
+      expect(json.json()).toEqual(expected);
+      expect(frameworkRequests()).toHaveLength(++count);
+      const reply = await client.callTool({ name: "api", arguments: { framework: true, operation, params } });
+      expect(reply.isError).not.toBe(true);
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual(expected);
+      expect(frameworkRequests()).toHaveLength(++count);
+      for (const request of frameworkRequests().slice(-3)) {
+        expect(request.method + " " + request.path).toBe("GET /api/v1/knowledge-bases/by-ref/library/" + route);
+        expect([...request.query].map(([key, value]) => key + "=" + value)).toEqual(paging);
+      }
+    }
+  } finally { await client.close(); }
+});
 
 it("ignores a 503 delay for unrelated refusals and other Framework routes", async () => {
   await personal();

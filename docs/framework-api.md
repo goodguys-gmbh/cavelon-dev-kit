@@ -155,6 +155,11 @@ multipart field named `file`. Omitting the parameter preserves the usual
 has no page location. Complete coverage does not guarantee text or digit
 accuracy.
 
+On HTTP 409 with `error.details.reason_code` set to
+`restored_work_review_required`, pause tool submissions. Contact the
+installation operator with the request ID and wait for confirmation that
+new work is admitted.
+
 ### Deliver a collection
 
 Use the exact `external_ref` and profile assigned to your Framework delivery
@@ -188,6 +193,13 @@ bytes even before activation. Only explicit `false` indicates that the target
 has neither matching stored bytes nor an upload awaiting confirmation.
 If the field is absent or null, compare the accepted fingerprint, check your
 upload records and read preparation again before resending.
+
+During reconciliation, read `work_hold` from `get_order_by_ref` and
+`documents[].receipt_hold` on every page of `get_order_preparation`.
+If either reports `restored_work_held`, leave open receipts as they are and
+pause every upload for that order, including items with `received: false`.
+Ask the installation operator how to proceed with the held work. Admission
+of new work can leave these holds in place.
 
 After a lost response or HTTP 503 `storage_unavailable`, check the target
 with `get_order_by_ref` and the receipt with `get_order_preparation`.
@@ -315,7 +327,9 @@ CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
 | 404 with reason code `order_resource_disabled` | Check the external reference first. Then run `cavelon api read_capabilities --json` with the personal login and check `kb_order_profiles.preparation_enabled_for_tenant` for the target tenant. |
 | 404 with `unknown_knowledge_base` and no reason code on status or upload | Check the external reference, the key binding and whether the first order was accepted. |
 | Other 404 or 405 after discovery | Verify routing and visibility. A 404 alone does not establish whether a resource exists. |
-| 409 | Read the accepted order or current resource again before deciding on a new request. |
+| 409 with `restored_work_review_required` | Pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted. For uploads, reconcile the order and receipts first. The kit reports `error.details.reason_code` for tools and `error.details.order_code` for uploads. |
+| 409 with `restored_work_held` on upload | Leave the receipt open and pause uploads for the order. Ask the installation operator how to proceed with this work. Include the request ID, order reference and item ID. The kit reports `error.details.order_code`. |
+| Other 409 | Read the accepted order or current resource again before deciding on a new request. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
 | 503 with `storage_unavailable` on upload | Observe the reported delay when available. Check `get_order_by_ref` and `get_order_preparation` before deciding whether to resend. |
 | Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |

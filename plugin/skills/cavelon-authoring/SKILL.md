@@ -31,6 +31,10 @@ Request optional page diagnostics on doc2md and OCR only when the instance
 publishes `diagnostics`. Use the `diagnostics=true` query parameter and one
 multipart field named `file`. Complete coverage does not guarantee text
 or digit accuracy. Keep payment and approval outside the invoice example.
+If doc2md or OCR returns HTTP 409 with
+`error.details.reason_code: restored_work_review_required`, pause submissions.
+Give the installation operator the request ID and wait for confirmation that
+new work is admitted.
 
 ## New solutions: make the Canvas useful
 

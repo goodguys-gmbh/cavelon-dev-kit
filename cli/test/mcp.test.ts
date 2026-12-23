@@ -190,6 +190,9 @@ describe("cavelon mcp", () => {
 
   it("offers coarse tools, one per workflow command plus api and docs_search, with annotations", async () => {
     const { tools } = await client.listTools();
+    const apiDescription = tools.find(t => t.name === "api")?.description;
+    expect(apiDescription).toContain("On restored_work_review_required, pause submissions");
+    expect(apiDescription).toContain("If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order.");
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [

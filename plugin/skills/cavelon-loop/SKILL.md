@@ -28,10 +28,19 @@ A person stores each required scope and signed proof through `cavelon framework 
 in their own terminal. Never collect credentials or substitute another login.
 Respect previews and personal approval. On 403 check the grant and proof.
 On a missing route ask the operator about the published contract.
+On HTTP 409 with `restored_work_review_required`, pause submissions and
+contact the installation operator with the request ID. Wait for confirmation
+that new work is admitted. The code is in `error.details.reason_code` for
+doc2md and OCR and `error.details.order_code` for uploads.
 After a Framework upload returns 503 with `storage_unavailable`, respect
 the minimum delay in `error.details.retry_after_seconds` if supplied.
-Check the target with `get_order_by_ref` and the receipt with
-`get_order_preparation`. Never replay an uncertain upload automatically.
+Reconcile the order and receipts before uploading after either refusal.
+Read `work_hold` with `get_order_by_ref` and `documents[].receipt_hold` on
+every page of `get_order_preparation`. If either reports `restored_work_held`
+or an upload returns that `order_code`, leave receipts open and pause all
+uploads for the order, even items with `received: false`. Ask the operator
+how to proceed with this work and provide the available request ID, order
+reference and item IDs. Admission of new work can leave the holds in place.
 
 ## Before anything
 
