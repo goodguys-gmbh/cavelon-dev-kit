@@ -4,19 +4,81 @@ The kit's tests run against what a Cavelon instance publishes, never against a
 live instance. Each folder holds one instance version's published contracts,
 and the fake server in `cli/test/` serves them.
 
+## Framework API
+
+The Framework API 1.0.0-beta.1 snapshot and downloads match ChatFlow
+`bf019f281bf3cabf4222444a3d3ca648c16a245e` for 2026.12.7. The full catalog
+has 1,342 operations and 1,644 schemas. The Framework catalog has 10
+operations and 41 schemas. The kit trim contains 188 operations and 446
+schemas. To reproduce it from the kit root, set `CHATFLOW` to the ChatFlow
+repository and run
+
+```sh
+mkdir -p cli/build
+git -C "$CHATFLOW" show bf019f281bf3cabf4222444a3d3ca648c16a245e:docs/openapi.json > cli/build/framework-openapi-source.json
+node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
+cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
+```
+
+The upload operation publishes structured 503 with `Retry-After` in positive
+integer seconds. On older servers and for pending storage confirmation, a
+missing `received` indicates unknown receipt. Reconcile before resending.
+A missing `reading.reason_code` means structured evidence is unavailable.
+The converters publish optional page diagnostics. Variable PUT publishes
+`If-Match`, `If-None-Match` and 412.
+
+The offline package `docs/framework-examples.zip` has SHA-256 `c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8`.
+Generate it in a clean export of that revision using Python 3.11.16 on
+Linux x86_64 and the checked-in PDFs in `examples/framework/guides/` with
+`python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
+Run `python -I -B -S verify.py` from the extracted archive and use
+`(cd docs && sha256sum --strict -c SHA256SUMS)` for the direct PDF downloads and examples ZIP.
+Both direct PDF downloads are dated 2026-12-23 and match their copies in the ZIP.
+The Developer Guide attachment and the ZIP's `framework-openapi.json` match
+ChatFlow's `docs/framework-openapi.json` byte for byte. Refresh the snapshot,
+ZIP, both guides and the hashes in `cli/test/offline-bundle.test.ts` together.
+
+Both result reads require the Solution user header. The snapshot keeps the
+key list bindings and personal and delivery variants on shared order routes.
+Upload returns 202 with `OrderItemAccepted`. The order, status and upload
+routes describe 404 with `OrderError` or `OrderReferenceNotFound`. Preparation
+uses `OrderError` with the profile fields. On refresh compare methods, paths, scopes
+and proofs with `docs/framework-openapi.json` in ChatFlow and
+`cli/src/framework-access.ts` in the kit. To simulate a pre-Framework
+instance, restore `cavelon-pre-framework/openapi-changes.json` before applying
+the earlier replacements below.
+
 ## `cavelon/`
 
-On 2026-12-21 the kit verified the 2026.12.6 instance release offline.
-The trimmed OpenAPI (181 operations and 415 schemas), error catalog,
-v3 package schema and KB order profile schema match the snapshots byte
-for byte after the usual trim and scrub steps. Use `PYTHONHASHSEED=0`
+On 2026-12-23 the kit refreshed the snapshots and rendered documentation from
+ChatFlow `bf019f281bf3cabf4222444a3d3ca648c16a245e`. After the usual scrub,
+the error catalog adds `precondition_failed` and updates the hint for
+`collection_profile_current`. The v3 package and KB order profile schemas
+still match the 2026.12.6 snapshots byte for byte. Use `PYTHONHASHSEED=0`
 when running the offline publishers to reproduce the package schema's
-definition order. From `contracts/cavelon/`, the following command gives
-`586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`.
+definition order.
+
+| Snapshot | SHA-256 |
+| --- | --- |
+| `openapi.json` | `21fb0c5eee67c11a02f11ff696f409c5fea878fb2f4abe5c4b1e9721c56a53ee` |
+| `meta-error-catalog.json` | `21b5b85085eec632b23a6889de8a0281806a4cdbfe571331f1b25bc6e061a679` |
+| `meta-package-schema-v3.json` | `1a9ea4d2642ac1592af748af294a0f4acad0740fdbd2ae9783ad5ca961059e9a` |
+| `order-profile-schema.json` | `bf23879092978d46ee59a1ecdc87b0937b23483c555978d742e9a769b9d504b6` |
+| `meta-capabilities.json` | `5b106e6912647e743e461e38a6a6a8966b4ca7de4a27561cd0420666295fd066` |
+
+From `contracts/cavelon/`, the following command gives
+`eac54a34e1c264911e3d998e6570eb0025c5efe242624579b6253fc7abf8b94a`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
 ```
+
+The historical snapshot for ChatFlow `83e37da57` on 2026-12-21 gave
+`aca28693ebd9efab5f0fa136ed60f3e6cb2fea794d297034e86f50e774c4913e`.
+
+For the 0.4.0 release against ChatFlow 2026.12.6, the same command gave
+`586c2619a56b4142018c2586c670b8af09b9c4fb676b8b38489ec4826f34ad9f`
+with 181 operations and 415 schemas.
 
 On 2026-12-20 the kit trimmed the OpenAPI offline from ChatFlow
 [`9512ac6d2`](https://github.com/goodguys-gmbh/ChatFlow/tree/9512ac6d2).

@@ -75,10 +75,18 @@ function readTar(gz: Buffer): TarEntry[] {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
+// The Framework ZIP embeds the two PDF guides.
+const guides = [
+  ["Cavelon-Framework-Developer-Guide.pdf", "4025ede082554ed1e676d06a68d52ed32e9e99cdf6772b41397d0bbae37048a9"],
+  ["Cavelon-Framework-Visual-Guide.pdf", "ebc56e17ab5750fbfc016fb0be738c103fdb984cdd499bdbf0c61379ee1534d1"],
+] as const;
+const examplesZip = ["framework-examples.zip", "c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8"] as const;
+
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
-  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md"]) {
+  for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md",
+    "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -118,6 +126,70 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("links to a self-contained Framework API guide inside the offline bundle", () => {
+    const guide = "docs/framework-api.md";
+    expect(file("README.md")!.content.toString()).toContain(`](${guide})`);
+    const content = file(guide)!.content.toString();
+    expect(content).toBe(readFileSync(path.join(ROOT, guide), "utf8").replaceAll("?raw=1", ""));
+    for (const [, target] of content.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (target && !target.includes("://")) expect(file(path.posix.join("docs", target)), target).toBeDefined();
+    }
+  });
+
+  it("ships the verified PDF guides as direct GitHub downloads and local bundle links", () => {
+    const sums = [...guides, examplesZip].map(([name, hash]) => `${hash}  ${name}\n`).join("");
+    expect(readFileSync(path.join(ROOT, "docs/SHA256SUMS"), "utf8")).toBe(sums);
+    expect(file("docs/SHA256SUMS")!.content.toString()).toBe(sums);
+    for (const [name, hash] of guides) {
+      const relative = `docs/${name}`;
+      expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${relative}?raw=1)`);
+      expect(readFileSync(path.join(ROOT, "docs/framework-api.md"), "utf8")).toContain(`](${name}?raw=1)`);
+      expect(file("README.md")!.content.toString()).toContain(`](${relative})`);
+      expect(file("docs/framework-api.md")!.content.toString()).toContain(`](${name})`);
+      const bytes = file(relative)!.content;
+      expect(bytes.equals(readFileSync(path.join(ROOT, relative)))).toBe(true);
+      expect(sha256(bytes)).toBe(hash);
+      expect(bundle.manifest.files).toContainEqual({ path: relative, size: bytes.length, sha256: hash });
+    }
+  });
+
+  it("always includes the complete Framework developer package with the kit", () => {
+    const [name, hash] = examplesZip;
+    const archive = `docs/${name}`;
+    const bytes = file(archive)?.content;
+    expect(bytes, archive).toBeDefined();
+    expect(bytes!.equals(readFileSync(path.join(ROOT, archive)))).toBe(true);
+    // Pin the verified snapshot so a checkout that rewrites line endings fails here.
+    expect(sha256(bytes!)).toBe(hash);
+    expect(readFileSync(path.join(ROOT, "README.md"), "utf8")).toContain(`](${archive})`);
+    expect(file("README.md")!.content.toString()).toContain(`](${archive})`);
+    expect(file("docs/framework-api.md")!.content.toString()).toContain("](framework-examples.zip)");
+    const incomplete = sourceTree("no-framework");
+    rmSync(path.join(incomplete, archive));
+    expect(() => buildBundle({ ...options, root: incomplete })).toThrow(/framework-examples\.zip/);
+  });
+
+  it.runIf(spawnSync("unzip", ["-v"]).status === 0)("links the same PDF downloads inside the examples ZIP", () => {
+    const zip = path.join(temp, "framework-examples.zip");
+    writeFileSync(zip, file("docs/framework-examples.zip")!.content);
+    const read = (name: string) => {
+      const result = spawnSync("unzip", ["-p", zip, name], { maxBuffer: 8 * 1024 * 1024 });
+      expect(result.status, result.stderr.toString()).toBe(0);
+      return result.stdout;
+    };
+    const inventory = JSON.parse(read("inventory.json").toString()).files;
+    expect(Object.keys(inventory)).toHaveLength(200);
+    const index = read("index.html").toString();
+    for (const [name, hash] of guides) {
+      expect(inventory[name]).toBe(hash);
+      expect(read(name).equals(file(`docs/${name}`)!.content)).toBe(true);
+      expect(index).toContain(`href="${name}"`);
+      for (const page of ["guides/dev-kit.md", "guides/framework-overview.md"]) {
+        expect(read(page).toString()).toContain(`](../${name})`);
+      }
+    }
   });
 
   it("has a manifest that validates against contracts/offline-bundle-manifest.schema.json", () => {

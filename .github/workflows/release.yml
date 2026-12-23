@@ -5,7 +5,7 @@
 #
 # After staging, it builds the standalone executables on each platform (signed
 # when signing is configured), attests them, and creates the GitHub
-# release with the executables, checksums.txt and the install scripts. Then it
+# release with the executables, Framework PDFs, checksums.txt and install scripts. Then it
 # publishes the PyPI wheels, updates the Homebrew tap (when HOMEBREW_TAP_TOKEN
 # is set) and writes the winget manifest for submission. Beside them it renders
 # the plugin packages for Cursor, VS Code, Kiro and Gemini CLI and attaches
@@ -247,9 +247,11 @@ jobs:
           merge-multiple: true
       - name: The release's files and checksums.txt
         run: |
+          (cd docs && sha256sum --strict --check SHA256SUMS)
           cp install.sh install.ps1 release/
+          cp docs/Cavelon-Framework-Developer-Guide.pdf docs/Cavelon-Framework-Visual-Guide.pdf release/
           cd release
-          sha256sum cavelon-* install.sh install.ps1 > checksums.txt
+          sha256sum cavelon-* install.sh install.ps1 Cavelon-Framework-*.pdf > checksums.txt
           cat checksums.txt
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

@@ -23,6 +23,45 @@ beforeEach(() => {
 afterEach(() => sb.cleanup());
 
 describe("login", () => {
+  it.each(["/", "/under/cavelon///"])("shows the token page before hidden input for an instance ending in %s", async (suffix) => {
+    const url = `${server.url}${suffix}`;
+    const before = server.state.requests.length;
+    const result = await cli(sb, ["login", "--instance", url], { tty: true, stdin: "\u0003" });
+    const page = `${url.replace(/\/+$/, "")}/account/access-tokens`;
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`On ${page} choose "Create token" for a personal access token.\n` +
+      "It is shown once. Paste it below. Your input is hidden.\nToken (input hidden): ");
+    expect(result.stdout).toBe("");
+    expect(server.state.requests).toHaveLength(before);
+  });
+
+  it("still accepts a tenant API key at the hidden prompt", async () => {
+    const key = server.addToken({ kind: "key", tenantIds: [tenantA] });
+    const result = await cli(sb, ["login", "--instance", server.url], { tty: true, stdin: `${key}\n` });
+    expect(result.code).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain(key);
+  });
+
+  it("omits the token page when CAVELON_TOKEN is set, even during an explicit terminal login", async () => {
+    const token = server.addToken({ kind: "pat", tenantIds: [tenantA], defaultTenant: tenantA });
+    const result = await cli(sb, ["login", "--instance", server.url], {
+      tty: true, stdin: `${token}\n`, env: { CAVELON_URL: server.url, CAVELON_TOKEN: token },
+    });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("CAVELON_TOKEN is set and takes precedence over this login.");
+    expect(result.stdout + result.stderr).not.toContain("/account/access-tokens");
+    expect(result.stdout + result.stderr).not.toContain(token);
+  });
+
+  it("does not show the token page when reading from stdin on a terminal", async () => {
+    const token = server.addToken({ kind: "pat", tenantIds: [tenantA], defaultTenant: tenantA });
+    const result = await cli(sb, ["login", "--instance", server.url, "--token-stdin"], { tty: true, stdin: `${token}\n` });
+    expect(result.code).toBe(0);
+    expect(result.stderr).not.toContain("Token (input hidden)");
+    expect(result.stdout + result.stderr).not.toContain("/account/access-tokens");
+    expect(result.stdout + result.stderr).not.toContain(token);
+  });
+
   it("reads the token from stdin, checks it, and stores it in a user-only file", async () => {
     const token = server.addToken({ kind: "pat", tenantIds: [tenantA], defaultTenant: tenantA, email: "ada@example.com" });
     const result = await cli(sb, ["login", "--instance", server.url, "--token-stdin", "--json"], { stdin: `${token}\n` });
@@ -68,13 +107,32 @@ describe("login", () => {
   it("says the token is refused, not that the tenant is unknown", async () => {
     const result = await cli(sb, ["login", "--instance", server.url, "--tenant", "acme", "--token-stdin"], { stdin: "cvpat_expired\n" });
     expect(result.code).toBe(7);
+    expect(result.stderr).toContain(`${server.url}/account/access-tokens`);
   });
 
   it("refuses a token the instance refuses, and stores nothing", async () => {
-    const result = await cli(sb, ["login", "--instance", server.url, "--token-stdin"], { stdin: "cvpat_not-a-real-one\n" });
+    const refused = "cvpat_not-a-real-one";
+    const result = await cli(sb, ["login", "--instance", server.url, "--token-stdin"], { stdin: `${refused}\n` });
     expect(result.code).toBe(7);
     expect(result.stderr).toMatch(/error:/);
+    expect(result.stderr).toContain(`${server.url}/account/access-tokens`);
+    expect(result.stderr).not.toContain("Create token");
+    expect(result.stdout + result.stderr).not.toContain(refused);
     expect(existsSync(path.join(sb.env.CAVELON_CONFIG_DIR!, "credentials.json"))).toBe(false);
+  });
+
+  it("links to the token page when an older instance refuses the token on /auth/me", async () => {
+    server.state.serveMeta = false;
+    try {
+      const refused = "cvpat_old_instance_expired";
+      const result = await cli(sb, ["login", "--instance", `${server.url}/`, "--token-stdin"], { stdin: `${refused}\n` });
+      expect(result.code).toBe(7);
+      expect(result.stderr).toContain(`${server.url} refused the token.`);
+      expect(result.stderr).toContain(`${server.url}/account/access-tokens`);
+      expect(result.stdout + result.stderr).not.toContain(refused);
+    } finally {
+      server.state.serveMeta = true;
+    }
   });
 
   it("never takes the token as an argument", async () => {
@@ -89,6 +147,14 @@ describe("login", () => {
     const result = await cli(sb, ["login", "--instance", server.url]);
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(/No terminal to ask for the token/);
+    expect(result.stdout + result.stderr).not.toContain("/account/access-tokens");
+  });
+
+  it("does not prompt in JSON mode even on a terminal", async () => {
+    const result = await cli(sb, ["login", "--instance", server.url, "--json"], { tty: true });
+    expect(result.code).toBe(2);
+    expect(result.json()).toHaveProperty("error.message", "No terminal to ask for the token.");
+    expect(result.stdout + result.stderr).not.toContain("/account/access-tokens");
   });
 
   it("warns when the instance's contracts are newer than the kit's, and still logs in", async () => {
@@ -504,7 +570,8 @@ describe("logout", () => {
     await login(sb, server.url, token);
     const out = await cli(sb, ["logout", "--json"]);
     expect(out.code).toBe(0);
-    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true }] });
+    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted",
+      stores: { keyring: "skipped", file: "removed" } }] });
     const who = await cli(sb, ["whoami", "--instance", server.url]);
     expect(who.code).toBe(7);
   });
@@ -606,6 +673,7 @@ describe("an instance with personal access tokens off", () => {
       const error = result.json<Refusal>().error;
       expect(error.code).toBe("unauthorized");
       expect(error.hint).toMatch(/expired or revoked/);
+      expect(error.hint).not.toContain(`${server.url}/account/access-tokens`);
       expect(error.hint).not.toMatch(/PERSONAL_ACCESS_TOKENS_ENABLED/);
     }
   });
@@ -796,7 +864,8 @@ describe("instance and token precedence", () => {
     const logged = await cli(sb, ["login", "--instance", server.url, "--token-stdin", "--json"], { env, stdin: token, cwd: dir });
     expect(logged.code, logged.stdout + logged.stderr).toBe(0);
     const out = await cli(sb, ["logout", "--instance", server.url, "--json"], { env, cwd: dir });
-    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true }] });
+    expect(out.json()).toEqual({ logged_out: [{ instance: server.url, deleted: true, status: "deleted",
+      stores: { keyring: "skipped", file: "removed" } }] });
     // Where the unusable URL is the one chosen, it is still refused.
     expect((await cli(sb, ["status", "--offline", "--json"], { env })).code).toBe(2);
     expect((await cli(sb, ["status", "--offline", "--json"], { cwd: dir })).code).toBe(2);

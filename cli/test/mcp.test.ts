@@ -188,8 +188,22 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it("describes the scope of preparation from findings in the MCP tool description", async () => {
+    const { tools } = await client.listTools();
+    const description = tools.find(t => t.name === "kb_order_reprepare_findings")?.description;
+    expect(description).toContain("the preview shows no work plan");
+    expect(description).toContain("matching open reading gaps");
+    expect(description).toContain("when resuming a stopped run, preparation can cover the whole collection");
+    expect(description).toContain("stopped reading repair");
+    expect(description).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);
+  });
+
   it("offers coarse tools, one per workflow command plus api and docs_search, with annotations", async () => {
     const { tools } = await client.listTools();
+    const apiDescription = tools.find(t => t.name === "api")?.description;
+    expect(apiDescription).toContain("On restored_work_review_required, pause submissions");
+    expect(apiDescription).toContain("If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order.");
+    expect(apiDescription).toContain("If an upload returns 409 with tenant_capacity_exhausted, pause uploads");
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
@@ -237,6 +251,7 @@ describe("cavelon mcp", () => {
         "docs_search",
         "engagement_preview",
         "explain",
+        "framework_test",
         "apply",
         "fmt",
         "harness_clone",
@@ -368,9 +383,8 @@ describe("cavelon mcp", () => {
     expect(shown).toMatchObject({ key: "agent_max_turns", previous: 25, value: 40, changed: false, sent: false, confirm_token: expect.stringMatching(/^[0-9a-f]{12}$/) });
     // A limit is the person's: the confirm asks them through the client, which the agent cannot answer.
     expect(shown.needs_person).toBe("client");
-    expect(shown.confirm).toBe(
-      `Call limits_set again with the same arguments and confirm: "${shown.confirm_token}": the client asks the person to approve exactly this change. Do not ask for an additional chat confirmation; nothing changes without the dialog's yes.`,
-    );
+    expect(shown.confirm).toMatch(/^Call limits_set again with the same arguments and confirm: "[0-9a-f]{12}": the client asks the person/);
+    expect(JSON.parse(shown.next_command.slice("limits_set ".length))).toMatchObject({ confirm: shown.confirm_token });
     // true is refused, never taken as yes; a token of another change confirms nothing.
     const bare = await client.callTool({ name: "limits_set", arguments: { key: "agent_max_turns", value: 40, confirm: true } });
     expect(bare.isError).toBe(true);
@@ -705,7 +719,7 @@ describe("cavelon mcp", () => {
       const shown = payload(await cannot.callTool({ name: "apply", arguments: { include_tenant_wide: true } }));
       expect(shown.needs_person).toBe("terminal");
       const refused = await cannot.callTool({ name: "apply", arguments: { confirm: shown.preview_id } });
-      expect(payload(refused).error).toMatchObject({ code: "confirm_needs_person", details: { person_command: `cavelon apply --confirm ${shown.preview_id}` } });
+      expect(payload(refused).error).toMatchObject({ code: "confirm_needs_person", details: { person_command: expect.stringMatching(new RegExp(`cavelon apply.*--confirm ${shown.preview_id}`)) } });
       expect(imports()).toEqual([]);
     } finally {
       await declines.close();

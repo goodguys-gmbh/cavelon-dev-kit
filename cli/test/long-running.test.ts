@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildArchive } from "../src/tar.js";
 import { readTar, type FakeSandbox, type FakeTrigger, type LoopPlan } from "./fake-long-running.js";
 import { startFakeServer, traceFixture, type FakeServer } from "./fake-server.js";
+import { changeCommand } from "./change-command.js";
 import { cli, login, sandbox, type CliResult, type Sandbox } from "./helpers.js";
 
 /**
@@ -114,7 +115,7 @@ describe("the counter loop (no Sandbox)", () => {
 
     const preview = await cli(sb, ["trigger", "identity", "counter", "loop-runner", "--json"]);
     expect(preview.code).toBe(0);
-    expect(preview.json()).toMatchObject({ changed: false, would: 'bind API key "loop-runner"', confirm: "cavelon trigger identity counter loop-runner --confirm" });
+    expect(preview.json()).toMatchObject({ changed: false, would: 'bind API key "loop-runner"', next_command: changeCommand("trigger identity counter loop-runner") });
     expect(requestsTo("PUT", "/execution-identity")).toHaveLength(0);
 
     const bound = await cli(sb, ["trigger", "identity", "counter", "loop-runner", "--confirm", "--json"]);
@@ -184,7 +185,7 @@ describe("the counter loop (no Sandbox)", () => {
   it("cancels only with --confirm, and an ended run has nothing to cancel", async () => {
     const run = (await cli(sb, ["loop", "start", "--confirm", "counter", "--json"])).json<{ run_id: string }>().run_id;
     const preview = await cli(sb, ["loop", "cancel", run, "--json"]);
-    expect(preview.json()).toMatchObject({ cancelled: false, confirm: `cavelon loop cancel ${run} --confirm` });
+    expect(preview.json()).toMatchObject({ cancelled: false, next_command: changeCommand(`loop cancel ${run}`) });
     expect(requestsTo("POST", `/runs/${run}/cancel`)).toHaveLength(0);
     const cancelled = await cli(sb, ["loop", "cancel", run, "--confirm", "--json"]);
     expect(cancelled.json()).toMatchObject({ cancelled: true, run: { status: "cancelled" } });
@@ -199,6 +200,15 @@ describe("loop start's Idempotency-Key", () => {
 
   beforeAll(() => {
     trigger = addTrigger("keyed", addHarness("keyed-parent"));
+  });
+
+  it("replays loop wait options and withholds a command for stdin", async () => {
+    const args = ["loop", "start", "keyed", "--wait", "--timeout", "0", "--json"];
+    const preview = await cli(sb, args);
+    expect(preview.json().next_command).toMatch(/--wait.*--timeout(?:=| )0/);
+    const streamed = await cli(sb, [...args, "--input", "-"], { stdin: "{}" });
+    expect(streamed.json()).not.toHaveProperty("next_command");
+    expect(streamed.json().confirmation_hint).toMatch(/the person.*own terminal.*same JSON payload.*--input -.*--confirm/i);
   });
 
   it("always sends one, and says which in --json", async () => {

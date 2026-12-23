@@ -1,6 +1,6 @@
 ---
 name: cavelon-loop
-description: The development loop for a Cavelon solution kept in a repository - init or pull, edit, validate, apply (preview, then confirm), seed, wait, test, trace, fix. Use when the user wants to build, change, deploy or promote a Cavelon solution (harness, agents, tools, knowledge bases), when the folder has a cavelon.yaml, or when they mention the cavelon CLI.
+description: Framework API projects, mixed projects and the development loop for a Cavelon solution kept in a repository - init or pull, edit, validate, apply (preview, then confirm), seed, wait, test, trace, fix. Use when the user wants to build, change, deploy or promote a Cavelon solution (harness, agents, tools, knowledge bases), when the folder has a cavelon.yaml, or when they mention the cavelon CLI.
 license: Apache-2.0
 ---
 
@@ -10,6 +10,45 @@ A Cavelon solution lives in two places: the **instance** runs it, and the
 **repository** holds its blueprint (`cavelon.yaml`, `package/`, `tests/`,
 `env/`). The `cavelon` CLI moves it between them. Every command takes `--json`;
 use it when you parse the result.
+
+## Framework API
+
+Start a local project with `cavelon init --framework` (MCP `init` with
+`framework: true`). Run `validate` and `framework_test` in the same folder.
+This needs no instance. Only add a Solution when requested. A person using
+`cavelon init --harness <slug>` can create a draft for an unknown name.
+MCP init keeps draft creation separate.
+
+For instance work, inspect `api_list` with tag `Framework` and `api_describe`
+under the personal login. Use `api` with `framework: true` for service calls.
+For doc2md and OCR, use `params: ["diagnostics=true"]` to request optional
+page diagnostics when `api_describe` lists the parameter. Use a single
+`file` multipart field. Older platforms may lack the option or the result.
+A person stores each required scope and signed proof through `cavelon framework login`
+in their own terminal. Never collect credentials or substitute another login.
+Respect previews and personal approval. On 403 check the grant and proof.
+On a missing route ask the operator about the published contract.
+On HTTP 409 with `restored_work_review_required`, pause submissions and
+contact the installation operator with the request ID. Wait for confirmation
+that new work is admitted. The code is in `error.details.reason_code` for
+doc2md and OCR and `error.details.order_code` for uploads.
+After a Framework upload returns 503 with `storage_unavailable`, respect
+the minimum delay in `error.details.retry_after_seconds` if supplied.
+Reconcile the order and receipts before uploading after either refusal.
+Read `work_hold` with `get_order_by_ref` and `documents[].receipt_hold` on
+every page of `get_order_preparation`. If either reports `restored_work_held`
+or an upload returns that `order_code`, leave receipts open and pause all
+uploads for the order, even items with `received: false`. Ask the operator
+how to proceed with this work and provide the available request ID, order
+reference and item IDs. Admission of new work can leave the holds in place.
+If a Framework upload returns 409 with `tenant_capacity_exhausted` in
+`error.details.order_code`, pause uploads and ask the installation operator
+to resolve the tenant's storage quota. Include the request ID. Once capacity
+is available, check the order with `get_order_by_ref` and the receipt with
+`get_order_preparation` before deciding whether to resend.
+If `place_order` returns 409 with `tenant_capacity_exhausted` in
+`error.details.order_code`, do not resend until the installation operator
+has resolved the tenant's capacity. Include the request ID.
 
 ## Before anything
 
@@ -69,7 +108,10 @@ use it when you parse the result.
   manage the tenant's settings, as for a secret: a Builder's may not, and
   `cavelon whoami` then says "may set variables: no". Then tell the person
   that a tenant Owner sets it, in the Admin under Settings › Variables or with
-  their own token.
+  their own token. Use the preview's confirmation command for replacement.
+  On exit 4, obtain a fresh preview before confirming. A concurrent change
+  can go undetected on older instances or when a replacement receives no
+  strong ETag.
 - **Pass on an update warning.** The first MCP result of a session may warn
   that `cavelon`, the Cavelon plugin or this folder's skills are behind the
   latest release (`… is out; this is …`, `The Cavelon plugin is …`), with the
@@ -295,7 +337,8 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
    `kb files <document-id> --kb <kb>` lists conversion file ids and a privacy
    summary. `kb download <document-id> --kb <kb> --file <file-id> --output <new-path>`
    saves a readable PDF/workbook inside the solution; omit `--file` for the
-   instance's normal (redacted where configured) download. The vault and
+   instance's normal (redacted where configured) download. Both download routes
+   save the response bytes unchanged. The vault and
    conversion report stay with a dashboard person.
    For ordered collections, follow the
    [KB order profile workflow](../cavelon-authoring/references/kb-orders.md)
@@ -312,7 +355,8 @@ in a pinned recovery snapshot and clears the draft; report its warnings.
      `--replace`: where the instance's upload can replace by id, the old
      document is replaced once the new file is verified; where it cannot,
      `--replace` shows the documents it would deactivate after the upload and
-     needs `--confirm`: show the person that first.
+     needs `--confirm <token>` even in the person's own terminal. If a file
+     changes after the preview, get a new token before sending it.
    - A file whose content is already an active document is not uploaded
      again: "identical to the active document …; nothing new was created
      (deduplicated)", with nothing to wait for and nothing replaced. Where the
@@ -428,7 +472,7 @@ says how in `needs_person`:
   or no answer within 10 minutes, returns `confirm_declined` (exit code 5):
   ask the person what they want instead of trying again.
 - `"terminal"` (your shell, or a client that cannot ask): the preview's
-  `confirm` is the command the person runs in their own terminal, not with `!`
+  `person_command` is the command the person runs in their own terminal, not with `!`
   in your session. Give them that command and wait; never run it yourself. A
   token is refused (`confirm_needs_person`, exit code 5).
 
@@ -492,18 +536,27 @@ new preview with `token_mismatch` (exit code 4): review that one instead. Tool
 arguments are spelled in snake_case (`make_default`, `keep_both`, `dry_run`);
 an argument a tool does not list is refused (`unknown_argument`) with the
 closest one named. Over MCP the next steps a tool returns (hints, `next`,
-`resume`, `confirm`) are tool calls, `harness_default {"solution":"support"}`:
+`resume`, `next_command`) are tool calls, `harness_default {"solution":"support"}`:
 make the call as written, filling a value in angle brackets (a
 `confirm_token` comes from that tool's preview).
+
+Use the preview's `next_command` when it is present. If the preview gives
+`person_command`, show that shell command to the person for their own terminal.
+Treat `confirm` as display text. If both command fields are absent, follow the
+`confirmation_hint` when present. Input from stdin must be supplied again.
 
 **From your shell, `--confirm` takes the same token, where you may confirm.**
 Run by a coding agent, `loop start` of a draft's trigger, `loop cancel`,
 `sandbox seed` and `kb upload --replace` print their preview with a confirm
 token and the command that confirms it (`… --confirm <token>`). Read the
-preview, then run exactly that command within the authorized work. Changes
-that need the person's yes
-print no token and name the command the person runs in their own terminal. A
-bare `--confirm`, as the docs show it for a person's terminal, changes nothing
+preview, then run exactly that command within the authorized work. Keep
+`--wait` and `--timeout` when a KB replacement preview shows them. Request a
+fresh preview if either the files or the wait policy changes. A stopped
+replacement can report already confirmed paths in `confirmed_uploads`. Check
+the knowledge base before retrying any path in `unconfirmed_uploads`. Changes
+that need the person's yes put the confirmation value in the command the
+person runs in their own terminal. A bare `--confirm`, as the docs show it for
+a person's terminal, changes nothing
 from your shell and exits 5; a token of another change exits 4 with the new
 preview. A line printed before its preview exists ends in
 `--confirm <confirm_token of its preview>`: run the command without
@@ -582,6 +635,10 @@ cavelon-long-running.
 0 ok · 1 other error · 2 usage · 3 validation failed · 4 conflict or stale
 preview · 5 needs a person · 6 timed out (still running) · 7 not authorised ·
 8 server or network error.
+
+For `invalid_json_response` on a changing operation, read the current instance
+state before trying again. A success status with unreadable JSON may follow a
+change that took effect.
 
 ## Where to read more
 

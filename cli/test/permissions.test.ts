@@ -343,6 +343,7 @@ describe("apply honors the credential's person-only import restriction", () => {
     expect(preview.code, preview.stdout + preview.stderr).toBe(0);
     const text = await cli(key, ["apply"], options);
     expect(text.code, text.stdout + text.stderr).toBe(0);
+    expect(text.stdout.split("\n")[0]).toBe("Preview — nothing was imported. The preview was saved locally.");
     expect(text.stdout).not.toMatch(/Import exactly this:|cavelon apply[^\n]*--confirm/);
     expect(text.stdout).toMatch(/A person imports.*Admin.*personal access token/);
     expect(preview.json()).toMatchObject({
@@ -378,7 +379,7 @@ describe("apply honors the credential's person-only import restriction", () => {
     const preview = await cli(token, ["apply"], { cwd, env: { SHELL: "/bin/sh" } });
     expect(preview.code, preview.stdout + preview.stderr).toBe(0);
     const id = /preview id: (pv_\S+)/.exec(preview.stdout)![1]!;
-    expect(preview.stdout).toContain(`Import exactly this: cavelon apply --confirm ${id}`);
+    expect(preview.stdout).toMatch(new RegExp(`Import exactly this: [^\n]+cavelon apply[^\n]+--confirm ${id}`));
     const before = imports().length;
     const result = await cli(token, ["apply", "--confirm", id, "--json"], { cwd });
     expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -393,7 +394,12 @@ describe("apply honors the credential's person-only import restriction", () => {
     server.state.servePrincipal = instance !== "without principal";
     const preview = await cli(key, ["apply"], { cwd, env: { SHELL: "/bin/sh" } });
     const id = /preview id: (pv_\S+)/.exec(preview.stdout)![1]!;
-    expect(preview.stdout).toContain(`Import exactly this: cavelon apply --confirm ${id}`);
+    if (server.state.servePrincipal) {
+      expect(preview.stdout).toMatch(new RegExp(`Import exactly this: [^\n]+cavelon apply[^\n]+--confirm ${id}`));
+    } else {
+      expect(preview.stdout).toContain("Select and verify the target in the intended project");
+      expect(preview.stdout).not.toContain("cavelon apply");
+    }
     const before = imports().length;
     const result = await cli(key, ["apply", "--confirm", id, "--json"], { cwd });
     expect(result.code).toBe(7);

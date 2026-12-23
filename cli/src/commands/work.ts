@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, promises as fs } from "node:fs";
+import { createReadStream, openAsBlob, promises as fs } from "node:fs";
 import path from "node:path";
 import {
   boolOption,
@@ -53,6 +53,7 @@ interface UploadedDocument {
   filename: string;
   status: string;
   operation_id?: string | null;
+  file_sha256?: string | null;
   /** The documents this upload replaced, newest first; absent on an instance that does not report it. */
   replaced_document_ids?: string[] | null;
   /** created, replaced or deduplicated (identical content was already active); absent on an older instance. */
@@ -78,7 +79,7 @@ const fileCount = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
  * active document of the knowledge base with that document, so an id the
  * knowledge base listed before the upload is a deduplicated file.
  */
-function uploadOutcomeOf(d: UploadedDocument, before: Set<string>): string | null {
+function uploadOutcomeOf(d: UploadedDocument, before: ReadonlyMap<string, ExistingDocument>): string | null {
   if (typeof d.upload_outcome === "string" && d.upload_outcome) return d.upload_outcome;
   return before.has(d.id) ? "deduplicated" : null;
 }
@@ -126,7 +127,7 @@ function replaceSupport(doc: OpenApiDoc | undefined, op: Operation): ReplaceSupp
  * deactivates it after the upload.
  */
 type ReplacePlan = "stays_active" | "replaced_by_name" | "replace_by_id" | "deactivate" | "identical";
-type ReplaceOutcome = "stays_active" | "replaced" | "replace_requested" | "deactivated" | "not_uploaded" | "identical";
+type ReplaceOutcome = "stays_active" | "replaced" | "replace_requested" | "deactivated" | "not_uploaded" | "upload_unconfirmed" | "upload_rejected" | "identical";
 
 interface NameMatch {
   /** The local file, relative to the working folder. */
@@ -135,17 +136,27 @@ interface NameMatch {
   document_id: string;
   plan: ReplacePlan;
   outcome?: ReplaceOutcome;
+  deactivation_warning?: string;
+  reason?: string;
 }
 
 const shortId = (id: string) => `${id.slice(0, 8)}…`;
 
 /** The active documents of the knowledge base; undefined, with a warning, when the instance does not list them here. */
-async function existingDocuments(ctx: Context, kbId: string): Promise<ExistingDocument[] | undefined> {
+async function existingDocuments(ctx: Context, kbId: string, replacing: boolean, publishesOpenApi: boolean): Promise<ExistingDocument[] | undefined> {
   try {
     const list = await callStable<ExistingDocument[]>(ctx, "GET", DOCUMENTS_ROUTE, "listing a knowledge base's documents", { params: { kb_id: [kbId] } });
-    return (Array.isArray(list) ? list : []).filter((d) => d.is_active !== false && typeof d.filename === "string");
+    if (replacing && (!Array.isArray(list) || list.some(d => !d || typeof d.id !== "string" || typeof d.filename !== "string"))) {
+      throw new CavelonError(ExitCode.server, {
+        code: "invalid_document_list",
+        message: "The instance did not return a usable document list. Check the knowledge base before uploading.",
+      });
+    }
+    return (Array.isArray(list) ? list : []).filter((d) => d && d.is_active !== false && typeof d.filename === "string");
   } catch (error) {
     if (!(error instanceof CavelonError)) throw error;
+    const unavailable = error.code === "operation_unavailable" || !publishesOpenApi && (error.status === 404 || error.status === 405);
+    if (replacing && !unavailable) throw error;
     ctx.warn(`Could not list the knowledge base's documents (${error.message}); files named like an existing document are not reported.`);
     return undefined;
   }
@@ -164,6 +175,26 @@ async function sha256Of(file: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
   return hash.digest("hex");
+}
+
+function uploadFileChanged(file: string, cwd: string): CavelonError {
+  return new CavelonError(ExitCode.conflict, {
+    code: "upload_file_changed",
+    message: `"${path.relative(cwd, file)}" could not be verified against the upload preview. No further files were sent and no old documents were deactivated by the kit.`,
+    hint: "Check the file and request a new preview before uploading.",
+  });
+}
+
+async function uploadDigests(files: string[], cwd: string): Promise<string[]> {
+  const digests = [];
+  for (const file of files) digests.push(await sha256Of(file).catch(() => { throw uploadFileChanged(file, cwd); }));
+  return digests;
+}
+
+async function verifyUploadFiles(files: string[], expected: ReadonlyMap<string, string>, cwd: string): Promise<void> {
+  for (const file of files) {
+    if (await sha256Of(file).catch(() => undefined) !== expected.get(file)) throw uploadFileChanged(file, cwd);
+  }
 }
 
 /**
@@ -225,7 +256,7 @@ function plannedLine(match: NameMatch): string {
     case "replace_by_id":
       return `${head} and is replaced once the new file is verified`;
     case "deactivate":
-      return `${head} and is deactivated after the upload`;
+      return `${head} and is deactivated only if the upload confirms its replacement`;
     case "identical":
       return `${head} and stays as it is: the file is identical to it`;
   }
@@ -237,11 +268,15 @@ function outcomeLine(match: NameMatch): string {
     case "replaced":
       return `${head}: replaced`;
     case "replace_requested":
-      return `${head}: replaced once the new file is verified`;
+      return `${head}: replacement requested`;
     case "deactivated":
       return `${head}: deactivated`;
     case "not_uploaded":
       return `${head} and stays active: its new version was not uploaded`;
+    case "upload_unconfirmed":
+      return `${head}: the upload of its new version was not confirmed`;
+    case "upload_rejected":
+      return `${head}: the upload of its new version was refused`;
     default:
       return `${head} and stays active`;
   }
@@ -259,28 +294,47 @@ function staysActiveHint(matches: NameMatch[], mode: "replace" | "keep-both" | "
  * `replaced_document_ids` says what it replaced; an older one replaces the ids
  * the kit sent once the new files are verified, and replaces nothing by name.
  */
-function settleMatches(matches: NameMatch[], uploaded: UploadedDocument[], uploadedFiles: Set<string>): void {
+function settleMatches(matches: NameMatch[], uploaded: UploadedDocument[], uploadedFiles: Set<string>, freshFiles: Set<string>, failedFiles: Map<string, ReplaceOutcome>, deduplicatedUploads: Map<string, string>): void {
   const reported = uploaded.some((d) => Array.isArray(d.replaced_document_ids));
   const replaced = new Set(uploaded.flatMap((d) => (Array.isArray(d.replaced_document_ids) ? d.replaced_document_ids : [])));
   for (const match of matches) {
-    if (!uploadedFiles.has(match.file)) match.outcome = "not_uploaded";
+    if (!uploadedFiles.has(match.file)) match.outcome = failedFiles.get(match.file) ?? "not_uploaded";
     else if (replaced.has(match.document_id)) match.outcome = "replaced";
-    else if (match.plan === "replace_by_id" && !reported) match.outcome = "replace_requested";
-    else if (match.plan === "deactivate") match.outcome = undefined;
-    else match.outcome = "stays_active";
+    else if (deduplicatedUploads.get(match.file) === match.document_id) match.outcome = "identical";
+    else if (match.plan === "replace_by_id" && !reported && freshFiles.has(match.file)) match.outcome = "replace_requested";
+    else if (match.plan === "deactivate" && freshFiles.has(match.file)) match.outcome = undefined;
+    else {
+      match.outcome = "stays_active";
+      if (match.plan === "deactivate") {
+        match.reason = ["The upload response did not confirm this file's replacement.", match.deactivation_warning].filter(Boolean).join(" ");
+      }
+    }
   }
+}
+
+/** A content hash can confirm the input even when a name could also come from another file. */
+function confirmsUpload(file: string, fresh: UploadedDocument[], expectedHash: string | undefined, requiresHash: boolean): boolean {
+  if (expectedHash && fresh.some(document => typeof document.file_sha256 === "string" && document.file_sha256.toLowerCase() === expectedHash)) return true;
+  if (requiresHash) return false;
+  const named = fresh.filter(document => document.filename === path.basename(file));
+  // An instance-managed replacement may have no local digest to compare.
+  return named.length === 1 && (!expectedHash || !named[0]?.file_sha256);
 }
 
 /** Deactivate the documents the kit replaces itself; undefined when all went, else the error. */
 async function deactivate(ctx: Context, kbId: string, matches: NameMatch[]): Promise<CavelonError | undefined> {
   const due = matches.filter((m) => m.plan === "deactivate" && m.outcome === undefined);
   if (!due.length) return undefined;
+  const ids = new Set(due.map(m => m.document_id));
   try {
     await callStable(ctx, "PATCH", ACTIVE_ROUTE, "deactivating a document", {
       params: { kb_id: [kbId] },
-      body: { updates: due.map((m) => ({ id: m.document_id, is_active: false })) },
+      body: { updates: [...ids].map(id => ({ id, is_active: false })) },
     });
     for (const m of due) m.outcome = "deactivated";
+    for (const m of matches) {
+      if (m.reason && ids.has(m.document_id)) m.reason += " The same old document was deactivated for another confirmed input.";
+    }
     return undefined;
   } catch (error) {
     if (!(error instanceof CavelonError)) throw error;
@@ -597,8 +651,10 @@ export const kbUpload: CommandSpec = {
     "archives, and only within its caps on file count, unpacked size and compression ratio.\n" +
     "A file named like an active document of the knowledge base is listed, with what happens to that document. An\n" +
     "instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays\n" +
-    "active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit\n" +
-    "deactivates the old document after the upload (after the wait with --wait), and then only with --confirm.\n" +
+    "active. With --replace, the instance's own replacement retires the old document when the upload is accepted. If\n" +
+    "the kit must deactivate it separately, the upload response must confirm the new file. --wait delays that step until\n" +
+    "successful processing. Separate deactivation needs the exact\n" +
+    "preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview.\n" +
     "--dry-run also names each file identical to an active document, which the upload would not create again, where the\n" +
     "instance publishes its documents' file hashes.",
   readOnly: false,
@@ -611,7 +667,7 @@ export const kbUpload: CommandSpec = {
     ext: { type: "string", multiple: true, value: "<ext>", description: "Only these file extensions (pdf, md, …)." },
     replace: { type: "boolean", description: "Replace active documents with the same file name." },
     "keep-both": { type: "boolean", description: "Keep active documents with the same file name next to the new ones." },
-    confirm: { type: "boolean", mcpToken: true, description: "With --replace, deactivate the old documents the instance does not replace itself; without it nothing is sent." },
+    confirm: { type: "boolean", mcpToken: true, requireConfirmToken: true, description: "With --replace, deactivate the old documents the instance does not replace itself; without confirmation nothing is sent." },
     "dry-run": { type: "boolean", description: "List what would be uploaded, replaced and found identical; upload nothing." },
     wait: WAIT_OPTION,
     timeout: TIMEOUT_OPTION,
@@ -628,6 +684,14 @@ export const kbUpload: CommandSpec = {
     if (!kbRef) throw usageError("Which knowledge base?", "Pass --kb <name-or-id>.");
     const mode = boolOption(input, "replace") ? "replace" : boolOption(input, "keep-both") ? "keep-both" : "default";
     if (mode === "replace" && boolOption(input, "keep-both")) throw usageError("--replace and --keep-both exclude each other.");
+    const rawTimeout = ctx.mode === "cli" ? stringOption(input, "timeout") : undefined;
+    const wait = boolOption(input, "wait") && ctx.mode === "cli";
+    const waitMs = wait && mode === "replace" ? timeoutMs(ctx, rawTimeout) : undefined;
+    const printedTimeout = rawTimeout ?? (waitMs !== undefined ? `${waitMs}ms` : undefined);
+    const deactivation = wait ? "after_processing" : "after_upload";
+    const timing = wait
+      ? "The kit deactivates documents with confirmed replacements only after successful processing. Those documents stay active if processing cannot be verified. The instance handles its own replacements when it accepts the upload."
+      : "The kit deactivates the old documents with confirmed replacements after upload, without waiting for processing.";
     const extensions = listOption(input, "ext").flatMap((e) => e.split(",")).map((e) => e.replace(/^\./, "").toLowerCase()).filter(Boolean);
     let stat;
     try {
@@ -646,12 +710,29 @@ export const kbUpload: CommandSpec = {
     const kb = await resolveKbId(ctx, kbRef);
     const { doc, op } = await workflowOperation(ctx, "POST", UPLOAD_ROUTE, "document upload");
     const support = replaceSupport(doc, op);
-    const existing = await existingDocuments(ctx, kb.id);
+    const existing = await existingDocuments(ctx, kb.id, mode === "replace", Boolean(doc));
     const matches = existing ? nameMatches(files, ctx.io.cwd, existing, mode, support) : [];
-    const rel = files.map((f) => path.relative(ctx.io.cwd, f) || f);
+    const relative = (file: string) => path.relative(ctx.io.cwd, file) || file;
+    const rel = files.map(relative);
+    const nameCounts = new Map<string, number>();
+    for (const file of files) {
+      const name = path.basename(file);
+      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
+    const containsArchive = files.some(file => path.extname(file).toLowerCase() === ".zip");
+    const requiresHash = (name: string) => containsArchive || (nameCounts.get(name) ?? 0) > 1;
+    const deactivations = matches.filter(m => m.plan === "deactivate");
+    for (const match of deactivations) {
+      if (requiresHash(match.filename)) {
+        const cause = containsArchive ? "The upload includes a ZIP archive." : "More than one input has this filename.";
+        match.deactivation_warning = `${cause} Separate deactivation requires a matching file hash in the upload response.`;
+      }
+    }
     const planned = matches.map(({ outcome: _outcome, ...m }) => m);
-    const deactivations = matches.filter((m) => m.plan === "deactivate");
+    const previewLines = (match: NameMatch) => [plannedLine(match),
+      ...(match.deactivation_warning ? [`Warning: ${match.file}: ${match.deactivation_warning}`] : [])];
     if (boolOption(input, "dry-run")) {
+      ctx.changePreview = {};
       const identical = existing ? await identicalFiles(files, ctx.io.cwd, existing) : undefined;
       // A same-named document the file is identical to is what the upload answers with: nothing of it is replaced or deactivated.
       const isIdentical = (m: NameMatch) => Boolean(identical?.some((i) => i.file === m.file && i.document_id === m.document_id));
@@ -671,6 +752,7 @@ export const kbUpload: CommandSpec = {
           existing: planned.map((m, index) => (identical ? { ...m, identical: isIdentical(matches[index]!), ...(isIdentical(matches[index]!) ? { plan: "identical" } : {}) } : m)),
           content_compared: identical !== undefined,
           identical: identical ?? [],
+          ...(dryDeactivations.length ? { deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}) } : {}),
         },
         text: [
           fresh.length ? `Would upload ${fileCount(fresh.length)}:` : "Nothing new to upload:",
@@ -679,13 +761,18 @@ export const kbUpload: CommandSpec = {
             (i) =>
               `${i.file}: identical to the active document ${shortId(i.document_id)}${i.filename === path.basename(i.file) ? "" : ` (${i.filename})`}; nothing new would be created (deduplicated)`,
           ),
-          ...differing.map(plannedLine),
+          ...differing.flatMap(previewLines),
           ...(dryHint ? [dryHint] : []),
-          ...(dryDeactivations.length ? [`The kit deactivates ${dryDeactivations.length === 1 ? "that document" : "those documents"} only with --replace --confirm.`] : []),
+          ...(dryDeactivations.length ? [timing, "Confirm the exact replacement preview before uploading."] : []),
         ].join("\n"),
       };
     }
-    const gate = deactivations.length ? await confirmation(ctx, input, "kb_upload", { kb: kb.id, files: rel, existing: planned }) : undefined;
+    const suppliedToken = mode === "replace" && typeof input.options.confirm === "string" && input.options.confirm !== "";
+    const digests = deactivations.length || suppliedToken ? await uploadDigests(files, ctx.io.cwd) : undefined;
+    const gate = digests ? await confirmation(ctx, input, "kb_upload", {
+      kb: kb.id, files: rel.map((file, index) => ({ file, sha256: digests[index] })), existing: planned,
+      deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}),
+    }, { requireToken: true, replay: { options: { timeout: printedTimeout } } }) : undefined;
     if (gate && !gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(
         "kb",
@@ -696,66 +783,143 @@ export const kbUpload: CommandSpec = {
         ...(boolOption(input, "recursive") ? ["--recursive"] : []),
         ...extensions.flatMap((e) => ["--ext", e]),
         "--replace",
+        ...(wait ? ["--wait"] : []),
+        ...(printedTimeout !== undefined ? ["--timeout", printedTimeout] : []),
         "--confirm",
       ));
       return {
-        data: { kb: { id: kb.id, name: kb.name ?? null }, files: rel, count: rel.length, uploaded: false, existing: planned, confirm, ...gate.fields },
+        data: { kb: { id: kb.id, name: kb.name ?? null }, files: rel, count: rel.length, uploaded: false, existing: planned,
+          deactivation, ...(waitMs !== undefined ? { timeout_ms: waitMs } : {}), confirm, ...gate.fields },
         text: [
-          `--replace uploads ${fileCount(rel.length)} and then deactivates ${deactivations.length} document${deactivations.length === 1 ? "" : "s"} the instance's upload does not replace itself:`,
-          ...matches.map(plannedLine),
+          `--replace uploads ${fileCount(rel.length)} and plans separate deactivation for the following replacements:`,
+          ...matches.flatMap(previewLines),
+          timing,
           gate.where, ...(gate.mismatch ? [gate.mismatch] : []),
-          `Nothing was sent. Upload and deactivate with: ${confirm}`,
+          `Nothing was sent. Confirm this plan with: ${confirm}`,
         ].join("\n"),
         ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
       };
     }
-    // Batches keep each request bounded in size and time.
-    const batches: string[][] = [];
-    let current: string[] = [];
-    let bytes = 0;
-    for (const file of files) {
-      const size = (await fs.stat(file)).size;
-      if (current.length && (current.length >= BATCH_FILES || bytes + size > BATCH_BYTES)) {
-        batches.push(current);
-        current = [];
-        bytes = 0;
-      }
-      current.push(file);
-      bytes += size;
-    }
-    if (current.length) batches.push(current);
     const documents: UploadedDocument[] = [];
     const uploadedFiles = new Set<string>();
-    let failure: { error: CavelonError; notUploaded: string[] } | undefined;
-    for (const [index, batch] of batches.entries()) {
-      const names = new Set(batch.map((f) => path.basename(f)));
-      const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
-      const fields: Record<string, unknown> = {};
-      if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
-      if (mode === "keep-both" && support.byName) fields.replace_existing = false;
+    const freshFiles = new Set<string>();
+    const failedFiles = new Map<string, ReplaceOutcome>();
+    const listed = new Map((existing ?? []).map(d => [d.id, d]));
+    const outcomes = new Map<UploadedDocument, string | null>();
+    const deduplicatedUploads = new Map<string, string>();
+    const unattributed = new Set<string>();
+    let failure: { error: CavelonError; notUploaded: string[]; unconfirmed: string[]; rejected: string[] } | undefined;
+    const expected = digests ? new Map(files.map((file, index) => [file, digests[index]!] as const)) : undefined;
+    const sendBatches = async () => {
+      // Batches keep each request bounded in size and time.
+      const batches: string[][] = [];
+      let current: string[] = [];
+      let bytes = 0;
       try {
-        const uploaded = await callStable<UploadedDocument[]>(ctx, "POST", UPLOAD_ROUTE, "document upload", {
-          params: { kb_id: [kb.id] },
-          body: Object.keys(fields).length ? fields : undefined,
-          files: batch.map((f) => ({ field: "files", path: f })),
-          timeoutMs: 300_000,
-        });
-        documents.push(...uploaded);
-        for (const f of batch) uploadedFiles.add(path.relative(ctx.io.cwd, f) || f);
+        for (const file of files) {
+          const { size } = await fs.stat(file).catch(error => {
+            if (expected) throw uploadFileChanged(file, ctx.io.cwd);
+            throw error;
+          });
+          if (current.length && (current.length >= BATCH_FILES || bytes + size > BATCH_BYTES)) {
+            batches.push(current);
+            current = [];
+            bytes = 0;
+          }
+          current.push(file);
+          bytes += size;
+        }
+        if (current.length) batches.push(current);
+        if (expected) await verifyUploadFiles(files, expected, ctx.io.cwd);
       } catch (error) {
-        if (!(error instanceof CavelonError) || documents.length === 0) throw error;
-        // Earlier batches are uploaded and ingesting: report them, and what is left.
-        failure = { error, notUploaded: batches.slice(index).flat().map((f) => path.relative(ctx.io.cwd, f) || f) };
-        break;
+        if (!(error instanceof CavelonError) || error.code !== "upload_file_changed") throw error;
+        failure = { error, notUploaded: rel, unconfirmed: [], rejected: [] };
+        return;
       }
-    }
-    settleMatches(matches, documents, uploadedFiles);
-    const before = new Set((existing ?? []).map((d) => d.id));
-    const outcomes = new Map(documents.map((d) => [d, uploadOutcomeOf(d, before)]));
+      const client = await ctx.client();
+      for (const [index, batch] of batches.entries()) {
+        const names = new Set(batch.map((f) => path.basename(f)));
+        const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
+        const fields: Record<string, unknown> = {};
+        if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
+        if (mode === "keep-both" && support.byName) fields.replace_existing = false;
+        try {
+          const uploads = await Promise.all(batch.map(async file => ({
+            field: "files", path: file, content: expected ? await openAsBlob(file).catch(() => {
+              throw uploadFileChanged(file, ctx.io.cwd);
+            }) : undefined,
+          })));
+          if (expected) await verifyUploadFiles(batch, expected, ctx.io.cwd);
+          const { data: uploaded, status } = await callOperation(ctx, client, doc, op, {
+            params: { kb_id: [kb.id] },
+            body: Object.keys(fields).length ? fields : undefined,
+            files: uploads,
+            timeoutMs: 300_000,
+          });
+          if (!Array.isArray(uploaded) ||
+              uploaded.some(d => !d || typeof d.id !== "string" || typeof d.filename !== "string")) {
+            throw new CavelonError(ExitCode.server, {
+              code: "invalid_upload_response", status,
+              message: "The instance reported success but returned an unusable document list for the batch.",
+              hint: "Read the knowledge base before retrying.",
+            });
+          }
+          const received = uploaded as UploadedDocument[];
+          documents.push(...received);
+          const fresh: UploadedDocument[] = [];
+          const deduplicated: UploadedDocument[] = [];
+          for (const document of received) {
+            const outcome = uploadOutcomeOf(document, listed);
+            outcomes.set(document, outcome);
+            if (outcome === "deduplicated") deduplicated.push(document);
+            else if (outcome === "created" || outcome === "replaced" || outcome === null) fresh.push(document);
+          }
+          const candidatesByFile = new Map<string, string[]>();
+          const ambiguous = new Set<string>();
+          const archive = batch.some(file => path.extname(file).toLowerCase() === ".zip");
+          for (const file of batch) {
+            uploadedFiles.add(relative(file));
+            if (confirmsUpload(file, fresh, expected?.get(file), requiresHash(path.basename(file)))) freshFiles.add(relative(file));
+          }
+          const unresolved = archive ? batch : batch.filter(file => !freshFiles.has(relative(file)));
+          for (const document of deduplicated) {
+            // A deduplicated row names the stored document, not the input.
+            // A checksum or a sole unidentified plain file can tie the row to its input.
+            const hash = listed.get(document.id)?.file_sha256;
+            const compareHash = !archive && typeof hash === "string" && hash.length > 0 && expected !== undefined;
+            const candidates = compareHash ? unresolved.filter(file => expected.get(file) === hash.toLowerCase()) : unresolved;
+            const file = candidates.length === 1 ? candidates[0] : undefined;
+            if (file && !archive) {
+              candidatesByFile.set(file, [...(candidatesByFile.get(file) ?? []), document.id]);
+            } else {
+              unattributed.add(document.id);
+              for (const file of candidates.length ? candidates : unresolved) ambiguous.add(file);
+            }
+          }
+          for (const [file, ids] of candidatesByFile) {
+            if (ids.length === 1 && !ambiguous.has(file)) deduplicatedUploads.set(relative(file), ids[0]!);
+            else for (const id of ids) unattributed.add(id);
+          }
+        } catch (error) {
+          if (!(error instanceof CavelonError)) throw error;
+          const unconfirmed = error.code === "network_error" || error.code === "request_timeout" ||
+            error.status !== undefined && (error.status < 400 || error.status >= 500 || error.status === 408);
+          const rejected = !unconfirmed && error.status !== undefined;
+          if (!unconfirmed && !rejected && !documents.length && error.code !== "upload_file_changed") throw error;
+          for (const file of batch) failedFiles.set(relative(file), unconfirmed ? "upload_unconfirmed" : rejected ? "upload_rejected" : "not_uploaded");
+          failure = {
+            error,
+            notUploaded: batches.slice(unconfirmed || rejected ? index + 1 : index).flat().map(relative),
+            unconfirmed: unconfirmed ? batch.map(relative) : [],
+            rejected: rejected ? batch.map(relative) : [],
+          };
+          break;
+        }
+      }
+    };
+    await sendBatches();
+    settleMatches(matches, documents, uploadedFiles, freshFiles, failedFiles, deduplicatedUploads);
     const deduplicated = documents.filter((d) => outcomes.get(d) === "deduplicated");
-    // A deduplicated file is the active document it matched, and the same-named document is that one: nothing of it to replace.
-    const same = new Set(deduplicated.map((d) => d.id));
-    for (const m of matches) if (same.has(m.document_id)) m.outcome = "identical";
     const fresh = documents.filter((d) => !deduplicated.includes(d));
     // A deduplicated document answers with the operation that ingested it once; there is nothing new to wait for.
     const operationIds = fresh.map((d) => d.operation_id).filter((id): id is string => Boolean(id));
@@ -772,54 +936,91 @@ export const kbUpload: CommandSpec = {
       })),
       operation_ids: operationIds,
       existing: matches,
+      ...(deduplicatedUploads.size ? { deduplicated_uploads: [...deduplicatedUploads].map(([file, document_id]) => ({ file, document_id })) } : {}),
+      ...(unattributed.size ? { unattributed_deduplications: [...unattributed] } : {}),
     });
     const matchLines = () => {
-      const note = staysActiveHint(matches, mode);
+      const note = unattributed.size ? "" : staysActiveHint(matches, mode);
       return [
-        ...deduplicated.map((d) => `${d.filename}: identical to the active document ${shortId(d.id)}; nothing new was created (deduplicated)`),
-        ...matches.filter((m) => m.outcome !== "identical").map(outcomeLine),
+        ...[...deduplicatedUploads].map(([file, id]) => `${file}: identical to the active document ${shortId(id)}; nothing new was created (deduplicated)`),
+        ...(unattributed.size ? ["The instance reported deduplication without identifying the matching input. Old documents with an unconfirmed replacement stay active."] : []),
+        ...matches.filter((m) => m.outcome !== "identical").map(m => m.reason
+          ? `Warning: ${m.file}: ${m.reason} Check the knowledge base with ${cavelonCommand("kb", "documents", "--kb", kb.id)}.`
+          : outcomeLine(m)),
         ...(note ? [note] : []),
       ];
     };
     const uploadedText = (where: string) =>
-      created ? `Uploaded ${fileCount(created)}${where}.` : `Nothing new uploaded${where}: the content of ${deduplicated.length === 1 ? "the file is" : "every file is"} already active.`;
+      created ? `Uploaded ${fileCount(created)}${where}.`
+        : unattributed.size ? `Nothing new uploaded${where}.`
+          : deduplicated.length ? `Nothing new uploaded${where}: the content of ${deduplicated.length === 1 ? "the file is" : "every file is"} already active.`
+            : "The instance accepted the upload and returned no documents.";
     const held = () => documents.filter(d => d.status === "held");
     const privacyReview = () => held().length ? {
       held_documents: held().map(d => d.id),
       needs_person: "A person reviews and releases the held documents in the Admin; tokens cannot release them.",
     } : {};
-    const heldLines = () => held().map(d => `${d.filename}: held for privacy review; not indexed or readable. A person reviews it in the Admin. The old documents stay active.`);
+    const heldLines = () => held().map(d => `${d.filename}: held for privacy review and unavailable for search or reading. A person reviews it in the Admin.`);
+    const protectHeldReplacements = () => {
+      if (!held().length) return false;
+      for (const match of deactivations) {
+        if (match.outcome !== undefined) continue;
+        match.outcome = "stays_active";
+        match.reason = "The old document stays active because the upload includes documents held for privacy review.";
+      }
+      return true;
+    };
     if (operationIds.length < fresh.length) ctx.warn("The instance returned no operation id for some documents; it may be older than the operations API.");
     if (failure) {
-      const refused = await deactivate(ctx, kb.id, matches);
+      const hasHeld = protectHeldReplacements();
+      const keepOld = hasHeld || wait || failure.unconfirmed.length > 0 || failure.error.code === "upload_file_changed";
+      if (keepOld) for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
+      const refused = keepOld ? undefined : await deactivate(ctx, kb.id, matches);
       if (refused) ctx.warn(`The old documents stay active: ${refused.message}`);
+      const changed = failure.error.code === "upload_file_changed";
       return {
-        data: { ...summary(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded },
+        data: { ...summary(), ...privacyReview(), error: failure.error.toJSON(), not_uploaded: failure.notUploaded,
+          confirmed_uploads: [...uploadedFiles],
+          ...(changed || failure.unconfirmed.length ? { unconfirmed_uploads: failure.unconfirmed } : {}),
+          ...(failure.rejected.length ? { rejected_uploads: failure.rejected } : {}) },
         text: [
-          `Uploaded ${fileCount(documents.length)}, then: ${failure.error.message}`,
-          `Not uploaded (${failure.notUploaded.length}): ${failure.notUploaded.join(", ")}`,
+          `Upload confirmed (${uploadedFiles.size}): ${[...uploadedFiles].join(", ") || "none"}. ${failure.error.message}`,
+          ...(failure.unconfirmed.length ? [`Upload receipt unconfirmed: ${failure.unconfirmed.join(", ")}. Read the knowledge base before retrying.`] : []),
+          ...(failure.rejected.length ? [`Upload refused: ${failure.rejected.join(", ")}`] : []),
+          ...(failure.notUploaded.length ? [`Not uploaded: ${failure.notUploaded.join(", ")}`] : []),
           ...matchLines(),
+          ...heldLines(),
           ...(operationIds.length ? [`Wait for the uploaded ones with: ${cavelonCommand("wait", ...operationIds)}`] : []),
         ].join("\n"),
         exitCode: failure.error.exitCode,
+        isError: true,
       };
     }
-    if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, stringOption(input, "timeout")));
+    if (waitMs !== undefined && operationIds.length < fresh.length && deactivations.some(match => match.outcome === undefined)) {
+      protectHeldReplacements();
+      for (const match of deactivations) if (match.outcome === undefined) match.outcome = "stays_active";
+      return {
+        data: { ...summary(), ...privacyReview(), settled: false },
+        text: [uploadedText(""), "The old documents stay active: the instance did not identify every ingestion operation.", ...matchLines(), ...heldLines()].join("\n"),
+        exitCode: ExitCode.needsAction,
+      };
+    }
+    if (wait && operationIds.length) {
+      const waited = await waitAndReport(ctx, operationIds, waitMs ?? timeoutMs(ctx, rawTimeout));
       await refreshStatuses(ctx, kb.id, documents);
       // The old documents keep answering until the new ones are ingested; a failed ingestion keeps them.
-      const ready = waited.exitCode === ExitCode.ok && !held().length;
+      const hasHeld = protectHeldReplacements();
+      const ready = waited.exitCode === ExitCode.ok && !hasHeld;
       const refused = ready ? await deactivate(ctx, kb.id, matches) : undefined;
       if (!ready) for (const m of matches) if (m.outcome === undefined) m.outcome = "stays_active";
       if (refused) ctx.warn(`The old documents stay active: ${refused.message}`);
       return {
         data: { ...summary(), ...waited.data, ...privacyReview() },
         text: [uploadedText(""), ...matchLines(), waited.text, ...heldLines()].join("\n"),
-        exitCode: waited.exitCode !== ExitCode.ok ? waited.exitCode : refused?.exitCode ?? (held().length ? ExitCode.needsAction : ExitCode.ok),
+        exitCode: waited.exitCode !== ExitCode.ok ? waited.exitCode : refused?.exitCode ?? (hasHeld ? ExitCode.needsAction : ExitCode.ok),
       };
     }
-    if (held().length) {
-      for (const m of matches) if (m.outcome === undefined) m.outcome = "stays_active";
+    if (protectHeldReplacements()) {
       return { data: { ...summary(), ...privacyReview() }, text: [uploadedText(` to ${kb.name ?? kb.id}`), ...matchLines(), ...heldLines()].join("\n"), exitCode: ExitCode.needsAction };
     }
     const refused = await deactivate(ctx, kb.id, matches);
@@ -1118,7 +1319,7 @@ export const testRun = {
     }));
     if (boolOption(input, "wait") && ctx.mode === "cli" && operationIds.length) {
       const rawTimeout = stringOption(input, "timeout");
-      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts);
+      const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
       let failedCases = 0;
@@ -1144,6 +1345,8 @@ export const testRun = {
       }
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
+      const traces = new Map(results.filter(r => ["completed", "failed", "degraded", "cancelled"].includes(r.status))
+        .map(r => [r.run_id, cavelonCommand("trace", r.run_id)]));
       const text = [
         waited.body,
         "",
@@ -1152,6 +1355,7 @@ export const testRun = {
           // The measurement line is said once for all runs below; each run's own lines say what its agents held.
           ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
         ]),
+        ...traces.values(),
         ...(measuring ? ["", measurementText(measuring)] : []),
         ...(skipped.length ? ["", skippedText(skipped)] : []),
         ...(withoutProfile.length ? ["", withoutProfileText(withoutProfile, profile!)] : []),

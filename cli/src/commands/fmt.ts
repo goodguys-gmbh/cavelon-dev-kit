@@ -144,12 +144,13 @@ export const fmt: CommandSpec = {
     const data = { check, changed: files, written: written.sort((a, b) => a.localeCompare(b, "en")), unchanged, comments_dropped: lost };
     const commentList = lost.map((d) => `${d.file} (${d.comments})`).join(", ");
     if (check) {
+      ctx.changePreview = { instruction: "Running cavelon fmt in this project folder formats all package files." };
       return {
         data,
         text: files.length
           ? [
               ...files.map((f) => `would format  ${f}`),
-              `${files.length} file${files.length === 1 ? "" : "s"} not in the export's form; run \`${cavelonCommand("fmt")}\`.`,
+              `${files.length} file${files.length === 1 ? "" : "s"} would be formatted to match the export's form.`,
               ...(lost.length ? [`fmt would drop the comments of ${commentList}; keep notes you need elsewhere first.`] : []),
             ].join("\n")
           : `All ${unchanged} package files are in the export's form.`,

@@ -1,5 +1,14 @@
 # Getting started
 
+## Framework API
+
+For an application with direct HTTP calls, start with `cavelon init --framework`,
+`cavelon validate` and `cavelon framework test` in the project root.
+The [Framework API guide](framework-api.md) walks through adding a Solution
+later and adding the same example to a Solution you already have.
+
+## Solution tutorial
+
 This tutorial takes you from an empty folder to an active Cavelon solution: a
 support assistant that answers customers' questions from three FAQ pages and
 says when it does not know. It uses the files of
@@ -70,6 +79,8 @@ placeholder throughout. `login` asks for the token without showing what you type
 instance, and stores it in your system's credential store:
 
 ```text
+On https://cavelon.example.com/account/access-tokens choose "Create token" for a personal access token.
+It is shown once. Paste it below. Your input is hidden.
 Token (input hidden):
 This token reaches 2 tenants on https://cavelon.example.com:
    1  Acme Support  acme-support  (tenant_admin)
@@ -515,6 +526,7 @@ cavelon test run --suite Smoke --wait --timeout 5m
 op_test_run_82f8a0a73ef74dc29e24b89e3e7d5303  test_run  succeeded  phase completed  1/1
 
 Smoke: completed  passed 4  failed 0  errors 0  pass_rate 1
+cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
 ```
 
 When a case does not pass, the command exits 1 and names it:
@@ -523,7 +535,9 @@ When a case does not pass, the command exits 1 and names it:
 op_test_run_82f8a0a73ef74dc29e24b89e3e7d5303  test_run  succeeded  phase completed  1/1
   test run 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303 (Smoke) finished, but cases did not pass: 1 failed
     Not in the FAQ (step 1)  fail: The answer contains a poem.
-  Look closer: cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
+
+Smoke: completed  passed 3  failed 1  errors 0  pass_rate 0.75
+cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303
 ```
 
 The operation succeeded (the run finished); its result did not pass. That is
@@ -561,6 +575,9 @@ them; follow its refusal or ask the operator for reader support. Omitting
 the option keeps normal test runs available.
 
 ## 9. Read the trace
+
+With `test run --wait`, each finished run has one trace command in the terminal output.
+If the run is still in progress, follow the wait command first.
 
 ```bash
 cavelon trace 82f8a0a7-3ef7-4dc2-9e24-b89e3e7d5303

@@ -23,6 +23,8 @@ const RUNTIME = process.versions.bun ? "bun/" + process.versions.bun : "node/" +
 export interface Target {
   url: string;
   token?: string;
+  /** The page to give the person if the token they are logging in with is refused. */
+  accessTokenPage?: string;
   /** Sent as `X-Tenant-Id`; a tenant API key is bound to its tenant and sends none. */
   tenantId?: string;
 }
@@ -45,6 +47,10 @@ export interface RequestOptions {
   accept?: string;
   /** Statuses returned to the caller instead of thrown. */
   allow?: number[];
+  /** The response contract explicitly allows an empty body on success. */
+  allowEmptyJson?: boolean;
+  /** The endpoint publishes text. Ignore a mismatched media type on success. */
+  readText?: boolean;
   /** False sends the request as it is, without asking for a confirmation id (the request for one, and the request sent again with it). */
   confirmation?: false;
 }
@@ -86,6 +92,12 @@ export const PERSONAL_ACCESS_TOKENS_DISABLED = "personal_access_tokens_disabled"
  * without a credential while they are on.
  */
 const TOKEN_ROUTE = "/api/v1/personal-access-tokens/options";
+
+/** The Admin token page relative to the instance's base path. */
+export function accessTokensUrl(instance: string): string {
+  const base = instance.endsWith("/") ? instance : `${instance}/`;
+  return new URL("account/access-tokens", base).href;
+}
 
 /** The refusal of a personal access token by an instance that has them turned off. */
 export function tokensDisabledError(url: string): CavelonError {
@@ -206,7 +218,11 @@ export class ApiClient {
     } catch (error) {
       throw networkError(error, this.resolve(path), signal);
     }
-    const data = parseBody(text, response.headers.get("content-type"));
+    const data = options.readText && response.ok ? text : parseResponseBody(text, response, {
+      readOnly: ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()),
+      allowEmpty: method.toUpperCase() === "HEAD" || options.allowEmptyJson,
+      sniffJson: true,
+    });
     if (response.status >= 300 && response.status < 400 && !options.allow?.includes(response.status)) {
       throw new CavelonError(ExitCode.server, {
         code: "unexpected_redirect",
@@ -302,7 +318,7 @@ export class ApiClient {
         sent.genericForbiddenHint = await this.genericForbiddenHint;
       }
     }
-    return errorFromResponse(status, body, what, headers, sent);
+    return errorFromResponse(status, body, what, headers, { ...sent, accessTokenPage: this.target.accessTokenPage });
   }
 
   /**
@@ -341,16 +357,34 @@ function askedFor(data: unknown): Record<string, unknown> | undefined {
   return body.code === CONFIRMATION_REQUIRED || inner.code === CONFIRMATION_REQUIRED ? { ...inner, ...body } : undefined;
 }
 
-function parseBody(text: string, contentType: string | null): unknown {
-  if (!text) return null;
-  if (contentType?.includes("json") || /^\s*[[{]/.test(text)) {
+export function isJsonMediaType(mediaType: string): boolean {
+  return mediaType.endsWith("/json") || mediaType.endsWith("+json");
+}
+
+export function parseResponseBody(
+  text: string,
+  response: Response,
+  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean },
+): unknown {
+  const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
+  const announcedJson = isJsonMediaType(mediaType);
+  if (!text && (options.allowEmpty || response.status === 204 || response.status === 205)) return null;
+  if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
       return JSON.parse(text);
     } catch {
-      return text;
+      if (response.ok && announcedJson) {
+        throw new CavelonError(ExitCode.server, {
+          code: "invalid_json_response",
+          status: response.status,
+          message: "The instance reported success but returned empty or invalid JSON." +
+            (options.readOnly ? "" : " The change may already have taken effect."),
+          hint: options.readOnly ? "Check the instance or any proxy in front of it." : "Read the current state before retrying.",
+        });
+      }
     }
   }
-  return text;
+  return text || null;
 }
 
 /**
@@ -390,6 +424,8 @@ const MANAGED_KB_ORDER_REASONS = new Set(["kb_order_managed_harness", "kb_order_
 /** The server's code, message, hint and docs link, from any error shape it sends. */
 /** What the refused request carried, where the refusal alone does not say why. */
 export interface RefusalContext {
+  /** The instance's token page when verifying a new login. */
+  accessTokenPage?: string;
   /** A personal access token's tenant call sent without X-Tenant-Id. */
   tenantless?: boolean;
   /** A platform route (sent without a tenant, or one that manages tenants or the platform): the tenant is not the problem there. */
@@ -579,6 +615,9 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
       if (details === undefined) details = forbidden.details;
     }
   }
+  const textHint = sent.accessTokenPage && status === 401
+    ? `${hint ?? "The token is missing, expired or revoked."} A person creates a new token on ${sent.accessTokenPage} and runs \`cavelon login\`.`
+    : undefined;
   if ((status === 401 || status === 403) && !hint) {
     hint =
       status === 401
@@ -600,6 +639,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     code: code ?? defaultCode(status),
     message: message ? `${what}: ${message}` : `${what} answered ${status}.`,
     hint,
+    textHint,
     docs,
     status,
     details,

@@ -155,6 +155,8 @@ jobs:
           chmod +x cavelon-*
           if command -v sha256sum >/dev/null; then sha256sum cavelon-*; else shasum -a 256 cavelon-*; fi > checksums.txt
           cat checksums.txt
+          mkdir missing-asset
+          cp checksums.txt missing-asset/
           # A copy whose checksums do not match its executables.
           mkdir tampered
           cp cavelon-* install.sh install.ps1 tampered/

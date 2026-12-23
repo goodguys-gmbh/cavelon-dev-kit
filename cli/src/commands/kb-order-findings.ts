@@ -2,7 +2,10 @@ import { CURSOR_OPTION, intOption, listOption, positional, stringOption, type Co
 import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint, reprepareHint, requireKbOrder } from "../kb-order-support.js";
+import {
+  callKbOrder, callKbOrderResult, judgementHint, kbOrderSupport, type KbOrderSupport, PROFILE_SLUG, preparationHint,
+  reprepareHint, requireKbOrder,
+} from "../kb-order-support.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import { ACCESS, followRun, START_OPTIONS, startOptions } from "./kb-order-preparation.js";
@@ -28,6 +31,7 @@ export const kbOrderFindings: CommandSpec = {
   summary: "Read a page of preparation findings for an ordered collection by external reference.",
   description:
     "Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor.\n" +
+    "The instance closes findings when the underlying gap is resolved. Use --state closed to see them.\n" +
     findingCountHelp("counts") + "\nThe instance may refresh and store derived findings during this read.\n" +
     "Requires knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,
@@ -70,12 +74,16 @@ export const kbOrderFindings: CommandSpec = {
     const summary = keyValues([
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
-    const rows = table(page.findings, ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"]);
+    const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
+    if (page.findings.some(row => row.summary)) columns.push("summary");
+    const width = 160;
+    const rows = table(page.findings, columns, width);
+    const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
     return {
       data: page,
-      text: [summary, rows || "No matching findings on this page.", findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].join("\n\n") + moreHint(page.next_cursor, command),
+      text: [summary, rows || "No matching findings on this page.", fullText, findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].filter(Boolean).join("\n\n") + moreHint(page.next_cursor, command),
     };
   },
 };
@@ -106,11 +114,19 @@ export const kbOrderJudge: CommandSpec = {
   run: (ctx, input) => reviewFindings(ctx, input, false),
 };
 
+const REPREPARE_FINDINGS_EFFECT =
+  "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
+  "A new run on a current profile may retry only matching open reading gaps from the selection or be refused. " +
+  "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
+  "This can spend tenant model budget.";
+
 export const kbOrderReprepareFindings: CommandSpec = {
   name: "kb-order reprepare-findings",
-  summary: "Preview and confirm preparation of the whole collection from selected findings, without judgement.",
-  description: "Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget.\n" +
-    "There is no server preview or retry key. Check kb-order preparations before retrying.\n" + REVIEW,
+  summary: "Preview and confirm a preparation request from selected findings.",
+  description: "Available where the instance offers prepare_again. " + REPREPARE_FINDINGS_EFFECT + "\n" +
+    "Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair.\n" +
+    "Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set.\n" +
+    "There is no retry key. Check kb-order preparations before retrying.\n" + REVIEW,
   readOnly: false,
   mcpTool: "kb_order_reprepare_findings",
   operations: operationsOf("findings.list", "findings.judge", "preparation", "preparations.list"),
@@ -129,6 +145,7 @@ type Finding = {
   category: string;
   document_id: string;
   short_place: string;
+  summary?: string;
 };
 
 /** Keep only the selected evidence and never combine pages from different collections. */
@@ -209,7 +226,7 @@ async function statusProfile(ctx: Context, ref: string) {
 
 function findingEffect(action: string, note?: string) {
   if (action === "prepare_again") {
-    return "Prepare or resume the whole collection without judgement. This can spend tenant model budget. Documents added before start are included.";
+    return REPREPARE_FINDINGS_EFFECT;
   }
   const message = `Set the tenant-wide judgement to ${action}. No preparation will start.`;
   return note ? `${message} Note: ${JSON.stringify(note)}` : message;
@@ -282,7 +299,7 @@ async function findingOutcome(
   }
   const data = { ...result, action, sent: true, changed: true };
   if (!slug) return {
-    data, text: [findingCounts(result.counts), table(result.findings, ["id", "judgement", "updated_at"])].join("\n"),
+    data, text: [`Saved the judgement for ${result.findings.length} finding(s).`, findingCounts(result.counts), table(result.findings, ["id", "judgement", "updated_at"])].join("\n"),
   };
   if (!result.operation_id || !isUuid(result.operation_id)) {
     const next = `Accepted without a usable operation_id. Check ${ref} with ${cavelonCommand("kb-order", "preparations", slug)} before retrying.`;

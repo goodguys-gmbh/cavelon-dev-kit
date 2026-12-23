@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+import { replayChange } from "../change-output.js";
+import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
 import {
@@ -18,7 +21,7 @@ import {
 import { CavelonError, ExitCode, usageError, validationError } from "../errors.js";
 import { clip, moreHint, table } from "../format.js";
 import { readAll } from "../io.js";
-import { callOperation, previewRequest, type CallArguments } from "../invoke.js";
+import { callOperation, previewRequest, type CallArguments, type CallResult } from "../invoke.js";
 import { confinedPath } from "../paths.js";
 import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
 import type { OpenApiDoc } from "../contracts.js";
@@ -121,6 +124,9 @@ function parseParams(input: Input): Record<string, string[]> {
     const name = pair.slice(0, at);
     if (name.toLowerCase() === "x-end-user-token") {
       throw usageError("X-End-User-Token belongs to the host application's end-user sign-in. CLI and MCP parameters cannot carry it.");
+    }
+    if (["x-solution-user-token", "x-api-key", "x-trigger-secret", "authorization", "cookie"].includes(name.toLowerCase())) {
+      throw usageError("Credentials cannot be parameters. Use cavelon framework login for a service scope or signed proof.");
     }
     (params[name] ??= []).push(pair.slice(at + 1));
   }
@@ -298,6 +304,17 @@ export const api: CommandSpec = {
   name: "api",
   summary: "Call any operation the instance publishes in its OpenAPI.",
   description:
+    "Framework API\n" +
+    "Use --framework to send the scoped service key and any signed proof from your credential store.\n" +
+    "Use cavelon login for the catalog and cavelon framework login for each required credential.\n" +
+    "For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter.\n" +
+    "On restored_work_review_required, pause submissions and contact the installation operator with the request ID. " +
+    "Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading.\n" +
+    "If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. " +
+    "Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs.\n" +
+    "If an upload returns 409 with tenant_capacity_exhausted, pause uploads and ask the installation operator to resolve the tenant's storage quota. " +
+    "Include the request ID. Once capacity is available, check the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend.\n" +
+    "If place_order returns 409 with tenant_capacity_exhausted, do not resend until the installation operator has resolved the tenant's capacity. Include the request ID.\n" +
     "The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses).\n" +
     "Parameters: -p name=value or name=value (not --name). Body: --body '<json>', --body @file.json or --body - (stdin);\n" +
     "--json <body> still works for now but is deprecated: --json alone prints JSON, as on every command.\n" +
@@ -314,7 +331,7 @@ export const api: CommandSpec = {
     "sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including\n" +
     "a person's terminal; enter passwords, keys and keytabs in the Admin. On an\n" +
     "instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an\n" +
-    "approval is refused. A person's own terminal sends ordinary requests at once. Releasing held documents needs\n" +
+    "approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs\n" +
     "a dashboard person; no kit credential sends either release operation, including with YOLO.\n" +
     "In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as\n" +
     "harness_id when none is passed, since without it they reach the tenant's default route.",
@@ -326,17 +343,19 @@ export const api: CommandSpec = {
     { name: "params", description: "Parameters as name=value.", variadic: true },
   ],
   options: {
+    framework: { type: "boolean", description: "Use local Framework access for a published Framework operation. Never pass credentials as parameters." },
     param: { type: "string", short: "p", multiple: true, value: "<name=value>", description: "A path, query or header parameter." },
     body: { type: "string", value: "<json|@file|->", description: "The request body: JSON, @file.json or - for stdin (--json <body> is a deprecated alias)." },
     file: { type: "string", multiple: true, value: "<field=path>", description: "Attach a file to a multipart body." },
-    output: { type: "string", value: "<file>", description: "Write the response body to a file instead of printing it.", cliOnly: true },
+    "file-sha256": { type: "string", multiple: true, value: "<hex>", cliOnly: true, description: "Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order." },
+    output: { type: "string", value: "<file>", description: "Write the response to a new file in an existing writable directory. An unsuitable destination is refused before sending.", cliOnly: true },
     confirm: {
       type: "string",
       value: "<token>",
       mcpToken: true,
       description:
         "Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. " +
-        "Known routine changes need no person; other changes require personal approval. A person's terminal sends at once.",
+        "Known routine changes need no person; other changes require personal approval. A person's terminal sends directly unless a preview token is given.",
     },
     limit: { type: "string", value: "<n>", description: "Show at most n items of a list response (default 50, 0 for all)." },
   },
@@ -348,12 +367,39 @@ export const api: CommandSpec = {
   preprocess: (args, warn) => splitConfirm(splitJsonBody(args, warn)),
   async run(ctx, input) {
     const name = positional(input, "operation")!;
-    const doc = await (await ctx.contracts()).openapi();
-    const op = findOperation(doc, name);
+    const framework = boolOption(input, "framework");
+    const driven = drivenByAgent(ctx);
+    const confine = framework || driven !== undefined;
+    const rawOutput = stringOption(input, "output");
+    const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
+    if (output) {
+      try {
+        const existing = await fs.lstat(output).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+        if (existing) throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file. Nothing was sent." });
+        const parent = path.dirname(output);
+        if (!(await fs.stat(parent)).isDirectory()) throw new Error("Expected an output directory");
+        await fs.access(parent, constants.W_OK | constants.X_OK);
+      } catch (error) {
+        if (error instanceof CavelonError) throw error;
+        throw new CavelonError(ExitCode.failure, {
+          code: "output_write_failed",
+          message: "The output path needs an existing, writable directory. Nothing was sent.",
+          hint: "Create the directory or choose a new output path.",
+          details: { sent: false },
+        });
+      }
+    }
+    if (framework) await requirePersonal(ctx);
+    const doc = await (await ctx.contracts()).openapi({ refresh: framework });
+    const op = framework ? frameworkOperation(doc, name) : findOperation(doc, name);
+    if (!framework && op.path.startsWith("/api/v1/framework/")) {
+      throw usageError("Use cavelon api --framework for this route after cavelon framework login. The personal login is for metadata.");
+    }
     if (matchedLoosely(op, name)) ctx.warn(`"${name}" is taken as ${op.alias} (${op.method} ${op.path}).`);
     // An MCP client, or a coding agent in its shell: the same guards hold for both.
-    const driven = drivenByAgent(ctx);
-    const confine = driven !== undefined;
     // Admin-session operations must stop before opening a body file or reading stdin.
     if (privacyRelease(op) || (op.path === CERTIFICATE && (op.method === "PUT" || op.method === "DELETE"))) {
       throw new CavelonError(ExitCode.needsAction, {
@@ -381,8 +427,6 @@ export const api: CommandSpec = {
       const file = await confinedPath(ctx, spec.slice(at + 1), "The file", confine);
       args.files = [...(args.files ?? []), { field: spec.slice(0, at), path: file }];
     }
-    const rawOutput = stringOption(input, "output");
-    const output = rawOutput ? await confinedPath(ctx, rawOutput, "The output file", confine) : undefined;
     if (driven) {
       const kept = keptForPerson(op, operations(doc));
       if (kept) {
@@ -398,21 +442,18 @@ export const api: CommandSpec = {
     const secrets = secretsIn(doc, op, args);
     if (secrets.length) throw secretRefusal(op, secrets);
     checkDiscoveryCertificate(doc, op, args);
-    if (driven && (!op.readOnly || op.method === "POST")) {
-      // The same call as the person types it in their own terminal, where it sends at once.
-      const words = [
-        "api",
-        name,
-        ...((input.positionals.params as string[] | undefined) ?? []),
-        ...listOption(input, "param").flatMap((p) => ["-p", p]),
-        ...(rawBody !== undefined ? ["--body", rawBody] : []),
-        ...listOption(input, "file").flatMap((f) => ["--file", f]),
-      ];
-      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, words);
+    if (framework) prepareFramework(op, args);
+    const files = await captureUploads(ctx, args, listOption(input, "file-sha256"));
+    if ((driven || (typeof input.options.confirm === "string" && input.options.confirm !== "")) && (!op.readOnly || op.method === "POST")) {
+      const preview = await previewUnlessConfirmed(ctx, input, doc, op, args, driven, files);
       if (preview) return preview;
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
+    if (framework) {
+      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) });
+      return render(response);
+    }
     const client = await ctx.client();
     const result = await callOperation(ctx, client, doc, op, args);
     const guide = KB_ORDER_OPERATIONS["guide.preview"];
@@ -421,22 +462,68 @@ export const api: CommandSpec = {
       result.data = op.path === CERTIFICATES ? certificateList(result.data) : certificateMetadata(result.data);
       delete result.bytes;
     }
-    if (output) {
-      const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
-      await fs.writeFile(output, content);
-      const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
-      return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
+    return render(result);
+
+    async function render(result: CallResult): Promise<CommandResult> {
+      if (output) {
+        const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
+        try {
+          await fs.writeFile(output, content, { flag: "wx", mode: 0o600 });
+        } catch (error) {
+          const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
+          throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
+            code: exists ? "output_exists" : "output_write_failed",
+            message: exists
+              ? "The request completed, but the output file already exists. The response was not saved."
+              : "The request completed, but the response could not be saved to the output file.",
+            hint: op.readOnly ? "Check the output path or choose a new file." : "Check the instance's current state before repeating the request.",
+            details: { sent: true, response_status: result.status },
+          });
+        }
+        const size = typeof content === "string" ? Buffer.byteLength(content) : content.length;
+        return { data: { status: result.status, written: rawOutput, bytes: size }, text: `Wrote ${size} bytes to ${rawOutput}.` };
+      }
+      if (result.bytes) {
+        throw validationError(`${op.alias} answered ${result.contentType} (${result.bytes.length} bytes).`, undefined, "Save it with --output <file>.");
+      }
+      const limit = intOption(input, "limit", { min: 0, fallback: 50 })!;
+      const { data, total } = truncate(result.data, limit);
+      if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
+      const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
+      // The generic API's stdout is the response body, including with the legacy --json <body> syntax.
+      if (ctx.mode === "cli" && !ctx.json && !op.readOnly) {
+        const outcome = result.status === 202 ? "Request accepted" : "Change request succeeded";
+        ctx.io.stderr.write(`${outcome} (HTTP ${result.status}).\n`);
+      }
+      return { data, text };
     }
-    if (result.bytes) {
-      throw validationError(`${op.alias} answered ${result.contentType} (${result.bytes.length} bytes).`, undefined, "Save it with --output <file>.");
-    }
-    const limit = intOption(input, "limit", { min: 0, fallback: 50 })!;
-    const { data, total } = truncate(result.data, limit);
-    if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
-    const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
-    return { data, text };
   },
 };
+
+// Keep the bytes checked at preview or terminal handoff through approval and dispatch.
+async function captureUploads(ctx: Context, args: CallArguments, expected: string[]) {
+  const uploads = args.files ?? [];
+  if (expected.length && (expected.length !== uploads.length || expected.some(hash => !/^[0-9a-f]{64}$/i.test(hash)))) {
+    throw usageError("Supply one 64-digit hexadecimal --file-sha256 per --file, in the same order.");
+  }
+  const files = [];
+  for (const [index, upload] of uploads.entries()) {
+    const file = path.relative(ctx.io.cwd, upload.path) || upload.path;
+    const bytes = await fs.readFile(upload.path).catch(() => {
+      throw usageError(`Cannot read upload file "${file}".`, "Check the --file path and read permissions.");
+    });
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (expected.length && sha256 !== expected[index]!.toLowerCase()) {
+      throw new CavelonError(ExitCode.conflict, {
+        code: "upload_file_changed", message: `"${file}" does not match the previewed SHA-256. Nothing was uploaded.`,
+        hint: "Check the file and request a new preview before sending.",
+      });
+    }
+    upload.content = new Blob([bytes]);
+    files.push({ field: upload.field, file, sha256 });
+  }
+  return files;
+}
 
 /**
  * What a changing operation would send, when an agent has not confirmed it
@@ -451,8 +538,8 @@ async function previewUnlessConfirmed(
   doc: Parameters<typeof previewRequest>[0],
   op: Operation,
   args: CallArguments,
-  driven: DrivenBy,
-  words: string[],
+  driven: DrivenBy | undefined,
+  files: Awaited<ReturnType<typeof captureUploads>>,
 ): Promise<CommandResult | undefined> {
   const given = input.options.confirm;
   if (given === true) throw confirmTokenRequired("api");
@@ -462,24 +549,40 @@ async function previewUnlessConfirmed(
   const harness = op.path === "/api/v1/harnesses/{harness_id}/clone" ? { id: args.params?.harness_id?.at(-1) ?? "" } : undefined;
   if ((given === undefined || given === false) &&
       (policy === "read" || policy === "routine" && await yoloAllows(ctx, harness))) return undefined;
-  const files = (args.files ?? []).map((f) => ({ field: f.field, file: path.relative(ctx.io.cwd, f.path) || f.path }));
-  const session = await ctx.session();
-  const token = confirmToken({ url: session.url, tenant: session.tenant }, "api", { request, files });
-  const route = personRoute(ctx, driven);
-  const command = personCommand(...words);
+  const target = await actingTarget(ctx);
+  const token = confirmToken({ url: target.instance, tenant: target.tenant?.id ?? undefined }, "api", { request, files });
+  const route = needsPerson && driven ? personRoute(ctx, driven) : undefined;
+  const replayOptions = files.length ? { "file-sha256": files.map(file => file.sha256) } : undefined;
+  const terminal = replayChange(ctx, { target, token, terminal: true, options: replayOptions });
   if (typeof given === "string" && given === token) {
-    if (needsPerson) await personApproves(ctx, driven, { tool: "api", what: `Send ${request.method} ${request.path} (${op.alias}).`, command });
+    if (needsPerson && driven) await personApproves(ctx, driven, {
+      tool: "api", what: `Send ${request.method} ${request.path} (${op.alias}).`,
+      command: terminal.person_command, instruction: terminal.instruction,
+    });
     return undefined;
   }
   const stale = typeof given === "string" && given !== "";
-  // `--confirm` alone, which splitConfirm passes on as an empty token: it shows the preview, as in every changing command.
-  const bare = given === "" && driven.by === "agent";
+  const bare = given === "" && driven?.by === "agent";
+  ctx.changePreview = route === "terminal" ? terminal : replayChange(ctx, { target, token, options: replayOptions });
+  ctx.changePreview.status = "Preview — nothing was sent.";
+  const { person_command, next_command, instruction } = ctx.changePreview;
+  const display = instruction ?? (route === "client" ? confirmThroughClient("api", token)
+    : person_command ? confirmInTerminal(person_command)
+    : next_command);
+  const body = stringOption(input, "body");
+  const words = [
+    "api", ...(boolOption(input, "framework") ? ["--framework"] : []),
+    positional(input, "operation")!,
+    ...((input.positionals.params as string[] | undefined) ?? []),
+    ...listOption(input, "param").flatMap(param => ["-p", param]),
+    ...(body === undefined ? [] : ["--body", body]),
+    ...listOption(input, "file").flatMap(file => ["--file", file]),
+    ...files.flatMap(file => ["--file-sha256", file.sha256]),
+  ];
   const confirm = needsPerson
-    ? route === "client" ? confirmThroughClient("api", token) : confirmInTerminal(command)
-    : driven.by === "mcp" ? `Call api again with the same arguments and confirm: "${token}". No personal approval is needed for this routine operation.`
+    ? route === "client" ? confirmThroughClient("api", token) : confirmInTerminal(personCommand(...words))
+    : driven?.by === "mcp" ? `Call api again with the same arguments and confirm: "${token}". No personal approval is needed for this routine operation.`
       : personCommand(...words, "--confirm", token);
-  // Where it would go: the person who approves sees the tenant an agent passed, or that none is chosen.
-  const target = await actingTarget(ctx);
   const shown = { operation: op.alias, ...request, ...(files.length ? { files } : {}), target, sent: false };
   const lines = [`Would send ${request.method} ${request.path}. Nothing was sent.`, targetLine(target)];
   if (stale) lines.push("The confirm token is not this request's: the request changed since its preview, or the token is another one's.");
@@ -493,8 +596,8 @@ async function previewUnlessConfirmed(
   if (Object.keys(request.query).length) lines.push(`Query: ${JSON.stringify(request.query)}`);
   if (Object.keys(request.headers).length) lines.push(`Headers: ${JSON.stringify(request.headers)}`);
   if (request.body !== null) lines.push("Body:", JSON.stringify(request.body, null, 2));
-  for (const f of files) lines.push(`File: ${f.field} = ${f.file}`);
-  lines.push(confirm);
+  for (const f of files) lines.push(`File: ${f.field} = ${f.file} (SHA-256 ${f.sha256})`);
+  if (display) lines.push(display);
   return {
     data: {
       ...shown,
@@ -527,16 +630,18 @@ export const apiList: CommandSpec = {
     cursor: CURSOR_OPTION,
   },
   async run(ctx, input) {
-    const doc = await (await ctx.contracts()).openapi();
+    const tag = stringOption(input, "tag");
+    if (tag === "Framework") await requirePersonal(ctx);
+    const doc = await (await ctx.contracts()).openapi({ refresh: tag === "Framework" });
     let ops = operations(doc);
     const access = await listAccess(ctx);
-    const tag = stringOption(input, "tag");
     const method = stringOption(input, "method")?.toUpperCase();
     const search = stringOption(input, "search")?.toLowerCase();
     const tagsOnly = boolOption(input, "tags");
     if (!tagsOnly) {
       if (tag) {
         ops = ops.filter(o => o.tags.includes(tag));
+        if (tag === "Framework" && !ops.length) throw usageError("This instance publishes no Framework API tag.", "Check cavelon status and ask the operator to publish or upgrade the Framework API.");
         if (ops.length === 0) throw usageError(`No operations tagged "${tag}".`, `\`${cavelonCommand("api", "list", "--tags")}\` shows the tags.`);
       }
       if (method) ops = ops.filter(o => o.method === method);
@@ -610,7 +715,7 @@ function accessFields(mark: OperationAccess) {
 export const apiDescribe: CommandSpec = {
   name: "api describe",
   summary: "Show one operation's parameters, body and responses.",
-  description: "Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
+  description: "Shows published fields, including optional page diagnostics for doc2md and OCR on platforms that offer them. Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.",
   readOnly: true,
   idempotent: true,
   mcpTool: "api_describe",
@@ -625,14 +730,16 @@ export const apiDescribe: CommandSpec = {
     const responses = Object.fromEntries(
       Object.entries(op.responses)
         .filter(([code]) => code.startsWith("2"))
-        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema)]),
+        .map(([code, r]) => [code, describeSchema(doc, r.content?.["application/json"]?.schema, "response")]),
     );
     // Who may send it: the instance's own marker, else the kit's rule for an instance that marks none.
     const kept = keptForPerson(op, operations(doc));
     const secrets = secretPaths(doc, bodySchema);
+    const binding = frameworkBinding(op);
     const data = {
       operation: op.alias,
       operation_id: op.operationId,
+      ...(binding ? { framework: binding } : {}),
       method: op.method,
       path: op.path,
       read_only: op.readOnly,
@@ -648,16 +755,18 @@ export const apiDescribe: CommandSpec = {
         in: p.in,
         required: Boolean(p.required),
         type: schemaTypes(p.schema).filter((t) => t !== "null").join("|") || "string",
+        ...(p.schema?.default !== undefined ? { default: p.schema.default } : {}),
         description: p.in === "header" && p.name.toLowerCase() === "x-end-user-token"
           ? "Supplied by the host application's end-user sign-in. CLI and MCP parameters cannot carry it."
           : p.description ?? (p.schema?.description as string | undefined) ?? null,
       })),
       body: op.requestBody
-        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema) }
+        ? { required: Boolean(op.requestBody.required), content_types: bodyTypes, schema: describeSchema(doc, bodySchema, "body") }
         : null,
       responses,
     };
     const lines = [`${op.method} ${op.path}  (${op.readOnly ? "read-only" : "changing"})`, op.summary ?? ""];
+    if (binding) lines.push(`Framework API: use --framework with ${binding.scope}${binding.proof ? " and " + binding.proof : ""} stored by cavelon framework login.`);
     if (data.reason) lines.push(`Not for this credential: ${data.reason}.`);
     if (data.may_send !== false && data.needs_a_person_when !== null) lines.push(`Needs a person only when: ${data.needs_a_person_when}. Ordinary requests remain usable; the instance decides every request.`);
     if (kept) {
@@ -676,7 +785,9 @@ export const apiDescribe: CommandSpec = {
     }
     if (data.description && data.description !== op.summary) lines.push("", data.description);
     if (data.parameters.length) {
-      lines.push("", "Parameters:", table(data.parameters, ["name", "in", "required", "type", "description"]));
+      const columns = ["name", "in", "required", "type"];
+      if (data.parameters.some(p => "default" in p)) columns.push("default");
+      lines.push("", "Parameters:", table(data.parameters, [...columns, "description"]));
     }
     if (data.body) lines.push("", `Body (${bodyTypes.join(", ")}${data.body.required ? ", required" : ""}):`, JSON.stringify(data.body.schema, null, 2));
     if (Object.keys(responses).length) lines.push("", "Responses:", JSON.stringify(responses, null, 2));

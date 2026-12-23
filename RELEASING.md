@@ -8,7 +8,7 @@ or typed for it anywhere.
 
 The same run then builds the standalone executables, attests them, and
 creates the GitHub release that the one-line install downloads from: the five
-executables, `checksums.txt`, `install.sh` and `install.ps1`. It adds the
+executables, the two Framework PDFs, `checksums.txt`, `install.sh` and `install.ps1`. It adds the
 [offline bundle](docs/offline-bundle.md) (`cavelon-bundle-X.Y.Z.tar.gz`, its
 manifest, and their Sigstore signatures, signed keylessly as this workflow, so
 no signing secret exists), publishes the PyPI package `cavelon` (one wheel per
@@ -106,7 +106,7 @@ The CLI, the skills and the plugin share one version.
    ```
 
 7. **Check the GitHub release** has the five executables, `checksums.txt`,
-   `install.sh` and `install.ps1`, the plugin packages
+   `install.sh` and `install.ps1`, both Framework PDF guides, the plugin packages
    (`cavelon-agent-plugin.tar.gz`, `cavelon-agent-plugin-windows.tar.gz`,
    `darwin.`, `linux.` and `win32.cavelon-gemini-extension.tar.gz`,
    `cavelon-marketplace.tar.gz`) with `checksums-plugins.txt`, and that an
@@ -115,6 +115,11 @@ The CLI, the skills and the plugin share one version.
    ```bash
    gh release view vX.Y.Z --json assets --jq '.assets[].name'
    gh release download vX.Y.Z -p cavelon-linux-x64 && gh attestation verify cavelon-linux-x64 --repo goodguys-gmbh/cavelon-dev-kit
+   gh release download vX.Y.Z -p 'Cavelon-Framework-*-Guide.pdf' -p checksums.txt
+   for guide in Cavelon-Framework-Developer-Guide.pdf Cavelon-Framework-Visual-Guide.pdf; do
+     sha256sum "$guide" | grep -Fx -f - checksums.txt
+     gh attestation verify "$guide" --repo goodguys-gmbh/cavelon-dev-kit
+   done
    ```
 
    Gemini CLI installs its extension from the release by the asset's platform

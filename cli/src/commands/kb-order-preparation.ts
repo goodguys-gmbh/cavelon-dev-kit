@@ -13,6 +13,7 @@ import { operationsOf, pointerCounts } from "./kb-orders.js";
 export const SLUG = { name: "slug", description: "The profile slug from kb-order profiles.", required: true };
 export const ACCESS = "Requires settings.manage (API key scope admin).";
 const REVIEW = "Where supported, kb-order reprepare previews one start or resume.";
+export const PREPARATION_WAIT_LIMIT = "Local wait limit reached. Follow the accepted preparation's status.";
 const LIST_HELP = "The instance returns the whole list. The kit pages it locally. Continue with --cursor. " + ACCESS;
 export const LIST_OPTIONS = {
   limit: { type: "string", value: "<n>", description: "Collections per page (default 25, at most 100)." },
@@ -360,7 +361,7 @@ export async function followRun(ctx: Context, slug: string, id: string, operatio
     : progress?.status === "completed" ? undefined : `Check run ${operationId} with ${cavelonCommand("kb-order", "preparations", slug, "--operation-id", operationId)}.`;
   return {
     data: { operation_id: operationId, progress: progress ?? null, preparation_note: preparationNote(progress), timed_out: timedOut, next },
-    text: [preparationProgress(progress) || "No matching progress available.", timedOut && "Wait limit reached.", next].filter(Boolean).join("\n"),
+    text: [preparationProgress(progress) || "No matching progress available.", timedOut && PREPARATION_WAIT_LIMIT, next].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : stopped || unavailable ? ExitCode.needsAction : ExitCode.ok,
   };
 }
@@ -369,7 +370,7 @@ export const START_OPTIONS = {
   "idempotency-key": UUID_KEY_OPTION,
   confirm: { type: "string", value: "<token>", mcpToken: true, description: "Confirm the exact preview with its token, including in a personal terminal." },
   wait: { type: "boolean", cliOnly: true, description: "Poll this run until completion, stop or timeout." },
-  timeout: { type: "string", cliOnly: true, value: "<duration>", description: "Limit --wait (default 90s, maximum 1h)." },
+  timeout: { type: "string", cliOnly: true, value: "<duration>", description: "Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations." },
 } as const;
 
 export function startOptions(ctx: Context, input: Input) {
@@ -437,7 +438,7 @@ export const kbOrderReprepare: CommandSpec = {
     const { cost, refusal } = plan;
     const resume = plan.progress?.status === "stopped";
     const what = [
-      `${resume ? "Resume" : "Prepare"} ${plan.external_ref} (${id}) under ${slug}, current profile version ${change.profile_version}.`,
+      `Would ${resume ? "resume" : "prepare"} ${plan.external_ref} (${id}) under ${slug}, current profile version ${change.profile_version}.`,
       `${resume ? "Previously accepted target" : "Target"} ${plan.target}. Steps: ${plan.steps.join(", ") || "none"}.`,
       `${cost.documents} documents, ${cost.pages ?? "unknown"} pages (recorded for ${cost.documents_with_pages} documents). This can spend tenant model budget.`,
     ].join(" ");
@@ -448,6 +449,7 @@ export const kbOrderReprepare: CommandSpec = {
     ];
     const preview = { slug, knowledge_base_id: id, profile_version: change.profile_version, plan, resume, preparation_note: preparationNote(plan.progress), changed: false, sent: false };
     if (refusal) {
+      ctx.changePreview = {};
       const next = refusal.count && support.operations["preparations.affected"]
         ? cavelonCommand("kb-order", "affected-documents", slug, id) : cavelonCommand("kb-order", "preparations", slug);
       return {
@@ -461,6 +463,7 @@ export const kbOrderReprepare: CommandSpec = {
     const words = ["kb-order", "reprepare", slug, id, "--idempotency-key", key, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_reprepare", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));

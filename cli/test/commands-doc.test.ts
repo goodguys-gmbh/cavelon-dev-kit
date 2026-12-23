@@ -19,6 +19,11 @@ const GROUPS: Array<{ title: string; intro: string; names: string[] }> = [
     names: ["setup", "login", "logout", "whoami", "use", "status"],
   },
   {
+    title: "Framework API",
+    intro: "Start with `init --framework`, check local invoices and use scoped access for `api --framework`. See [Framework API](framework-api.md).",
+    names: ["framework login", "framework logout", "framework test"],
+  },
+  {
     title: "Solution as code",
     intro: "Turn a folder into a solution, check it, preview it, import it and activate it.",
     names: ["init", "pull", "validate", "fmt", "schema", "apply", "activate", "publish", "explain"],
@@ -201,6 +206,13 @@ describe("docs/commands.md", () => {
     const atOnce = changing.filter((c) => !c.options?.confirm).map((c) => c.mcpTool as string);
     expect(gated.filter((t) => !bullet("What needs `confirm`.").includes(`\`${t}\``))).toEqual([]);
     expect(atOnce.filter((t) => !bullet("What changes without `confirm`.").includes(`\`${t}\``))).toEqual([]);
+  });
+
+  it("documents unavailable dialog answers separately from explicit declines", () => {
+    const security = readFileSync(path.resolve(__dirname, "../../docs/security.md"), "utf8");
+    expect(security).toMatch(/unanswered[\s\S]{0,180}`confirm_needs_person`/);
+    expect(security).toMatch(/explicit No[\s\S]{0,100}`confirm_declined`/i);
+    expect(security).toContain("(confirmations.md)");
   });
 
   it("docs/security.md lists every changing command with its guard, and each with --confirm as previewing", () => {

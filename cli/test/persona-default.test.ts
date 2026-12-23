@@ -174,7 +174,7 @@ describe("the default route", () => {
     const preview = await cli(sb, ["harness", "default", "support"]);
     expect(preview.code).toBe(0);
     expect(preview.stdout).toMatch(/^default → Default \(default\) now; would become Support \(support\)\. This changes live traffic/m);
-    expect(preview.stdout).toMatch(/with their yes: cavelon harness default support --confirm/);
+    expect(preview.stdout).toMatch(/with their yes: [^\n]+cavelon harness default support[^\n]*--confirm [0-9a-f]{12}/);
     expect(server.state.requests.some((r) => r.path.endsWith("/default"))).toBe(false);
 
     const changed = await cli(sb, ["harness", "default", "support", "--confirm", "--json"]);
@@ -204,7 +204,7 @@ describe("the default route", () => {
     expect(server.state.harnesses.find((h) => h.slug === "support")!.is_default).toBe(false);
     const previewed = await cli(sb, ["activate", "--make-default"], { cwd: dir });
     expect(previewed.stdout).toMatch(/default → Default \(default\) now; would become Support \(support\)/);
-    expect(previewed.stdout).toMatch(/cavelon activate --harness support --make-default --confirm/);
+    expect(previewed.stdout).toMatch(/cavelon activate --make-default[^\n]*--tenant [^ ]+ --confirm [0-9a-f]{12}/);
     expect(server.state.harnesses.find((h) => h.slug === "support")!.is_default).toBe(false);
 
     const confirmed = await cli(sb, ["activate", "--make-default", "--confirm"], { cwd: dir });
@@ -383,6 +383,8 @@ describe("fmt", () => {
     const check = await cli(sb, ["fmt", "--check", "--json"], { cwd: dir });
     expect(check.code).toBe(3);
     expect(check.json<{ changed: string[]; comments_dropped: unknown[] }>()).toMatchObject({ changed: ["package/agents.yaml"], comments_dropped: [{ file: "package/agents.yaml", comments: 1 }] });
+    expect(check.json()).not.toHaveProperty("next_command");
+    expect(check.json().confirmation_hint).toBe("Running cavelon fmt in this project folder formats all package files.");
     expect((await cli(sb, ["fmt", "--check"], { cwd: dir })).stdout).toMatch(/^fmt would drop the comments of package\/agents\.yaml \(1\); keep notes you need elsewhere first\.$/m);
     expect(read(agents)).toMatch(/^# by hand/);
 

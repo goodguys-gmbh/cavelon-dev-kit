@@ -33,24 +33,25 @@ describe("api", () => {
     const extra = "synthetic field outside the public contract";
     const extended = { ...detail, extra };
     server.state.clientCertificates.set(tenant, [extended]);
-    const file = path.join(sb.home, "certificate-metadata.json");
     try {
       for (const envelope of [false, true]) {
         server.state.certificateListResponse = envelope ? { items: [extended, extended], extra } : [extended, extended];
         const args = ["api", "client_certificates.list", "--limit", "1"];
         const terminal = await cli(sb, args);
         expect(JSON.parse(terminal.stdout)).toEqual(envelope ? { items: [summary] } : [summary]);
+        const file = path.join(sb.home, `certificate-metadata-${envelope}.json`);
         const saved = await cli(sb, [...args, "--output", file]);
         expect(saved.code).toBe(0);
         expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(envelope ? { items: [summary, summary] } : [summary, summary]);
       }
       const args = ["api", "client_certificates.get", "name=partner"];
+      const file = path.join(sb.home, "certificate-detail.json");
       expect((await cli(sb, [...args, "--json"])).json()).toEqual(detail);
       expect((await cli(sb, [...args, "--output", file])).code).toBe(0);
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(detail);
 
       server.state.certificateListResponse = { items: [{ ...summary, allowed_hosts: [{ extra }] }] };
-      const malformed = await cli(sb, ["api", "client_certificates.list", "--output", file, "--json"]);
+      const malformed = await cli(sb, ["api", "client_certificates.list", "--output", path.join(sb.home, "invalid-certificate.json"), "--json"]);
       expect(malformed.json().error).toMatchObject({ code: "certificate_metadata_invalid" });
       expect(malformed.stdout + malformed.stderr).not.toContain(extra);
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(detail);
@@ -67,7 +68,7 @@ describe("api", () => {
     const cases = [
       { args: ["client-certificates", "get", "missing", "--json"], status: 404, code: "client_certificate_not_found",
         detail: { error: "client_certificate_not_found", message: marker, docs: marker, hint: marker, blockers: [marker] } },
-      { args: ["api", "client_certificates.list", "--json", "--output", file], status: 422, code: "validation_failed",
+      { args: ["api", "client_certificates.list", "--json", "--output", path.join(sb.home, "new-certificate-error-output.json")], status: 422, code: "validation_failed",
         detail: [{ loc: [marker], msg: marker, input: marker }] },
       { args: ["client-certificates", "list"], status: 403, text: "settings.view or tools.view", detail: marker },
       { args: ["api", "client_certificates.get", "name=missing"], status: 404, text: "was not found",
@@ -171,6 +172,7 @@ describe("api", () => {
   it("calls an operation with parameters and a body", async () => {
     const created = await cli(sb, ["api", "create_harness", "--json", '{"slug":"via-api","name":"Via API"}']);
     expect(created.code, created.stderr).toBe(0);
+    expect(created.stderr).toMatch(/^Change request succeeded \(HTTP 20[01]\)\./);
     expect(JSON.parse(created.stdout)).toMatchObject({ slug: "via-api", status: "draft" });
 
     const bySlug = await cli(sb, ["api", "get_harness_by_slug", "slug=via-api", "--json"]);

@@ -251,7 +251,7 @@ export function judgementHint(support: KbOrderSupport, ref: string): string {
   const offer = support.judgement;
   return [
     offer?.actions.length ? `Review a judgement with ${cavelonCommand("kb-order", "judge", ref, fill("action"), "--finding-id", fill("uuid"))}.` : "Use Admin to judge findings.",
-    offer?.prepareAgain && `Separately preview whole-collection preparation without judgement with ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}.`,
+    offer?.prepareAgain && `Separately preview ${cavelonCommand("kb-order", "reprepare-findings", ref, "--finding-id", fill("uuid"))}. The server sets the scope at acceptance.`,
   ].filter(Boolean).join(" ");
 }
 
@@ -306,7 +306,11 @@ function publishesPreparationPins(doc: OpenApiDoc): boolean {
   const { method, path } = KB_ORDER_OPERATIONS.preparation;
   const schema = operationAt(doc, method, path)?.responses["200"]?.content?.["application/json"]?.schema;
   const properties = (value: unknown) => (deref(doc, value) as { properties?: Record<string, unknown> } | undefined)?.properties;
-  return Object.hasOwn(properties(properties(schema)?.collection) ?? {}, "changed_steps");
+  // A shared endpoint may publish a narrower delivery response alongside the personal one.
+  const page = deref(doc, schema) as { anyOf?: unknown[] } | undefined;
+  return (Array.isArray(page?.anyOf) ? page.anyOf : [page]).some((option) =>
+    Object.hasOwn(properties(properties(option)?.collection) ?? {}, "changed_steps"),
+  );
 }
 
 /** The OpenAPI inline field and the profile schema's referenced Reading definition share this path. */

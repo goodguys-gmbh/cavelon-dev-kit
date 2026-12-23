@@ -1,3 +1,5 @@
+import { replayChange } from "../change-output.js";
+import { frameworkInvoices } from "../framework-project.js";
 import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
@@ -690,7 +692,7 @@ function schemaUsedLine(used: SchemaUsed, ttlSeconds: (version: string) => numbe
 
 export const validate: CommandSpec = {
   name: "validate",
-  summary: "Check the package files against the instance's published package schema.",
+  summary: "Check local Framework fixtures and any Solution package against its published schema.",
   description:
     "Checks published max_pointer_results bounds on bindings and agent and skill tool assignments. The effective limit\n" +
     "is capped by max_results on the same binding. reading.search_pointers is local to the profile.\n" +
@@ -724,10 +726,21 @@ export const validate: CommandSpec = {
   },
   async run(ctx, input) {
     const session = await ctx.session();
-    const project = requireSolution(session);
-    requireInstance(session);
+    const rows = await frameworkInvoices(ctx, session.project?.root ?? ctx.io.cwd);
+    const framework = rows ? { invoices: rows.length } : undefined;
+    const frameworkLine = `Valid Framework fixtures (${rows?.length} invoices). Run cavelon framework test.`;
     const limit = intOption(input, "limit", { min: 1, max: 1000, fallback: 50 })!;
     const strict = boolOption(input, "strict");
+    if (rows && !session.project) {
+      const warnings = ctx.warnings.map(message => ({ code: null, message }));
+      return {
+        data: { valid: true, framework, strict, warnings, warning_count: warnings.length, error_count: 0,
+          errors: 0, blocking_count: 0, findings: [], more: 0, skipped: [] },
+        text: frameworkLine,
+      };
+    }
+    const project = requireSolution(session);
+    requireInstance(session);
     const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
     const pointerNote = hasPointerOverride(disk.package)
       ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
@@ -746,6 +759,7 @@ export const validate: CommandSpec = {
     ];
     const data = {
       valid: !failed,
+      ...(framework ? { framework } : {}),
       ...(pointerNote && { pointer_limit_note: pointerNote }),
       strict,
       schema_version: schemaVersion,
@@ -776,6 +790,7 @@ export const validate: CommandSpec = {
       ...shown.map(findingLine),
       ...(data.more ? [`… and ${data.more} more (--limit).`] : []),
       ...skipped.map((s) => `Not checked: ${s.check} (${s.reason}).`),
+      ...(framework ? [frameworkLine] : []),
       verdict,
     ].join("\n");
     return { data, text, exitCode: failed ? ExitCode.validation : ExitCode.ok };
@@ -1330,7 +1345,11 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   if (driven && (queries || savedReason !== null)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
     const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
-    await personApproves(ctx, driven, { tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`, command: personApplyCommand(stored), guarded });
+    const replay = replayChange(ctx, { target: acting, token: stored.preview_id, terminal: true, options: { env: stored.env ?? undefined } });
+    await personApproves(ctx, driven, {
+      tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`,
+      command: ctx.invocation ? replay.person_command : personApplyCommand(stored), instruction: replay.instruction, guarded,
+    });
   } else if (!driven && !automatic) ctx.approved = { guarded };
   try {
     const result = await callStable<Record<string, unknown>>(ctx, "POST", IMPORT_ROUTE, "importing packages", {
@@ -1799,6 +1818,7 @@ export const apply: CommandSpec = {
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
     Object.assign(data, previewReport(preview, context));
+    ctx.changePreview = { status: "Preview — nothing was imported." };
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
     if (!preview.ready) {
       // A Masterloop pair applied out of order: say which step, and the order.
@@ -1883,10 +1903,11 @@ export const apply: CommandSpec = {
         scope === "agent_graph" && queryEffectsKnown && preview.summary && Array.isArray(preview.impact?.active_harnesses) &&
         await yoloAllows(ctx, harness)) {
       const applied = await confirmPreview(ctx, project, preview.preview_id, false, true);
+      ctx.changePreview = undefined;
       return {
         ...applied,
         data: { ...applied.data, approval: { source: "yolo", reason: "routine draft import" } },
-        text: `YOLO: validated and previewed the routine draft change.\n${applied.text}`,
+        text: `${applied.text}\nYOLO: validated and previewed the routine draft change.`,
       };
     }
     data.show_to_person = Boolean(reason || refusal);
@@ -1894,13 +1915,14 @@ export const apply: CommandSpec = {
     const driven = drivenByAgent(ctx);
     const route = !refusal && driven && reason && preview.preview_id ? personRoute(ctx, driven) : undefined;
     if (route) data.needs_person = route;
-    const confirmLine = refusal || !preview.preview_id
-      ? undefined
-      : route === "terminal"
-        ? confirmInTerminal(personApplyCommand({ preview_id: preview.preview_id, env: envFile?.name ?? null }))
-        : route === "client"
-          ? `${cavelonCommand("apply", "--confirm", preview.preview_id)}; the client then asks the person to approve it`
-          : cavelonCommand("apply", "--confirm", preview.preview_id);
+    const approvedId = refusal ? undefined : preview.preview_id;
+    ctx.changePreview = {
+      ...(approvedId ? replayChange(ctx, { target: acting, token: approvedId, terminal: route === "terminal" }) : {}),
+      status: preview.preview_id ? "Preview — nothing was imported. The preview was saved locally." : "Preview — nothing was imported.",
+    };
+    const { person_command, next_command } = ctx.changePreview;
+    const confirmLine = person_command ? confirmInTerminal(person_command)
+      : route === "client" && next_command ? `${next_command}; the client then asks the person to approve it` : next_command;
     const text = [
       `Preview of ${project.layout.package}/ for ${harness ? `solution ${harness.slug}${harness.status ? ` (${harness.status})` : ""}` : "the tenant"}${envFile ? ` [env ${envFile.name}]` : ""}:`,
       await describePreview(),
@@ -2480,8 +2502,8 @@ function reachText(harness: Harness, reach: Reach): string {
   ];
   const lines = [
     parts.length
-      ? `Activating ${named(harness)} puts it live for what reaches it: ${parts.join("; ")}. From then on it answers them.`
-      : `Activating ${named(harness)} puts it live.`,
+      ? `${named(harness)} would go live for what reaches it: ${parts.join("; ")}.`
+      : `${named(harness)} would go live.`,
   ];
   if (unknown.length) lines.push(`This instance does not say ${unknown.join(", or ")}, so the activation waits for a confirm.`);
   return lines.join("\n");
@@ -2674,6 +2696,7 @@ export const activate: CommandSpec = {
     return {
       data: { activated: true, harness: activated, reach, checks, warnings, readiness, ...routeEffect, ...actualEffect, ...finalRoute.data },
       text: [`Activated ${activated.name} (${activated.slug}); status ${activated.status}.`, activationRouteText(activated, actualEffect.took_default_route, actualEffect.took_default_route_from, actualEffect.took_default_route_from_name, true), ...readinessText(checks, warnings), ...finalRoute.lines].join("\n"),
+      ...(ctx.changePreview ? { previewAfterWrite: "Default route preview — the route change was not saved." } : {}),
       // Activated, but the default route the person asked for did not change.
       ...(finalRoute.failed ? { exitCode: ExitCode.failure } : finalRoute.exitCode ? { exitCode: finalRoute.exitCode } : {}),
     };

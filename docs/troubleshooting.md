@@ -30,6 +30,25 @@ Two commands help with any code:
 
 ## Exit codes
 
+When a success response announces JSON but its body is invalid or unexpectedly
+empty, the CLI returns `invalid_json_response` with exit 8. Check the current
+state before retrying a change. The instance may have accepted the request.
+
+`api --output` needs a new path in an existing writable directory. Exit 4
+with `output_exists` means the path is taken. If the file appeared after the
+request was sent, the error says the request completed and only the local save
+failed. Exit 1 with `output_write_failed` includes `error.details.sent` so
+scripts can distinguish an unusable directory detected before the request.
+For compatibility, an existing output path is exit 4 for `api --output` and exit 2 for `kb download` and trace export.
+
+When a KB upload fails in batches, `confirmed_uploads` lists paths from batches
+the instance confirmed and `documents` contains their returned documents.
+ZIP archives can return several documents for one input path.
+`unconfirmed_uploads` names attempted files whose result is unknown, and
+`rejected_uploads` names files the instance refused. `not_uploaded` lists
+files the kit did not send. Read the knowledge base before retrying files
+with an unconfirmed result.
+
 Scripts, CI jobs and agents may branch on these; a code never changes its
 meaning.
 
@@ -116,7 +135,7 @@ the installer is no longer running, then repeat setup.
 |---|---|---|
 | `not_logged_in` | 7 | No token for this instance. A person runs `cavelon login --instance <url>`, or sets `CAVELON_URL` and `CAVELON_TOKEN`. |
 | `personal_access_tokens_disabled` | 7 | The instance has personal access tokens turned off, so it refuses every `cvpat_` token. Its operator turns them on (`PERSONAL_ACCESS_TOKENS_ENABLED`). Until then, a tenant API key (`cbp_…`) works for the commands that accept one. |
-| `unauthorized` (401) | 7 | The token is missing, expired or revoked. Create a new one on `/account/access-tokens` and run `cavelon login` again. `cavelon whoami` shows when a token expires and warns seven days before. |
+| `unauthorized` (401) | 7 | The token is missing, expired or revoked. A refused personal access token at `cavelon login` shows the full address of the token page in terminal output. Create a new token there and run `cavelon login` again. `cavelon whoami` shows when a token expires and warns seven days before. |
 | `forbidden` (403) | 7 | The credential does not reach this: another tenant, or a permission it lacks. The hint names the permission, from the refusal or from what the instance publishes about the credential (`details.permissions`), and says it by the credential's kind: a personal access token acts with the lesser of its owner's role and its ceiling; a tenant API key only with what its scopes grant, so a tenant administrator issues a key that may, or a person does it. An operation the instance keeps for a person says so, with the instance's reason. `cavelon whoami` lists the credential's permissions and scopes. On a platform route (creating tenants, the platform's settings) the tenant does not matter: the hint says the route needs a token that allows Platform mode, and `cavelon whoami` shows whether this one does. |
 | `token_activation_refused` | 7 | The token was created without **May activate**. A person activates in the Admin, or creates a token that may. |
 | `default_route_deactivate` | 5 | `cavelon deactivate` refused the tenant's default route; nothing was sent. Ask the person which solution should answer in the tenant's chat and widget instead, make it the default with `cavelon harness default <solution>` (previews first), then deactivate. |
@@ -124,6 +143,7 @@ the installer is no longer running, then repeat setup.
 | `import_needs_a_person` | 5 | The instance lists imports in this credential's `needs_a_person`. `apply` still previews but prints no confirm command; `apply --confirm` refuses before sending. A person imports in the Admin or with their own personal access token. Older instances that publish no restriction leave the decision to the server. |
 | `key_needs_a_person` (conditional identity tests) | 5 or 7 | With a matching published `needs_a_person_when`, `db test-run` refuses an API key on a query with `end_user.*` parameters, and `test run --as-chat-user` refuses the key's reader choice before execution (5). A person chooses the identity in the Admin or with their own personal access token. Ordinary query tests and runs using a suite's saved reader remain usable. Older instances and generic API requests leave the decision to the server, whose 403 keeps exit 7. |
 | `permission_missing` (variables) | 7 | `variables set` or `variables delete` was refused: setting a variable needs the permission a secret needs (`settings.secrets.manage` or `settings.manage`), which a Builder's role does not hold. A tenant Owner sets it, in the Admin under Settings › Variables or with their own token; `cavelon whoami` says "may set variables". |
+| `precondition_failed` (variables, 412) | 4 | The variable changed between the read and the write. The command made no change. Run `variables set` without `--confirm` to review the current value before confirming. |
 | `tenant_suspended`, `tenant_inactive` (409) | 4 | A read-only tenant can refuse API key issuance, structured upload key issuance and structured pushes. A platform administrator can reactivate it. On a batch issuance response, inspect each row's `status` and `reason`. |
 | `api_key_cannot_create_tenants` | 7 | Creating a tenant needs a personal access token in Platform mode. |
 | `platform_mode_not_allowed` | 7 | `tenant create` asked the instance first: this personal access token may not enter Platform mode (the message names its ceiling), so nothing was sent. Create a token with **Allow Platform mode** and a platform ceiling, owned by someone with `tenants.manage`, and log in with it; or create the tenant in the Admin. |
@@ -433,6 +453,22 @@ broken. Check `cavelon --version` and update through the method it prints.
 After updating, restart/reconnect the agent so its existing MCP process uses
 the new executable. Keep a single intended server entry instead of adding
 duplicate MCP servers to work around a failure.
+
+## Setup could not read the Codex plugin state
+
+The setup result names the failed read command and its error. Setup leaves
+Codex unchanged when it cannot read the plugin state. Run the exact command
+shown in the result to inspect Codex's own diagnostics. For the plugin list,
+the command is usually:
+
+```bash
+codex plugin list --marketplace cavelon-dev-kit --json
+```
+
+An unconfigured Cavelon marketplace returns an empty list in current Codex.
+First-time setup can then register the marketplace and install the plugin.
+If the installer already confirmed that the CLI was installed, the separately
+reported agent setup failure leaves the CLI available.
 
 ## After upgrading to 0.4, an agent still runs 0.3
 

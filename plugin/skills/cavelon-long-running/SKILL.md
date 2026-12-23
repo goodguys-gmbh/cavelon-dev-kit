@@ -6,6 +6,16 @@ license: Apache-2.0
 
 # Long-running work: loops and Sandboxes
 
+## Framework API
+
+To read an existing run or attachment, inspect `framework_read_run` or
+`framework_read_artifact` with `api_describe`. Use `api` with `framework: true`
+only with the person's stored `framework.runs.read` key and signed
+`X-Solution-User-Token` proof. For binary files use the CLI with `--output`
+and a new project file. Neither operation starts a run.
+
+## Connection
+
 Before instance work, follow cavelon-loop's connection readiness check:
 discover this session's Cavelon tools and call `whoami`. Report unavailable
 tools, login or instance access with a repair step; announce CLI fallback and
@@ -16,7 +26,9 @@ An intentionally CLI-only setup checks `cavelon whoami --json` directly.
 For KB order preparation, follow `cavelon kb-order preparations <slug>
 --operation-id <uuid>` or `kb_order_preparations`. Metadata extraction can
 continue automatically under the same running ID after the 45-minute
-admission limit. A CLI wait timeout leaves the work running. For a reported
+admission limit. Ordered preparation model calls can take up to 60 minutes
+each on supporting instances. The whole preparation can take longer. A CLI
+wait timeout leaves the work running. Follow the same ID. For a reported
 stop, check `cavelon explain <code>` and review a fresh resume preview with
 the person before starting another attempt.
 

@@ -62,6 +62,36 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 > A [portable supervisor fixture](docs/person-approval-qualification.md) prepares
 > actual-person checks on other hosts and exports separately labeled evidence.
 
+## Framework API
+
+The Framework commands below require a build after 0.4.0.
+The Framework API client supports standalone applications
+and projects that also use Solutions. The instance hosts the API and controls
+access. The [offline handbook and examples](docs/framework-examples.zip)
+are also included in the offline bundle. Extract the ZIP and open `index.html`.
+
+Download the [Visual Guide (PDF)](docs/Cavelon-Framework-Visual-Guide.pdf?raw=1)
+for an overview of the architecture or the
+[Developer Guide (PDF)](docs/Cavelon-Framework-Developer-Guide.pdf?raw=1)
+for integration instructions and examples.
+
+With the CLI installed, try ten synthetic invoices in an empty folder or
+alongside an existing Solution. No login is needed for the standalone example.
+
+```sh
+cavelon init --framework
+cavelon validate
+cavelon framework test
+```
+
+The example writes only `framework/`. The standalone test compares ten
+converted texts locally (B). To add a Solution later, sign in with
+`cavelon login` and run `cavelon init --harness <slug>` in the same folder.
+Choose an existing slug or deliberately create a draft with a new name.
+Repeat the test to compare three paths with 10, 0 and 6 simulated runs.
+The [Framework API guide](docs/framework-api.md) covers the ten operations,
+separate service credentials, MCP and a direct HTTP application.
+
 ## Five-minute start
 
 You need a Cavelon instance with personal access tokens turned on, and a coding
@@ -161,8 +191,9 @@ for each, and asks once; Enter means yes.
 It changes nothing else in those files, and `cavelon setup --remove` undoes
 what it did.
 
-Then it logs you in: enter your Cavelon address and paste the token when it
-asks. The token is not shown as you paste it, and it is kept in your system's
+Then it logs you in. Enter your Cavelon address and `setup` shows the full
+address of the token page before asking you to paste the token. The token
+is hidden as you paste it and is kept in your system's
 credential store, never in a file of yours. If the token reaches several
 tenants, choose yours from the list by number or name. `cavelon setup --check`
 shows what is set up and working.

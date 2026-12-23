@@ -79,7 +79,8 @@ describe("documentation links", () => {
       for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {
         const target = match[1]!;
         if (/^[a-z]+:/i.test(target)) continue;
-        const [rel, hash] = target.split("#") as [string, string | undefined];
+        const [href, hash] = target.split("#") as [string, string | undefined];
+        const rel = href.split("?")[0];
         const resolved = rel ? path.resolve(path.dirname(file), rel) : file;
         if (!existsSync(resolved)) {
           broken.push(`${page}: ${target}`);

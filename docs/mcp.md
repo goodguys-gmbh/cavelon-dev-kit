@@ -73,7 +73,7 @@ cavelon login --instance https://cavelon.example.com
 
 The agent never sees or passes the token, and there is no login tool. Without
 a login, tools answer `not_logged_in` and tell the agent to ask you.
-Repository tools (`init`, `pull`, `validate`, `package_schema`, `apply`, `explain`, `activate`,
+Repository tools (`init`, `pull`, `validate`, `framework_test`, `package_schema`, `apply`, `explain`, `activate`,
 `sandbox_seed`, `artifacts_export`) work in the folder the agent started the
 server in, and use its `cavelon.yaml`. Every tool also takes an optional
 `solution_dir` to select a folder inside that workspace for one call.
@@ -145,6 +145,7 @@ only reads it).
 | `chat` | `cavelon chat` | changing |
 | `init` | `cavelon init` | destructive (local files only) |
 | `pull` | `cavelon pull` | destructive (local files only) |
+| `framework_test` | `cavelon framework test` | read-only, simulated invoices |
 | `validate` | `cavelon validate` | read-only |
 | `fmt` | `cavelon fmt` | changing (local files only) |
 | `package_schema` | `cavelon schema` | read-only |
@@ -242,20 +243,19 @@ instance's name for it.
 ### Next steps over MCP
 
 What a tool returns for the agent to do next (a hint, `next`, `resume`, a
-preview's `confirm` or `default_route`) names the tool call, never a
+preview's `next_command` or `default_route`) names the tool call, never a
 `cavelon` command line: the tool's name and its arguments as JSON, with the
-`tenant` and `env` the call was given. `operation_status` resumes with
-`operation_status {"operation":["op_…"]}`, and `activate` names the default
-route's change as
+`tenant` and `env` that apply to the call. `operation_status` resumes with
+`operation_status {"operation":["op_…"]}`, and `activate` names how to preview
+a separate default-route change
 
 ```text
 harness_default {"solution":"support","tenant":"acme"}
-harness_default {"solution":"support","confirm":"<confirm_token of its preview>","tenant":"acme"}
 ```
 
-A value in angle brackets is the agent's to fill: a `confirm_token` comes from
-calling that tool without `confirm` first. For a change that needs your yes,
-the client then asks you, or the preview names the command you run in your
+A confirmable preview includes its actual token in `next_command` or
+`person_command`. For a change that needs your yes, the client asks you,
+or the preview names the command you run in your
 own terminal (see [What needs your yes](#how-agents-use-it)). A command only a person runs
 (`secrets set`, `login`) stays a command line for their terminal. The tools'
 descriptions spell their arguments the same way (`make_default`, not
@@ -411,7 +411,8 @@ approve, including in YOLO mode.
   binding edits are missing from the standard text.
 - `kb_order_collections` takes a profile `slug`. Pass `card_for` with an external
   reference or an empty string for the initial collection. When available, the
-  selected `card` appears at the top level even on another page. An absent
+  selected `card` appears at the top level even on another page. Its
+  `not_read_completely` entries can include a model timeout. An absent
   card gives no evidence about the collection. Older instances reject the
   option in the kit before sending a request. The tool returns profile totals
   and a page of `collections` with external references, knowledge base IDs,
@@ -453,7 +454,10 @@ approve, including in YOLO mode.
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
   and refusals. Completed runs can appear even when no steps differ.
-  Read `preparation_note` when present. After 45 minutes metadata extraction
+  Poll with this read after a start returns. An ordered preparation model call
+  can take up to 60 minutes including transport retries on supporting
+  instances, and the full preparation can take longer. Read
+  `preparation_note` when present. After 45 minutes metadata extraction
   stops taking new calls. Supporting instances can continue automatically
   under the same running ID after progress or a capacity wait. Keep polling.
   Without progress or a capacity wait, the run can stop with `time_limit`.
@@ -497,6 +501,12 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  Read `summary` for section timeouts in `reading_incomplete` and list
+  continuation timeouts in `reading_list_cut`. Filter by a published `kind`
+  such as `summary_incomplete` for missing or unfinished summaries or
+  `search_chunks_lost` for missing search passages or pending or failed
+  reading search pointers. The instance closes the finding once the gap is
+  resolved. Use `state: "closed"` to review it.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.
@@ -514,11 +524,22 @@ approve, including in YOLO mode.
   or `unjudged`. The first two allow a `note` of up to 1,000 characters after
   trimming. The last clears the judgement and note. A judgement returns
   updated findings and counts without starting a run.
-- Use `kb_order_reprepare_findings` only on an explicit request to start or
-  resume the **whole collection** without judging it. Supply the same
-  `external_ref` and `finding_id` array. The server checks the findings
-  again and uses the documents present at start. There is no server plan
-  preview or retry key. The tool checks the accepted `operation_id` once.
+- Use `kb_order_reprepare_findings` only on an explicit request for
+  preparation without judgement. Supply the same `external_ref` and
+  `finding_id` array. The server rechecks the findings and sets the scope
+  at acceptance. The preview shows no work plan. For a new run with a
+  current profile, supporting instances may retry only matching open
+  reading gaps from the selection and keep confirmed results. An
+  ineligible selection or an instance without targeted repair results in
+  `collection_profile_current`. With a changed profile or when resuming a
+  stopped run, preparation can cover the whole collection, including newly
+  added documents. This can spend tenant model budget.
+
+  Use `kb_order_reprepare` to preview resuming saved work. From findings,
+  a stopped reading repair is replanned for the selected remaining gaps
+  on its saved target. A different collection pin causes refusal. Other
+  stopped runs resume on the saved target and reconcile the document set.
+  There is no retry key. The tool checks the accepted `operation_id` once.
   If an older instance omits the ID, inspect `kb_order_preparations` with
   the returned `slug` and match the external reference before any further
   action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
@@ -538,7 +559,14 @@ approve, including in YOLO mode.
   keeps them in the tenant's settings, which the kit only reads.
 
 Use `api_describe` for the published `place_order` and `submit_order_item`
-contracts. Use `docs_get` for `concepts/kb-orders` (profile settings and
+contracts. If a Framework upload returns 503 with
+`error.details.order_code` set to `storage_unavailable`, wait at least
+`error.details.retry_after_seconds` when present. This value comes only
+from the `Retry-After` header. Check the target with `get_order_by_ref`
+and the receipt with `get_order_preparation` before requesting another
+upload. See [Framework deliveries](framework-api.md#reading-and-preparation).
+
+Use `docs_get` for `concepts/kb-orders` (profile settings and
 answering), `reference/kb-management-api` (administration and preparation
 state), and `reference/kb-order-roundtrip` (source integration).
 See [Ordering document revisions](document-processing.md#ordering-document-revisions)
@@ -602,6 +630,11 @@ repeat them:
   startup choice for agent-managed launches; restart the agent to apply it.
   `--no-yolo` overrides the preference for one process. It is never an MCP
   tool argument, and a running session never rereads the preference.
+- **Concurrent variable writes.** On instances that enforce write
+  preconditions, `variables_set` creates only if the name is still absent
+  and uses a strong ETag when the instance returns one for an existing
+  variable. A `precondition_failed` result has `error.exit_code: 4`. Call
+  `variables_set` again without `confirm` to review a fresh preview.
 - **What needs your yes.** A preview token identifies a change, not your consent.
   A change that reaches live traffic, the whole tenant, or cannot be taken
   back also needs your own yes, which the agent cannot give: `tenant_create`,
@@ -626,12 +659,13 @@ repeat them:
     agent calls the tool again with the token (for `apply`, the preview id),
     the client shows you the change, where it goes, and one question, **Make
     this change**. The agent does not ask for another yes in chat first.
-    Yes makes exactly that change; no, or no answer within
-    10 minutes, changes nothing (`confirm_declined`, exit code 5). For `apply`,
+    Yes makes exactly that change. An explicit No returns `confirm_declined`. A
+    cancelled or unanswered dialog returns `confirm_needs_person` with the
+    terminal route. Both exit 5 without changing the instance. For `apply`,
     the preview id goes to the instance only after your yes.
-  - `"terminal"`: the client cannot ask you, so the preview's `confirm` is the
+  - `"terminal"`: the client cannot ask you, so the preview's `person_command` is the
     command you run in your own terminal, such as
-    `cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+    `cavelon harness default support --confirm`.
     A call with the token is refused (`confirm_needs_person`, exit code 5,
     with the command in `details.person_command`).
 
@@ -783,6 +817,17 @@ list: of messages, or for `validate` of `{code, message}` objects, as the
 error whose text is `{"error": {"code", "message", "hint", "exit_code", …}}`,
 the same shape as the CLI's `--json` errors; the codes are explained in
 [Troubleshooting](troubleshooting.md).
+
+An unusable JSON success response returns `invalid_json_response` with
+`isError` and exit code 8. For a changing operation, read the current state
+before deciding whether to repeat it.
+
+A failed `kb_upload` may include confirmed input paths (`confirmed_uploads`),
+their returned documents and operation IDs with `isError`. A ZIP input can
+return several documents. `unconfirmed_uploads` lists attempted files whose result could not
+be verified, `rejected_uploads` lists files the instance refused and
+`not_uploaded` lists files the kit did not send. Inspect the knowledge base
+before retrying an unconfirmed batch.
 
 The first result of a session, a failed one too, may carry one more warning:
 that `cavelon`, the Cavelon plugin or the skills `cavelon init --agents` wrote

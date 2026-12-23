@@ -8,7 +8,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { InStream, Io } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
-import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { printedArgs, askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 /**
  * Which tenant a command acts in, and who sees it: a tenant API key never
@@ -109,7 +109,7 @@ describe("a preview names the instance, the tenant and the mode it acts on", () 
     const preview = await cli(sb, ["apply", "--env", "prod", "--tenant", "beta"], { cwd: dir });
     expect(preview.code, preview.stdout + preview.stderr).toBe(0);
     expect(preview.stdout).toContain(`\nacts on: ${server.url}, tenant Beta (beta, ${beta}) from --tenant, tenant mode\n`);
-    const confirm = /Import exactly this: (.+)/.exec(preview.stdout)![1]!.split(" ").slice(1);
+    const confirm = printedArgs(/Import exactly this: (.+)/.exec(preview.stdout)![1]!);
     const applied = await cli(sb, [...confirm, "--json"], { cwd: dir });
     expect(applied.code, applied.stdout + applied.stderr).toBe(0);
     expect(applied.json<{ target: { tenant: { id: string } } }>().target.tenant.id).toBe(beta);

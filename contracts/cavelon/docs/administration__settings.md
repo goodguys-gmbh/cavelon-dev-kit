@@ -123,6 +123,13 @@ Scripts and coding agents reach the same values one name at a time. Each route a
 | `PUT /api/v1/secrets/{name}` with `{"value": "…"}` | Sets or replaces a secret value; the response carries only its status |
 | `DELETE /api/v1/secrets/{name}` | Removes a secret value |
 
+`GET /api/v1/variables/{name}` and `PUT` answer with an `ETag` for the variable's value. A `PUT` may name the state it expects with a standard precondition, checked while the tenant's settings are locked:
+
+- `If-None-Match: *` creates only: when the variable already exists, nothing is written.
+- `If-Match: <ETag>` replaces only the value that `ETag` was read with; `If-Match: *` replaces only an existing variable.
+
+A failed precondition is refused with `412` and the code `precondition_failed`: read the variable again and decide on its current value. A `PUT` without these headers creates or replaces as before.
+
 Setting or deleting a secret needs a person, signed in to the Settings panel. A personal access token or a tenant API key may list the names but is refused with `403` and the code `secret_needs_a_person`. Responses, logs and the audit entry carry the secret's name, never its value; the audit entry names the person.
 
 A solution package names what it needs in `required_secrets` and `required_variables`, each a list of `{"name": "…", "description": "…"}`. The [import preview](/docs/concepts/agent-graph) lists every declared or referenced name the target has not set, and after the import the secrets list shows each declared secret as `not_set` until someone sets it. An export carries the declarations on, never a value: an export of the whole tenant carries all of them, and an export of one solution carries those its package declared plus every stored declaration the solution names as `{{secret:…}}` or `{{var:…}}`, so pulling a solution and applying it elsewhere keeps them.

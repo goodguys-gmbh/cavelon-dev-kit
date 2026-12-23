@@ -1,3 +1,4 @@
+import { readJsoncEntry } from "../src/jsonc-config.js";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +18,10 @@ import { seedQueryTool } from "./fake-database.js";
  * other tests prove nothing. Every route it serves is checked against the
  * OpenAPI snapshot's response schema.
  */
+
+it("rejects duplicate OpenAPI keys before JSON.parse can hide a repeated response", () => {
+  expect(readJsoncEntry(openapiSnapshot(), ["openapi"])).not.toHaveProperty("error");
+});
 
 let server: FakeServer;
 let doc: OpenApiDoc;
@@ -56,6 +61,32 @@ function check(method: string, template: string, status: number, data: unknown) 
 }
 
 describe("contract snapshots", () => {
+  it("publishes the error codes the kit uses from the common catalog", () => {
+    const catalog = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-error-catalog.json"), "utf8")) as {
+      api_error_codes: Array<{ code: string }>;
+    };
+    const codes = new Set(catalog.api_error_codes.map(({ code }) => code));
+    for (const code of [
+      "precondition_failed",
+      "secret_needs_a_person",
+      "collection_profile_current",
+      "restored_work_review_required",
+      "restored_work_held",
+      LIMIT_ABOVE_CEILING,
+    ]) {
+      expect(codes.has(code), code).toBe(true);
+    }
+    // Framework order codes such as storage_unavailable and
+    // tenant_capacity_exhausted come from the order response contract.
+  });
+
+  it("publishes both variable PUT preconditions and their 412 response", () => {
+    const put = operationAt(doc, "PUT", "/api/v1/variables/{name}")!;
+    const headers = put.parameters?.filter((p) => p.in === "header").map((p) => p.name.toLowerCase());
+    expect(headers).toEqual(expect.arrayContaining(["if-match", "if-none-match"]));
+    expect(put.responses["412"]).toBeDefined();
+  });
+
   it("marks the retrieval token write-only in both order descriptors and keeps ordinary Chat scope optional", () => {
     const schemas = doc.components!.schemas as Record<string, { properties: Record<string, unknown> }>;
     for (const name of ["RetrievalDescriptorIn", "VersionedRetrievalDescriptorIn"]) {
@@ -378,9 +409,6 @@ describe("contract snapshots", () => {
     expect(published.values.filter((v) => v.binds_when).every((v) => published.byKey.get(v.binds_when!)?.unit === "boolean")).toBe(true);
     // .zip is no allowed extension: without the archive rules the kit could not tell whether one is accepted.
     expect(published.byKey.get("kb_upload_allowed_extensions")!.value).not.toContain("zip");
-    // The code the kit's refusal of a key setting a secret reuses is in the instance's error catalog.
-    const catalog = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-error-catalog.json"), "utf8")) as { api_error_codes: Array<{ code: string }> };
-    expect(catalog.api_error_codes.map((e) => e.code)).toContain("secret_needs_a_person");
   });
 
   it("publishes the per-visitor rate limits and the refusal above a ceiling", () => {

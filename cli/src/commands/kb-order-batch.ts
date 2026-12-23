@@ -8,7 +8,7 @@ import { canonical } from "../package-format.js";
 import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import {
-  ACCESS, LIST_OPTIONS, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
+  ACCESS, LIST_OPTIONS, PREPARATION_WAIT_LIMIT, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
   preparationNote, previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
 } from "./kb-order-preparation.js";
 import { operationsOf } from "./kb-orders.js";
@@ -67,7 +67,7 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
         const note = row.batch?.status === "running" && row.preparation_note;
         return [`${row.external_ref} (${row.knowledge_base_id}): ${status}`, note].filter(Boolean).join(" ");
       }),
-      `${refused} of ${page.total} refused.`, timedOut && "Wait limit reached.", next,
+      `${refused} of ${page.total} refused.`, timedOut && PREPARATION_WAIT_LIMIT, next,
     ].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : outcome,
   };
@@ -133,6 +133,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
     const more = moreHint(page.next_cursor, cavelonCommand(...base, ...flags, "--limit", String(limit)));
     const stop = previewOnly(plan, ids, all, blocked, support);
     if (stop) {
+      ctx.changePreview = {};
       return {
         data: { ...preview, next: stop.next }, text: [...lines, stop.next].join("\n") + more,
         exitCode: input.options.confirm ? ExitCode.conflict : stop.exitCode,
@@ -147,6 +148,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
       ...plan.collections.slice(0, 25).map(describe), page.total > 25 && `Plus ${page.total - 25} more. Review every page before approving.`].filter(Boolean).join("\n");
     const gate = await confirmation(ctx, input, "kb_order_reprepare_batch", { ...change, idempotency_key: key }, {
       person: { what, words, requireToken: true },
+      replay: { options: { "idempotency-key": key } },
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words));
@@ -194,7 +196,7 @@ export const kbOrderCancelBatch: CommandSpec = {
     if (!isUuid(id)) throw usageError("Use the preparation batch UUID returned at acceptance.");
     await requireKbOrder(ctx, "preparations.cancel");
     const change = { slug, batch_id: id };
-    const what = `Cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
+    const what = `Would cancel the queue for profile ${slug}, batch ${id}. ${CANCEL}`;
     const words = ["kb-order", "cancel-batch", slug, id, "--confirm"];
     const gate = await confirmation(ctx, input, "kb_order_cancel_batch", change, { person: { what, words, requireToken: true } });
     if (!gate.confirmed) {

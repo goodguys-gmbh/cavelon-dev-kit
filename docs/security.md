@@ -43,7 +43,11 @@ operating system's credential store:
 | Windows | Windows Credential Manager |
 | Linux | Secret Service (GNOME Keyring, KWallet) |
 
-Where there is no credential store (a server, a container), the token goes into
+Framework service keys and signed proofs require an unlocked system
+keyring. `framework login` and `api --framework` never fall back to a
+credentials file for these entries.
+
+Where there is no credential store (a server, a container), the personal token goes into
 `credentials.json` in the configuration folder, readable only by you (`0600`),
 and `login` says so. `CAVELON_CREDENTIAL_STORE=file` chooses the file on
 purpose.
@@ -62,8 +66,15 @@ receives it. Prefer a tenant API key (`cbp_…`) with the narrowest scope for
 automation that does not import packages.
 
 **Revoking it.** `cavelon logout` deletes the stored token from your machine
-(`--all` for every instance). The token stays valid in Cavelon until you revoke
-it on `/account/access-tokens`; do that when a machine is lost or a token may
+(`--all` for every instance). If removal cannot be verified, the command
+retains the instance in the local list and exits 5. With `--all`, it still
+processes the remaining instances. Each instance's `stores` reports the
+keyring and file outcomes. Unlock the keyring or restore access to the
+credentials file and retry. For an installation configured to use only file
+credentials, set `CAVELON_CREDENTIAL_STORE=file` to skip the keyring. A
+missing entry is already logged out. The token
+stays valid in Cavelon until you revoke it on `/account/access-tokens`. Do that
+when a machine is lost or a token may
 have leaked.
 
 ## What your coding agent sees
@@ -140,9 +151,11 @@ Over MCP, `cavelon` limits it further:
   `env/prod`, or writes saved database queries). When the agent confirms one
   with its token, `cavelon` asks you in your agent client's own dialog (MCP elicitation: **Make this change**,
   yes or no), without first asking for a separate chat yes, and changes
-  nothing without your answer; no answer within 10 minutes is a no (`confirm_declined`). For `apply`, the preview id goes to
+  nothing without your answer. A cancelled or unanswered dialog returns
+  `confirm_needs_person` and offers the terminal route. An explicit No returns
+  `confirm_declined`. See [Confirmations](confirmations.md). For `apply`, the preview id goes to
   the instance only after your yes. A client that cannot ask you gets a
-  preview with `needs_person: "terminal"` and the command you run in your own
+  preview with `needs_person: "terminal"` and `person_command` for your own
   terminal; its token is refused there (`confirm_needs_person`). A draft in a
   test environment stays the agent's fast loop: `apply` of a preview that
   needs no person, `loop_start` of a draft's trigger, `loop_cancel`,
@@ -285,14 +298,14 @@ or route effect is unknown, or with `--make-default`), `deactivate`,
 `kb upload --replace`, `variables delete` and `apply --confirm <preview-id>`.
 A shell has no dialog in which `cavelon` could ask you, so a change that needs
 your own yes (see above) is yours to confirm in your own terminal: run under a
-coding agent, its preview says `needs_person: "terminal"` and
-ends with the command you run, such as
-`cavelon harness default support --confirm (the person runs it in their own terminal: a coding agent cannot confirm this change)`.
+coding agent, its preview says `needs_person: "terminal"` and gives a
+`person_command` such as `cavelon harness default support --confirm`.
 A bare `--confirm` changes nothing and exits 5, and a token, even the one an
 MCP preview returned for the same change, is refused with
 `confirm_needs_person` (exit 5), which names your command in
-`details.person_command`. For `cavelon api` that command has no `--confirm`,
-since your terminal sends at once. A command you type with `!` in Claude
+`details.person_command`, when the command can be replayed. A copied API
+preview uses its confirmation token to check the original target and request.
+A command you type with `!` in Claude
 Code, Codex or Gemini CLI runs in the agent's environment, so use another
 terminal.
 The others (`loop start` of a draft's trigger, `loop cancel`, `sandbox seed`,
@@ -307,8 +320,9 @@ the stop command of a running loop, a hint) names the token it needs:
 A token of another change exits 4. In your own terminal the plain flag usually
 confirms. A supplied token is checked too. For `kb-order judge`,
 `kb-order reprepare-findings`, `kb-order reprepare`,
-`kb-order reprepare-batch` and `kb-order cancel-batch`, the printed
-command always includes the required preview token.
+`kb-order reprepare-batch`, `kb-order cancel-batch` and KB replacement
+with separate deactivation, the printed command always includes the required
+preview token.
 
 `secrets set` and `secrets delete` are refused under a coding agent, with or
 without `--confirm`, before a value is read or anything is sent
@@ -370,18 +384,26 @@ findings and counts. During a findings read the instance may refresh
 derived findings and save a checkpoint. The kit sends only a read request.
 Where offered, `kb-order judge` changes the selected findings across the
 tenant. Even clearing a judgement or marking a finding harmless requires
-personal approval. `kb-order reprepare-findings` separately starts or resumes
-the whole collection without judging it. This can spend model budget.
-The server rechecks the selected findings and uses the documents present
-at start. This route has no server plan preview or retry key.
+personal approval. `kb-order reprepare-findings` separately requests
+preparation without judgement. The server rechecks the selected findings
+and sets the scope at acceptance. The preview shows no work plan. For a
+new run with a current profile, supporting instances may retry only
+matching open reading gaps from the selection. An ineligible selection
+or an instance without targeted repair results in `collection_profile_current`.
+With a changed profile or when resuming a stopped run, preparation can
+cover the whole collection, including newly added documents.
+This can spend tenant model budget.
+This route has no retry key.
 
 Both commands also require `settings.manage` or API key scope `admin`.
 The preview binds the collection, action, selected IDs, timestamps and any
 note. If a finding changes or closes, review the current findings and approve
 a new preview. The generic `api` command requires a person for every
 `findings/judge` POST. Without that route, use the available reads only.
-On a 403, check the selected tenant and credential. A 404 with
-`order_resource_disabled` means KB orders are off for this tenant.
+On a 403, check the selected tenant and credential. A by-reference 404
+with reason code `order_resource_disabled` can mean an unknown reference
+or disabled orders. Check the external reference first, then the tenant's
+**Knowledge base orders** setting.
 
 ### Every changing command and its guard
 
@@ -399,7 +421,7 @@ your requested work; critical previews are presented in the approval step.
 | Command | MCP tool | What it changes | Guard |
 |---|---|---|---|
 | `tenant create` | `tenant_create` | adds a tenant to the platform (Platform mode) | preview, always, and your yes |
-| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes when it replaces another value; a new variable is created at once |
+| `variables set` | `variables_set` | a tenant-wide `{{var:…}}` value every solution reads | preview and your yes for replacement. Creation proceeds immediately. See [when write preconditions apply](concepts.md#variables-and-secrets). |
 | `variables delete` | none | removes a tenant variable | preview, always, and your yes |
 | `secrets set` | none | a secret's value | a person only: refused under a coding agent, and for every token where the instance lets only the Admin set it; the value is read from a terminal or stdin |
 | `secrets delete` | none | removes a secret's value | a person only, and a preview |
@@ -429,7 +451,7 @@ your requested work; critical previews are presented in the approval step.
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |
 | `kb-order judge` | `kb_order_judge` | changes the selected findings across the tenant | exact preview token and your approval, including in YOLO mode |
-| `kb-order reprepare-findings` | `kb_order_reprepare_findings` | starts or resumes the whole collection without judgement | exact preview token and your approval, including in YOLO mode |
+| `kb-order reprepare-findings` | `kb_order_reprepare_findings` | requests preparation without judgement, potentially covering the whole collection | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare` | `kb_order_reprepare` | starts or resumes one collection at its previewed target | exact preview token and your approval, including in YOLO mode |
 | `kb-order reprepare-batch` | `kb_order_reprepare_batch` | prepares all stale collections of a profile | explicit selection, exact preview token and your approval, including in YOLO mode |
 | `kb-order cancel-batch` | `kb_order_cancel_batch` | cancels only waiting batch members | separate preview token and your approval, including in YOLO mode |
@@ -446,6 +468,7 @@ your requested work; critical previews are presented in the approval step.
 | `api` | `api` | any operation of the instance | preview and agent confirmation for known routine mutations; your yes for critical or unknown mutations; eligible routine operations combine the steps under YOLO; operations kept for a person are refused |
 | `use` | `use_tenant` | the tenant your commands act in (over MCP: for the session only) | at once, on your machine |
 | `init`, `pull`, `fmt` | `init`, `pull`, `fmt` | files in the solution folder; `init` may create a draft solution from a shell | at once; `pull` refuses to replace a file that changed and is not committed, unless `--force` |
+| `framework login`, `framework logout` | none | one local scope or signed proof per instance, tenant and user | person only, hidden prompt or pipe for login, never MCP |
 | `login`, `logout` | none | the stored token | a person only: the token is read from a terminal or stdin |
 | `setup` | none | sets up your coding agents for Cavelon and logs in | on your machine, guided; changes only the blocks between its markers in a file it did not create |
 | `mcp` | none | starts the MCP server | nothing by itself |

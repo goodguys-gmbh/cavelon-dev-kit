@@ -5,6 +5,7 @@
 // `cavelon mcp` it answers an MCP initialize. It never touches a real agent.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const [agent, ...args] = process.argv.slice(2);
 const home = process.env.HOME || process.env.USERPROFILE;
@@ -62,7 +63,18 @@ if (agent === "cavelon" && call === "mcp") {
     process.exit(1);
   }
   out("Updated Cavelon.");
+} else if (agent === "codex" && call === "plugin list --marketplace cavelon-dev-kit --json") {
+  if (process.env.FAKE_CODEX_LIST === "slow-scoped") await delay(3_000);
+  if (process.env.FAKE_CODEX_LIST === "legacy") {
+    process.stderr.write("error: unexpected argument '--marketplace' found\n\nUsage: codex plugin list [OPTIONS]\n");
+    process.exit(2);
+  }
+  const installed = state.marketplaces.includes("cavelon-dev-kit")
+    ? state.plugins.filter((id) => id.endsWith("@cavelon-dev-kit"))
+    : [];
+  out({ installed: installed.map((id) => ({ pluginId: id, installed: true, enabled: !state.disabledPlugins?.includes(id), version: state.version })), available: [] });
 } else if (call === "plugin list --json") {
+  if (agent === "codex" && process.env.FAKE_CODEX_LIST === "slow") await delay(3_000);
   if (agent === "claude") out(state.plugins.map((id) => ({ id, version: "0.1.2", scope: "user", enabled: true })));
   else out({ installed: state.plugins.map((id) => ({ pluginId: id, installed: true, enabled: !state.disabledPlugins?.includes(id) })) });
 } else if (call === "plugin marketplace list --json") {
@@ -81,6 +93,7 @@ if (agent === "cavelon" && call === "mcp") {
     process.exit(1);
   }
   if (!state.plugins.includes("cavelon@cavelon-dev-kit")) state.plugins.push("cavelon@cavelon-dev-kit");
+  if (agent === "codex" && process.env.FAKE_CODEX_MARKET_VERSION) state.version = process.env.FAKE_CODEX_MARKET_VERSION;
   save();
 } else if (call === "plugin uninstall cavelon@cavelon-dev-kit --scope user" || call === "plugin remove cavelon@cavelon-dev-kit") {
   state.plugins = without(state.plugins, "cavelon@cavelon-dev-kit");

@@ -31,6 +31,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 ## Contents
 
 - **Session:** [`setup`](#cavelon-setup), [`login`](#cavelon-login), [`logout`](#cavelon-logout), [`whoami`](#cavelon-whoami), [`use`](#cavelon-use), [`status`](#cavelon-status)
+- **Framework API:** [`framework login`](#cavelon-framework-login), [`framework logout`](#cavelon-framework-logout), [`framework test`](#cavelon-framework-test)
 - **Solution as code:** [`init`](#cavelon-init), [`pull`](#cavelon-pull), [`validate`](#cavelon-validate), [`fmt`](#cavelon-fmt), [`schema`](#cavelon-schema), [`apply`](#cavelon-apply), [`activate`](#cavelon-activate), [`publish`](#cavelon-publish), [`explain`](#cavelon-explain)
 - **Tenants and solutions:** [`tenant create`](#cavelon-tenant-create), [`tenant list`](#cavelon-tenant-list), [`harness list`](#cavelon-harness-list), [`harness new`](#cavelon-harness-new), [`harness clone`](#cavelon-harness-clone), [`harness default`](#cavelon-harness-default), [`harness publication`](#cavelon-harness-publication), [`harness discard-draft`](#cavelon-harness-discard-draft), [`harness rollback`](#cavelon-harness-rollback)
 - **Knowledge, tests and traces:** [`kb upload`](#cavelon-kb-upload), [`kb documents`](#cavelon-kb-documents), [`kb files`](#cavelon-kb-files), [`kb download`](#cavelon-kb-download), [`test run`](#cavelon-test-run), [`wait`](#cavelon-wait), [`watch`](#cavelon-watch), [`trace`](#cavelon-trace)
@@ -93,7 +94,7 @@ Store a token for an instance (a person runs this, never the agent).
 cavelon login [options]
 ```
 
-Asks for the token without echoing it, or reads it from standard input with --token-stdin. It is never an argument. A coding agent's shell is refused before reading input or contacting the instance; log in from your own terminal. Create a personal access token (cvpat_…) on /account/access-tokens; a tenant API key (cbp_…) also works. The token is kept in the operating system's credential store, or in a file only you can read. Without --tenant, login finds the tenants the token reaches: one is used; from several, a person chooses on a terminal by number or name; without a terminal the token is stored and login prints one `cavelon use` line per tenant (exit 2). An operator's token that reaches every tenant asks for part of the tenant's name to start in; Enter leaves the choice for later (`cavelon use`). --tenant takes the tenant's name, slug or id. An older instance that lists no tenants places the token itself, or needs --tenant &lt;tenant-id&gt;.
+Shows the instance's token page before asking for the token without echoing it, or reads it from standard input with --token-stdin. It is never an argument. A coding agent's shell is refused before reading input or contacting the instance; log in from your own terminal. Create a personal access token (cvpat_…) on /account/access-tokens; a tenant API key (cbp_…) also works. The token is kept in the operating system's credential store, or in a file only you can read. Without --tenant, login finds the tenants the token reaches: one is used; from several, a person chooses on a terminal by number or name; without a terminal the token is stored and login prints one `cavelon use` line per tenant (exit 2). An operator's token that reaches every tenant asks for part of the tenant's name to start in; Enter leaves the choice for later (`cavelon use`). --tenant takes the tenant's name, slug or id. An older instance that lists no tenants places the token itself, or needs --tenant &lt;tenant-id&gt;.
 
 | Option | Description |
 |---|---|
@@ -109,7 +110,7 @@ op read op://dev/cavelon/token | cavelon login --token-stdin --tenant acme-suppo
 
 ### cavelon logout
 
-Delete the stored token for an instance.
+Delete the stored token for an instance. A failed removal keeps the instance listed for retry.
 
 **changing (destructive)** · MCP tool: none (run it in a terminal)
 
@@ -177,13 +178,63 @@ For the folder's solution, shows readiness and whether activation would take the
 |---|---|---|
 | `--offline` | Do not contact the instance. | yes |
 
+## Framework API
+
+Start with `init --framework`, check local invoices and use scoped access for `api --framework`. See [Framework API](framework-api.md).
+
+### cavelon framework login
+
+Store one scoped service key or signed proof for your user and tenant.
+
+**changing** · MCP tool: none (run it in a terminal)
+
+```text
+cavelon framework login <scope> [options]
+```
+
+Requires an unlocked system keyring. A person runs this after cavelon login. Use a hidden prompt or pipe from a password manager. Never enter a credential as an argument.
+
+| Argument | Description |
+|---|---|
+| `scope` | Use one service scope or signed proof name from framework.tools.doc2md, framework.tools.ocr, framework.search.read, X-End-User-Token, framework.orders.write, framework.runs.read, X-Solution-User-Token. Required. |
+
+| Option | Description |
+|---|---|
+| `--token-stdin` | Read a credential from a pipe instead of prompting. |
+
+### cavelon framework logout
+
+Remove one local Framework credential for your user and tenant.
+
+**changing** · MCP tool: none (run it in a terminal)
+
+```text
+cavelon framework logout <scope>
+```
+
+| Argument | Description |
+|---|---|
+| `scope` | Use one service scope or signed proof name from framework.tools.doc2md, framework.tools.ocr, framework.search.read, X-End-User-Token, framework.orders.write, framework.runs.read, X-Solution-User-Token. Required. |
+
+### cavelon framework test
+
+Check synthetic invoices offline with simulated conversion and Solution runs.
+
+**read-only** · MCP tool: `framework_test`
+
+```text
+cavelon framework test
+```
+
+Runs the built-in comparison against framework/invoices.json. B uses application logic. With a Solution, A delegates every case and C only exceptions. No project code runs. Page coverage does not guarantee text or digit accuracy. The example never pays or approves invoices.
+
 ## Solution as code
 
 Turn a folder into a solution, check it, preview it, import it and activate it.
 
 ### cavelon init
 
-Make this folder a Cavelon solution: cavelon.yaml, package/, tests/, env/ and .cavelon/.
+Set up a Solution, a local Framework API example, or both.
 
 **changing (destructive)** · MCP tool: `init`
 
@@ -191,10 +242,11 @@ Make this folder a Cavelon solution: cavelon.yaml, package/, tests/, env/ and .c
 cavelon init [options]
 ```
 
-Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and the fallback files a previous init wrote. --from writes an existing package file (JSON or YAML export) into package/ and tests/ as `pull` writes an export, so validate and apply take it from there; it refuses to change or remove a package file that holds something else unless --force, and names the sections the instance's schema does not know. Without --from, a folder without package/manifest.yaml gets a minimal one (package format and tenant), which the first pull replaces.
+Framework API --framework alone writes only framework/ offline. Add --harness for the usual Solution setup too. In an existing folder, explicit harness and tenant selections must match its binding. For an unbound folder, init names the exact pull that binds it. Never overwrites a file it did not create. AGENTS.md, .gitignore and an existing CLAUDE.md get at most a block between cavelon:begin and cavelon:end markers. --agents also writes the skills to .agents/skills/ and .claude/skills/ and each named agent's `cavelon mcp` entry, for agents without the Cavelon plugin. --update changes only those marked blocks and the fallback files a previous init wrote. --from writes an existing package file (JSON or YAML export) into package/ and tests/ as `pull` writes an export, so validate and apply take it from there; it refuses to change or remove a package file that holds something else unless --force, and names the sections the instance's schema does not know. Without --from, a folder without package/manifest.yaml gets a minimal one (package format and tenant), which the first pull replaces.
 
 | Option | Description | MCP |
 |---|---|---|
+| `--framework` | Create a standalone application example, README and local invoice fixtures. Without --harness, skip Solution setup entirely. | yes |
 | `--harness <harness>` | The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. One that is not on the instance yet is created as a draft with that name, unless an existing solution's name is close to it: then init refuses, naming that one, and --new creates the new one. Without it, init asks on a terminal. | yes |
 | `--new` | Create the solution --harness names as a new draft, even when an existing solution has a similar name (refused when one has that very name or slug). | yes |
 | `--agents <list>` | Write the fallback for these agents: claude, codex, cursor, copilot, gemini, kiro, omp, goose, kilo, opencode, pi, qwen, cline, other or all (comma-separated). Repeatable. | yes |
@@ -207,6 +259,8 @@ Examples:
 
 ```bash
 cavelon init
+cavelon init --framework
+cavelon init --framework --harness support
 cavelon init --instance https://cavelon.example.com --tenant "Acme Support" --harness "Support FAQ"
 cavelon init --tenant acme --harness "Support FAQ v2" --new
 cavelon init --agents codex,cursor --hook
@@ -243,7 +297,7 @@ cavelon pull && git status --short -- package tests
 
 ### cavelon validate
 
-Check the package files against the instance's published package schema.
+Check local Framework fixtures and any Solution package against its published schema.
 
 **read-only** · MCP tool: `validate`
 
@@ -621,7 +675,7 @@ Upload a folder's documents into a knowledge base; returns operation ids.
 cavelon kb upload <dir> [options]
 ```
 
-Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. A file named like an active document of the knowledge base is listed, with what happens to that document. An instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays active. --replace replaces it: through the instance's own replacement where its upload offers one, else the kit deactivates the old document after the upload (after the wait with --wait), and then only with --confirm. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
+Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. A file named like an active document of the knowledge base is listed, with what happens to that document. An instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays active. With --replace, the instance's own replacement retires the old document when the upload is accepted. If the kit must deactivate it separately, the upload response must confirm the new file. --wait delays that step until successful processing. Separate deactivation needs the exact preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
 
 | Argument | Description |
 |---|---|
@@ -634,7 +688,7 @@ Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows
 | `--ext <ext>` | Only these file extensions (pdf, md, …). Repeatable. | yes |
 | `--replace` | Replace active documents with the same file name. | yes |
 | `--keep-both` | Keep active documents with the same file name next to the new ones. | yes |
-| `--confirm [<token>]` | With --replace, deactivate the old documents the instance does not replace itself; without it nothing is sent. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+| `--confirm [<token>]` | With --replace, deactivate the old documents the instance does not replace itself; without confirmation nothing is sent. When confirmation is needed, pass its preview token with `--confirm <token>`, including in your own terminal. | yes |
 | `--dry-run` | List what would be uploaded, replaced and found identical; upload nothing. | yes |
 | `--wait` | Wait for the work to finish (see `cavelon wait`). | CLI only |
 | `--timeout <duration>` | Stop waiting after this long (90s, 5m; default 90s). The work goes on; run wait again to resume. | yes |
@@ -696,7 +750,7 @@ cavelon kb files <document-id> --kb Records --json
 
 ### cavelon kb download
 
-Save a document or one of its readable conversion files without overwriting a local file.
+Save the original response bytes of a document or readable conversion file to a new local file.
 
 **read-only** · MCP tool: `kb_download`
 
@@ -704,7 +758,7 @@ Save a document or one of its readable conversion files without overwriting a lo
 cavelon kb download <document> [options]
 ```
 
-Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.
+Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Both modes save the response bytes unchanged. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.
 
 | Argument | Description |
 |---|---|
@@ -1354,7 +1408,7 @@ cavelon variables get <name> [options]
 
 ### cavelon variables set
 
-Create a tenant variable, or replace one (previews first, --confirm replaces it).
+Create a tenant variable, or preview and confirm a replacement.
 
 **changing** · MCP tool: `variables_set`
 
@@ -1362,7 +1416,7 @@ Create a tenant variable, or replace one (previews first, --confirm replaces it)
 cavelon variables set <name> [value] [options]
 ```
 
-The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable, use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument. A new variable is created at once. Replacing another value needs --confirm: without it nothing changes, and the preview shows the old and the new value. A variable is tenant-wide, so every solution that names it, active ones included, reads the new value: show the preview to a person and confirm only with their yes. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+The value is plain text that anyone who may view the tenant's settings reads; never put a credential into a variable, use `cavelon secrets set` (a person runs it). --stdin reads the value from standard input instead of the argument. To set an empty value, pass an explicit quoted empty string as the value. Empty standard input is refused. A new variable is created at once. To replace another value, review the old and new values in the preview and use its confirmation command. A variable is tenant-wide: every solution that names it, active ones included, reads the new value. On instances that enforce write preconditions, a concurrent change can cause a conflict (exit 4). For an existing variable, the write needs a strong ETag to detect it. Run without --confirm to preview again after a conflict. A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -1373,7 +1427,7 @@ The value is plain text that anyone who may view the tenant's settings reads; ne
 |---|---|---|
 | `--stdin` | Read the value from standard input. | CLI only |
 | `--env <name>` | Act in the tenant that env/&lt;name&gt;.yaml names. | yes |
-| `--confirm [<token>]` | Replace an existing value (after a person saw the preview); a new variable needs none. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
+| `--confirm [<token>]` | Confirm the previewed replacement. In a person's terminal the flag alone confirms; run by a coding agent, `--confirm <token>` with the token its preview printed (the bare flag only shows the preview there, exit 5). | yes |
 
 Examples:
 
@@ -2144,7 +2198,7 @@ Show one operation's parameters, body and responses.
 cavelon api describe <operation>
 ```
 
-Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.
+Shows published fields, including optional page diagnostics for doc2md and OCR on platforms that offer them. Shows the credential's published needs_a_person_when as advisory guidance. Its reason describes the condition. An unconditional restriction still takes precedence.
 
 | Argument | Description |
 |---|---|
@@ -2160,7 +2214,7 @@ Call any operation the instance publishes in its OpenAPI.
 cavelon api <operation> [params...] [options]
 ```
 
-The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests at once. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
+Framework API Use --framework to send the scoped service key and any signed proof from your credential store. Use cavelon login for the catalog and cavelon framework login for each required credential. For doc2md and OCR, pass diagnostics=true to request optional page diagnostics when api describe lists the parameter. On restored_work_review_required, pause submissions and contact the installation operator with the request ID. Wait for confirmation that new work is admitted, then reconcile the order and receipts before uploading. If an upload, work_hold or receipt_hold reports restored_work_held, leave open receipts as they are and pause uploads for the order. Ask the installation operator how to proceed with the held work. Include the request ID, order reference and affected item IDs. If an upload returns 409 with tenant_capacity_exhausted, pause uploads and ask the installation operator to resolve the tenant's storage quota. Include the request ID. Once capacity is available, check the order with get_order_by_ref and the receipt with get_order_preparation before deciding whether to resend. If place_order returns 409 with tenant_capacity_exhausted, do not resend until the installation operator has resolved the tenant's capacity. Include the request ID. The operation is its operationId or the short name before FastAPI's path suffix (list_harnesses). Parameters: -p name=value or name=value (not --name). Body: --body '&lt;json&gt;', --body @file.json or --body - (stdin); --json &lt;body&gt; still works for now but is deprecated: --json alone prints JSON, as on every command. The body is checked against the operation's schema before it is sent. Use apply to check the package format level against the target before import, since cavelon api and the MCP api tool send package bodies without that check. As an MCP tool, or run by a coding agent (CLAUDECODE, CODEX_THREAD_ID, CODEX_CI, CODEX_SANDBOX, CURSOR_AGENT, GEMINI_CLI, QWEN_CODE, COPILOT_CLI, COPILOT_AGENT, AGENT_CONTEXT_OUT, TERM_PROGRAM=kiro, OPENCODE, PI_SESSION_ID, AGENT_SESSION_ID, GROK_AGENT, AI_AGENT or CAVELON_AGENT=1 is set), an operation that changes something returns what it would send and a confirm token, and sends it with that token. Known draft creation and cloning need no personal approval; explicit --yolo also skips their token round trip within its bound scope. Known import previews and database catalog reads send at once. Other changes still need the person's yes: the MCP client asks them, or they send it from their own terminal. A changed request needs a new preview; confirm: true is refused. Instance confirmation requirements always win. Run by an agent, one the instance marks for a person only (x-cavelon-person-only) is refused, as is a body that sends a file outside the solution folder. Secret body fields (x-cavelon-secret) are refused in every mode, including a person's terminal; enter passwords, keys and keytabs in the Admin. On an instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs a dashboard person; no kit credential sends either release operation, including with YOLO. In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as harness_id when none is passed, since without it they reach the tenant's default route.
 
 | Argument | Description |
 |---|---|
@@ -2169,11 +2223,13 @@ The operation is its operationId or the short name before FastAPI's path suffix 
 
 | Option | Description | MCP |
 |---|---|---|
+| `--framework` | Use local Framework access for a published Framework operation. Never pass credentials as parameters. | yes |
 | `-p, --param <name=value>` | A path, query or header parameter. Repeatable. | yes |
 | `--body <json|@file|->` | The request body: JSON, @file.json or - for stdin (--json &lt;body&gt; is a deprecated alias). | yes |
 | `--file <field=path>` | Attach a file to a multipart body. Repeatable. | yes |
-| `--output <file>` | Write the response body to a file instead of printing it. | CLI only |
-| `--confirm <token>` | Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. Known routine changes need no person; other changes require personal approval. A person's terminal sends at once. | yes |
+| `--file-sha256 <hex>` | Require the previewed SHA-256 before sending. Supply one digest per --file, in the same order. Repeatable. | CLI only |
+| `--output <file>` | Write the response to a new file in an existing writable directory. An unsuitable destination is refused before sending. | CLI only |
+| `--confirm <token>` | Send a previewed operation: run by a coding agent or as an MCP tool, the token its preview returned. Known routine changes need no person; other changes require personal approval. A person's terminal sends directly unless a preview token is given. | yes |
 | `--limit <n>` | Show at most n items of a list response (default 50, 0 for all). | yes |
 
 Examples:
@@ -2482,7 +2538,7 @@ Use the profile slug and collection UUID from kb-order collections. A stopped ru
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2515,7 +2571,7 @@ Without selection this only previews. Review every page. Select --all or repeat 
 | `--idempotency-key <uuid>` | The Idempotency-Key to send (a UUID), so a retry of the same call does nothing twice. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this batch until all members finish or the wait times out. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 
@@ -2670,7 +2726,7 @@ Read the latest order report of an ordered collection by its external reference,
 cavelon kb-order status <external-ref>
 ```
 
-The report the source system polls: state, progress, difference, failed items, completeness and, where the instance reports it, how far each item was read and condensed. 404 means no collection of that reference, or KB orders are off for the tenant (KNOWLEDGE_BASE_ORDERS). Needs knowledge_bases.view (API key scope knowledge_bases.order).
+The report the source system polls: state, progress, difference, failed items, completeness and, where the instance reports it, how far each item was read and condensed. On a 404, check the external reference first. If the reason is order_resource_disabled, also check the tenant's Knowledge base orders setting. Needs knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2743,7 +2799,7 @@ Read a page of preparation findings for an ordered collection by external refere
 cavelon kb-order findings <external-ref> [options]
 ```
 
-Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
+Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor. The instance closes findings when the underlying gap is resolved. Use --state closed to see them. counts.open includes evidence_check. open_findings counts only confirmed and possible losses. Acknowledged findings stay open. Harmless and closed findings do not count as open. Reader permissions can limit findings and counts. The instance may refresh and store derived findings during this read. Requires knowledge_bases.view (API key scope knowledge_bases.order).
 
 | Argument | Description |
 |---|---|
@@ -2796,7 +2852,7 @@ cavelon kb-order judge AZ-2026-17 acknowledged --finding-id 12345678-1234-4123-8
 
 ### cavelon kb-order reprepare-findings
 
-Preview and confirm preparation of the whole collection from selected findings, without judgement.
+Preview and confirm a preparation request from selected findings.
 
 **changing** · MCP tool: `kb_order_reprepare_findings`
 
@@ -2804,7 +2860,7 @@ Preview and confirm preparation of the whole collection from selected findings, 
 cavelon kb-order reprepare-findings <external-ref> [options]
 ```
 
-Where prepare_again is offered, start or resume with the documents present at start. This can spend model budget. There is no server preview or retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Available where the instance offers prepare_again. The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. A new run on a current profile may retry only matching open reading gaps from the selection or be refused. With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. This can spend tenant model budget. Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair. Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set. There is no retry key. Check kb-order preparations before retrying. The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values. If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order). Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|
@@ -2816,7 +2872,7 @@ Where prepare_again is offered, start or resume with the documents present at st
 | `--cursor <cursor>` | Start selection at this cursor from kb-order findings --state all. | yes |
 | `--confirm <token>` | Confirm the exact preview with its token, including in a personal terminal. | yes |
 | `--wait` | Poll this run until completion, stop or timeout. | CLI only |
-| `--timeout <duration>` | Limit --wait (default 90s, maximum 1h). | CLI only |
+| `--timeout <duration>` | Limit local polling (default 90s, maximum 1h). The server keeps working. Follow the accepted ID with kb-order preparations. | CLI only |
 
 Examples:
 

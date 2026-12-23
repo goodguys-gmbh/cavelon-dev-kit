@@ -171,6 +171,12 @@ export function buildBundle({ root = ROOT, version, contracts, executablesDir, c
   addPlugin(set, root, version);
   addPluginPackages(set, root, version);
   set.add("README.md", readFileSync(path.join(root, "packaging", "bundle", "README.md")));
+  // Offline Markdown viewers need a file path without GitHub's raw download query.
+  const guide = readFileSync(path.join(root, "docs", "framework-api.md"), "utf8");
+  set.add("docs/framework-api.md", guide.replaceAll(".pdf?raw=1)", ".pdf)"));
+  for (const name of ["framework-examples.zip", "Cavelon-Framework-Developer-Guide.pdf", "Cavelon-Framework-Visual-Guide.pdf", "SHA256SUMS"]) {
+    set.add(`docs/${name}`, readFileSync(path.join(root, "docs", name)));
+  }
   set.add("LICENSE", readFileSync(path.join(root, "LICENSE")));
   const files = set.files;
 

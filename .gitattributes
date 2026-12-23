@@ -5,6 +5,9 @@ examples/** text eol=lf
 .claude-plugin/** text eol=lf
 .agents/** text eol=lf
 docs/** text eol=lf
+docs/framework-examples.zip binary !eol
+docs/Cavelon-Framework-Developer-Guide.pdf binary !eol
+docs/Cavelon-Framework-Visual-Guide.pdf binary !eol
 # The install script runs under sh, and the release ships the files byte for byte.
 install.sh text eol=lf
 .github/scripts/*.sh text eol=lf

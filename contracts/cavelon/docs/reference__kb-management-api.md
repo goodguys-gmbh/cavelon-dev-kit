@@ -270,7 +270,7 @@ Runs the knowledge base's saved extractor over the cached text of its documents 
 
 In each mode the extractor receives the base's name and the resolved document type's fields and allowed values before the document blocks. See [Metadata, schema, and facets](/docs/concepts/documents#metadata-schema-and-facets).
 
-Admission closes at 45 minutes. Admitted calls finish and record their usage. The next run resumes from the saved section, part or attempt and includes documents waiting for capacity, without another request, until every document has had its turn, a run makes no progress, or the tenant's ingestion budget is spent. `GET /knowledge-bases/{kb_id}/metadata-schema` reports it: `metadata_reextract_in_progress`, and in `metadata_schema.reextract_progress` the run's counts, its `status` (`running`, `continuing`, `finished`, `timed_out`, `stopped`) and `chain` (`run`, `total`, and `done`, the documents earlier runs processed). Each section or split part has up to three attempts, with a default timeout of 120 seconds per attempt. A document that exhausts those attempts is counted as failed, named in `last_reextract.timed_out_documents`, and retried once at the end. The response also carries `extracted_documents_by_type`, the number of documents a schema change for that type would re-extract.
+Admission closes at 45 minutes. Admitted calls finish and record their usage. The next run resumes from the saved section, part or attempt and includes documents waiting for capacity, without another request, until every document has had its turn, a run makes no progress, or the tenant's ingestion budget is spent. `GET /knowledge-bases/{kb_id}/metadata-schema` reports it: `metadata_reextract_in_progress`, and in `metadata_schema.reextract_progress` the run's counts, its `status` (`running`, `continuing`, `finished`, `timed_out`, `stopped`) and `chain` (`run`, `total`, and `done`, the documents earlier runs processed). Each section or split part has up to three attempts. Ordinary metadata extraction defaults to 120 seconds per attempt. Ordered collections use the [3,600-second preparation deadline](/docs/reference/limits-and-quotas#preparation-reading-condensing-and-register-limits) per attempt. A document that times out on all attempts is counted as failed, named in `last_reextract.timed_out_documents`, and retried once at the end. The response also carries `extracted_documents_by_type`, the number of documents a schema change for that type would re-extract.
 
 ```http
 POST /knowledge-bases/{kb_id}/metadata-schema/reextract/stop
@@ -1306,8 +1306,10 @@ present.
   a disabled feature flag returns `404` (`code: "unknown_knowledge_base"`,
   `reason_code: "order_resource_disabled"`), while an unknown `external_ref`
   when enabled returns `404` with `code: "unknown_knowledge_base"` (and no
-  disabled reason). On `POST /by-ref/{external_ref}/items`, an unknown
-  `external_ref` currently also returns `order_resource_disabled`.
+  disabled reason). On `POST /by-ref/{external_ref}/items`, the same
+  `404 unknown_knowledge_base` with `order_resource_disabled` covers an unknown
+  reference and disabled orders for the tenant, so check the reference first,
+  then the tenant's **Knowledge base orders** setting.
 
 Query `GET /api/v1/knowledge-bases/order-profiles/schema` and read
 `x-reason-codes` for the catalog published by the running instance. Published
@@ -1892,10 +1894,24 @@ contains `counts`, `total`, `findings`, and `next_cursor`.
 POST to `/findings/judge` with 1–500 `finding_ids` and an `action`.
 `acknowledged`, `harmless`, and `unjudged` return HTTP 200 with
 `external_ref`, `knowledge_base_id`, `counts`, and `findings`.
-`prepare_again` starts or resumes preparation for the whole collection and
-returns HTTP 202 with those fields plus the run's `operation_id`. Send
+`prepare_again` requests preparation using the selected findings and returns
+HTTP 202 with those fields plus the run's `operation_id`. Send
 `expected_updated_at` keyed by finding ID to judge the version displayed.
 An optional `note` can contain up to 1,000 characters after trimming.
+
+The server determines the work when it accepts the request.
+
+- With the current preparation profile, eligible findings identify reading
+  sections that remain failed or list windows left open by a timeout. A new
+  repair retries only the selected work and keeps confirmed entries.
+- When a changed profile starts a new preparation, the run starts at the
+  earliest affected preparation step and can include eligible documents
+  beyond the selected findings.
+- [**Preview resume**](/docs/concepts/kb-orders#prepare-a-collection-again)
+  and confirmation continue the remaining work saved in a stopped preparation.
+  A `prepare_again` request can resume a stopped profile preparation. On a
+  stopped reading repair, the request plans the selected eligible gaps against
+  the saved preparation pin.
 
 Check the OpenAPI paths and methods for route support, the preparation
 `include` enum for `findings`, and the Judge HTTP 202 schema for

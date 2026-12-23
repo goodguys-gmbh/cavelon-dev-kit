@@ -1,7 +1,7 @@
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { configDir } from "./paths.js";
-import { readJsonFile, writeFileAtomic } from "./fsutil.js";
+import { readJsonFile, readTextFile, writeFileAtomic } from "./fsutil.js";
 
 /**
  * Where a token lives between sessions: the operating system's credential
@@ -11,6 +11,8 @@ import { readJsonFile, writeFileAtomic } from "./fsutil.js";
 
 export interface CredentialStore {
   readonly kind: "keyring" | "file";
+  /** Unlike login lookup, verification must distinguish an unreadable store from an empty one. */
+  has(url: string): Promise<boolean>;
   get(url: string): Promise<string | undefined>;
   set(url: string, token: string): Promise<void>;
   /** True when something was deleted. */
@@ -36,6 +38,10 @@ export class KeyringStore implements CredentialStore {
 
   async get(url: string): Promise<string | undefined> {
     return this.entry(SERVICE, url).getPassword() ?? undefined;
+  }
+
+  async has(url: string): Promise<boolean> {
+    return await this.get(url) !== undefined;
   }
 
   async set(url: string, token: string): Promise<void> {
@@ -80,6 +86,14 @@ export class FileStore implements CredentialStore {
 
   async get(url: string): Promise<string | undefined> {
     return (await this.read()).tokens[url];
+  }
+
+  async has(url: string): Promise<boolean> {
+    const text = await readTextFile(this.file);
+    if (text === undefined) return false;
+    const { tokens } = JSON.parse(text) as CredentialsFile;
+    if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) throw new Error("Invalid credentials file");
+    return Object.hasOwn(tokens, url);
   }
 
   async set(url: string, token: string): Promise<void> {
@@ -166,14 +180,30 @@ export async function readToken(
   return undefined;
 }
 
-export async function deleteToken(env: Env, url: string): Promise<boolean> {
-  let deleted = false;
-  for (const store of await credentialStores(env)) {
-    try {
-      deleted = (await store.delete(url)) || deleted;
-    } catch {
-      // Nothing to delete there.
-    }
+export async function removeEntry(store: CredentialStore | undefined, name: string) {
+  if (!store) return "unavailable";
+  try {
+    if (!await store.has(name)) return "absent";
+    await store.delete(name);
+    return await store.has(name) ? "remaining" : "removed";
+  } catch {
+    return "unavailable";
   }
-  return deleted;
+}
+
+export async function deleteToken(env: Env, url: string, preferred?: CredentialStore["kind"]) {
+  const stores = await credentialStores(env);
+  const outcomes: Record<CredentialStore["kind"], Awaited<ReturnType<typeof removeEntry>> | "skipped"> = {
+    keyring: env.CAVELON_CREDENTIAL_STORE === "file" ? "skipped" : "unavailable",
+    file: "unavailable",
+  };
+  const results = [];
+  for (const store of stores) {
+    const outcome = await removeEntry(store, url);
+    outcomes[store.kind] = outcome;
+    results.push(outcome);
+  }
+  const unavailable = (preferred && !stores.some(store => store.kind === preferred)) ||
+    results.some(result => result === "remaining" || result === "unavailable");
+  return { status: unavailable ? "unavailable" as const : results.includes("removed") ? "deleted" as const : "absent" as const, stores: outcomes };
 }
