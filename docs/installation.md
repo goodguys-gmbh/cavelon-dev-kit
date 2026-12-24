@@ -34,7 +34,7 @@ check, update and removal. When you are done, continue with
 | **Python with uv, pipx or pip** (optional) | Only to install `cavelon` from PyPI instead: [With Python](#with-python-uvx-uv-pipx-or-pip). |
 
 If you are not sure whether your instance has personal access tokens and the
-operations API turned on, log in (step 3 of [Getting started](getting-started.md))
+operations API turned on, [log in](getting-started.md#2-log-in)
 and run `cavelon status`; the [troubleshooting page](troubleshooting.md) shows
 what each refusal means.
 
@@ -142,7 +142,7 @@ the environment variable before the line:
 
 | macOS, Linux | Windows | What |
 |---|---|---|
-| `--version 0.1.3` | `$env:CAVELON_VERSION = '0.1.3'` | that release instead of the latest |
+| `--version 0.5.0` | `$env:CAVELON_VERSION = '0.5.0'` | that release instead of the latest |
 | `--dir <folder>` | `$env:CAVELON_INSTALL_DIR = '<folder>'` | another folder |
 | `--no-modify-path` | `$env:CAVELON_NO_MODIFY_PATH = '1'` | change no startup file or `PATH`; it tells you what to add |
 | `--update-agents` / `--skip-agent-update` | `$env:CAVELON_UPDATE_AGENTS = '1'` / `'0'` | refresh or keep plugins and skills without asking |
@@ -151,7 +151,7 @@ the environment variable before the line:
 | `CAVELON_DOWNLOAD_URL=<url>` | `$env:CAVELON_DOWNLOAD_URL = '<url>'` | download from a folder holding the release's files instead of GitHub: a mirror's URL, or a local folder such as the [offline bundle](offline-bundle.md)'s `bin` |
 
 ```bash
-curl -fsSL https://github.com/goodguys-gmbh/cavelon-dev-kit/releases/latest/download/install.sh | sh -s -- --version 0.1.3
+curl -fsSL https://github.com/goodguys-gmbh/cavelon-dev-kit/releases/latest/download/install.sh | sh -s -- --version 0.5.0
 ```
 
 **Read it first.** To see what you run, download the script, read it, then
@@ -725,10 +725,10 @@ in each solution with generated entries. Move manual pins and
 refresh the local files from the new
 [offline bundle](offline-bundle.md).
 
-`cavelon` learns each instance's API, package schema and docs from what the
-instance publishes, so a new Cavelon version on the server does not need a new
-`cavelon`. Update the kit for its own fixes and features; the
-[changelog](../CHANGELOG.md) lists them.
+Version 0.5.0 targets ChatFlow 2026.12.8 for the full feature set.
+On older instances, the kit uses the published contracts and reports
+unavailable operations. The [upgrade notes](../CHANGELOG.md#upgrading-from-040)
+cover the changes to exit codes, confirmation tokens and `init`.
 
 ## Uninstalling
 

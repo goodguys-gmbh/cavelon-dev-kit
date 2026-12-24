@@ -411,6 +411,11 @@ the error. Its hint names the `Idempotency-Key` it sent: retry with
 Behind a proxy or a TLS-inspecting firewall, see
 [Installation](installation.md#behind-a-proxy).
 
+For a Framework PDF conversion refusal, check the HTTP status the kit reports.
+HTTP 422 (exit 3) means the input could not be read. HTTP 503 (exit 8) means
+conversion was unavailable. See [Framework troubleshooting](framework-api.md#troubleshooting)
+for the next step.
+
 ## Sandboxes and loops
 
 | Code | Exit | Cause and fix |
