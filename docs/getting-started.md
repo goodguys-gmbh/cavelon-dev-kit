@@ -57,6 +57,12 @@ Your instance's page on personal access tokens explains the ceilings:
 The token starts with `cvpat_` and is shown once. Keep the page open until the
 next step.
 
+Use a sign-in method your tenant accepts to open the dashboard. A tenant
+that requires its company account can refuse personal access tokens.
+`cavelon login` uses an issued token or tenant API key. The instance's
+Dashboard Single Sign-On page at `/docs/administration/dashboard-sso`
+describes the tenant's sign-in options.
+
 ## 2. Log in
 
 If you ran `cavelon setup`, it logged you in this way already: run

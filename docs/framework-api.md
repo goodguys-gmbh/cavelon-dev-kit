@@ -333,6 +333,8 @@ CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
 | 409 with `tenant_capacity_exhausted` on `place_order` | The order request would exceed the tenant's capacity. Do not resend until the installation operator has resolved the tenant's capacity. Include the request ID. The kit reports `error.details.order_code`. |
 | Other 409 | Read the accepted order or current resource again before deciding on a new request. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
+| 422 `Document could not be read` on doc2md | Check that the input opens and meets the converter's limits. |
+| 503 `Conversion unavailable` on PDF doc2md | Ask the operator to check conversion capacity and the API's offline PDF models, including any `DOCLING_ARTIFACTS_PATH` override. The same status applies with or without page diagnostics. |
 | 503 with `storage_unavailable` on upload | Observe the reported delay when available. Check `get_order_by_ref` and `get_order_preparation` before deciding whether to resend. |
 | Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |
 | Uncertain delivery | Check the order by reference or reconcile the webhook event with the operator before resubmitting. |
