@@ -28,7 +28,7 @@ Four groups, in page order, and the sections under them.
 | Security & access | Secrets | Encrypted secrets and plain tenant variables that prompts, tools and webhooks reference |
 | Security & access | Databases | Live database connections and the queries agents call as tools, read queries and, where the tenant allows them, write queries; set up by the tenant Owner, readable by the Builder and Observer roles. Only on instances where the database connector is switched on. See [Database Connectors](/docs/administration/database-connectors) |
 | Security & access | Support access | Time-boxed vendor access to this tenant — customer-managed deployments only |
-| Security & access | Tenant security | The selected tenant's MFA enforcement policy and enrollment coverage |
+| Security & access | Sign-in & security | How members sign in to the selected tenant (password, company account, email link), the company account's connection, and the MFA enforcement policy with its enrollment coverage |
 | Security & access | Usage dashboards | Who sees which Usage dashboard, which opens first for each role, and the tabs someone with a role sees; for whoever arranges solutions' pages for everyone (Owner, Builder). See [Usage dashboard](/docs/concepts/usage-mode#who-sees-which-dashboard) |
 
 Each group states its scope once, above the open section, and these are the sentences the page prints:
@@ -223,9 +223,9 @@ Per-agent memory scope (full, facts-only, or none) and category filtering are co
 
 The section holds two limits: **Corrected runs read per agent and day** (50 by default; each costs one model call) and **Show an insight after** (1 by default; with 2, a lesson appears only once a second run shows it). It also names the model that reads the corrected runs, which is the tenant's **Utility (Smart)** role. For what becomes an insight, who releases it and what protects personal data, see [Experience](/docs/concepts/experience).
 
-## Tenant security and personal account security
+## Sign-in & security and personal account security
 
-**Security & access › Tenant security** contains only the selected tenant's multi-factor-authentication policy. It controls whether MFA is optional, required for privileged tenant roles, or required for everyone with tenant access. Its coverage action opens [People](/people?filter=mfa_off), where the list is scoped to the selected tenant.
+**Security & access › Sign-in & security** holds the selected tenant's sign-in methods and its multi-factor-authentication policy. Password, company account and email link each have a switch; **Company account only** turns the other two off. The page refuses a change that leaves no working way in, or none for you, and says so before you save; see [Dashboard Single Sign-On](/docs/administration/dashboard-sso#choose-how-members-sign-in). The MFA policy controls whether MFA is optional, required for privileged tenant roles, or required for everyone with tenant access. Its coverage action opens [People](/people?filter=mfa_off), where the list is scoped to the selected tenant.
 
 Your own password and MFA enrollment follow your Platform User across every tenant. Open the user menu and choose **Account security**, or go directly to [/account/security](/account/security). Older links to `/settings?tab=account` redirect there.
 

@@ -1,5 +1,9 @@
 # Framework API
 
+Version 0.5.0 targets ChatFlow 2026.12.8 for the full feature set. On older
+instances, the kit uses the published contracts and reports unavailable
+operations.
+
 Start with the [Visual Guide (PDF)](Cavelon-Framework-Visual-Guide.pdf?raw=1)
 for the architecture and request flows. The
 [Developer Guide (PDF)](Cavelon-Framework-Developer-Guide.pdf?raw=1)
@@ -333,6 +337,8 @@ CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
 | 409 with `tenant_capacity_exhausted` on `place_order` | The order request would exceed the tenant's capacity. Do not resend until the installation operator has resolved the tenant's capacity. Include the request ID. The kit reports `error.details.order_code`. |
 | Other 409 | Read the accepted order or current resource again before deciding on a new request. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
+| HTTP 422 (exit 3) on doc2md | The converter could not read the document. Check that the input opens and meets the converter's limits. |
+| HTTP 503 (exit 8) on PDF doc2md | The conversion service is unavailable. Ask the operator to check conversion capacity and the API's offline PDF models, including any `DOCLING_ARTIFACTS_PATH` override. The same status applies with or without page diagnostics. |
 | 503 with `storage_unavailable` on upload | Observe the reported delay when available. Check `get_order_by_ref` and `get_order_preparation` before deciding whether to resend. |
 | Unsupported operation | Inspect the instance guide and use its documented integration. Never substitute a personal credential for a service key. |
 | Uncertain delivery | Check the order by reference or reconcile the webhook event with the operator before resubmitting. |

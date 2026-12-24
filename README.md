@@ -6,8 +6,8 @@ through the Admin.
 - **`cavelon`** is a command-line tool and a local MCP server. It previews and
   imports solution packages, uploads knowledge, runs test suites, reads traces
   and activates solutions. It learns each instance's API, package schema, error
-  codes and docs from what the instance publishes, so it works with every
-  Cavelon version without an update.
+  codes and docs from what the instance publishes. On older instances, it
+  uses the published contracts and reports unavailable operations.
 - **Database limits**: `cavelon db instance` and `cavelon limits` show the
   tenant's connection/query caps and counts where published. An operator can
   set a tenant override in Platform mode; see [Database limits](docs/limits.md#database-connections-and-queries).
@@ -25,18 +25,20 @@ through the Admin.
   installs it for you, or gives those agents the same skills and server in
   their settings. [One install page per client](docs/install/README.md).
 
-Your token stays with you: `cavelon` never takes it as an argument, keeps it in
-your system's credential store, and your agent never sees it.
+Your token stays with you. `cavelon` accepts it at a hidden prompt or on
+standard input, and keeps it in your system's credential store or a private
+local file when the store is unavailable. Your agent never sees it.
 The kit also refuses token login from recognized agent shells before
 reading input. Log in from your own terminal; see [the login guide](docs/getting-started.md#2-log-in).
 Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Version 0.4.0** adds CLI commands and MCP tools to prepare collections,
-> judge findings and preview research guides with the tool descriptions
-> an agent receives. The full set requires instance release 2026.12.6. See the
-> [changelog](CHANGELOG.md#040---2026-12-21).
+> **Version 0.5.0** adds standalone and mixed Framework projects and aligns
+> CLI and MCP with ChatFlow 2026.12.8 for the full feature set
+> (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). See the
+> [upgrade notes](CHANGELOG.md#upgrading-from-040) for changes to confirmation
+> tokens, exit codes, JSON output and how `init` checks the existing target.
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -64,10 +66,9 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 
 ## Framework API
 
-The Framework commands below require a build after 0.4.0.
-The Framework API client supports standalone applications
-and projects that also use Solutions. The instance hosts the API and controls
-access. The [offline handbook and examples](docs/framework-examples.zip)
+The [Framework API guide](docs/framework-api.md) covers standalone
+applications and projects that also use Solutions. The instance hosts the
+API and controls access. The [offline handbook and examples](docs/framework-examples.zip)
 are also included in the offline bundle. Extract the ZIP and open `index.html`.
 
 Download the [Visual Guide (PDF)](docs/Cavelon-Framework-Visual-Guide.pdf?raw=1)
@@ -75,12 +76,12 @@ for an overview of the architecture or the
 [Developer Guide (PDF)](docs/Cavelon-Framework-Developer-Guide.pdf?raw=1)
 for integration instructions and examples.
 
-With the CLI installed, try ten synthetic invoices in an empty folder or
-alongside an existing Solution. No login is needed for the standalone example.
+With the 0.5.0 CLI installed, try ten synthetic invoices in an empty folder.
+The standalone example runs offline and needs no login.
 
 ```sh
 cavelon init --framework
-cavelon validate
+cavelon validate --offline
 cavelon framework test
 ```
 
@@ -88,9 +89,10 @@ The example writes only `framework/`. The standalone test compares ten
 converted texts locally (B). To add a Solution later, sign in with
 `cavelon login` and run `cavelon init --harness <slug>` in the same folder.
 Choose an existing slug or deliberately create a draft with a new name.
-Repeat the test to compare three paths with 10, 0 and 6 simulated runs.
-The [Framework API guide](docs/framework-api.md) covers the ten operations,
-separate service credentials, MCP and a direct HTTP application.
+In an existing Solution, run `cavelon init --framework` to add the example,
+then `cavelon validate` and `cavelon framework test` to compare three paths
+with 10, 0 and 6 simulated runs. The guide covers the ten operations,
+scoped service credentials, MCP and calls from a Node.js application.
 
 ## Five-minute start
 
@@ -194,9 +196,9 @@ what it did.
 Then it logs you in. Enter your Cavelon address and `setup` shows the full
 address of the token page before asking you to paste the token. The token
 is hidden as you paste it and is kept in your system's
-credential store, never in a file of yours. If the token reaches several
-tenants, choose yours from the list by number or name. `cavelon setup --check`
-shows what is set up and working.
+credential store or in a private local file when the store is unavailable.
+If the token reaches several tenants, choose yours from the list by number or
+name. `cavelon setup --check` shows what is set up and working.
 
 > [!TIP]
 > **Installed another coding agent later?** Run `setup` again. It finds the
@@ -215,13 +217,13 @@ shows what is set up and working.
 whether to update your agents' Cavelon plugins and skills, and whether to
 enable YOLO for new agent sessions. Answer yes to the first to update those
 too; at the YOLO question, Enter keeps your current choice. Restart your agent
-afterwards. No MCP start command needs editing. Other installation methods:
-run `cavelon setup --update` after updating the CLI; it also offers the YOLO
-choice in your terminal. On first installation, `cavelon setup` offers it after
+afterwards. Generated MCP entries update with the setup. For other installation
+methods, run `cavelon setup --update` after updating the CLI. It also offers the
+YOLO choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. Version 0.4 moves the MCP pin used by
-the plugin and generated entries. See
+need their own `cavelon init --update`. The 0.5 release uses a new MCP pin.
+Update custom pins and CI ranges separately. See
 [Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 
 Unattended installer updates need `--update-agents` (PowerShell: `-UpdateAgents`,
@@ -250,8 +252,11 @@ cavelon login --instance https://cavelon.example.com
 cavelon whoami
 ```
 
-`login` asks for the token, checks it and finds the tenants it reaches. With
-one, it uses it and says so. With several, it shows them as a numbered list:
+`login` prints the address of the personal access token page
+(`/account/access-tokens`) before asking you to paste the token. Sign in there
+in your browser and create a token for the tenant you want to use. `login`
+checks the token and finds the tenants it reaches. With one, it uses it and
+says so. With several, it shows them as a numbered list:
 type the number, or part of the tenant's name. An operator's token that reaches
 every tenant asks for part of the name and searches. `--tenant` takes a name,
 slug or id if you want to name it straight away:

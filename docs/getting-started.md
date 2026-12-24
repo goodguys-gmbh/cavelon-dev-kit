@@ -3,7 +3,7 @@
 ## Framework API
 
 For an application with direct HTTP calls, start with `cavelon init --framework`,
-`cavelon validate` and `cavelon framework test` in the project root.
+`cavelon validate --offline` and `cavelon framework test` in an empty project folder.
 The [Framework API guide](framework-api.md) walks through adding a Solution
 later and adding the same example to a Solution you already have.
 
@@ -57,6 +57,12 @@ Your instance's page on personal access tokens explains the ceilings:
 The token starts with `cvpat_` and is shown once. Keep the page open until the
 next step.
 
+Use a sign-in method your tenant accepts to open the dashboard. A tenant
+that requires its company account can refuse personal access tokens.
+`cavelon login` uses an issued token or tenant API key. The instance's
+Dashboard Single Sign-On page at `/docs/administration/dashboard-sso`
+describes the tenant's sign-in options.
+
 ## 2. Log in
 
 If you ran `cavelon setup`, it logged you in this way already: run
@@ -68,7 +74,7 @@ In a terminal of your own (not in the agent's chat), run:
 cavelon login --instance https://cavelon.example.com
 ```
 
-The unreleased kit refuses login from a recognized coding-agent shell, including
+The kit refuses login from a recognized coding-agent shell, including
 `--token-stdin`, before reading a token or contacting the instance. Some clients
 mark all their embedded terminals as agent terminals: use a separate terminal
 application to log in. Do not give the token to the agent or ask it to pipe one.
@@ -762,7 +768,9 @@ again, read the conversation the error names instead (see
 becomes `inactive`, not `draft`. A draft has not been activated yet; an
 inactive solution was taken out of service, keeps its configuration, and
 `cavelon activate` puts it back through its readiness gate. It previews first,
-and changes nothing until you confirm:
+and changes nothing until you confirm. If you made this solution the
+tenant's default route, first make another solution the default with
+`cavelon harness default <other>` and confirm that preview.
 
 ```bash
 cavelon deactivate
@@ -773,18 +781,16 @@ A coding agent cannot confirm it: over MCP your agent client asks you, and
 from the agent's shell the preview names the command you run in your own
 terminal, as for `activate --make-default`.
 
-Deactivating is a person's decision. A solution that is the tenant's default
-route is refused before anything is sent: make another solution the default
-first (`cavelon harness default <other>`). On an instance that publishes no
-way to deactivate, the command says so (`operation_unavailable`, exit 1), and a
-person deactivates in the Admin.
+On an instance that publishes no way to deactivate, the command reports
+`operation_unavailable` (exit 1). A person deactivates in the Admin.
 
 ## With your coding agent
 
-Every step above is one your coding agent can run for you. Once
-`cavelon setup` has set it up, open the folder in your agent and describe what
-you want, for example: *"Add a question about shipping costs to the smoke tests and make
-it pass."*
+After you log in, your coding agent can prepare, validate and test the project.
+It can prepare a preview for actions that require your approval, such as
+changing the default route. Once you have configured the agent with
+`cavelon setup`, open the folder in it and describe what you want, for example:
+*"Add a question about shipping costs to the smoke tests and make it pass."*
 
 [Building a solution with a coding agent](coding-agents.md) explains how to
 brief the agent, what it shows you at each step, what it leaves to you, and how

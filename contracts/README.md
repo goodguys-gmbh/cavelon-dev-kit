@@ -6,16 +6,16 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The Framework API 1.0.0-beta.1 snapshot and downloads match ChatFlow
-`bf019f281bf3cabf4222444a3d3ca648c16a245e` for 2026.12.7. The full catalog
-has 1,342 operations and 1,644 schemas. The Framework catalog has 10
+The kit snapshots and Framework API 1.0.0-beta.1 downloads come from ChatFlow
+2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). The full catalog
+has 1,344 operations and 1,651 schemas. The Framework catalog has 10
 operations and 41 schemas. The kit trim contains 188 operations and 446
 schemas. To reproduce it from the kit root, set `CHATFLOW` to the ChatFlow
 repository and run
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show bf019f281bf3cabf4222444a3d3ca648c16a245e:docs/openapi.json > cli/build/framework-openapi-source.json
+git -C "$CHATFLOW" show 17e5ce96c4b51e32a1842f9629e62d42586aa85f:docs/openapi.json > cli/build/framework-openapi-source.json
 node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
@@ -27,9 +27,12 @@ A missing `reading.reason_code` means structured evidence is unavailable.
 The converters publish optional page diagnostics. Variable PUT publishes
 `If-Match`, `If-None-Match` and 412.
 
-The offline package `docs/framework-examples.zip` has SHA-256 `c60c4cc265b3d3f7e9bd789ec8b28c896071016c89504323aa07664ec6b6ebb8`.
-Generate it in a clean export of that revision using Python 3.11.16 on
-Linux x86_64 and the checked-in PDFs in `examples/framework/guides/` with
+The offline package `docs/framework-examples.zip` has SHA-256
+`cfb3f29a4d01ec311dcd2594d49700bcd046baf2481f63b48659b617d6d02141`.
+The archive includes the API Keys and Auth chapter from the same source.
+Generate the ZIP from a clean export of the revision above using Python
+3.11.16 on Linux x86_64 and the checked-in PDFs in
+`examples/framework/guides/` with
 `python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
 Run `python -I -B -S verify.py` from the extracted archive and use
 `(cd docs && sha256sum --strict -c SHA256SUMS)` for the direct PDF downloads and examples ZIP.
@@ -50,24 +53,26 @@ the earlier replacements below.
 
 ## `cavelon/`
 
-On 2026-12-23 the kit refreshed the snapshots and rendered documentation from
-ChatFlow `bf019f281bf3cabf4222444a3d3ca648c16a245e`. After the usual scrub,
-the error catalog adds `precondition_failed` and updates the hint for
-`collection_profile_current`. The v3 package and KB order profile schemas
-still match the 2026.12.6 snapshots byte for byte. Use `PYTHONHASHSEED=0`
-when running the offline publishers to reproduce the package schema's
-definition order.
+The error catalog includes `precondition_failed` and the revised hint for
+`collection_profile_current`. The KB order profile publisher includes
+`sign_in_method_not_allowed` as an HTTP 403 reason. The profile document and
+capabilities carry the same schema version. The API Keys and Auth and
+Settings pages cover tenant sign-in methods, and the index links to
+Dashboard Single Sign-On. The dashboard sign-in operations are outside the
+trim. The v3 package schema matches the 2026.12.6 snapshot byte for byte and
+the format level stays 11. Use `PYTHONHASHSEED=0` with the offline publishers
+to reproduce the package schema's definition order.
 
 | Snapshot | SHA-256 |
 | --- | --- |
 | `openapi.json` | `21fb0c5eee67c11a02f11ff696f409c5fea878fb2f4abe5c4b1e9721c56a53ee` |
 | `meta-error-catalog.json` | `21b5b85085eec632b23a6889de8a0281806a4cdbfe571331f1b25bc6e061a679` |
 | `meta-package-schema-v3.json` | `1a9ea4d2642ac1592af748af294a0f4acad0740fdbd2ae9783ad5ca961059e9a` |
-| `order-profile-schema.json` | `bf23879092978d46ee59a1ecdc87b0937b23483c555978d742e9a769b9d504b6` |
-| `meta-capabilities.json` | `5b106e6912647e743e461e38a6a6a8966b4ca7de4a27561cd0420666295fd066` |
+| `order-profile-schema.json` | `c4ed1926ad29116ddd7268d195826df12a9d6ceb3f17479498d3242eb18f8bc5` |
+| `meta-capabilities.json` | `7a87e6553f887fa37c5610c3fd2a37d74117e871bc22736a30fccf820f80a267` |
 
 From `contracts/cavelon/`, the following command gives
-`eac54a34e1c264911e3d998e6570eb0025c5efe242624579b6253fc7abf8b94a`.
+`64806e6af9984b671871d867828dd049cb0d4729cf501c6ecc6a2a8d3cf31552`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum

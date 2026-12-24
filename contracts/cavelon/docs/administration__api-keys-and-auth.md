@@ -213,7 +213,7 @@ Several admin flows issue a link or token that is **single-use, signed, and time
 | Flow | Lifetime | Notes |
 |------|----------|-------|
 | Dashboard invitation | 7 days | A global-role or Tenant Membership invitation. A new person enters the code mailed to the invited address, then sets a password; an existing Platform User signs in with the invited email; a `no_access` identity verifies its existing password and is reactivated only after acceptance |
-| Magic-link login | 15 minutes | Optional, enabled per tenant; request the link from the login screen with **Email me a sign-in link**. If the account has 2FA, the code is still required after the link — the link is one factor, not a bypass |
+| Email sign-in link | 15 minutes | On by default for each tenant and switched under **Settings › Sign-in & security**. Offered on the login screen (**Email me a sign-in link**) only when the installation can send email; without email the request is answered with `503 login_link_unavailable`, never with a false "sent". For an account in several tenants the link signs into the first one that has it on. If the account has 2FA, the code is still required after the link — the link is one factor, not a bypass |
 | Password reset | 1 hour | Request from the login screen; completing a reset revokes existing sessions |
 
 Consuming any of these marks it used immediately, so a link works exactly once.
