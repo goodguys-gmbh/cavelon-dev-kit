@@ -34,7 +34,8 @@ from the kit's login and cache; see [local file safety](docs/security.md#files-o
 
 > [!NOTE]
 > **Version 0.5.0** adds standalone and mixed Framework projects and aligns
-> CLI and MCP with ChatFlow 2026.12.7. See the
+> CLI and MCP with ChatFlow 2026.12.8
+> (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). See the
 > [upgrade notes](CHANGELOG.md#upgrading-from-040) for changes to confirmation
 > tokens, exit codes and JSON output.
 >

@@ -6,16 +6,16 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The Framework API 1.0.0-beta.1 snapshot and PDF downloads match ChatFlow
-`bf019f281bf3cabf4222444a3d3ca648c16a245e` for 2026.12.7. The full catalog
-has 1,342 operations and 1,644 schemas. The Framework catalog has 10
+The kit snapshots and Framework API 1.0.0-beta.1 downloads come from ChatFlow
+2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). The full catalog
+has 1,344 operations and 1,651 schemas. The Framework catalog has 10
 operations and 41 schemas. The kit trim contains 188 operations and 446
 schemas. To reproduce it from the kit root, set `CHATFLOW` to the ChatFlow
 repository and run
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show bf019f281bf3cabf4222444a3d3ca648c16a245e:docs/openapi.json > cli/build/framework-openapi-source.json
+git -C "$CHATFLOW" show 17e5ce96c4b51e32a1842f9629e62d42586aa85f:docs/openapi.json > cli/build/framework-openapi-source.json
 node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
@@ -27,13 +27,11 @@ A missing `reading.reason_code` means structured evidence is unavailable.
 The converters publish optional page diagnostics. Variable PUT publishes
 `If-Match`, `If-None-Match` and 412.
 
-The provisional offline package `docs/framework-examples.zip` from ChatFlow
-`6c5633cb1c509693646b7cd8fc6f87924345e625` has SHA-256
+The offline package `docs/framework-examples.zip` has SHA-256
 `cfb3f29a4d01ec311dcd2594d49700bcd046baf2481f63b48659b617d6d02141`.
-The refreshed API Keys and Auth chapter changes its Markdown, the generated
-handbook HTML and the inventory. The executable examples and the two PDF
-guides stay byte-identical. Generate the ZIP from a clean export of the
-candidate using Python 3.11.16 on Linux x86_64 and the checked-in PDFs in
+The archive includes the API Keys and Auth chapter from the same source.
+Generate the ZIP from a clean export of the revision above using Python
+3.11.16 on Linux x86_64 and the checked-in PDFs in
 `examples/framework/guides/` with
 `python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
 Run `python -I -B -S verify.py` from the extracted archive and use
@@ -55,24 +53,15 @@ the earlier replacements below.
 
 ## `cavelon/`
 
-On 2026-12-23 the kit refreshed the snapshots and rendered documentation from
-ChatFlow `bf019f281bf3cabf4222444a3d3ca648c16a245e`. After the usual scrub,
-the error catalog adds `precondition_failed` and updates the hint for
-`collection_profile_current`. The v3 package and KB order profile schemas
-still match the 2026.12.6 snapshots byte for byte. Use `PYTHONHASHSEED=0`
-when running the offline publishers to reproduce the package schema's
-definition order.
-
-The provisional refresh from ChatFlow
-`6c5633cb1c509693646b7cd8fc6f87924345e625` adds the HTTP 403 reason
-`sign_in_method_not_allowed` from the KB order profile schema publisher.
-The profile write schema keeps the same fields. Its schema version changes
-in both the document and capabilities. The docs corpus renderer updates the
-API Keys and Auth and Settings pages, plus the Dashboard Single Sign-On
-entry in the index. The selected OpenAPI, global error catalog, package
-schema and format level 11 are unchanged. The new dashboard sign-in
-operations are outside the trim. The Framework contract and PDF downloads
-are byte-identical to the baseline above.
+The error catalog includes `precondition_failed` and the revised hint for
+`collection_profile_current`. The KB order profile publisher includes
+`sign_in_method_not_allowed` as an HTTP 403 reason. The profile document and
+capabilities carry the same schema version. The API Keys and Auth and
+Settings pages cover tenant sign-in methods, and the index links to
+Dashboard Single Sign-On. The dashboard sign-in operations are outside the
+trim. The v3 package schema matches the 2026.12.6 snapshot byte for byte and
+the format level stays 11. Use `PYTHONHASHSEED=0` with the offline publishers
+to reproduce the package schema's definition order.
 
 | Snapshot | SHA-256 |
 | --- | --- |
@@ -88,9 +77,6 @@ From `contracts/cavelon/`, the following command gives
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
 ```
-
-The 2026-12-23 refresh gave
-`eac54a34e1c264911e3d998e6570eb0025c5efe242624579b6253fc7abf8b94a`.
 
 The historical snapshot for ChatFlow `83e37da57` on 2026-12-21 gave
 `aca28693ebd9efab5f0fa136ed60f3e6cb2fea794d297034e86f50e774c4913e`.

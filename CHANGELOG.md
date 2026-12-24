@@ -9,9 +9,10 @@ CLI, the skills and the plugin.
 
 ## [0.5.0] - 2026-12-23
 
-ChatFlow 2026.12.7 is the baseline for the full delivery, variable
-precondition, page diagnostics and findings behavior. The kit discovers
-Framework routes and converter parameters from the instance contract.
+ChatFlow 2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`) is the
+baseline for the full delivery, variable precondition, page diagnostics
+and findings behavior. The kit discovers Framework routes and converter
+parameters from the instance contract.
 On older instances, omit `diagnostics` when it is absent from `api describe`.
 The kit accepts the older HTTP 200 upload response. It reads advertised KB
 order routes and reports `operation_unavailable` for unsupported writes.
@@ -69,14 +70,20 @@ the kit sends `If-Match` only when the read returns a strong ETag.
 
 ### Changed
 
-- Refresh the contract snapshots, documentation and Framework downloads
-  for ChatFlow 2026.12.7. The error catalog explains variable precondition
+- Refresh the contract snapshots, documentation and Framework example bundle
+  for ChatFlow 2026.12.8. The error catalog explains variable precondition
   failures and how to review findings when the collection profile is current.
 - CLI and MCP can request and describe optional doc2md and OCR page
   diagnostics on platforms that publish them. The Node invoice example
   requires complete, consistent coverage for PDF and images before comparing
   totals. A genuine blank page is allowed. The controlled DOCX example
   still accepts a legacy Markdown result with a null page count.
+- On the new platform, PDF doc2md returns HTTP 422 (exit 3) for an unreadable
+  document and HTTP 503 (exit 8) if conversion is unavailable, including
+  when the PDF models cannot load.
+- Use a dashboard sign-in method allowed by your tenant to reach the token
+  page. A tenant that requires its company account can refuse personal
+  access tokens. `cavelon login` still uses an issued token or tenant API key.
 - The Framework invoice example and offline comparison accept a total
   formatted as a Markdown heading. A second total line makes the amount
   unresolved even when that line is empty or unreadable.
