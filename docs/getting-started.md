@@ -786,10 +786,11 @@ On an instance that publishes no way to deactivate, the command reports
 
 ## With your coding agent
 
-Every step above is one your coding agent can run for you. Once
-`cavelon setup` has set it up, open the folder in your agent and describe what
-you want, for example: *"Add a question about shipping costs to the smoke tests and make
-it pass."*
+After you log in, your coding agent can prepare, validate and test the project.
+It can prepare a preview for actions that require your approval, such as
+changing the default route. Once you have configured the agent with
+`cavelon setup`, open the folder in it and describe what you want, for example:
+*"Add a question about shipping costs to the smoke tests and make it pass."*
 
 [Building a solution with a coding agent](coding-agents.md) explains how to
 brief the agent, what it shows you at each step, what it leaves to you, and how
