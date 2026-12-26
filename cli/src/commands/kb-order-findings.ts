@@ -163,9 +163,21 @@ function findingColumns(columns: string[], rows: Array<{ reason_code?: string; s
   return columns;
 }
 
+function findingForReview(row: Finding, prepare: boolean) {
+  const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place, place, counts } = row;
+  const reason = prepare ? findingReason(row) : undefined;
+  return {
+    id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
+    ...(place !== undefined && { place }),
+    ...(counts !== undefined && { counts }),
+    ...(prepare && row.summary && { summary: row.summary }),
+    ...(reason && { reason_code: reason }),
+  };
+}
+
 /** Keep only the selected evidence and never combine pages from different collections. */
 async function readSelection(ctx: Context, ref: string, ids: string[], after?: string, prepare = false) {
-  const selected = new Map<string, Finding & { reason_code?: string }>();
+  const selected = new Map<string, ReturnType<typeof findingForReview>>();
   const wanted = new Set(ids);
   let kb: string | undefined;
   for (let page = 0; page < 10; page++) {
@@ -177,17 +189,7 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
     }
     kb = current.knowledge_base_id;
     for (const row of current.findings) {
-      const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place, place, counts } = row;
-      if (wanted.has(id)) {
-        const reason = prepare ? findingReason(row) : undefined;
-        selected.set(id, {
-          id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
-          ...(place !== undefined && { place }),
-          ...(counts !== undefined && { counts }),
-          ...(prepare && row.summary && { summary: row.summary }),
-          ...(reason && { reason_code: reason }),
-        });
-      }
+      if (wanted.has(row.id)) selected.set(row.id, findingForReview(row, prepare));
     }
     if (selected.size === wanted.size || !current.next_cursor) break;
     after = current.next_cursor;
