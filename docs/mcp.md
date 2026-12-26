@@ -513,6 +513,13 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  An `item_unavailable` finding can include `counts.parts_failed`,
+  `counts.parts_total` and `place.stored_parts`. A deleted record can
+  contribute to the count without a part ID. Metadata findings can
+  identify a further part in `place.stored_part`. Judge and preparation
+  previews include reported `place` and `counts`.
+  [Repair a document with a missing stored part](document-processing.md#a-kb-order-document-has-a-missing-stored-part)
+
   Read `summary` for section timeouts in `reading_incomplete` and list
   continuation timeouts in `reading_list_cut`. The optional
   `detail.reason_code` identifies recorded causes such as an ingestion

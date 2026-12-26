@@ -441,7 +441,7 @@ cascading conversation deletion on an ordered corpus requires
 | `difference` | Counts `new`, `changed`, `removed`, `unchanged` |
 | `progress` | Counts `done` and `total`; the work represented by this order |
 | `estimated_completion`, `estimate_quality` | Estimate or null, with `measured`, `estimated` or `unknown`; not a deadline guarantee |
-| `failed_items` | Item ID, source label, `reason` and `permanent` |
+| `failed_items` | Item ID, source label, `reason` and `permanent`. A long document stored in several parts is listed when one part failed for good |
 | `retry_after_seconds` | Polling delay when the instance is shedding load, or null |
 | `profile.profile`, `profile.extraction`, `profile.extraction_skipped_reason` | Profile slug, extraction (`scheduled`/`none`) and an optional skip reason recorded for this order |
 | `profile.answer_harness_source` | Current answering selection: `profile`, `tenant_default` or `tenant_harness`; see the timing and availability rules below |

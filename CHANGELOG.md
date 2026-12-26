@@ -9,6 +9,9 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- KB order judgement and preparation previews include the locations and
+  counts reported for selected findings, including unavailable document
+  parts. The guides explain when to reconvert the stored original.
 - KB order status shows reported ingestion-budget holds and the number of
   affected documents. Deliveries can continue. Findings and preparation
   previews show the reported reason, so operators can review the gaps and

@@ -1894,7 +1894,11 @@ and `documents`. Invalid request fields return HTTP 422 with
 GET the collection's `/findings` route to page through visible findings.
 Filter by `state` (defaults to `active`), `kind`, or `document`. Continue with
 `after=next_cursor` and set `limit` up to 500 (defaults to 100). The page
-contains `counts`, `total`, `findings`, and `next_cursor`.
+contains `counts`, `total`, `findings`, and `next_cursor`. A long document is
+stored in several parts; a finding about one of them stands at the document, and
+`place.stored_part` names the part. An `item_unavailable` finding about lost
+parts lists them in `place.stored_parts`; a part whose record is gone is only
+counted, in `counts.parts_failed`.
 When the monthly ingestion token budget stopped reading or condensing, the
 affected `reading_incomplete` or `summary_incomplete` finding includes
 `detail.reason_code: "ingestion_budget_exceeded"` and names the cause in `summary`.
@@ -2045,7 +2049,7 @@ scope. See [API keys and authentication](/docs/administration/api-keys-and-auth)
 | `chat_ready` | **the field a UI switches on.** It describes the *corpus*, not the order |
 | `knowledge_base_id` | the stable platform identifier for diagnostics; ordered-corpus chat uses the source's `external_ref` via `external-refs` |
 | `progress` | `done` of `total`, projected from real document state |
-| `failed_items` | per item: `reason` and whether it is `permanent` |
+| `failed_items` | per item: `reason` and whether it is `permanent`. A long document is stored in several parts; the item is `done` once every part is indexed and listed here when one failed for good, and its `item_unavailable` finding counts the lost parts (`parts_failed`, `parts_total`) |
 | `completeness` | per ready item: pages present, read and missing (empty pages, unread image pages, pages the manifest declares beyond the file), failed tables, pictures and steps, whether the page map is stored, and prefix, deduplication, over-long chunk and extraction coverage; and, when the profile reads documents, `reading` with its `state` and whether it has a `summary` (`false`: read, summary missing; a later reading run can try condensing again; `null` when the profile condenses nothing). An item missing a page is `pages_complete: false`, one whose pages are not known (a format without pages, or converted before pages were recorded) `pages_complete: null`. With `KB_ORDER_INCOMPLETE_ON_MISSING_PAGES`, a known page gap also changes an otherwise `completed` order to `incomplete`. The counters `items_pages_incomplete`, `items_pages_unknown` and `items_not_reported` (manifest items not ready, so not in `items`) stand beside `items`; about 0.5 MB per 1,000 items. The order list carries the counters only |
 
 A target with both ready and failed items publishes as `incomplete`. If no

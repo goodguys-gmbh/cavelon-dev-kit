@@ -174,6 +174,16 @@ underlying gap is resolved. Review them with `--state closed` or MCP
 `state: "closed"`. The overview card's `not_read_completely` entries can
 include a model timeout.
 
+For `item_unavailable`, read the reported `counts.parts_failed` and
+`counts.parts_total` for part loss. `place.stored_parts` lists the IDs
+still recorded. A metadata finding's `place.stored_part` names a further
+part. Leave absent fields unknown. `incomplete` ends the order and can
+publish readable parts. Check current findings even after `completed`.
+On instances that read across stored parts, `read_document` with the root
+ID still returns one window. Check its `note` for gaps even at the last
+window. Read `cavelon docs get reference/builtin-tools` for offsets and
+PDF page ranges.
+
 - Filter with `--state` (default `active`, also `open`, `unjudged`,
   `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`
   (manifest ID or stored document UUID). Keep filters and pass
@@ -208,6 +218,14 @@ An ineligible selection or an instance without targeted repair results in
 `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
 added documents. This can spend tenant model budget.
+
+For a lost stored part, ask an operator to reprocess the root
+(`stored_document_id`) with `reconvert=true` if the original is available.
+A present, failed part with stored Markdown can be reprocessed by its own
+ID. An unchanged delivery can reuse the existing root. On a current
+profile, targeted reading repair refuses this finding with
+`collection_profile_current`. See
+[document recovery](../../../../docs/document-processing.md#a-kb-order-document-has-a-missing-stored-part).
 
 Use `kb-order reprepare` to preview resuming saved work. From findings, a
 stopped reading repair is replanned for the selected remaining gaps on its

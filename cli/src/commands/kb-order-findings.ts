@@ -146,6 +146,8 @@ type Finding = {
   category: string;
   document_id: string;
   short_place: string;
+  place?: unknown;
+  counts?: unknown;
   summary?: string;
   detail?: { reason_code?: unknown } | null;
 };
@@ -175,11 +177,13 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
     }
     kb = current.knowledge_base_id;
     for (const row of current.findings) {
-      const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place } = row;
+      const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place, place, counts } = row;
       if (wanted.has(id)) {
         const reason = prepare ? findingReason(row) : undefined;
         selected.set(id, {
           id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
+          ...(place !== undefined && { place }),
+          ...(counts !== undefined && { counts }),
           ...(prepare && row.summary && { summary: row.summary }),
           ...(reason && { reason_code: reason }),
         });

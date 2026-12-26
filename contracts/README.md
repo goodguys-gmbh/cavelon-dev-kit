@@ -6,8 +6,7 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The kit OpenAPI snapshot and Framework API 1.0.0-beta.1 example ZIP come
-from the unreleased ChatFlow merge
+The kit OpenAPI snapshot comes from the unreleased ChatFlow merge
 [`2bbc44063`](https://github.com/goodguys-gmbh/ChatFlow/tree/2bbc44063d8bcc95e5f930db3e428e3a0d1e54aa).
 The full catalog has 1,345 operations and 1,667 schemas. The Framework
 catalog has 10 operations and 42 schemas. The kit trim contains 188
@@ -30,10 +29,12 @@ collection while deliveries continue.
 The converters publish optional page diagnostics. Variable PUT publishes
 `If-Match`, `If-None-Match` and 412.
 
-The offline package `docs/framework-examples.zip` has SHA-256
-`444b33981827d59f60a041b230f4e3efc5ba632348b815d1e47b5014b92e2ef0`.
+The offline package `docs/framework-examples.zip` comes from ChatFlow
+[`c7b363a45`](https://github.com/goodguys-gmbh/ChatFlow/tree/c7b363a45e8d4873a2efa085376a8af1a109b584)
+and has SHA-256
+`3c7890147b6c1e68672ce73758b19662d9f9dcb67185212a10d5d0d973982e3a`.
 The archive includes the API Keys and Auth chapter from the same source.
-Generate the ZIP from a clean export of the revision above using Python
+Generate the ZIP from a clean export of `c7b363a45` using Python
 3.11.16 on Linux x86_64 and the checked-in PDFs in
 `examples/framework/guides/` with
 `python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
@@ -45,7 +46,10 @@ Developer Guide attachment remains at ChatFlow 2026.12.8
 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). The ZIP's standalone
 `framework-openapi.json` matches the merge byte for byte. The generated
 handbook also takes changes to the API Keys and Auth, Deliver and Restore
-a Document Collection, and Framework Search chapters.
+a Document Collection, and Framework Search chapters. The multipart refresh
+updates the KB order round-trip chapter, the HTML handbook and the ZIP's
+inventory. Both PDF guides and the Framework OpenAPI are byte-identical
+between the two merges.
 
 Both result reads require the Solution user header. The snapshot keeps the
 key list bindings and personal and delivery variants on shared order routes.
@@ -58,6 +62,11 @@ instance, first restore the 2026.12.8 replacements below, then
 `cavelon-pre-framework/openapi-changes.json`, then the older replacements.
 
 ## `cavelon/`
+
+The Built-in Tools, KB Management API, KB Order Round-trip and source-system
+sync tutorial pages were rendered and scrubbed from ChatFlow `c7b363a45`.
+The full and Framework OpenAPI files and the error catalog, package v3 and
+order profile publishers produce the same contracts as `2bbc44063`.
 
 The error catalog and the Ordered Knowledge Bases and KB Management API
 pages come from the merge's offline publishers. The catalog revises the

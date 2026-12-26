@@ -1264,6 +1264,35 @@ describe("over MCP", () => {
     return { client, body };
   }
 
+  it("keeps optional stored-part evidence in previews without changing the approved versions", async () => {
+    const { collection, ids, judge, prepare } = await selectedFindings();
+    const counts = { parts_failed: 2, parts_total: 4 };
+    const place = { stored_parts: [crypto.randomUUID()] };
+    const short_place = "2 of 4 stored parts";
+    for (const command of [judge, prepare]) {
+      const old = (await run(command)).json<J>();
+      expect(old.findings[0]).not.toHaveProperty("place");
+      expect(old.findings[0]).not.toHaveProperty("counts");
+    }
+    Object.assign(collection.findings![0]!, { kind: "item_unavailable", short_place, counts, place });
+    const { client, body } = await connect();
+    try {
+      for (const [command, tool, args] of [
+        [judge, "kb_order_judge", { external_ref: "AZ-1", action: "acknowledged", finding_id: ids }],
+        [prepare, "kb_order_reprepare_findings", { external_ref: "AZ-1", finding_id: ids }],
+      ] as const) {
+        expect((await cli(sb, command)).stdout).toContain(short_place);
+        const preview = (await run(command)).json<J>();
+        expect.soft(preview.findings[0]).toMatchObject({ counts, place, short_place });
+        expect(preview.findings[1]).not.toHaveProperty("place");
+        expect(preview.findings[1]).not.toHaveProperty("counts");
+        expect.soft((await body(tool, args)).findings[0]).toMatchObject({ counts, place, short_place });
+        expect(preview.expected_updated_at).toEqual(Object.fromEntries(collection.findings!.map(row => [row.id, row.updated_at])));
+      }
+      expect(judgements()).toHaveLength(0);
+    } finally { await client.close(); }
+  });
+
   it("explains an unread index source even on an instance that predates the warning", async () => {
     server.state.kbOrders.release = "2026.12.8";
     const code = "profile_index_list_not_read";

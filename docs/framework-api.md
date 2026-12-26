@@ -216,6 +216,15 @@ confirmed receipt, even before activation.
 
 ### Reading and preparation
 
+`incomplete` is a terminal order state. Use `chat_ready` for current chat
+availability and inspect `failed_items` and `completeness` for gaps. On
+instances that check every stored part, a document can appear in
+`failed_items` because one part failed, even though its readable parts
+were published. A historical `completed` state records the order's outcome
+at the time. Check current findings for `item_unavailable` and the part
+counts. Ask a KB operator to reconvert the stored original if a part is
+missing. A new delivery of identical bytes can reuse the existing document.
+
 `get_order_by_ref` can report `preparation_hold` with code
 `ingestion_budget_exceeded` and `affected_documents`. It counts distinct
 current documents identified in reading or summary gaps. An upper-level

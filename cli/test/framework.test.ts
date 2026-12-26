@@ -1301,10 +1301,17 @@ it.each<{ label: string } & RefusalProbe>([
   } finally { await client.close(); }
 });
 
-it.each([true, false])("preserves Framework reconciliation across pages in CLI and MCP (holds: %s)", async holds => {
+it.each([
+  { holds: true, incomplete: false },
+  { holds: false, incomplete: false },
+  { holds: false, incomplete: true },
+])("preserves Framework reconciliation across pages in CLI and MCP ($holds, $incomplete)", async ({ holds, incomplete }) => {
   await personal();
   await store(orders, randomUUID());
-  const status = { ...delivery, ...(holds && {
+  const status = { ...delivery, ...(incomplete && {
+    state: "incomplete", chat_ready: true, progress: { done: 1, total: 2 },
+    failed_items: [{ ordnungsnummer: "2", document_id: "Other", reason: "conversion_failed", permanent: true }],
+  }), ...(holds && {
     work_hold: workHeld, preparation_hold: { code: "ingestion_budget_exceeded", affected_documents: 2 },
   }) };
   const page = { external_ref: "library", target_fingerprint: delivery.fingerprint, collection: {} };

@@ -65,6 +65,26 @@ document after the instance is updated. With its IDs in `KB_ID` and `DOC_ID`, ru
 cavelon api reprocess_document kb_id="$KB_ID" doc_id="$DOC_ID" reconvert=true
 ```
 
+### A KB order document has a missing stored part
+
+On instances that report part loss, use `kb-order findings <external-ref>`
+to check the `item_unavailable` finding and its part counts. If a failed
+part still has stored Markdown, an operator can reprocess that part by its
+UUID from `place.stored_parts`. If a part or its text is gone, reprocess
+the root using `stored_document_id` and `reconvert=true` as above while
+the original upload is available. This rebuilds every part and can
+temporarily remove the document from search. Check the findings afterward.
+
+If a replacement is needed, deliver a revised file with its new checksum
+under the same manifest `document_id`. An identical delivery can reuse
+the existing root even if a part is gone. The `retry_failed` action is
+for web scraping. With a current profile and no stopped run,
+`kb-order reprepare` and `kb-order reprepare-findings` refuse a part-loss
+repair with `collection_profile_current`. If `reprepare` can resume
+saved ingestion work or replay a changed profile, check its plan for a
+conversion or search step. Rebuilding a missing part record requires
+conversion of the original.
+
 ## Inspect and download files
 
 ```sh

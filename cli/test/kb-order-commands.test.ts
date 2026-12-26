@@ -828,6 +828,64 @@ describe("profile collections and preparations", () => {
 });
 
 describe("over MCP", () => {
+  it("reports an incomplete order and shows stored-part details from findings", async () => {
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    const ref = "AZ-1";
+    const { order, collection } = seed({ externalRef: ref, profileSlug: "court", state: "incomplete" });
+    Object.assign(order.items[1]!, { outcome: "failed", detail: "indexing stopped" });
+    const part = crypto.randomUUID();
+    const summary = "2 of 4 stored parts could not be indexed (conversion failed)";
+    const lost = finding({
+      document_id: "doc-2", kind: "item_unavailable", short_place: "2 of 4 stored parts",
+      summary,
+      counts: { parts_failed: 2, parts_total: 4 }, place: { stored_parts: [part] },
+    });
+    const metadata = finding({
+      document_id: "doc-2", kind: "metadata_incomplete", short_place: `stored part ${part}`,
+      counts: { failed: 1 }, place: { stored_part: part },
+    });
+    collection.findings = [lost, metadata];
+    const mcp = createMcpServer({
+      stdout: { write: () => true }, stderr: { write: () => true },
+      stdin: Readable.from([]) as unknown as InStream, env: sb.env, cwd: sb.home,
+      now: () => new Date(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }, COMMANDS);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = askingClient();
+    await mcp.connect(serverSide);
+    await client.connect(clientSide);
+    try {
+      for (const [command, options, args] of [
+        ["status", [ref], { external_ref: ref }],
+        ["order", [order.id], { order: order.id }],
+        ["findings", [ref], { external_ref: ref }],
+      ] as const) {
+        const words = ["kb-order", command, ...options];
+        const plain = await cli(sb, words);
+        const json = await cli(sb, [...words, "--json"]);
+        expect(plain.code, plain.stderr).toBe(0);
+        expect(json.code, json.stdout).toBe(0);
+        const mcpResult = await client.callTool({ name: `kb_order_${command}`, arguments: args });
+        expect(mcpResult.isError).not.toBe(true);
+        const data = json.json<J>();
+        expect(JSON.parse((mcpResult.content as Array<{ text: string }>)[0]!.text)).toEqual(data);
+        if (command === "findings") {
+          expect(plain.stdout).toContain(summary);
+          expect(plain.stdout).toContain(metadata.short_place);
+          expect(data.findings).toEqual(expect.arrayContaining([expect.objectContaining(lost), expect.objectContaining(metadata)]));
+        } else {
+          expect(plain.stdout).toMatch(/State:\s+incomplete/);
+          expect(plain.stdout).toContain("conversion_failed");
+          expect(plain.stdout).not.toContain(lost.short_place);
+          expect(command === "order" ? data.report : data).toMatchObject({
+            state: "incomplete", chat_ready: true,
+            failed_items: [{ ordnungsnummer: "2", document_id: "doc-2", reason: "conversion_failed", permanent: true }],
+          });
+        }
+      }
+    } finally { await client.close(); }
+  });
+
   it("offers read-only tools whose hints name tools, and confines the snapshot to the solution folder", async () => {
     await profile("court");
     const mcp = createMcpServer(
