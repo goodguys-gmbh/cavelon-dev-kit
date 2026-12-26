@@ -221,7 +221,7 @@ added documents. This can spend tenant model budget.
 
 For a lost stored part, ask an operator to reprocess the root
 (`stored_document_id`) with `reconvert=true` if the original is available.
-A present, failed part with stored Markdown can be reprocessed by its own
+A failed, active part with stored Markdown can be reprocessed by its own
 ID. An unchanged delivery can reuse the existing root. On a current
 profile, targeted reading repair refuses this finding with
 `collection_profile_current`. See

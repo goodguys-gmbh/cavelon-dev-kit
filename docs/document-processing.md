@@ -68,8 +68,8 @@ cavelon api reprocess_document kb_id="$KB_ID" doc_id="$DOC_ID" reconvert=true
 ### A KB order document has a missing stored part
 
 On instances that report part loss, use `kb-order findings <external-ref>`
-to check the `item_unavailable` finding and its part counts. If a failed
-part still has stored Markdown, an operator can reprocess that part by its
+to check the `item_unavailable` finding and its part counts. If an active
+part failed and still has stored Markdown, an operator can reprocess it by its
 UUID from `place.stored_parts`. If a part or its text is gone, reprocess
 the root using `stored_document_id` and `reconvert=true` as above while
 the original upload is available. This rebuilds every part and can
