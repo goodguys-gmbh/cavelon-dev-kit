@@ -126,6 +126,10 @@ guides published by the connected instance. Pass these page IDs to
    `error.details.order_code`, do not resend until the installation operator
    has resolved the tenant's capacity. Include the request ID.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
+   Where reported, `preparation_hold` names a gap in published preparation.
+   Deliveries continue. For `ingestion_budget_exceeded`, the count covers
+   distinct current documents identified in reading or summary gaps and can
+   be zero for an upper-level summary gap. Check `kb-order findings`.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
    and the manifest with the retrieval token redacted. Use
@@ -159,7 +163,8 @@ see fewer findings and smaller counts. The instance may refresh and store
 derived findings while serving the list.
 
 Read each `summary` for affected sections (`reading_incomplete`) or
-list continuations (`reading_list_cut`). A Framework reading can report
+list continuations (`reading_list_cut`). Read `detail.reason_code` where
+supplied. An absent cause leaves it unknown. A Framework reading can report
 `preparation_timeout`. Where the extended deadline applies, the 60-minute
 budget covers one model call including transport retries. Check
 `summary_incomplete` for missing or unfinished document, group or collection
@@ -195,6 +200,10 @@ requests preparation without judgement. The server rechecks the findings
 and sets the scope at acceptance. The preview shows no work plan. For a
 new run with a current profile, supporting instances may retry only
 matching open reading gaps from the selection and keep confirmed results.
+Where supported, this also covers budget-stopped reading and summaries.
+First raise the ingestion budget or wait for its reset, then explicitly
+preview and confirm preparation again. The budget change alone schedules
+no work. Later processing, such as a new delivery, can pick up stopped work.
 An ineligible selection or an instance without targeted repair results in
 `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
@@ -207,11 +216,13 @@ resume on the saved target and reconcile the document set.
 There is no retry key. Follow the returned
 `operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
 If the ID is absent, inspect `kb-order preparations <slug>` by reference.
+If the run stops, check the by-reference status and findings before a resume.
 Never restart automatically. If the action is unavailable, use the single
 collection preview below where offered.
 
 Both changes require read access and `settings.manage` or key scope `admin`.
-Show the person the action, IDs, timestamps, note and effect. Follow
+Show the person the action, IDs, timestamps, note and effect, with the
+summary and reason where the preparation preview supplies them. Follow
 `needs_person` even in YOLO mode. The preview scans ten pages at most.
 Use `--cursor` from `findings --state all` for later selections. If a finding
 changes or closes, review the refreshed findings and obtain a fresh approval.

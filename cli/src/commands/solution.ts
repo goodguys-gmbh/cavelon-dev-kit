@@ -1944,6 +1944,7 @@ export const apply: CommandSpec = {
 
 /** The refusal of new work at the monthly Processing Step cap. */
 const PROCESSING_STEP_CAP_CODE = "PROCESSING_STEP_CAP_REACHED";
+const INGESTION_BUDGET_HINT = "If an order status shows preparation_hold, raising or resetting the budget does not restart that preparation. Once budget is available, review kb-order findings and use kb-order reprepare-findings where supported.";
 
 /**
  * A code as people and refusals spell it: in any case, or without its last
@@ -2092,6 +2093,7 @@ export const explain: CommandSpec = {
     // A capacity refusal: the kit adds which limit to raise and who can, with today's values.
     const capacity = capacityCodeIn(entry.code);
     const stepCap = entry.code.toUpperCase() === PROCESSING_STEP_CAP_CODE;
+    const ingestionBudget = entry.code.toUpperCase() === "INGESTION_BUDGET_EXCEEDED";
     // A value above a platform ceiling: today's ceilings and who raises them.
     const ceiling = entry.code === LIMIT_ABOVE_CEILING;
     const kitText = capacity
@@ -2100,7 +2102,7 @@ export const explain: CommandSpec = {
         ? processingStepCapHint(await readLimits(ctx).catch(() => undefined))
         : ceiling
           ? ceilingHint(await readLimits(ctx).catch(() => undefined))
-          : (pairOrderPointer(entry.code) ?? confirmationPointer(entry.code));
+          : (ingestionBudget ? INGESTION_BUDGET_HINT : pairOrderPointer(entry.code) ?? confirmationPointer(entry.code));
     const kitHint = kitText ? spoken(kitText) : undefined;
     // The instance's own pages on capacity, where it lists them; an endpoint's limit is planned in the tutorial.
     const pages = capacity === MODEL_ENDPOINT_BUSY ? [CAPACITY_TUTORIAL_PAGE, CAPACITY_CONCEPT_PAGE] : [CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE];

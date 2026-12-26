@@ -333,8 +333,27 @@ describe("orders", () => {
     expect(result.json()).toMatchObject({
       code,
       kind: "api",
-      hint: expect.stringMatching(/earlier profile.*refresh the findings list.*failed reading sections or list windows still open after a timeout/i),
+      hint: "For a profile change, preview collections prepared with an earlier profile. If you selected findings, refresh the findings list and check the selection for failed reading sections, list windows still open after a timeout, or reading and summaries stopped by the monthly ingestion budget.",
     });
+    server.state.kbOrders.release = "2026.12.8";
+    expect((await cli(sb, ["explain", code, "--json"])).json()).toMatchObject({
+      code,
+      hint: expect.stringMatching(/failed reading sections or list windows still open after a timeout\.$/),
+    });
+  });
+
+  it("explains the ingestion budget code for both an API refusal and an order preparation gap", async () => {
+    const args = ["explain", "ingestion_budget_exceeded"];
+    const result = await cli(sb, [...args, "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.json()).toMatchObject({
+      code: "INGESTION_BUDGET_EXCEEDED",
+      hint: "Wait until the budget resets (Retry-After), or ask for a larger plan.",
+      kit_hint: expect.stringMatching(/preparation_hold.*reset.*reprepare-findings/i),
+    });
+    const plain = await cli(sb, args);
+    expect(plain.stdout).toContain("Retry-After");
+    expect(plain.stdout).toContain("reprepare-findings");
   });
 
   it("reads the latest report by external reference, and says when the feature is off", async () => {
@@ -367,6 +386,30 @@ describe("orders", () => {
     };
     expect(readingSummary(report)).toEqual({ reported: 3, states: { complete: 2, pending: 1 }, summary_missing: 1 });
     expect(readingSummary({ completeness: { items: [{ document_id: "a" }] } })).toBeNull();
+  });
+
+  it("shows by-reference preparation holds as information, including zero and future codes", async () => {
+    await profile("court");
+    server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
+    const { order, collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const args = ["kb-order", "status", "AZ-1"];
+    for (const [code, affected_documents, label] of [
+      ["ingestion_budget_exceeded", 2, "2 affected documents"],
+      ["ingestion_budget_exceeded", 0, "no documents identified"],
+      ["future_preparation_code", 1, "1 affected document"],
+    ] as const) {
+      collection.preparationHold = { code, affected_documents };
+      const human = await cli(sb, args);
+      expect(human.code, human.stderr).toBe(0);
+      expect(human.stdout).toMatch(/State:\s+completed/);
+      expect(human.stdout).toMatch(/Chat ready:\s+true/);
+      expect(human.stdout).toMatch(new RegExp(`Preparation hold: +${code}.*${label}.*kb-order findings AZ-1`));
+      expect((await cli(sb, [...args, "--json"])).json()).toMatchObject({ preparation_hold: collection.preparationHold });
+    }
+    expect((await cli(sb, ["kb-order", "order", order.id])).stdout).not.toContain("Preparation hold");
+    server.state.kbOrders.release = "2026.12.8";
+    expect((await cli(sb, args)).stdout).not.toContain("Preparation hold");
+    expect((await cli(sb, [...args, "--json"])).json()).not.toHaveProperty("preparation_hold");
   });
 });
 
@@ -620,6 +663,20 @@ describe("profile collections and preparations", () => {
     expect((await cli(sb, [...args, "--json"])).json<J>().findings).toContainEqual(expect.objectContaining({ summary }));
   });
 
+  it("shows a published finding reason without interpreting the summary", async () => {
+    const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+    const summary = "A".repeat(200);
+    const args = ["kb-order", "findings", "AZ-1"];
+    collection.findings = [finding({ summary })];
+    expect((await cli(sb, args)).stdout).not.toContain("REASON_CODE");
+    const detail = { reason_code: "ingestion_budget_exceeded" };
+    collection.findings[0]!.detail = detail;
+    const human = await cli(sb, args);
+    expect(human.stdout).toContain("REASON_CODE");
+    expect(human.stdout).toContain(detail.reason_code);
+    expect((await cli(sb, [...args, "--json"])).json()).toMatchObject({ findings: [{ summary, detail }] });
+  });
+
   it("keeps collection counts separate from matches and open losses in both reads", async () => {
     const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
     const first = finding({ judgement: "acknowledged" });
@@ -816,6 +873,9 @@ describe("over MCP", () => {
       expect(await body("kb_order_profiles", {})).toMatchObject({ items: [{ slug: "court", access_mode: "tenant" }] });
       server.state.tenantFlags.set(tenant, new Map([["KNOWLEDGE_BASE_ORDERS", true]]));
       const { collection } = seed({ externalRef: "AZ-1", profileSlug: "court" });
+      collection.preparationHold = { code: "ingestion_budget_exceeded", affected_documents: 0 };
+      const status = () => body("kb_order_status", { external_ref: "AZ-1" });
+      expect(await status()).toMatchObject({ preparation_hold: collection.preparationHold });
       collection.changedSteps = ["reading"];
       collection.notReadCompletely = [readingGap];
       const args = { slug: "court", knowledge_base_id: collection.knowledgeBaseId };
@@ -832,6 +892,7 @@ describe("over MCP", () => {
       }
       expect(client.asked).toEqual([]);
       server.state.kbOrders.release = "bfa7c7ada";
+      expect(await status()).not.toHaveProperty("preparation_hold");
       server.state.requests.length = 0;
       expect(await body("kb_order_guide_preview", guide)).toMatchObject({ error: { code: "operation_for_a_person" } });
       const gate = await body("api", api);

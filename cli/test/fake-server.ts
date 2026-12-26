@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
-import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
+import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, preBudgetCurrentProfile, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
 import { targetSolutionSkips, tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
@@ -866,11 +866,12 @@ export async function startFakeServer(
   respond?: (request: RecordedRequest) => { status: number; body?: unknown; headers?: Record<string, string> } | undefined,
 ): Promise<FakeServer> {
   function releaseContract(name: string): string {
-    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
+    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
       const catalog = JSON.parse(readContract(name));
-      const absent = ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
+      const absent = since(state.kbOrders, "bfa7c7ada") ? [] : ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
       if (!since(state.kbOrders, "d3172d898")) absent.push("search_pointer_index_incomplete");
-      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code));
+      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code))
+        .map((entry: { code: string }) => entry.code === preBudgetCurrentProfile.code ? preBudgetCurrentProfile : entry);
       return JSON.stringify(catalog);
     }
     const previous = path.join(CONTRACTS, "../cavelon-m4", name);

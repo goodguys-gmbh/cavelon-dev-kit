@@ -57,6 +57,7 @@ export interface FakeCollection {
   pin?: Record<string, string>;
   pages?: number;
   notReadCompletely?: string[];
+  preparationHold?: { code: string; affected_documents: number };
   findings?: J[];
   progress?: J;
   batch?: J;
@@ -164,6 +165,9 @@ export interface KbOrderRoute {
 
 const CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts/cavelon/meta-error-catalog.json");
 const catalog = (JSON.parse(readFileSync(CATALOG, "utf8")).api_error_codes as J[]);
+export const preBudgetCurrentProfile = JSON.parse(readFileSync(
+  new URL("../../contracts/cavelon-2026.12.8/collection-profile-current.json", import.meta.url), "utf8",
+)) as { code: string; message: string; hint: string; docs: string };
 function codedBody(code: string, detail?: unknown): J {
   const entry = catalog.find((e) => e.code === code);
   const message = typeof detail === "string" ? detail : entry?.message ?? "The request failed.";
@@ -1224,7 +1228,8 @@ function byRef(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
   if (!latest || !collectionOf(state, latest)) {
     throw new Refusal(404, orderError("unknown_knowledge_base", `No knowledge base with external reference '${ref}' for this tenant.`));
   }
-  return report(state, latest);
+  const hold = collectionOf(state, latest)?.preparationHold;
+  return { ...report(state, latest), ...(state.release === "main" && hold && { preparation_hold: hold }) };
 }
 
 function binding(rc: KbOrderRoute, state: KbOrderState, kbId: string): J {
@@ -1675,8 +1680,13 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease, framework = since({ release }, "2026.12.8")): void {
-  // A tenant may publish the latest KB operations without the Framework catalog.
-  if (!framework) restoreOpenApi(doc, "cavelon-pre-framework");
+  if (release !== "main") restoreOpenApi(doc, "cavelon-2026.12.8");
+  if (!framework) {
+    // Framework publication is independent of the order status evidence.
+    const hold = doc.components.schemas.OrderReport.properties.preparation_hold;
+    restoreOpenApi(doc, "cavelon-pre-framework");
+    if (hold) doc.components.schemas.OrderReport.properties.preparation_hold = hold;
+  }
   if (since({ release }, "2026.12.8")) return;
   restoreOpenApi(doc, "cavelon-bfa7c7ada");
   if (release === "bfa7c7ada") return;
@@ -2043,8 +2053,10 @@ function sortedDocuments(documents: Array<{ id: string; name: string }>) {
   return documents.toSorted((a, b) => a.id < b.id ? -1 : 1);
 }
 
-function reasonFor(code: string, documents: Array<{ id: string; name: string }> = []) {
-  const entry = catalog.find((e) => e.code === code) ?? catalog.find((e) => e.code === "preparation_failed")!;
+function reasonFor(code: string, documents: Array<{ id: string; name: string }> = [], release: KbOrderRelease = "main") {
+  const entry = release !== "main" && code === preBudgetCurrentProfile.code
+    ? preBudgetCurrentProfile
+    : catalog.find((e) => e.code === code) ?? catalog.find((e) => e.code === "preparation_failed")!;
   return { code: entry.code as string, message: [entry.message, entry.hint].filter(Boolean).join(" "), count: documents.length, documents: sortedDocuments(documents).slice(0, 25) };
 }
 
@@ -2064,7 +2076,7 @@ function blocked(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection) {
   if (c.progress?.status === "stopped") return null;
   if (!c.changedSteps) return reasonFor("collection_has_no_preparation_pin");
   if (!state.profiles.has(key(c.tenantId, c.profileSlug))) return reasonFor("preparation_incompatible");
-  return c.changedSteps.length ? null : reasonFor("collection_profile_current");
+  return c.changedSteps.length ? null : reasonFor("collection_profile_current", [], state.release);
 }
 
 function item(rc: KbOrderRoute, c: FakeCollection) {
@@ -2142,7 +2154,7 @@ function prepare(rc: KbOrderRoute, state: KbOrderState, slug: string, rows: Fake
   if (!confirmation) return [200, { confirmation: expected, collections }];
   if (kid && collections[0]?.refusal) refused(collections[0].refusal);
   if (confirmation !== expected) refused(reasonFor("preparation_profile_changed"));
-  if (!selected.length) refused(reasonFor("collection_profile_current"));
+  if (!selected.length) refused(reasonFor("collection_profile_current", [], state.release));
   const id = kid ? startRun(rc, state, selected[0]!) : randomUUID();
   if (!kid) {
     if (rows.some((c) => ["queued", "running"].includes(c.batch?.status))) refused(reasonFor("preparation_batch_active"));

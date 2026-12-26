@@ -293,6 +293,15 @@ collection's preparation with the current profile. Continue with
 `--cursor` when the response gives a next cursor. Use the order report for
 fetch attempts and `cavelon kb documents --kb <kb>` for document status.
 
+If status reports `preparation_hold` with `ingestion_budget_exceeded`,
+orders and uploads continue while metadata, reading or summaries may
+remain incomplete. The count covers distinct current documents identified
+in reading and summary gaps. A higher-level summary gap can have zero
+identified documents. Check `kb-order findings <external-ref>` for
+recorded reasons. Raise the budget or wait for a reset, then preview and
+confirm `kb-order reprepare-findings` where supported. The budget change
+alone schedules no preparation.
+
 On a recent instance the preparation API also accepts `include=documents`
 for per-document source, conversion, ingestion, extraction, reading and
 summary-call evidence, and `include=indexes` for list counts and register

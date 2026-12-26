@@ -75,9 +75,9 @@ export const kbOrderFindings: CommandSpec = {
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
     const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
-    if (page.findings.some(row => row.summary)) columns.push("summary");
+    const display = page.findings.map(row => ({ ...row, reason_code: findingReason(row) }));
     const width = 160;
-    const rows = table(page.findings, columns, width);
+    const rows = table(display, findingColumns(columns, display), width);
     const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
@@ -116,7 +116,8 @@ export const kbOrderJudge: CommandSpec = {
 
 const REPREPARE_FINDINGS_EFFECT =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry only matching open reading gaps from the selection or be refused. " +
+  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
+  "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
 
@@ -124,7 +125,7 @@ export const kbOrderReprepareFindings: CommandSpec = {
   name: "kb-order reprepare-findings",
   summary: "Preview and confirm a preparation request from selected findings.",
   description: "Available where the instance offers prepare_again. " + REPREPARE_FINDINGS_EFFECT + "\n" +
-    "Matching gaps are failed reading sections or timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair.\n" +
+    "Matching gaps include failed reading sections and timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair.\n" +
     "Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set.\n" +
     "There is no retry key. Check kb-order preparations before retrying.\n" + REVIEW,
   readOnly: false,
@@ -146,11 +147,23 @@ type Finding = {
   document_id: string;
   short_place: string;
   summary?: string;
+  detail?: { reason_code?: unknown } | null;
 };
 
+function findingReason(row: Finding) {
+  const reason = row.detail?.reason_code;
+  return typeof reason === "string" && reason.trim() ? reason : undefined;
+}
+
+function findingColumns(columns: string[], rows: Array<{ reason_code?: string; summary?: string }>) {
+  if (rows.some(row => row.reason_code)) columns.push("reason_code");
+  if (rows.some(row => row.summary)) columns.push("summary");
+  return columns;
+}
+
 /** Keep only the selected evidence and never combine pages from different collections. */
-async function readSelection(ctx: Context, ref: string, ids: string[], after?: string) {
-  const selected = new Map<string, Finding>();
+async function readSelection(ctx: Context, ref: string, ids: string[], after?: string, prepare = false) {
+  const selected = new Map<string, Finding & { reason_code?: string }>();
   const wanted = new Set(ids);
   let kb: string | undefined;
   for (let page = 0; page < 10; page++) {
@@ -163,7 +176,14 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
     kb = current.knowledge_base_id;
     for (const row of current.findings) {
       const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place } = row;
-      if (wanted.has(id)) selected.set(id, { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place });
+      if (wanted.has(id)) {
+        const reason = prepare ? findingReason(row) : undefined;
+        selected.set(id, {
+          id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
+          ...(prepare && row.summary && { summary: row.summary }),
+          ...(reason && { reason_code: reason }),
+        });
+      }
     }
     if (selected.size === wanted.size || !current.next_cursor) break;
     after = current.next_cursor;
@@ -238,7 +258,7 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   const { action, note, ids, cursor } = selectionInput(input, prepare, offer);
   const list = cavelonCommand("kb-order", "findings", ref, "--state", "all");
   const wait = prepare ? startOptions(ctx, input).wait : 0;
-  const read = () => readSelection(ctx, ref, ids, cursor);
+  const read = () => readSelection(ctx, ref, ids, cursor, prepare);
   const current = await read();
   const { findings, knowledge_base_id: kb } = current;
   const expected_updated_at = selectedVersions(current, ids.length, list);
@@ -255,9 +275,10 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   });
   if (!gate.confirmed) {
     const confirm = gate.confirm(cavelonCommand(...words));
+    const columns = findingColumns(["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"], findings);
     return {
       data: { ...change, findings, effect, sent: false, changed: false, confirm, ...gate.fields },
-      text: [what, table(findings, ["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"]), gate.where, gate.mismatch,
+      text: [what, table(findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
         `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
       exitCode: gate.exitCode,
     };

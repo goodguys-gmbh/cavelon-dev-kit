@@ -1823,6 +1823,11 @@ How to interpret preparation evidence:
   collection can be `chat_ready: true` while reading/condensing/indexes are
   still `running`, and `reading.state: "done"` attests only to planned stored
   text and recorded gaps.
+- `GET …/order` can include `preparation_hold` with `code: "ingestion_budget_exceeded"`
+  and `affected_documents` when the published collection has reading or summary
+  gaps caused by the monthly ingestion token budget. The count deduplicates
+  current documents identified in the gaps. A summary gap can have no identified
+  documents. The field is absent once the recorded gaps clear.
 
 Use `include=documents` to add `documents[].details` to that page. It includes
 the recorded source attempt, conversion page coverage, overall ingestion
@@ -1890,6 +1895,9 @@ GET the collection's `/findings` route to page through visible findings.
 Filter by `state` (defaults to `active`), `kind`, or `document`. Continue with
 `after=next_cursor` and set `limit` up to 500 (defaults to 100). The page
 contains `counts`, `total`, `findings`, and `next_cursor`.
+When the monthly ingestion token budget stopped reading or condensing, the
+affected `reading_incomplete` or `summary_incomplete` finding includes
+`detail.reason_code: "ingestion_budget_exceeded"` and names the cause in `summary`.
 
 POST to `/findings/judge` with 1–500 `finding_ids` and an `action`.
 `acknowledged`, `harmless`, and `unjudged` return HTTP 200 with
@@ -1901,9 +1909,11 @@ An optional `note` can contain up to 1,000 characters after trimming.
 
 The server determines the work when it accepts the request.
 
-- With the current preparation profile, eligible findings identify reading
-  sections that remain failed or list windows left open by a timeout. A new
-  repair retries only the selected work and keeps confirmed entries.
+- With the current preparation profile, eligible findings identify failed
+  reading sections, list windows left open by a timeout, or unfinished
+  reading and summaries stopped by the monthly ingestion token budget. The
+  repair keeps confirmed entries. For a group or collection summary, it runs
+  the upper-level summary step on the current collection.
 - When a changed profile starts a new preparation, the run starts at the
   earliest affected preparation step and can include eligible documents
   beyond the selected findings.

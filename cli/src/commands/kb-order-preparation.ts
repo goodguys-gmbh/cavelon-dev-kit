@@ -350,14 +350,15 @@ export async function pollPreparations(ctx: Context, slug: string, wait: number,
 
 export async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
   // Only the latest run is visible. A new source order or resume can supersede ours.
-  const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId)?.progress;
+  const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId);
   const { rows, timedOut, unavailable } = await pollPreparations(ctx, slug, wait, current => {
-    const status = find(current)?.status;
+    const status = find(current)?.progress?.status;
     return status === "completed" || status === "stopped";
   });
-  const progress = find(rows);
+  const run = find(rows);
+  const progress = run?.progress;
   const stopped = progress?.status === "stopped";
-  const next = stopped ? `Review the stop reason, then preview a resume with ${cavelonCommand("kb-order", "reprepare", slug, id)}.`
+  const next = stopped && run ? `Review the stop reason and check ${cavelonCommand("kb-order", "status", run.external_ref)} and ${cavelonCommand("kb-order", "findings", run.external_ref)} before previewing a resume.`
     : progress?.status === "completed" ? undefined : `Check run ${operationId} with ${cavelonCommand("kb-order", "preparations", slug, "--operation-id", operationId)}.`;
   return {
     data: { operation_id: operationId, progress: progress ?? null, preparation_note: preparationNote(progress), timed_out: timedOut, next },

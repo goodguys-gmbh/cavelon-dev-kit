@@ -331,6 +331,10 @@ approve, including in YOLO mode.
   external reference, including each item's reading state where the instance
   reports it. The by-reference status and preparation endpoints use
   `knowledge_bases.view` for a person and `knowledge_bases.order` for an API key.
+  An optional `preparation_hold` reports a recorded preparation gap.
+  `ingestion_budget_exceeded` can include zero identified current documents
+  for an upper-level summary gap. Deliveries continue. Leave an absent
+  field unknown and use `kb_order_findings` to investigate recorded gaps.
 - A missing profile in the path returns 404 with `details.reason_code`
   `kb_order_profile_not_found`. Older instances return 422 with
   `kb_order_profile_unknown`. Both point to `kb_order_profiles`.
@@ -510,7 +514,9 @@ approve, including in YOLO mode.
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
   Read `summary` for section timeouts in `reading_incomplete` and list
-  continuation timeouts in `reading_list_cut`. Filter by a published `kind`
+  continuation timeouts in `reading_list_cut`. The optional
+  `detail.reason_code` identifies recorded causes such as an ingestion
+  budget stop. Filter by a published `kind`
   such as `summary_incomplete` for missing or unfinished summaries or
   `search_chunks_lost` for missing search passages or pending or failed
   reading search pointers. The instance closes the finding once the gap is
@@ -536,8 +542,10 @@ approve, including in YOLO mode.
   preparation without judgement. Supply the same `external_ref` and
   `finding_id` array. The server rechecks the findings and sets the scope
   at acceptance. The preview shows no work plan. For a new run with a
-  current profile, supporting instances may retry only matching open
-  reading gaps from the selection and keep confirmed results. An
+  current profile, supporting instances may retry matching open reading
+  gaps and, where supported, reading and summaries stopped by the monthly
+  ingestion budget. Raise the budget or wait for the reset first, then
+  explicitly request preparation. The budget change alone schedules no work. An
   ineligible selection or an instance without targeted repair results in
   `collection_profile_current`. With a changed profile or when resuming a
   stopped run, preparation can cover the whole collection, including newly
@@ -548,12 +556,14 @@ approve, including in YOLO mode.
   on its saved target. A different collection pin causes refusal. Other
   stopped runs resume on the saved target and reconcile the document set.
   There is no retry key. The tool checks the accepted `operation_id` once.
+  If the run stops, review `kb_order_status` and `kb_order_findings`.
   If an older instance omits the ID, inspect `kb_order_preparations` with
   the returned `slug` and match the external reference before any further
   action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
 - Both tools read up to ten pages of 500 findings. For later selections pass
   a `cursor` from `kb_order_findings` with `state: "all"`. Show the person
-  the collection, IDs, timestamps and effect. Both require read access and
+  the collection, IDs, timestamps and effect. The preparation preview
+  includes the selected summaries and reason codes where reported. Both require read access and
   `settings.manage` or key scope `admin`. Follow `needs_person` even in YOLO
   mode. The confirmation covers the exact `expected_updated_at` per selected ID.
   After `finding_changed` or `finding_closed`, review the refreshed selection

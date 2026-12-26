@@ -9,6 +9,10 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- KB order status shows reported ingestion-budget holds and the number of
+  affected documents. Deliveries can continue. Findings and preparation
+  previews show the reported reason, so operators can review the gaps and
+  prepare the collection again once budget is available.
 - On instances that check register sources, profile reads show which lists
   a register names but the profile does not read. When previewing or saving
   such a profile, the instance names the sources to fix, even for an edit
