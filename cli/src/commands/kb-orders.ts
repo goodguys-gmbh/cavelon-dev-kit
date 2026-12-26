@@ -550,7 +550,8 @@ export const kbOrderStatus: CommandSpec = {
   summary: "Read the latest order report of an ordered collection by its external reference, reading state included.",
   description:
     "The report the source system polls: state, progress, difference, failed items, completeness and, where the instance\n" +
-    "reports it, how far each item was read and condensed. On a 404, check the external reference first. If the reason is\n" +
+    "reports it, reading and summary progress. A preparation_hold reports gaps in the published collection while deliveries continue.\n" +
+    "Use kb-order findings to inspect the gaps. On a 404, check the external reference first. If the reason is\n" +
     "order_resource_disabled, also check the tenant's Knowledge base orders setting. Needs knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,
   idempotent: true,
@@ -576,6 +577,12 @@ export const kbOrderStatus: CommandSpec = {
       throw error;
     }
     const reading = readingSummary(report);
+    const hold = obj(report.preparation_hold);
+    const holdCode = text(hold.code);
+    const affected = hold.affected_documents;
+    const holdLine = holdCode && typeof affected === "number"
+      ? `${holdCode} (${affected === 0 ? "no documents identified" : `${affected} affected document${affected === 1 ? "" : "s"}`}). See ${cavelonCommand("kb-order", "findings", ref)}.`
+      : undefined;
     const head = keyValues([
       ["External ref", report.external_ref ?? ref],
       ["Case", report.case_reference],
@@ -584,6 +591,7 @@ export const kbOrderStatus: CommandSpec = {
       ["Chat ready", report.chat_ready],
       ["Progress", progressOf(report.progress)],
       ["Profile", obj(report.profile).profile ?? null],
+      ["Preparation hold", holdLine],
     ]);
     return { data: { ...report, reading_summary: reading }, text: [head, ...reportLines(report)].join("\n\n") };
   },

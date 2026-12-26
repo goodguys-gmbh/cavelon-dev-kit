@@ -22437,6 +22437,16 @@
               }
             ],
             "title": "Work Hold"
+          },
+          "preparation_hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderPreparationHold"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -31644,6 +31654,26 @@
         ],
         "title": "OrderManifestOut"
       },
+      "OrderPreparationHold": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "ingestion_budget_exceeded",
+            "title": "Code"
+          },
+          "affected_documents": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Affected Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "affected_documents"
+        ],
+        "title": "OrderPreparationHold"
+      },
       "OrderProfileCollectionsPage": {
         "properties": {
           "profile_slug": {
@@ -32396,6 +32426,16 @@
               }
             ],
             "title": "Source Redacted"
+          },
+          "preparation_hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderPreparationHold"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "completeness": {
             "$ref": "#/components/schemas/CompletenessReport"
@@ -38883,6 +38923,11 @@
             "title": "Source Mutations Blocked",
             "default": false
           },
+          "max_upload_file_size_mb": {
+            "type": "integer",
+            "title": "Max Upload File Size Mb",
+            "default": 100
+          },
           "upload_key_prefix": {
             "anyOf": [
               {
@@ -43232,7 +43277,6 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 100,
                 "minimum": 1
               },
               {

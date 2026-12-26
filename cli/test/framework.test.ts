@@ -1304,7 +1304,9 @@ it.each<{ label: string } & RefusalProbe>([
 it.each([true, false])("preserves Framework reconciliation across pages in CLI and MCP (holds: %s)", async holds => {
   await personal();
   await store(orders, randomUUID());
-  const status = { ...delivery, ...(holds && { work_hold: workHeld }) };
+  const status = { ...delivery, ...(holds && {
+    work_hold: workHeld, preparation_hold: { code: "ingestion_budget_exceeded", affected_documents: 2 },
+  }) };
   const page = { external_ref: "library", target_fingerprint: delivery.fingerprint, collection: {} };
   const first = { ...page, documents: [{ document_id: "Guide", ...(holds && { receipt_hold: workHeld }) }], next_cursor: "Guide" };
   const second = { ...page, documents: [{ document_id: "Other", received: false }], next_cursor: null };

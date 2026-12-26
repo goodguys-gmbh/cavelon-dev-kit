@@ -319,7 +319,13 @@ describe("contract snapshots", () => {
       expect(schemaErrors(doc, body, nest(sample)), key).toEqual([]);
       // Above 2^53 a JSON number has no next value to send (the storage limit's 2^63 - 1).
       if (change.maximum !== undefined && !change.maximum_setting && change.maximum < Number.MAX_SAFE_INTEGER) {
-        expect(schemaErrors(doc, body, nest(change.maximum + 1)), key).not.toEqual([]);
+        const errors = schemaErrors(doc, body, nest(change.maximum + 1));
+        if (key === "kb_upload_max_file_size_mb") {
+          // The upload ceiling is installation-specific and is advertised in capabilities.
+          expect(errors, key).toEqual([]);
+        } else {
+          expect(errors, key).not.toEqual([]);
+        }
       }
       // A capacity limit's null lifts it, and the body takes it.
       if (change.null_means === "no_limit") expect(schemaErrors(doc, body, nest(null)), key).toEqual([]);

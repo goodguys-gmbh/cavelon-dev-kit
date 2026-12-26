@@ -216,6 +216,15 @@ confirmed receipt, even before activation.
 
 ### Reading and preparation
 
+`get_order_by_ref` can report `preparation_hold` with code
+`ingestion_budget_exceeded` and `affected_documents`. It counts distinct
+current documents identified in reading or summary gaps. An upper-level
+summary gap can report zero identified documents. Orders, uploads,
+conversion and publication continue, and `state` and `chat_ready` still
+describe publication and chat availability. Continue normal delivery.
+`work_hold` and `receipt_hold` can require uploads to pause. An older
+instance may omit `preparation_hold`.
+
 `reading.reason_code: preparation_timeout` means a model call timed out
 while reading a section or continuing a list. A missing code leaves the cause
 unknown. On instances with the extended preparation deadline, each model
@@ -231,7 +240,11 @@ search passages, or reading search pointers that are pending or failed.
 Filter by `--kind` or MCP `kind` where the instance publishes the choice.
 The instance closes each finding once the underlying gap is resolved.
 Use `--state closed` or MCP `state: "closed"` to review those findings.
-Use `--json` for the complete text and structured details.
+Where present, `detail.reason_code` identifies the recorded cause. Use
+`--json` for the complete text and structured details. For budget-stopped
+reading or summaries, raise the budget or wait for its reset, then have
+an authorized operator preview and confirm `kb-order reprepare-findings`
+where supported. Resetting the budget alone schedules no preparation.
 
 ### Delivery references
 

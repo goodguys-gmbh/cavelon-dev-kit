@@ -441,7 +441,11 @@ no entry. An older response with only standard text cannot verify edits.
 For an unmarked POST, follow the [approval guidance](security.md).
 Use `cavelon kb-order collections manuals --card-for REF` to check size
 and coverage. The card's `not_read_completely` entries can include a model
-timeout. Only wholly readable collections yield a card.
+timeout or a recorded ingestion-budget stop. Only wholly readable
+collections yield a card. Check `kb-order status REF` for any reported
+`preparation_hold`. This field describes preparation gaps while deliveries
+continue. Use `kb-order findings REF` to see which reading or summary gaps
+have a recorded reason.
 
 ### Reading pointers in the package schema
 

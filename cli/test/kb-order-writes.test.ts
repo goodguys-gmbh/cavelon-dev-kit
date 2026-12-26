@@ -804,11 +804,44 @@ const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
 const judgements = () => sent("POST", findingsPath + "/judge");
 const reprepareFindingsEffect =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry only matching open reading gaps from the selection or be refused. " +
+  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
+  "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
 
 describe("kb-order judge and reprepare-findings", () => {
+  it("shows budget evidence without binding it into approval, and follows a stopped 202", async () => {
+    const { collection, prepare, ids, versions } = await selectedFindings();
+    collection.changedSteps = [];
+    const preview = (await run(prepare)).json<J>();
+    expect(preview.findings[0]).not.toHaveProperty("reason_code");
+    const summary = "Document summary stopped at the monthly ingestion budget.";
+    const reason = "ingestion_budget_exceeded";
+    const detail = { reason_code: reason };
+    Object.assign(collection.findings![0]!, { kind: "summary_incomplete", summary, detail });
+    Object.assign(collection.findings![1]!, { detail });
+    const json = (await run(prepare)).json<J>();
+    const human = await cli(sb, prepare);
+    expect.soft(human.stdout).toContain(summary);
+    expect.soft(human.stdout).toContain(reason);
+    expect.soft(json.findings[0]).toMatchObject({ summary, reason_code: reason });
+    expect(json.confirm_token).toBe(preview.confirm_token);
+    expect(judgements()).toHaveLength(0);
+
+    const id = crypto.randomUUID();
+    acceptFindingPreparation = () => {
+      collection.progress = { id, status: "stopped", step: "condensing", reason: { code: "reading_incomplete", message: "Check the step." } };
+      return { external_ref: "AZ-1", knowledge_base_id: collection.knowledgeBaseId, operation_id: id, counts: {}, findings: [] };
+    };
+    const confirmed = await run([...prepare, "--confirm", preview.confirm_token, "--wait"]);
+    expect(confirmed.code, confirmed.stdout).toBe(5);
+    expect(confirmed.json()).toMatchObject({
+      operation_id: id, sent: true, progress: { reason: { code: "reading_incomplete" } },
+      next: expect.stringMatching(/kb-order status AZ-1.*kb-order findings AZ-1/),
+    });
+    expect(judgements().map(r => r.body)).toEqual([{ action: "prepare_again", finding_ids: ids, expected_updated_at: versions }]);
+  });
+
   it("announces the saved judgement before the counters", async () => {
     const { judge } = await selectedFindings();
     const preview = (await run(judge)).json<J>();
@@ -1377,6 +1410,7 @@ describe("over MCP", () => {
 
   it("explains a current-profile refusal without repeating the request", async () => {
     const { collection, prepare, ids, versions } = await selectedFindings();
+    server.state.kbOrders.release = "2026.12.8";
     collection.changedSteps = [];
     const preview = (await run(prepare)).json<J>();
     const args = [...prepare, "--confirm", preview.confirm_token];
@@ -1384,6 +1418,7 @@ describe("over MCP", () => {
     const result = await cli(sb, args);
     expect(result.code).toBe(4);
     expect(result.stderr).toContain("The collection already uses this profile state.");
+    expect(result.stderr).toContain("failed reading sections or list windows still open after a timeout.");
     expect(judgements().map(r => r.body)).toEqual(expected);
 
     server.state.requests.length = 0;

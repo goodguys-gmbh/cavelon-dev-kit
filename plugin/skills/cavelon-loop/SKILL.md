@@ -41,6 +41,12 @@ or an upload returns that `order_code`, leave receipts open and pause all
 uploads for the order, even items with `received: false`. Ask the operator
 how to proceed with this work and provide the available request ID, order
 reference and item IDs. Admission of new work can leave the holds in place.
+On `preparation_hold`, continue normal delivery. For
+`ingestion_budget_exceeded`, report the preparation gap and use
+`kb_order_findings` with a credential that can see the findings. After the
+budget is raised or resets, obtain personal approval to prepare again where
+supported. A reset alone does not restart preparation. Leave missing evidence
+unknown.
 If a Framework upload returns 409 with `tenant_capacity_exhausted` in
 `error.details.order_code`, pause uploads and ask the installation operator
 to resolve the tenant's storage quota. Include the request ID. Once capacity
