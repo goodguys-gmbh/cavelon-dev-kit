@@ -1205,6 +1205,28 @@
             }
           ],
           "title": "Limit"
+        },
+        "applied_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Applied Limit"
+        },
+        "applied_limit_contract_starts_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Applied Limit Contract Starts At"
         }
       },
       "required": [
@@ -3618,9 +3640,10 @@
     }
   },
   "x-warning-codes": {
+    "profile_index_list_not_read": "An index names a list this profile does not read, so that list adds no rows to it.",
     "profile_list_tag_undeclared": "The answering tool names tags the reading step does not supply.",
     "profile_list_without_producer": "This list has no step that fills it.",
     "profile_reading_list_shape_differs": "The reading writes a different entry shape from this list's definition."
   },
-  "x-schema-version": "4b41710ff64cadbf5d658dd3b8d82e6c54647030be42962db9728b35ae32fb77"
+  "x-schema-version": "ad098ce033da8c5933cfe75b65d1d3dfc55f6299f1e4e24ae9718e1977c7f116"
 }

@@ -53,6 +53,15 @@ the earlier replacements below.
 
 ## `cavelon/`
 
+The profile schema and the Ordered Knowledge Bases and KB Management API
+pages come from the offline publishers at ChatFlow
+[`6f9cff786`](https://github.com/goodguys-gmbh/ChatFlow/tree/6f9cff7860460a04e1624d51e02defd7a39d05dd).
+The schema publishes `profile_index_list_not_read` and the capabilities mirror
+its version. The save refusal still uses HTTP 422 and `profile_index_invalid`.
+The profile schema also publishes optional `applied_limit` and
+`applied_limit_contract_starts_at` on the knowledge-base count. The fake
+can serve the earlier 2026.12.8 profile schema and behavior.
+
 The error catalog includes `precondition_failed` and the revised hint for
 `collection_profile_current`. The KB order profile publisher includes
 `sign_in_method_not_allowed` as an HTTP 403 reason. The profile document and
@@ -68,11 +77,11 @@ to reproduce the package schema's definition order.
 | `openapi.json` | `21fb0c5eee67c11a02f11ff696f409c5fea878fb2f4abe5c4b1e9721c56a53ee` |
 | `meta-error-catalog.json` | `21b5b85085eec632b23a6889de8a0281806a4cdbfe571331f1b25bc6e061a679` |
 | `meta-package-schema-v3.json` | `1a9ea4d2642ac1592af748af294a0f4acad0740fdbd2ae9783ad5ca961059e9a` |
-| `order-profile-schema.json` | `c4ed1926ad29116ddd7268d195826df12a9d6ceb3f17479498d3242eb18f8bc5` |
-| `meta-capabilities.json` | `7a87e6553f887fa37c5610c3fd2a37d74117e871bc22736a30fccf820f80a267` |
+| `order-profile-schema.json` | `c8a53ada104e0a032d6250b4943c393fb55b284cf8e7c01f711544f386ad985e` |
+| `meta-capabilities.json` | `d3ddc06ba5946add24c31a91f9416773dc202d6c00d06b42f81d8ac153cb0b41` |
 
 From `contracts/cavelon/`, the following command gives
-`64806e6af9984b671871d867828dd049cb0d4729cf501c6ecc6a2a8d3cf31552`.
+`a49d725fc422b1283e47ca0804543252cccabdff99f7bc56aa6b3c7751a72fb8`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum
