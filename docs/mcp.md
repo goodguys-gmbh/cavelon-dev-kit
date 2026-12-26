@@ -295,7 +295,10 @@ approve, including in YOLO mode.
   the solution folder. Where available, `limits.list_sources` maps each
   list to its configured `source` and optional `reason`. Read `limits.warnings`
   for advisory codes, affected columns and messages. A create preview
-  returns these under `result.limits`.
+  returns these under `result.limits`. An existing profile can load with
+  `profile_index_list_not_read`. Its `columns` lists the unread sources,
+  which add no rows to the affected indexes. Copying can carry the warning
+  into the new profile. Older instances can omit this code.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
@@ -357,6 +360,11 @@ approve, including in YOLO mode.
   profile schema first (`profile_schema_invalid`). Where published, the
   instance's `dry_run` is the full pre-check and also validates rules such as
   case-insensitive uniqueness of outline headings and document type keys.
+  Where enforced, an index source over an unread list causes HTTP 422 with
+  `details.reason_code: profile_index_invalid` in both preview and save,
+  even for an edit to another setting. The message names the source and the
+  lists the profile reads. Correct or remove the source, or define and
+  select the intended list in `reading.lists` and `reading.lists_read`.
   Review the projected list sources and profile warnings in the preview's
   `warnings` alongside the kit's preparation advice before seeking approval.
   Supply renamed columns, lists and fields with `rename`. Read the profile

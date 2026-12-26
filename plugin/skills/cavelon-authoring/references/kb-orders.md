@@ -363,8 +363,10 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   select the list. For `profile_reading_list_shape_differs`, check the item
   schema against actual reading output. For `profile_list_tag_undeclared`,
   align the answering tool's `holds_field` and `truncated_field` with the
-  reading settings. These are advisories. The instance's profile schema
-  lists supported codes under `x-warning-codes` where available.
+  reading settings. For `profile_index_list_not_read`, the affected lists
+  appear in `columns` and add no rows to the indexes that name them. A stored
+  or copied profile can still be read with this warning. The instance's
+  profile schema lists supported codes under `x-warning-codes` where available.
 - A new empty profile includes the editable **Key statements**
   (`key_statements`) catch-all preset on instances that support it. **Read**
   starts disabled. Mark at most one list with `catch_all: true`. The reader
@@ -397,6 +399,13 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   eligible published, current reading entries. A row groups entries whose
   normalized `key` and `split` values match. Rows that share a `key` and have
   different `split` values stay separate and are flagged as a conflict.
+  Each source must name a list read by Step 6. Where the instance enforces
+  this, both preview and save refuse an unread list with reason
+  `profile_index_invalid` (HTTP 422) and name the lists the profile reads.
+  Even a change to another setting can be refused. Correct or remove the
+  source, or define and select its list in `reading.lists` and
+  `reading.lists_read`. Profile copying and package import can leave the
+  issue in place. Check the profile's warnings before editing it.
 - When renaming a column or list, pass `--rename old=new` to `profile save`.
   Use `columns:` or `lists:` before the old name to disambiguate and
   `--rename list.old_field=new_field` for a field. In MCP use `rename`.

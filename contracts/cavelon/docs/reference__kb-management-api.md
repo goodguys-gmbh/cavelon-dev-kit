@@ -1245,7 +1245,7 @@ Returns the JSON Schema of the `PUT /order-profiles/{slug}/document` payload
   `kb_order_profiles.schema_version` in `/api/v1/meta/capabilities`).
 - `x-reason-codes` — discovery map from published machine-readable
   `reason_code` values to `{"code": "<wire code>", "http_status": [<status>, ...]}`.
-- `x-warning-codes` — advisory codes for list ownership, incompatible entry shapes and computed tags.
+- `x-warning-codes` — advisory codes for list ownership, incompatible entry shapes, computed tags and an index over a list the profile does not read.
 
 The profile document reports each list’s configured producer (`reading`, `record` or `none`) in
 `limits.list_sources`. Applicable warnings appear in `limits.warnings`.

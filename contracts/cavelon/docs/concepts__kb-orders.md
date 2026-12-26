@@ -112,7 +112,7 @@ optional); step 7 is fixed by the platform.
 | 1 | **Fetch** | Per-profile `max_file_mb` and `allowed_types` (narrowing, never widening, the tenant and platform limits shown in the read-only **Limits of the installation** summary beside it). |
 | 2 | **Convert** | Document language, conversion engine, OCR mode/engine/languages, code and formula enrichment, table extraction mode (`accurate` / `fast`), table optimizer, Excel workbook export (`tables.export_xlsx`), picture extraction/scale, and optional vision-model picture descriptions. |
 | 3 | **Redact personal data** | Mode (`off`, `pseudonymize`, or `anonymize`), whether to redact the document PDF (`document`), text outputs (`outputs`), or also export a redacted Word file (`word_file`), the installation-local `names_model`, and the `unclean` policy (`release` or `hold`). |
-| 4 | **Make searchable** | Chunk size (`chunk_tokens`, 128–1024), chunk overlap (`chunk_overlap_tokens`, 0–128), and near-duplicate chunk removal (`remove_near_duplicates`). Embedding, reranker, and context-prefix models are set tenant-wide under **Settings › Models & retrieval**. |
+| 4 | **Make searchable** | Chunk size (`chunk_tokens`, 128–1024), chunk overlap (`chunk_overlap_tokens`, 0–128), and near-duplicate chunk removal (`remove_near_duplicates`). Short lines that look like a web page's menu or footer are kept in an ordered collection; other knowledge bases drop them. Embedding, reranker, and context-prefix models are set tenant-wide under **Settings › Models & retrieval**. |
 | 5 | **Metadata** | Optional per-document structured extraction: `document_type`, simple facet/metadata columns (`metadata.columns`), model, and instruction. Supplied manifest source facts override model guesses where applicable (see below). |
 | 6 | **Read** | Optional unsampled traversal of each document's available stored extracted text: model, instruction, `parallelism`, per-document `max_tokens` threshold, entry lists (`reading.lists`), and which lists reading considers (`reading.lists_read`; `null` considers all lists). |
 | 7 | **Verify quotes** | **Fixed — nothing to configure.** Whenever Step 6 is on, each proposed quote is checked against its originating text window (which may be a split part) and given a matched place, candidate pages if ambiguous, or an unverified verdict. Cannot be switched off. |
@@ -277,6 +277,8 @@ Structured knowledge extracted from ordered collections has three layers:
    date/token containment matching rules. When Step 9 `merging` is configured,
    an optional model-assisted person-matching pass can run after the mechanical
    merge and record derived match verdicts (`same` / `different` / `unclear`).
+   Each source names a list that Step 6 reads; saving or previewing a profile
+   with any other name is refused.
    A register never copies quotes into its own store: each row points back to
    its underlying reading entries.
 
@@ -575,6 +577,10 @@ manifest omits `folder` (`ordner`), `document_type` (`dokumentart`) or
 such as `ON 5`, items without one are treated as positions and do not
 overwrite an extracted ordinal. In manifests without prefixed designations,
 bare ordinals count as source facts.
+
+The facts belong to the file version the manifest names. If a replacement fails
+and the previous version keeps answering, that version also keeps the facts of
+the order that brought it.
 
 ## The corpus rules for answering solutions
 

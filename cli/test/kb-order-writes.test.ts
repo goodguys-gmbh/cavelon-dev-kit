@@ -1231,6 +1231,87 @@ describe("over MCP", () => {
     return { client, body };
   }
 
+  it("explains an unread index source even on an instance that predates the warning", async () => {
+    server.state.kbOrders.release = "2026.12.8";
+    const code = "profile_index_list_not_read";
+    const explanation = {
+      code,
+      message: expect.stringContaining("does not read"),
+      hint: expect.stringContaining("reading.lists_read"),
+    };
+    const result = await run(["explain", code]);
+    expect(result.json()).toMatchObject(explanation);
+    expect(result.code).toBe(0);
+    const { client, body } = await connect();
+    try {
+      expect(await body("explain", { code })).toMatchObject(explanation);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("keeps an older profile readable and passes through the new refusal on preview and confirmed save", async () => {
+    server.state.kbOrders.release = "2026.12.8";
+    const created = await profile("court");
+    const document = created.profile;
+    Object.assign(document.reading, { enabled: true, model: "gpt-test", instruction: "Read key statements." });
+    document.indexes = [{ name: "statements", sources: [{ list: "key_statment", title: "title" }] }];
+    const legacy = await call("PUT", `${PROFILES}/court/document`, { version: created.version, profile: document });
+    const file = await snapshot("court", doc => { doc.profile.fetch.max_file_mb = 10; });
+    const read = ["kb-order", "profile", "court"];
+    const save = ["kb-order", "profile", "save", "court", file];
+    const args = { slug: "court", file };
+    const warning = {
+      reason_code: "profile_index_list_not_read", columns: ["key_statment"],
+      message: "An index names a list this profile does not read, so that list adds no rows to it.",
+    };
+    const refusal = {
+      error: {
+        code: "profile_invalid", status: 422, details: { reason_code: "profile_index_invalid" },
+        message: expect.stringContaining("indexes[0].sources[0].list names 'key_statment', which is not a list this profile reads. Lists it reads: key_statements."),
+        hint: expect.stringContaining("reading.lists_read"),
+      },
+    };
+    const { client, body } = await connect();
+    try {
+      const oldSchema = await call("GET", PROFILES + "/schema");
+      expect(oldSchema["x-warning-codes"]).not.toHaveProperty(warning.reason_code);
+      expect((await run(read)).json<J>().limits.warnings ?? []).not.toContainEqual(warning);
+      expect((await body("kb_order_profile", { slug: "court" })).limits.warnings ?? []).not.toContainEqual(warning);
+      expect((await run(save)).json()).toMatchObject({ sent: false, preview: "instance" });
+      const oldPreview = await body("kb_order_profile_save", args);
+      expect(oldPreview).toMatchObject({ sent: false, preview: "instance", confirm_token: expect.any(String) });
+
+      server.state.kbOrders.release = "main";
+      const newSchema = await call("GET", PROFILES + "/schema");
+      expect(newSchema["x-schema-version"]).not.toBe(oldSchema["x-schema-version"]);
+      expect(newSchema["x-warning-codes"][warning.reason_code]).toBe(warning.message);
+      expect((await call("GET", "/api/v1/meta/capabilities")).kb_order_profiles.schema_version).toBe(newSchema["x-schema-version"]);
+      const shown = await cli(sb, read);
+      expect(shown.code).toBe(0);
+      expect(shown.stdout).toContain(`Profile warning: ${warning.reason_code}: key_statment: ${warning.message}`);
+      expect((await run(read)).json()).toMatchObject({ limits: { warnings: [warning] } });
+      expect(await body("kb_order_profile", { slug: "court" })).toMatchObject({ limits: { warnings: [warning] } });
+
+      server.state.requests.length = 0;
+      for (const command of [save, [...save, "--confirm"]]) {
+        const result = await run(command);
+        expect(result.json()).toMatchObject(refusal);
+        expect(result.code).toBe(3);
+      }
+      expect(await body("kb_order_profile_save", args)).toMatchObject(refusal);
+      expect(await body("kb_order_profile_save", { ...args, confirm: oldPreview.confirm_token })).toMatchObject(refusal);
+      expect(sent("PUT", PROFILES).map(r => r.query?.has("dry_run"))).toEqual([true, false, true, false]);
+      expect((await run(read)).json()).toMatchObject({ version: legacy.version, profile: { fetch: legacy.profile.fetch } });
+
+      await snapshot("court", doc => { doc.profile.indexes[0].sources[0].list = "key_statements"; });
+      expect((await run([...save, "--confirm"])).json()).toMatchObject({ sent: true });
+      expect((await body("kb_order_profile", { slug: "court" })).limits).not.toHaveProperty("warnings");
+    } finally {
+      await client.close();
+    }
+  });
+
   it.each(["current", "older"] as const)("shows the same conditional scope in text, JSON, MCP and the dialog with profile comparison %s", async comparison => {
     const { collection, findings, ids, versions, prepare } = await selectedFindings();
     collection.profileComparison = comparison;

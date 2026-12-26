@@ -161,9 +161,21 @@ profile's `limits.list_sources` names one producer per list. **Read** fills
 `reading` lists and metadata extraction skips them. A regular list can fall
 back to `record` (metadata). A reading-only list with **Read** disabled or
 the list unselected has source `none`. Review the reported `reason` and
-`limits.warnings` for missing producers, incompatible row shapes and missing
-tags. The save preview shows the proposed sources and warnings in CLI text
-and MCP `warnings`. Leave missing fields unknown on older instances.
+`limits.warnings` for missing producers, incompatible row shapes, missing
+tags and index sources that name unread lists. The save preview shows the
+proposed sources and warnings in CLI text and MCP `warnings`. Leave missing
+fields unknown on older instances.
+
+On instances with this check, each source under **Indexes** must name a
+list that **Read** reads. An existing profile can still load with
+`profile_index_list_not_read` in `limits.warnings`. Its `columns` field
+names the unread lists, which contribute no rows to the affected indexes.
+Both preview and save return HTTP 422 with reason `profile_index_invalid`
+and list the names the profile reads. This can block a save even when the
+edit affects a different setting. Correct or remove the source, or define
+and select the intended list in **Read**. Package import and profile copying
+can carry existing settings without running this check. Read the resulting
+profile and review its warnings.
 
 Saving starts no preparation. The answering solution still resolves from
 current settings. A profile can serve both pinned and unpinned collections.

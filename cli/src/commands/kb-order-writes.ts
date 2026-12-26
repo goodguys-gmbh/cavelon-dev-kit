@@ -524,6 +524,8 @@ export const kbOrderProfileSave: CommandSpec = {
     "(or --version). When available, the kit checks the document shape against the instance's profile schema. The\n" +
     "instance's dry run performs full save validation and previews changes to steps, harnesses and collections. On\n" +
     "older instances, a local preview only shows what would be sent.\n" +
+    "Where enforced, an index source must name a list the profile reads. Both preview and save refuse an unread list\n" +
+    "with reason profile_index_invalid, even when the edit is to another setting. The refusal names the lists the profile reads.\n" +
     "reading.search_pointers (default false) stays local to the profile. A switch-only change affects indexes.\n" +
     "Review projected list sources and warnings where offered. Check plan.older_collections even when impact.changed_steps\n" +
     "is empty. Collection pins can differ from the proposed profile even when the compared steps match.\n" +

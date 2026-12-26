@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "main"];
+export type KbOrderRelease = "main" | "2026.12.8" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "2026.12.8", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -312,8 +312,21 @@ function templateFor(state: KbOrderState, tenantId: string, kbId: string): strin
   return Object.entries(entries(state, tenantId)).filter(([, e]) => e.template === kbId).map(([slug]) => slug).sort();
 }
 
+const UNREAD_INDEX_LIST = "profile_index_list_not_read";
+
 /** The fake's single document type uses compatible list shapes. */
-function listLimits(reading: J): J {
+function readListNames(reading: J): string[] {
+  const selected: string[] | null = reading.lists_read;
+  const defined = (reading.lists as Array<{ name: string }>).map(list => list.name);
+  return selected === null ? defined : defined.filter(name => selected.includes(name));
+}
+
+function unreadIndexSources(indexes: J[], lists: string[]) {
+  return indexes.flatMap((index, i) => ((index.sources ?? []) as Array<{ list: string }>).flatMap(({ list }, j) =>
+    lists.includes(list) ? [] : [{ path: `indexes[${i}].sources[${j}].list`, list }]));
+}
+
+function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
   const sources: J = {};
   const warnings = [];
   for (const { name, reading_only } of reading.lists) {
@@ -321,6 +334,13 @@ function listLimits(reading: J): J {
     sources[name] = reason ? { source: reading_only ? "none" : "record", reason } : { source: "reading" };
     if (reason && reading_only) {
       warnings.push({ reason_code: "profile_list_without_producer", columns: [name], message: "This list has no step that fills it." });
+    }
+  }
+  if (state.release === "main" && reading.enabled) {
+    const unread = unreadIndexSources(indexes, readListNames(reading));
+    if (unread.length) {
+      const message = kbOrderProfileSchema(state.release)["x-warning-codes"][UNREAD_INDEX_LIST];
+      warnings.push({ reason_code: UNREAD_INDEX_LIST, columns: [...new Set(unread.map(source => source.list))].sort(), message });
     }
   }
   return { list_sources: sources, ...(warnings.length && { warnings }) };
@@ -414,7 +434,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     template_storage: dedicated ? "managed" : "shared",
     template_shared_with: owners.filter((s) => s !== profile.slug),
     step_ownership: owned,
-    ...(since(state, "238f049ae") && listLimits(doc.reading)),
+    ...(since(state, "238f049ae") && listLimits(state, doc.reading, doc.indexes)),
   };
   const agents = STEPS.map((step) => (bound[step] ? [bound[step], state.agents.get(bound[step]!) ?? null] : null));
   return { profile: doc, version: sha256(pyJson([doc, entry, agents])), limits };
@@ -698,6 +718,14 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   for (const field of ["name", "source"]) if (!same(next.use?.chat?.[field], old.use.chat[field])) throw invalid(`use.chat.${field} is read-only`, "profile_readonly_field");
   if (since(state, "m3")) checkCatchAll(next);
   if (body.renames) checkRenames(old, next, body.renames);
+  if (state.release === "main" && next.reading.enabled) {
+    const lists = readListNames(next.reading);
+    const [unread] = unreadIndexSources(next.indexes, lists);
+    if (unread) {
+      throw invalid(`${unread.path} names '${unread.list}', which is not a list this profile reads. Lists it reads: ${lists.join(", ") || "none"}.`,
+        "profile_index_invalid");
+    }
+  }
 
   const entry = clone(entries(state, rc.tenantId)[slug]!);
   const bound = bindings(state, profile);
@@ -1646,10 +1674,10 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 // --- routes ---------------------------------------------------------------
 
 /** The served OpenAPI of an older release. */
-export function withKbOrderRelease(doc: J, release: KbOrderRelease, framework = release === "main"): void {
+export function withKbOrderRelease(doc: J, release: KbOrderRelease, framework = since({ release }, "2026.12.8")): void {
   // A tenant may publish the latest KB operations without the Framework catalog.
   if (!framework) restoreOpenApi(doc, "cavelon-pre-framework");
-  if (release === "main") return;
+  if (since({ release }, "2026.12.8")) return;
   restoreOpenApi(doc, "cavelon-bfa7c7ada");
   if (release === "bfa7c7ada") return;
   restoreOpenApi(doc, "cavelon-e4fd4f90c");
@@ -1740,6 +1768,12 @@ const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
+  if (contract === "cavelon" && release !== "main") {
+    delete schema["x-warning-codes"][UNREAD_INDEX_LIST];
+    delete schema.$defs.KnowledgeBaseCount.properties.applied_limit;
+    delete schema.$defs.KnowledgeBaseCount.properties.applied_limit_contract_starts_at;
+    schema["x-schema-version"] = "4b41710ff64cadbf5d658dd3b8d82e6c54647030be42962db9728b35ae32fb77";
+  }
   if (contract === "cavelon" && !since({ release }, "bfa7c7ada")) {
     delete schema["x-reason-codes"].document_processing_failed;
     schema["x-schema-version"] = "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356";

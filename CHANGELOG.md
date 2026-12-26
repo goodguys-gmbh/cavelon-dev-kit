@@ -7,6 +7,14 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Changed
+
+- On instances that check register sources, profile reads show which lists
+  a register names but the profile does not read. When previewing or saving
+  such a profile, the instance names the sources to fix, even for an edit
+  to another setting. Use `cavelon explain profile_index_list_not_read` or
+  `cavelon explain profile_index_invalid` for repair guidance.
+
 ## [0.5.0] - 2026-12-23
 
 ChatFlow 2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`) is the
