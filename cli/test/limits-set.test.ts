@@ -45,6 +45,7 @@ beforeAll(async () => {
 afterEach(() => {
   server.state.capsPatch = {};
   server.state.tenantLimits.clear();
+  delete server.state.uploadRequestMaxMb;
   server.state.inferenceBudgets.clear();
   server.state.requests.length = 0;
   server.state.servePrincipal = true;
@@ -72,7 +73,7 @@ describe("limits set without --confirm", () => {
     expect(result.code, result.stderr).toBe(0);
     expect(result.stdout.startsWith(
       "Preview — nothing was saved.\n" +
-      "kb_upload_max_file_size_mb: 25 MB → 50 MB (source now: platform).\n" +
+      "kb_upload_max_file_size_mb: 25 MB → 50 MB requested (source now: platform).\n" +
         'Sends: PATCH /api/v1/tenants/current/upload-defaults {"max_file_size_mb":50}\n' +
         "Allowed: a credential with settings.uploads.manage or settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
         `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n`,
@@ -138,6 +139,23 @@ describe("docs/limits.md", () => {
 });
 
 describe("limits set --confirm", () => {
+  it("distinguishes the requested upload size from a smaller effective size in the instance's answer", async () => {
+    // The advertised write bounds allow this request, but the effective size read back is capped.
+    server.state.uploadRequestMaxMb = 25;
+    const args = ["limits", "set", "kb_upload_max_file_size_mb", "50"];
+    const preview = await cli(sb, args);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("25 MB → 50 MB requested (source now: platform).");
+    expect(patches()).toEqual([]);
+
+    const confirmed = await cli(sb, [...args, "--confirm"]);
+    expect(confirmed.code, confirmed.stderr).toBe(0);
+    expect(confirmed.stdout).toBe("Requested kb_upload_max_file_size_mb: 50 MB. The instance applies 25 MB (source: tenant).\n");
+    expect(patches()[0]?.body).toEqual({ max_file_size_mb: 50 });
+    const json = (await cli(sb, [...args, "--confirm", "--json"])).json();
+    expect(json).toMatchObject({ previous: 25, value: 50, now: 25, source: "tenant", changed: false, sent: true });
+  });
+
   it("upload defaults: sends exactly the field and prints the new value from the answer", async () => {
     const result = await cli(sb, ["limits", "set", "kb_upload_max_file_size_mb", "50", "--confirm"]);
     expect(result.code, result.stderr).toBe(0);
@@ -232,10 +250,22 @@ describe("limits set --confirm", () => {
       ["/api/v1/tenants/current/rate-limits", { chat: 100 }],
       ["/api/v1/tenants/current/rate-limits", { chat: null }],
     ]);
-    // Clearing a value the tenant does not have is no change.
+    // The reported source is still platform. Only the instance knows there is nothing to clear.
     const nothing = await cli(sb, ["limits", "set", "rate_limit_chat_rpm", "none", "--confirm"]);
-    expect(nothing.stdout).toBe("rate_limit_chat_rpm has no value of this tenant's own to clear (source: platform); nothing to change.\n");
-    expect(patches()).toHaveLength(2);
+    expect(nothing.stdout).toBe("Current rate_limit_chat_rpm: 200 requests/min (source: platform). The instance reported no change.\n");
+    expect(patches()).toHaveLength(3);
+  });
+
+  it("clears a tenant rate stored at the platform ceiling even when the effective source is platform", async () => {
+    const key = "rate_limit_chat_rpm";
+    server.state.tenantLimits.set(tenant, new Map([[key, 200]]));
+    const preview = (await cli(sb, ["limits", "set", key, "none", "--json"])).json();
+    expect(preview).toMatchObject({ limit: { source: "platform" }, previous: 200, value: null, sent: false, next_command: expect.any(String) });
+    expect(patches()).toEqual([]);
+    const cleared = await cli(sb, ["limits", "set", key, "none", "--confirm", "--json"]);
+    expect(cleared.json()).toMatchObject({ now: 200, source: "platform", changed: true, sent: true });
+    expect(patches()[0]?.body).toEqual({ chat: null });
+    expect(server.state.tenantLimits.get(tenant)?.has(key)).toBe(false);
   });
 
   it("the inference budget, through tenant_quotas.changes, for this tenant", async () => {

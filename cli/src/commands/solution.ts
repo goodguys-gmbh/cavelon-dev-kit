@@ -21,7 +21,7 @@ import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
-import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
+import { ceilingHint, EXPIRED_SOLUTION_LICENCE, LIMIT_ABOVE_CEILING, parseLimits, readLimits, SOLUTION_LICENCE_CAP, solutionLicenceExpired, type PublishedLimits } from "../limits.js";
 import {
   digest,
   fileDigest,
@@ -2088,6 +2088,10 @@ export const explain: CommandSpec = {
         hint: similar.length ? `Similar codes: ${similar.join(", ")}.` : `Try \`cavelon docs search ${code}\`.`,
         details: { similar },
       });
+    }
+    if (entry.code === "license_limit_reached") {
+      const limits = await readLimits(ctx).catch(() => undefined);
+      if (solutionLicenceExpired(limits?.byKey.get(SOLUTION_LICENCE_CAP))) entry = { ...entry, ...EXPIRED_SOLUTION_LICENCE };
     }
     const docs = entry.docs?.startsWith("/") ? `${requireInstance(await ctx.session())}${entry.docs}` : entry.docs;
     // A capacity refusal: the kit adds which limit to raise and who can, with today's values.

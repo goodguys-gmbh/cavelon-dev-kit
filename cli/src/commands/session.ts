@@ -6,7 +6,7 @@ import { deleteToken, saveToken } from "../credentials.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, keyValues } from "../format.js";
 import { callStable } from "../invoke.js";
-import { formatQuota, formatValue, limitRef, readLimits, readQuotas, type Limit, type PublishedLimits, type Quota } from "../limits.js";
+import { formatQuota, formatValue, limitRef, quotaContractText, quotaSummary, readLimits, readQuotas, type Limit, type PublishedLimits, type Quota } from "../limits.js";
 import { accessTokensUrl, ApiClient, tokensDisabledError } from "../http.js";
 import { readAll } from "../io.js";
 import { listPreviews, readPull } from "../local-state.js";
@@ -683,7 +683,7 @@ async function nearQuotas(ctx: Context): Promise<{ near: Quota[]; capacity: Limi
       published,
       data: {
         published: true,
-        near: near.map((q) => ({ key: q.key, current: q.current, limit: q.limit, ratio: q.ratio })),
+        near: near.map(quotaSummary),
         capacity: capacity.map(limitRef),
         ...(quotas?.unavailable ? { quotas_unavailable: quotas.unavailable } : {}),
       },
@@ -707,7 +707,11 @@ function limitsLine(state: LimitsState, near: Quota[]): string {
   if (!state.published) return "not published by this instance";
   const quotas = state.quotas_unavailable ? `\n  quotas not readable: ${state.quotas_unavailable}` : "";
   if (!near.length) return `${state.quotas_unavailable ? "quotas unknown" : "none close to a quota"} (\`${cavelonCommand("limits")}\` lists them)${quotas}`;
-  return `close to a quota: ${near.map((q) => `${q.key} ${formatQuota(q)}`).join("; ")}${quotas}`;
+  const rows = near.map((q) => {
+    const contract = quotaContractText(q);
+    return `${q.key} ${formatQuota(q)}${contract ? `, ${contract}` : ""}`;
+  });
+  return `close to a quota: ${rows.join("; ")}${quotas}`;
 }
 
 export const status: CommandSpec = {

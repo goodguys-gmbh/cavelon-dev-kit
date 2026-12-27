@@ -8,14 +8,18 @@ import {
   bindsWhenText,
   changedBy,
   docsPage,
+  EXPIRED_SOLUTION_LICENCE,
   formatQuota,
   formatQuotaValue,
   formatValue,
   isOperatorChange,
   NO_LIMIT,
+  quotaContractText,
   quotaLimitText,
+  quotaSummary,
   readLimits,
   readQuotas,
+  solutionLicenceExpired,
   type Limit,
   type Quota,
   type QuotaValue,
@@ -63,7 +67,7 @@ function periodText(quota: QuotaValue): string {
  * numbers, and its limits (`limit_per_kb`) with no limit and none allowed in words.
  */
 function quotaUse(quota: Quota): string {
-  if (quota.current !== null || quota.limit !== null) return formatQuota(quota);
+  if (quota.current !== null || quota.limit !== null || quota.applied_limit !== undefined) return formatQuota(quota);
   const isLimit = (k: string) => k.startsWith("limit");
   const shown = Object.entries(quota.details).filter(([k, v]) => typeof v === "number" || (v === null && isLimit(k)));
   const text = (k: string, v: unknown) => {
@@ -122,7 +126,7 @@ export const limits: CommandSpec = {
     const quotas = keys.length || source ? undefined : await readQuotas(ctx, published);
     const quotaValues = keys.length || source ? [] : (published.tenantQuotas?.values ?? []);
     const near = [
-      ...(quotas?.items.filter((q) => q.near) ?? []).map((q) => ({ key: q.key, current: q.current, limit: q.limit, ratio: q.ratio, text: `${q.key} ${formatQuota(q)}` })),
+      ...(quotas?.items.filter((q) => q.near) ?? []).map((q) => ({ ...quotaSummary(q), text: `${q.key} ${formatQuota(q)}` })),
       ...quotaValues
         .filter((q) => q.near)
         .map((q) => ({ key: q.key, current: q.used, limit: q.value, ratio: q.ratio, text: `${q.key} ${formatQuotaValue(q)}${q.period ? `, resets ${q.period.resets_at}` : ""}` })),
@@ -154,6 +158,7 @@ export const limits: CommandSpec = {
     }
     if (branches) text += `\n\nBranch concurrency (fan-outs and Map loops):\n${branchConcurrencyText(branches)}`;
     if (!groups.length) text = keys.length || source ? "No published limit matches." : "This instance publishes no binding limit.";
+    if (values.some(solutionLicenceExpired)) text += `\n\n${EXPIRED_SOLUTION_LICENCE.message} ${EXPIRED_SOLUTION_LICENCE.hint}`;
     if (databaseLimits.length) text += `\n\n${databaseLimitsText(databaseLimits)}`;
     if (quotas || quotaValues.length) {
       const rows = [
@@ -164,6 +169,11 @@ export const limits: CommandSpec = {
       text += `\n\nTenant quotas (${quotas?.path ?? published.tenantQuotas!.path}):\n`;
       if (quotas?.unavailable) text += `  not readable: ${quotas.unavailable}${rows.length ? "\n" : ""}`;
       if (rows.length || !quotas?.unavailable) text += table(rows, ["quota", "use", "state", "close"]) || "  none";
+      const contracts = quotas?.items.flatMap((q) => {
+        const contract = quotaContractText(q);
+        return contract ? [`  ${q.key}: ${contract}`] : [];
+      }) ?? [];
+      if (contracts.length) text += `\n\nLimits already applied from later contracts:\n${contracts.join("\n")}`;
     }
     if (near.length) text += `\n\nClose to a quota: ${near.map((q) => q.text).join("; ")}`;
     const quotaChanges = keys.length || source ? [] : (published.tenantQuotas?.changes ?? []);

@@ -21,7 +21,7 @@ cavelon limits --json                           # everything, for scripts and ag
 | Source | Meaning |
 |---|---|
 | `tenant` | the tenant's own setting, which overrides the platform's |
-| `platform` | the instance's value for every tenant, set by its operator |
+| `platform` | an effective value from the instance's settings |
 | `licence` | what the instance's licence allows |
 
 Each row names who changes the limit (**a tenant admin** or **the instance
@@ -29,6 +29,10 @@ operator**), the setting behind it, and the docs page that explains it
 (`cavelon docs get <page>`). For a platform value, an origin column says
 whether the operator set it in the Admin, in the environment, or whether it is
 the built-in default.
+
+A tenant override can remain stored when the instance reports `platform` as
+the effective source. `limits set <key> none` can clear a tenant setting where
+the instance publishes that change.
 
 Below the limits, **tenant quotas** show what the tenant has used: knowledge
 bases, documents, storage, agents, tools, and the monthly inference and
@@ -40,6 +44,14 @@ Processing Step budgets, each with its use and state. A capacity limit
 status` names every quota at 80 % or more, and a capacity limit of 0. When the use cannot be read, `limits` still shows
 the limits and says why the quotas are missing (`--json`:
 `tenant_quotas.unavailable`).
+
+A lower limit from a signed future contract can restrict new objects today.
+`limits` shows the current limit, the applied limit and the contract start
+date when the instance reports it. Usage and warnings use the applied limit.
+JSON and MCP keep `limit` for the current terms and add `applied_limit` and
+`applied_limit_contract_starts_at` for the lower limit. On instances that
+count agents from the editor, solutions with unpublished edits contribute
+their draft agents. Other solutions contribute their published agents.
 
 A limit the instance does not publish is never assumed. An older instance that
 publishes no limits gets a note from `limits`, and the other commands send
@@ -59,7 +71,10 @@ preview; see [Database connections and queries](#database-connections-and-querie
   knowledge base may have lower limits of its own, which the instance checks.
 - **`harness new`** refuses when the tenant's solution quota is used up
   (`tenant_quota_reached`, exit 3) or the licence's cap on solutions is reached
-  (`license_limit_reached`, exit 7).
+  (`license_limit_reached`, exit 7). A published `licence_max_harnesses` of `0`
+  means the licence and its grace period have ended. New solutions are blocked
+  until the operator installs a renewed licence. `limits` and
+  `explain license_limit_reached` show this reason when the instance publishes it.
 - **`validate`** warns when a fan-out or Map loop asks for more parallel
   branches than the instance runs per node (`branch_width_capped`), or when the
   tenant runs branches one after another (`branches_run_in_sequence`). It reads

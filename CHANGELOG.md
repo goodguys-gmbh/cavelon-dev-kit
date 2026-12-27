@@ -9,6 +9,12 @@ CLI, the skills and the plugin.
 
 ### Changed
 
+- Limits and status account for lower quotas from signed future contracts.
+  Limits show both values and the contract start date when available.
+- A published zero solution licence cap now explains that the grace period
+  has ended and directs you to the operator for a renewed licence.
+- Upload-size changes show the requested value and flag a smaller size applied
+  by the instance. Tenant limit resets can clear an override at a platform cap.
 - KB order judgement and preparation previews include the locations and
   counts reported for selected findings, including unavailable document
   parts. The guides explain when to reconvert the stored original.

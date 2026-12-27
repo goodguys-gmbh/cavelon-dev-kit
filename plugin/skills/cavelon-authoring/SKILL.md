@@ -77,6 +77,10 @@ monthly Processing Step cap) with their use.
   long document takes with that, and tell the person.
 - A limit the instance does not list does not bind there. `cavelon docs get
   <page>` with a limit's `docs` path explains it.
+- When a quota lists a lower `applied_limit`, use that limit to plan new
+  objects. The instance applies it now and reports when the contract starts.
+- If `licence_max_harnesses` is `0`, the licence and its grace period have
+  ended. Ask the operator to install a renewed licence before creating solutions.
 
 ## Changing a limit
 

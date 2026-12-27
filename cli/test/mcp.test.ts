@@ -419,6 +419,25 @@ describe("cavelon mcp", () => {
     expect(data.groups).toEqual([{ source: "platform", limits: [expect.objectContaining({ key: "kb_upload_max_file_size_mb", value: 25 })] }]);
   });
 
+  it("reports both quota limits through MCP when a later contract limits creation today", async () => {
+    const original = server.state.quotaUsage;
+    try {
+      const applied = { applied_limit: 8, applied_limit_contract_starts_at: "2027-02-01T00:00:00+00:00" };
+      server.state.quotaUsage = { ...original, agents: { current: 8, limit: 20, ...applied } };
+      const newer = payload(await client.callTool({ name: "limits", arguments: {} }));
+      expect(newer.tenant_quotas.items.find((q: { key: string }) => q.key === "agents")).toMatchObject({
+        current: 8, limit: 20, ...applied, ratio: 1, near: true,
+      });
+      server.state.quotaUsage = { ...original, agents: { current: 8, limit: 20 } };
+      const older = payload(await client.callTool({ name: "limits", arguments: {} }));
+      const row = older.tenant_quotas.items.find((q: { key: string }) => q.key === "agents");
+      expect(row).toMatchObject({ current: 8, limit: 20, ratio: 0.4, near: false });
+      expect(row).not.toHaveProperty("applied_limit");
+    } finally {
+      server.state.quotaUsage = original;
+    }
+  });
+
   it("returns an operation id at once instead of blocking", async () => {
     const created = payload(await client.callTool({ name: "harness_new", arguments: { slug: "support" } }));
     expect(created.next).toEqual(expect.arrayContaining([expect.stringMatching(/chat_start.*demo_message.*trigger_start.*demo_payload/)]));

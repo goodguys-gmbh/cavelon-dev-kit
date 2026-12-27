@@ -569,6 +569,8 @@ export interface FakeState {
   models: FakeModel[];
   /** Each tenant's own limit values by limit key, set through the routes the limits' `change` names. */
   tenantLimits: Map<string, Map<string, unknown>>;
+  /** The upload request ceiling applied to the effective file size, when published. */
+  uploadRequestMaxMb?: number;
   /** Each tenant's monthly inference budget, as PATCH /tenants/{tenant_id}/limits sets it. */
   inferenceBudgets: Map<string, number>;
   /** Whether /meta/principal lists `permissions`; off is an older instance. */
@@ -2179,6 +2181,10 @@ export async function startFakeServer(
     for (const entry of merged.limits?.values ?? []) {
       const key = String(entry.key);
       if (own?.has(key)) Object.assign(entry, { value: own.get(key), source: "tenant" });
+      if (key === "rate_limit_chat_rpm" && entry.value === (entry.change as { maximum?: number } | undefined)?.maximum) entry.source = "platform";
+      if (key === "kb_upload_max_file_size_mb" && typeof entry.value === "number" && state.uploadRequestMaxMb !== undefined) {
+        entry.value = Math.min(entry.value, state.uploadRequestMaxMb);
+      }
       // An operator's stored run cap wins over the default; a tenant's own cap over the platform's.
       if (stored[key] !== undefined) Object.assign(entry, { value: stored[key], origin: "platform_setting" });
       if (key === "max_concurrent_agent_runs_per_tenant" && state.tenantRunCaps.has(tenantId)) {
@@ -2429,13 +2435,13 @@ export async function startFakeServer(
       }
       updates.push([entry, value]);
     }
-    const changed = updates.map(([entry, value]) => {
+    const changed = updates.flatMap(([entry, value]) => {
       const old = own.has(entry.key) ? own.get(entry.key) : null;
       // On an older instance, archive_uploads.enabled switched the archive formats the entry listed; a current one has its own boolean entry.
       const shown = entry.change.field.endsWith("enabled") && entry.unit !== "boolean" ? (value ? ["zip"] : []) : value;
       if (value === null) own.delete(entry.key);
       else own.set(entry.key, shown);
-      return { setting: entry.setting, old, new: value };
+      return old === value ? [] : [{ setting: entry.setting, old, new: value }];
     });
     state.tenantLimits.set(tid, own);
     const now = ((capabilitiesFor(tid).limits as { values?: Entry[] }).values ?? []).filter((e) => e.change?.path === p);
