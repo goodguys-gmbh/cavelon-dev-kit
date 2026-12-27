@@ -379,7 +379,8 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   selects lists for **Read** (`null` selects all).
 - Check `limits.list_sources` on a profile read or `result.limits.list_sources`
   in a create preview. The save preview shows projected advice in CLI text
-  and MCP `warnings`. Each list has one configured source. For `reading`,
+  and MCP `warnings`. Save previews and confirmed saves return reported
+  entries in JSON `profile_warnings`. Each list has one configured source. For `reading`,
   **Read** supplies the entries and metadata extraction skips that list.
   Unverified entries may lack a verified quote or location.
 - If **Read** is off, the list is unselected or the definition is incompatible,
@@ -396,6 +397,21 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   appear in `columns` and add no rows to the indexes that name them. A stored
   or copied profile can still be read with this warning. The instance's
   profile schema lists supported codes under `x-warning-codes` where available.
+- For `profile_index_name_reserved`, rename the index to avoid `index`
+  and `contradictions`. Keep its sources and preview the save again.
+  For `profile_list_field_reserved`, `columns` names the list. Rename the
+  field named at the end of the message, save, and prepare the collections
+  again. Both reserved-name warnings allow saving.
+- Where the profile schema offers `fetch.prefix_plain_numbers`, set it to
+  `true` for `ON 5` or `false` for `5`. Omission on save keeps the stored
+  choice. Indexes reflect the change immediately, summaries on their next
+  rewrite, and file names on later fetches.
+- In a tenant package the field sits directly under
+  `kb_orders.profiles.<name>`. An explicit `false` needs package format
+  level 12. Omitting the field on import keeps an existing profile's
+  choice and creates a new profile with the prefix off. To keep `ON 5`
+  for a new profile, add `"prefix_plain_numbers": true` before importing
+  or turn it on in the profile afterwards.
 - A new empty profile includes the editable **Key statements**
   (`key_statements`) catch-all preset on instances that support it. **Read**
   starts disabled. Mark at most one list with `catch_all: true`. The reader
@@ -499,6 +515,12 @@ route is absent, report that limitation. Check tool behavior in a test.
   page through register rows and their source evidence or to look up entries
   in an entry list without a register. Both require **Read**. Existing aliases
   `akt_overview` and `lookup_akt_register` still work.
+- Continue a `collection_overview` cursor in the collection that returned
+  it. Start from the first page when its documents or groups change.
+- Use a `row` handle with its register. If you also pass `document`,
+  choose a document that contributes to that row. For `match_field` on
+  `index`, use `number` (`ordnungsnummer` with the legacy German alias),
+  `document`, `title`, `document_type` or `derived_summary`.
 - For an ordered request, built-in corpus tools can reach its selected
   ordered collections and non-ordered reference knowledge bases, subject to
   access, the agent's selections and the order's `references` limits. In the

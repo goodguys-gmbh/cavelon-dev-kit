@@ -1790,6 +1790,11 @@ export async function startFakeServer(
         preview_id?: string | null;
         include_tenant_wide?: boolean;
       };
+      const marker = (b.package.manifest as { format_level?: number } | undefined)?.format_level;
+      const ceiling = caps.contracts?.package_versions?.format_level;
+      if (typeof marker === "number" && ceiling !== undefined && marker > ceiling) {
+        return send(res, 422, { detail: `This package needs package format level ${marker}; this instance reads up to level ${ceiling}.` });
+      }
       const config = configFor(tid);
       const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
       const request = {

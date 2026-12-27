@@ -622,6 +622,29 @@ describe("kb-order profile propagate-schema", () => {
 });
 
 describe("kb-order settings", () => {
+  it("uses both template entry shapes and compares settings fields after saving", async () => {
+    server.state.kbOrders.release = "2026.12.8";
+    await profile("legacy");
+    const stored = server.state.kbOrders.settings.get(tenant)!.kb_orders;
+    const template = stored.profiles.legacy.template;
+    stored.profiles.legacy = template;
+    server.state.kbOrders.release = "main";
+
+    const added = await call("PATCH", `/api/v1/tenants/${tenant}`, { settings: {
+      kb_orders: { profiles: { legacy: template, materials: template } },
+    } });
+    const entries = { legacy: template, materials: { template, prefix_plain_numbers: false } };
+    expect(added.settings.kb_orders.profiles).toEqual(entries);
+    for (const [slug, value] of [["legacy", true], ["materials", false]] as const) {
+      expect((await run(["kb-order", "profile", slug])).json()).toMatchObject({ profile: { fetch: { prefix_plain_numbers: value } } });
+    }
+    const args = ["kb-order", "settings", "set", "--default-profile", "materials"];
+    expect((await run(args)).json()).toMatchObject({ plan: { changed_settings: ["default_profile"] } });
+    expect((await run([...args, "--confirm"])).json()).toMatchObject({ settings: { default_profile: "materials" }, changed: true });
+    expect((await run(args)).json()).toMatchObject({ changed: false, sent: false });
+    expect((await call("GET", `/api/v1/tenants/${tenant}`)).settings.kb_orders.profiles).toEqual(entries);
+  });
+
   it("shows the settings with whether each callback has a secret, never the secret", async () => {
     await call("PATCH", SETTINGS, { kb_orders_version: (await call("GET", SETTINGS)).kb_orders_version, settings: { callback_targets: { dms: "https://dms.example.com/cb" } } });
     const shown = await cli(sb, ["kb-order", "settings", "show"]);
@@ -1312,6 +1335,103 @@ describe("over MCP", () => {
     }
   });
 
+  it.each(["main", "2026.12.8"] as const)("reads, previews and saves reserved index and list names on %s", async release => {
+    server.state.kbOrders.release = release;
+    const codes = ["profile_index_name_reserved", "profile_list_field_reserved"];
+    const hints = ["index or contradictions", "end of the warning"];
+    const created = await profile("court");
+    const document = created.profile;
+    Object.assign(document.reading, { enabled: true, model: "gpt-test", instruction: "Read dates." });
+    document.reading.lists.push({ name: "parts", type: "json", role: "hidden", items: {
+      type: "object", properties: { label: { type: "string" }, quote_source: { type: "string" } },
+    } });
+    document.metadata.column_order.push("parts");
+    document.indexes = [{ name: "index", sources: [{ list: "key_statements", title: "title" }] }];
+    const stored = await call("PUT", `${PROFILES}/court/document`, { version: created.version, profile: document });
+    const file = await snapshot("court", doc => { doc.profile.fetch.max_file_mb = 10; });
+    const read = ["kb-order", "profile", "court"];
+    const save = ["kb-order", "profile", "save", "court", file];
+    const warnings = [
+      expect.objectContaining({ reason_code: codes[0], columns: ["index"] }),
+      expect.objectContaining({ reason_code: codes[1], columns: ["parts"], message: expect.stringContaining("Reserved here: quote_source.") }),
+    ];
+    const schema = await call("GET", PROFILES + "/schema");
+    const { client, body } = await connect();
+    try {
+      for (const [i, code] of codes.entries()) {
+        expect((await run(["explain", code])).json()).toMatchObject({ code, hint: expect.stringContaining(hints[i]!) });
+        expect(await body("explain", { code })).toMatchObject({ code, hint: expect.stringContaining(hints[i]!) });
+        expect(Object.hasOwn(schema["x-warning-codes"], code)).toBe(release === "main");
+      }
+      for (const command of [read, save, [...save, "--confirm"]]) {
+        const output = await cli(sb, command);
+        expect(output.code, output.stderr).toBe(0);
+        for (const code of codes) expect(output.stdout.includes(code)).toBe(release === "main");
+      }
+      const current = await body("kb_order_profile", { slug: "court" });
+      const preview = await body("kb_order_profile_save", { slug: "court", file });
+      const saved = await body("kb_order_profile_save", { slug: "court", file, confirm: preview.confirm_token });
+      expect(saved).toMatchObject({ sent: true });
+      expect(current.version).not.toBe(stored.version);
+      if (release === "main") {
+        expect(current.limits.warnings).toEqual(expect.arrayContaining(warnings));
+        expect(preview.profile_warnings).toEqual(expect.arrayContaining(warnings));
+        expect(saved.profile_warnings).toEqual(expect.arrayContaining(warnings));
+      } else {
+        expect(current.limits.warnings ?? []).toEqual([]);
+        expect(preview).not.toHaveProperty("profile_warnings");
+        expect(saved).not.toHaveProperty("profile_warnings");
+      }
+    } finally { await client.close(); }
+  });
+
+  it("shows, copies and saves both prefix settings, and compares an omitted setting as unchanged", async () => {
+    const create = ["kb-order", "profile", "create", "court", "--access", "tenant"];
+    expect((await cli(sb, create)).stdout).toContain("fetch.prefix_plain_numbers=false");
+    expect((await run([...create, "--confirm"])).json()).toMatchObject({ profile: { fetch: { prefix_plain_numbers: false } } });
+    const read = ["kb-order", "profile", "court"];
+    const file = await snapshot("court", () => {});
+    const save = ["kb-order", "profile", "save", "court", file];
+    const { client, body } = await connect();
+    try {
+      for (const value of [true, false]) {
+        await snapshot("court", doc => { doc.profile.fetch.prefix_plain_numbers = value; });
+        const preview = await body("kb_order_profile_save", { slug: "court", file });
+        expect(preview).toMatchObject({ prefix_plain_numbers: value });
+        expect(await body("kb_order_profile_save", { slug: "court", file, confirm: preview.confirm_token })).toMatchObject({ sent: true, prefix_plain_numbers: value });
+        expect((await cli(sb, read)).stdout).toContain(`prefix_plain_numbers=${value}`);
+        expect((await body("kb_order_profile", { slug: "court" })).profile.fetch.prefix_plain_numbers).toBe(value);
+        expect(parse(readFileSync(path.join(sb.home, file), "utf8")).profile.fetch.prefix_plain_numbers).toBe(value);
+        const copy = ["kb-order", "profile", "create", `copy-${value}`, "--access", "tenant", "--copy-of", "court"];
+        expect((await cli(sb, copy)).stdout).toContain(`fetch.prefix_plain_numbers=${value}`);
+        expect((await run([...copy, "--confirm"])).json()).toMatchObject({ profile: { fetch: { prefix_plain_numbers: value } } });
+        await snapshot("court", doc => { delete doc.profile.fetch.prefix_plain_numbers; });
+        expect((await run(save)).json()).toMatchObject({ changed_parts: [], prefix_plain_numbers: value });
+        expect((await run([...save, "--confirm"])).json()).toMatchObject({ sent: true, changed: false, prefix_plain_numbers: value });
+        expect(sent("PUT", PROFILES).at(-1)?.body).toMatchObject({ profile: { fetch: expect.not.objectContaining({ prefix_plain_numbers: expect.anything() }) } });
+        expect(parse(readFileSync(path.join(sb.home, file), "utf8")).profile.fetch.prefix_plain_numbers).toBe(value);
+      }
+      for (const value of [null, "true", 1]) {
+        await snapshot("court", doc => { doc.profile.fetch.prefix_plain_numbers = value; });
+        expect((await run(save)).json()).toMatchObject({ error: { code: "profile_schema_invalid", message: expect.stringContaining("prefix_plain_numbers") } });
+      }
+    } finally { await client.close(); }
+  });
+
+  it("reports the unsupported profile setting before sending a save on an older instance", async () => {
+    server.state.kbOrders.release = "2026.12.8";
+    await profile("court");
+    const file = await snapshot("court", doc => {
+      expect(doc.profile.fetch).not.toHaveProperty("prefix_plain_numbers");
+      doc.profile.fetch.prefix_plain_numbers = false;
+    });
+    const save = ["kb-order", "profile", "save", "court", file];
+    const refused = await run(save);
+    expect(refused.code).toBe(3);
+    expect(refused.json()).toMatchObject({ error: { code: "profile_schema_invalid", message: expect.stringContaining("prefix_plain_numbers"), details: { sent: false } } });
+    expect(sent("PUT", PROFILES)).toEqual([]);
+  });
+
   it("keeps an older profile readable and passes through the new refusal on preview and confirmed save", async () => {
     server.state.kbOrders.release = "2026.12.8";
     const created = await profile("court");
@@ -1344,7 +1464,7 @@ describe("over MCP", () => {
       const oldPreview = await body("kb_order_profile_save", args);
       expect(oldPreview).toMatchObject({ sent: false, preview: "instance", confirm_token: expect.any(String) });
 
-      server.state.kbOrders.release = "main";
+      server.state.kbOrders.release = "8597";
       const newSchema = await call("GET", PROFILES + "/schema");
       expect(newSchema["x-schema-version"]).not.toBe(oldSchema["x-schema-version"]);
       expect(newSchema["x-warning-codes"][warning.reason_code]).toBe(warning.message);

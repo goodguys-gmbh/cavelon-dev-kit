@@ -176,6 +176,15 @@ shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
+On instances with **Prefix plain document numbers**, set
+`profile.fetch.prefix_plain_numbers` to `true` for `ON 5` or `false` for
+`5` when the source delivers the bare number `5`. Leaving it out of a
+save keeps the stored choice. New empty profiles start with it off,
+profiles created before the setting keep the prefix, and copies inherit
+their source's choice. A change shows up in indexes immediately, in
+summaries the next time they are rewritten, and in file names for documents
+fetched afterwards. Existing file names stay as they are.
+
 Check the source of each list before confirming. Where supported, the
 profile's `limits.list_sources` names one producer per list. **Read** fills
 `reading` lists and metadata extraction skips them. A regular list can fall
@@ -183,8 +192,17 @@ back to `record` (metadata). A reading-only list with **Read** disabled or
 the list unselected has source `none`. Review the reported `reason` and
 `limits.warnings` for missing producers, incompatible row shapes, missing
 tags and index sources that name unread lists. The save preview shows the
-proposed sources and warnings in CLI text and MCP `warnings`. Leave missing
-fields unknown on older instances.
+proposed sources and warnings in CLI text and MCP `warnings`. Save previews
+and confirmed saves also expose reported warning entries in
+`profile_warnings` in JSON. Leave missing fields unknown on older instances.
+
+- `profile_index_name_reserved` identifies an index named `index` or
+  `contradictions`. Rename the index, keep its sources, and preview again.
+- `profile_list_field_reserved` identifies a list in `columns`. Rename
+  the field named at the end of the message, save, and prepare the collections
+  again.
+
+Both reserved-name warnings allow the save to proceed.
 
 On instances with this check, each source under **Indexes** must name a
 list that **Read** reads. An existing profile can still load with

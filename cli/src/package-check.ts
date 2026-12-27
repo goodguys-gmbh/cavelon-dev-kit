@@ -507,6 +507,13 @@ const CLIENT_CERTIFICATE_LEVEL = 6;
 const REASONING_DEFAULT_LEVEL = 7;
 const METADATA_DATE_LEVEL = 8;
 const RESEARCH_GUIDE_LEVEL = 11;
+const PLAIN_NUMBER_LEVEL = 12;
+
+/** Only explicitly switching the prefix off needs a new package format. */
+function hasPlainNumbersWithoutPrefix(pkg: Record<string, unknown>): boolean {
+  const profiles = asObject(asObject(pkg.kb_orders)?.profiles);
+  return Object.values(profiles ?? {}).some(profile => asObject(profile)?.prefix_plain_numbers === false);
+}
 
 /** A format addition is held when its value is truthy in the exporter, including a nonempty collection. */
 function hasExportValue(value: unknown): boolean {
@@ -535,6 +542,8 @@ export function hasReasoningMarker(pkg: Record<string, unknown>): boolean {
 export function requiredPackageLevel(pkg: Record<string, unknown>): number {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
+  if (declared >= PLAIN_NUMBER_LEVEL) return declared;
+  if (hasPlainNumbersWithoutPrefix(pkg)) return PLAIN_NUMBER_LEVEL;
   if (declared >= RESEARCH_GUIDE_LEVEL) return declared;
   if (hasResearchGuidance(pkg)) return RESEARCH_GUIDE_LEVEL;
   if (declared >= METADATA_DATE_LEVEL) return declared;
@@ -570,7 +579,11 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
   const minimum = certificateReferences(pkg).length ? CLIENT_CERTIFICATE_LEVEL : history === "review" ? LINK_REVIEW_LEVEL : 0;
   const exportLevel = Math.max(ceiling, minimum);
   const dropsReasoning = exportLevel < REASONING_DEFAULT_LEVEL && hasReasoningMarker(pkg);
+  const dropsPlainNumbers = exportLevel < PLAIN_NUMBER_LEVEL && hasPlainNumbersWithoutPrefix(pkg);
   const losses = [];
+  if (dropsPlainNumbers) {
+    losses.push('A lower-level export omits the off setting for plain number prefixes. An older target writes "ON " before document numbers delivered as bare numbers.');
+  }
   if (exportLevel < RESEARCH_GUIDE_LEVEL && hasResearchGuidance(pkg)) {
     losses.push("A lower-level export omits the agent guide, agent-wide labels and tool description edits. Labels on individual bindings remain.");
   }
@@ -585,7 +598,7 @@ export function formatLevelProblem(pkg: Record<string, unknown>, ceiling: number
     return `${supported} Upgrade the target to read level ${minimum}. ${reason}` +
       (level > minimum ? ` Then request a level-${minimum} export from the source.${loss}` : "");
   }
-  const folder = dropsReasoning ? "a source folder configured for the whole tenant (no harness)" : "the source solution folder";
+  const folder = dropsReasoning || dropsPlainNumbers ? "a source folder configured for the whole tenant (no harness)" : "the source solution folder";
   const retry = printMode() === "mcp"
     ? `switch to the source MCP session and call its pull tool in ${folder} with format_level ${ceiling}`
     : `run \`${folderCommand("pull", "--format-level", String(ceiling))}\` in ${folder}`;

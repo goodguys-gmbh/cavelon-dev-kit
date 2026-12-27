@@ -68,6 +68,20 @@ type J = Record<string, unknown>;
 const obj = (value: unknown): J => (value && typeof value === "object" && !Array.isArray(value) ? (value as J) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+function plainNumberPrefix(profile: unknown): boolean | undefined {
+  const value = obj(obj(profile).fetch).prefix_plain_numbers;
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function plainNumberPrefixLine(value: boolean | undefined): string | undefined {
+  return value === undefined ? undefined : `fetch.prefix_plain_numbers=${value}.`;
+}
+
+function profileWarnings(limits: unknown): { profile_warnings?: unknown[] } {
+  const warnings = list(obj(limits).warnings);
+  return warnings.length ? { profile_warnings: warnings } : {};
+}
 const names = (items: unknown): string[] => list(items).map((item) => text(obj(item).name)).filter((n): n is string => n !== undefined);
 const short = (version: string) => version.slice(0, 12);
 
@@ -282,6 +296,7 @@ export const kbOrderProfileCreate: CommandSpec = {
         ...(plan ? planLines(plan) : [LOCAL_PREVIEW]),
         plan?.replayed === true ? "This Idempotency-Key created it before: confirming returns that result and creates nothing." : undefined,
         catchAll.length ? `It starts with the catch-all reading list ${catchAll.join(", ")}.` : undefined,
+        plainNumberPrefixLine(plainNumberPrefix((result ?? copy?.source)?.profile)),
         ...profileListLines(result?.limits),
         MANAGED_HELP,
       ];
@@ -303,10 +318,11 @@ export const kbOrderProfileCreate: CommandSpec = {
       text: [
         replayed ? `Profile ${slug} was created by an earlier request with this Idempotency-Key; nothing was created again.` : `Created KB order profile ${slug} (${name}), access ${accessText(access)}.`,
         `Version: ${doc.version}`,
+        plainNumberPrefixLine(plainNumberPrefix(doc.profile)),
         ...profileListLines(doc.limits),
         `Edit it: ${cavelonCommand("kb-order", "profile", slug, "--output", fill("file"))}, then ${cavelonCommand("kb-order", "profile", "save", slug, fill("file"))}.`,
         profileSaveGuidance(support),
-      ].join("\n"),
+      ].filter(Boolean).join("\n"),
     };
   },
 };
@@ -608,24 +624,34 @@ export const kbOrderProfileSave: CommandSpec = {
       ? [`reading.search_pointers=${requested} stays local to this profile. Saving starts no preparation. Review pinned collections separately. Re-preparing after this change alone refreshes the pointer index from retained reading.`]
       : [];
     const pointerData = typeof requested === "boolean" ? { search_pointers: { previous: wasOn, requested, packaged: false } } : {};
+    const storedPrefix = plainNumberPrefix(current.profile);
+    const prefix = storedPrefix === undefined ? undefined : plainNumberPrefix(profile) ?? storedPrefix;
+    const fetch = obj(profile.fetch);
+    // The server preserves an omitted prefix. Compare the effective setting and send the file as written.
     const parts = changedParts(
       { ...current.profile, reading: { search_pointers: false, ...obj(current.profile.reading) } },
-      { ...profile, reading: { search_pointers: wasOn, ...reading } },
+      {
+        ...profile,
+        ...(profile.fetch && storedPrefix !== undefined ? { fetch: { prefix_plain_numbers: storedPrefix, ...fetch } } : {}),
+        reading: { search_pointers: wasOn, ...reading },
+      },
     );
     const words: Word[] = ["kb-order", "profile", "save", slug, raw, ...renameRaw.flatMap((r) => ["--rename", r]), ...(stringOption(input, "version") ? ["--version", version] : []), "--confirm"];
     const summary = `Save KB order profile ${slug} from ${raw}: ${parts.length ? `changes ${parts.join(", ")}` : "no setting changes"}${renames ? `; renames ${renameText(renames)}` : ""}.`;
-    const what = [summary, ...pointerAdvice].join(" ");
+    const what = [summary, plainNumberPrefixLine(prefix), ...pointerAdvice].filter(Boolean).join(" ");
     const gate = await confirmation(ctx, input, "kb_order_profile_save", { slug, body }, { person: { what, words } });
     if (!gate.confirmed) {
       let plan: J | undefined;
       let impact: J | undefined;
+      let limits: unknown;
       let advice: string[] = [];
       if (support.offers.preview_update) {
         const preview = await callKbOrder<J>(ctx, "profile.save", { params, query: DRY_RUN, body });
         plan = obj(preview.plan);
         const result = obj(preview.result);
         impact = obj(result.impact);
-        advice = profileListLines(result.limits);
+        limits = result.limits;
+        advice = profileListLines(limits);
         // MCP sends only JSON. Keep the save preview shape and its existing guidance.
         if (ctx.mode === "mcp") {
           for (const line of advice) ctx.warn(line);
@@ -643,7 +669,7 @@ export const kbOrderProfileSave: CommandSpec = {
         ...warnings,
       ];
       return previewResult(
-        { slug, version, ...pointerData, changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings: [...warnings, ...pointerAdvice] },
+        { slug, version, ...pointerData, prefix_plain_numbers: prefix, ...profileWarnings(limits), changed_parts: parts, renames: renames ?? null, checked, preview: (plan ? "instance" : "local") satisfies PreviewSource, plan: plan ?? null, impact: impact ?? null, warnings: [...warnings, ...pointerAdvice] },
         lines,
         gate,
         cavelonCommand(...words),
@@ -662,22 +688,24 @@ export const kbOrderProfileSave: CommandSpec = {
       throw staleFile(slug, raw, version, now?.version ?? "unknown");
     }
     const guidance = profileSaveGuidance(support);
+    const savedPrefix = plainNumberPrefix(saved.profile);
     let written = false;
     if (isGenerated(content)) {
       await writeSnapshot(ctx, { file, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, guidance);
       written = true;
     }
     return {
-      data: { slug, version: saved.version, ...pointerData, previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
+      data: { slug, version: saved.version, ...pointerData, prefix_plain_numbers: savedPrefix, ...profileWarnings(saved.limits), previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
       text: [
         saved.version === version ? `Profile ${slug} already had these settings; nothing changed.` : `Saved KB order profile ${slug}: version ${short(version)} → ${short(saved.version)}.`,
+        plainNumberPrefixLine(savedPrefix),
         ...impactLines(saved.impact as unknown as J),
         ...pointerAdvice,
         ...profileListLines(saved.limits),
         ...keptLines(saved.impact.kept_managed_harnesses),
         ...(written ? [`Updated ${raw} to version ${saved.version}.`] : [`The next save from ${raw} needs version ${saved.version}.`]),
         guidance,
-      ].join("\n"),
+      ].filter(Boolean).join("\n"),
     };
   },
 };

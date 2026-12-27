@@ -27,6 +27,11 @@ CLI, the skills and the plugin.
   such a profile, the instance names the sources to fix, even for an edit
   to another setting. Use `cavelon explain profile_index_list_not_read` or
   `cavelon explain profile_index_invalid` for repair guidance.
+- KB order profile reads and writes show reserved index and list-field
+  warnings and the plain-number prefix choice where the instance reports
+  them. Packages with an explicit prefix-off setting require format level
+  12. A package that omits the setting creates new profiles with the prefix
+  off on supporting instances and keeps the choice for existing profiles.
 
 ## [0.5.0] - 2026-12-23
 

@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "2026.12.8" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "2026.12.8", "main"];
+export type KbOrderRelease = "main" | "8597" | "2026.12.8" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "2026.12.8", "8597", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -317,6 +317,12 @@ function templateFor(state: KbOrderState, tenantId: string, kbId: string): strin
 }
 
 const UNREAD_INDEX_LIST = "profile_index_list_not_read";
+const RESERVED_INDEX = "profile_index_name_reserved";
+const RESERVED_LIST_FIELD = "profile_list_field_reserved";
+const RESERVED_WARNINGS = {
+  [RESERVED_INDEX]: "An index has a name the lookup keeps for a built-in register, so the lookup opens the built-in one under it. Rename the index to make its rows readable.",
+  [RESERVED_LIST_FIELD]: "A field of this list has a name the platform keeps for its own details of an entry, so the reading does not fill the list as defined. Rename the field and prepare the collections again.",
+};
 
 /** The fake's single document type uses compatible list shapes. */
 function readListNames(reading: J): string[] {
@@ -333,14 +339,21 @@ function unreadIndexSources(indexes: J[], lists: string[]) {
 function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
   const sources: J = {};
   const warnings = [];
-  for (const { name, reading_only } of reading.lists) {
+  for (const { name, reading_only, items } of reading.lists) {
+    if (state.release === "main" && Object.hasOwn(items?.properties ?? {}, "quote_source")) {
+      sources[name] = { source: "record", reason: "reserved_reading_field" };
+      warnings.push({ reason_code: RESERVED_LIST_FIELD, columns: [name], message: `${RESERVED_WARNINGS[RESERVED_LIST_FIELD]} Reserved here: quote_source.` });
+      continue;
+    }
     const reason = !reading.enabled ? "reading_disabled" : reading.lists_read && !reading.lists_read.includes(name) ? "list_not_selected" : undefined;
     sources[name] = reason ? { source: reading_only ? "none" : "record", reason } : { source: "reading" };
     if (reason && reading_only) {
       warnings.push({ reason_code: "profile_list_without_producer", columns: [name], message: "This list has no step that fills it." });
     }
   }
-  if (state.release === "main" && reading.enabled) {
+  if (since(state, "8597") && reading.enabled) {
+    const reserved = [...new Set(indexes.map(({ name }) => name).filter(name => name === "index" || name === "contradictions"))].sort();
+    if (reserved.length) warnings.push({ reason_code: RESERVED_INDEX, columns: reserved, message: RESERVED_WARNINGS[RESERVED_INDEX] });
     const unread = unreadIndexSources(indexes, readListNames(reading));
     if (unread.length) {
       const message = kbOrderProfileSchema(state.release)["x-warning-codes"][UNREAD_INDEX_LIST];
@@ -367,7 +380,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
   const doc: J = {
     slug: profile.slug,
     name: kb?.name ?? profile.slug,
-    fetch: body.fetch,
+    fetch: state.release === "main" ? { ...body.fetch, prefix_plain_numbers: entry.prefix_plain_numbers !== false } : body.fetch,
     convert: body.convert,
     tables: body.tables,
     images: body.images,
@@ -556,6 +569,7 @@ function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
   const stored = groups.length ? { mode: access.mode, groups } : { mode: access.mode };
   const template = { id: randomUUID(), tenant_id: rc.tenantId, name: cleanName };
   let entry: J = { template: template.id, access: stored };
+  if (state.release === "main") entry.prefix_plain_numbers = false;
   const profile: FakeProfile = { tenantId: rc.tenantId, slug, templateKbId: template.id, body: emptyBody(), extractorHarnessId: null };
   // From m3 an empty profile starts with the catch-all list preset; reading stays off.
   if (since(state, "m3")) profile.body.reading.lists = [catchAllList()];
@@ -569,6 +583,7 @@ function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
     }
     profile.body = clone(from.body);
     entry = { ...clone(entries(state, rc.tenantId)[source]!), template: template.id, access: stored };
+    if (state.release === "main") entry.prefix_plain_numbers = entry.prefix_plain_numbers !== false;
     // Only the steps the source owns are cloned; a shared or custom step keeps pointing at the same harness.
     const bound = bindings(state, from);
     const cloned: Partial<Record<ProfileStep, string>> = {};
@@ -722,7 +737,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   for (const field of ["name", "source"]) if (!same(next.use?.chat?.[field], old.use.chat[field])) throw invalid(`use.chat.${field} is read-only`, "profile_readonly_field");
   if (since(state, "m3")) checkCatchAll(next);
   if (body.renames) checkRenames(old, next, body.renames);
-  if (state.release === "main" && next.reading.enabled) {
+  if (since(state, "8597") && next.reading.enabled) {
     const lists = readListNames(next.reading);
     const [unread] = unreadIndexSources(next.indexes, lists);
     if (unread) {
@@ -732,6 +747,12 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   }
 
   const entry = clone(entries(state, rc.tenantId)[slug]!);
+  const { prefix_plain_numbers: prefix, ...fetch } = next.fetch;
+  if (Object.hasOwn(next.fetch, "prefix_plain_numbers")) {
+    if (state.release !== "main") throw invalid("fetch.prefix_plain_numbers is not a setting here", "profile_unknown_field");
+    if (typeof prefix !== "boolean") throw validationRefusal("profile.fetch.prefix_plain_numbers", "Input should be a valid boolean");
+    if (prefix !== old.fetch.prefix_plain_numbers) entry.prefix_plain_numbers = prefix;
+  }
   const bound = bindings(state, profile);
   const steps: Partial<Record<ProfileStep, string | null>> = {};
   const name = (rc.kbs.find((k) => k.id === profile.templateKbId)?.name ?? slug) as string;
@@ -824,7 +845,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   const before = fingerprints(state, old);
   profile.body = {
     ...profile.body,
-    fetch: next.fetch, convert: next.convert, tables: next.tables, images: next.images, privacy: next.privacy, search: next.search,
+    fetch, convert: next.convert, tables: next.tables, images: next.images, privacy: next.privacy, search: next.search,
     metadata: { document_type: next.metadata.document_type, columns: next.metadata.columns, column_order: next.metadata.columns.map((c: J) => c.name), other: next.metadata.other },
     reading: { parallelism: next.reading.parallelism, max_tokens: next.reading.max_tokens, lists: next.reading.lists, lists_read: next.reading.lists_read },
     indexes: next.indexes,
@@ -1012,7 +1033,9 @@ function orderSettingsForWrite(rc: KbOrderRoute, state: KbOrderState, stored: J 
   for (const [slug, raw] of Object.entries(profiles)) {
     const previous = (typeof live[slug] === "object" ? live[slug] : {}) as J;
     const supplied = { ...(typeof raw === "object" && raw ? (raw as J) : { template: raw }) };
-    for (const field of ["reading", "access"]) if (!(field in supplied) && previous[field] != null) supplied[field] = previous[field];
+    const preserved = state.release === "main" ? ["reading", "access", "prefix_plain_numbers"] : ["reading", "access"];
+    for (const field of preserved) if (!(field in supplied) && previous[field] != null) supplied[field] = previous[field];
+    if (state.release === "main" && !Object.hasOwn(live, slug) && !Object.hasOwn(supplied, "prefix_plain_numbers")) supplied.prefix_plain_numbers = false;
     if ("reading" in supplied && supplied.reading === null) delete supplied.reading;
     if ("access" in supplied) {
       try {
@@ -1021,7 +1044,7 @@ function orderSettingsForWrite(rc: KbOrderRoute, state: KbOrderState, stored: J 
         throw error instanceof Refusal ? detailRefusal(422, error.body.error.message, error.reason && `order_settings_${error.reason.replace(/^profile_/, "")}`) : error;
       }
     }
-    kept[slug] = supplied;
+    kept[slug] = state.release === "main" && typeof raw === "string" && Object.keys(supplied).length === 1 ? raw : supplied;
     if (!state.profiles.has(key(rc.tenantId, slug))) {
       state.profiles.set(key(rc.tenantId, slug), { tenantId: rc.tenantId, slug, templateKbId: String(supplied.template), body: emptyBody(), extractorHarnessId: null });
     }
@@ -1781,7 +1804,16 @@ const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
-  if (contract === "cavelon" && release !== "main") {
+  if (since({ release }, "8597")) {
+    schema["x-warning-codes"][RESERVED_INDEX] = RESERVED_WARNINGS[RESERVED_INDEX];
+    schema["x-schema-version"] = "acc73daac9265dea73890ca087a21ff26db59a9064365fff908d3fed777e72f9";
+  }
+  if (release === "main") {
+    schema["x-warning-codes"][RESERVED_LIST_FIELD] = RESERVED_WARNINGS[RESERVED_LIST_FIELD];
+    schema.$defs.Fetch.properties.prefix_plain_numbers = { type: "boolean" };
+    schema["x-schema-version"] = "77c7b8693ab968056c986817a97355c4d81374f471429ba5a6f86959a61468f1";
+  }
+  if (contract === "cavelon" && !since({ release }, "8597")) {
     delete schema["x-warning-codes"][UNREAD_INDEX_LIST];
     delete schema.$defs.KnowledgeBaseCount.properties.applied_limit;
     delete schema.$defs.KnowledgeBaseCount.properties.applied_limit_contract_starts_at;

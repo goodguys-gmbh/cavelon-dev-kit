@@ -299,9 +299,20 @@ approve, including in YOLO mode.
   `profile_index_list_not_read`. Its `columns` lists the unread sources,
   which add no rows to the affected indexes. Copying can carry the warning
   into the new profile. Older instances can omit this code.
+  `profile_index_name_reserved` names a built-in register collision
+  (`index` or `contradictions`). Rename the index, keep its sources, and
+  preview the save again. For `profile_list_field_reserved`, `columns` names
+  the list. Rename the field named at the end of the message, save, and
+  prepare the collections again. Both warnings allow saving. Read the
+  save preview and confirmed save's `profile_warnings` for these entries
+  where reported.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
+- Where published, `profile.fetch.prefix_plain_numbers` is a boolean.
+  Read it in the document and in the create result. A save reports the
+  effective choice as `prefix_plain_numbers`. Omit the field from the
+  snapshot to keep the stored value. Older profile schemas can omit it.
 - Check the profile schema for `reading.search_pointers` (boolean, default
   false, omitted when off). Set it explicitly in the snapshot to change it.
   `kb_order_profile_save` reports the previous and requested choice in
