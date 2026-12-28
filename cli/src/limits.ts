@@ -261,8 +261,9 @@ export function limitRef(limit: Limit): Record<string, unknown> {
   return { key, value, unit, source, changeable_by, setting, docs, scope, ...(origin ? { origin } : {}), ...(binds_when ? { binds_when } : {}) };
 }
 
-/** The refusal of a value above a platform ceiling; a tenant only lowers such a limit. */
+/** The refusal of a value outside the range the platform allows for a tenant. */
 export const LIMIT_ABOVE_CEILING = "limit_above_platform_ceiling";
+const INFERENCE_TOKEN_BUDGET = "monthly_inference_token_budget";
 
 /**
  * What a `limit_above_platform_ceiling` refusal names, from the fields the
@@ -284,6 +285,13 @@ export function ceilingRefusal(body: unknown): { hint: string; details: Record<s
     ...(maximum === undefined ? {} : { maximum }),
     ...(ceiling ? { maximum_setting: ceiling } : {}),
   };
+  if (setting === INFERENCE_TOKEN_BUDGET || ceiling === INFERENCE_TOKEN_BUDGET) {
+    const upper = maximum ?? "the platform's allocation";
+    return {
+      hint: `Set ${INFERENCE_TOKEN_BUDGET} from 1 to ${upper}. Only the instance operator can give more or remove the limit.`,
+      details,
+    };
+  }
   const what = setting ?? "This limit";
   const most = maximum === undefined ? "a value up to the platform's ceiling" : `at most ${maximum}`;
   const raise = ceiling ? `Only the instance operator raises the ceiling, with ${ceiling}; ask them.` : "Only the instance operator raises the ceiling; ask them.";
@@ -291,16 +299,15 @@ export function ceilingRefusal(body: unknown): { hint: string; details: Record<s
 }
 
 /**
- * The ceilings a tenant may only stay under, from the published changes that
- * name a `maximum_setting`, and who raises them; for `explain
- * limit_above_platform_ceiling`.
+ * The inference budget rule and published ceilings, for `explain limit_above_platform_ceiling`.
  */
 export function ceilingHint(published: PublishedLimits | undefined): string {
-  const lower = "A tenant admin sets a value up to the ceiling with `cavelon limits set <key> <value>`; only the instance operator raises a ceiling, with the setting named.";
+  const inference = `For \`${INFERENCE_TOKEN_BUDGET}\`, on instances that enforce the platform allocation, a Tenant Owner can set it from 1 token up to that allocation. Only the instance operator can give more or remove the limit.`;
+  const lower = "For rate limits, a tenant admin sets a value up to the ceiling with `cavelon limits set <key> <value>`; only the instance operator raises a ceiling, with the setting named.";
   const capped = (published?.values ?? []).filter((l) => l.change?.maximum_setting && l.change.maximum !== undefined);
-  if (!capped.length) return lower;
+  if (!capped.length) return `${inference} ${lower}`;
   const each = capped.map((l) => `${l.key} up to ${formatValue({ value: l.change!.maximum!, unit: l.unit })} (${l.change!.maximum_setting})`);
-  return `The ceilings here: ${each.join(", ")}. ${lower}`;
+  return `${inference} The ceilings here: ${each.join(", ")}. ${lower}`;
 }
 
 /** A published `change`, or undefined when it is absent or not in the shape the kit can send. */

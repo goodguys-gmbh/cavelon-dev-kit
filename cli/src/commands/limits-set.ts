@@ -776,17 +776,6 @@ export const limitsSet: CommandSpec = {
     try {
       result = await callOperation(ctx, client, doc, op, { params, body, ...(operator ? { sendTenant: false } : {}) });
     } catch (error) {
-      if (error instanceof CavelonError && error.status === 403) {
-        const needs = operator ? `a Platform-mode token of a ${anyOf(change.requires_role ?? [], "platform role")}` : anyOf(change.permissions);
-        throw new CavelonError(ExitCode.unauthorized, {
-          code: error.code,
-          status: 403,
-          message: `${error.message} (${key} was not changed.)`,
-          hint: `Changing ${key} needs ${needs}. A person with it runs the command, or uses the Admin.` + (error.hint ? ` ${error.hint}` : ""),
-          docs: error.docs,
-          details: { key, permissions: change.permissions, ...(change.requires_role ? { requires_role: change.requires_role } : {}), changed: false },
-        });
-      }
       if (error instanceof CavelonError && error.code === LIMIT_ABOVE_CEILING) {
         // The instance's ceiling may differ from the one it published.
         throw new CavelonError(ExitCode.validation, {
@@ -796,6 +785,17 @@ export const limitsSet: CommandSpec = {
           hint: error.hint,
           docs: error.docs,
           details: { key, ...(error.details && typeof error.details === "object" ? (error.details as Record<string, unknown>) : {}), changed: false },
+        });
+      }
+      if (error instanceof CavelonError && error.status === 403) {
+        const needs = operator ? `a Platform-mode token of a ${anyOf(change.requires_role ?? [], "platform role")}` : anyOf(change.permissions);
+        throw new CavelonError(ExitCode.unauthorized, {
+          code: error.code,
+          status: 403,
+          message: `${error.message} (${key} was not changed.)`,
+          hint: `Changing ${key} needs ${needs}. A person with it runs the command, or uses the Admin.` + (error.hint ? ` ${error.hint}` : ""),
+          docs: error.docs,
+          details: { key, permissions: change.permissions, ...(change.requires_role ? { requires_role: change.requires_role } : {}), changed: false },
         });
       }
       throw error;

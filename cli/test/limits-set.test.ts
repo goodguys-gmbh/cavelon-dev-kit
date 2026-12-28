@@ -18,7 +18,7 @@ import { cli, login, sandbox, type CliResult, type Sandbox } from "./helpers.js"
 
 type LimitEntry = Record<string, unknown> & { key: string };
 interface ErrorBody {
-  error: { code: string; message: string; hint?: string; details?: Record<string, unknown> };
+  error: { code: string; message: string; status?: number; hint?: string; details?: Record<string, unknown> };
 }
 
 let server: FakeServer;
@@ -292,6 +292,82 @@ describe("limits set --confirm", () => {
     server.state.quotaUsage = usage;
     const older = await cli(sb, ["limits", "set", "monthly_inference_token_budget", "3000000"]);
     expect(older.stdout).toMatch(/^Preview — nothing was saved\.\nmonthly_inference_token_budget: not published → 3000000\.\n/);
+  });
+
+  it.each([2_000_001, 0])("reports an unpublished inference budget ceiling on the confirmed write of %i", async (value) => {
+    const key = "monthly_inference_token_budget";
+    const maximum = 2_000_000;
+    server.state.enforcedCeilings = { [key]: maximum };
+    const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+    expect.soft(result.code, result.stdout + result.stderr).toBe(3);
+    expect(errorOf(result)).toMatchObject({
+      code: "limit_above_platform_ceiling",
+      status: 403,
+      message: expect.stringContaining("The platform allows 2000000 tokens a month here."),
+      hint: "Set monthly_inference_token_budget from 1 to 2000000. Only the instance operator can give more or remove the limit.",
+      details: { key, setting: key, value, maximum, maximum_setting: key, changed: false },
+    });
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: value }]);
+    expect(server.state.inferenceBudgets.has(tenant)).toBe(false);
+  });
+
+  it("sets the inference budget up to the allocation and raises it again after lowering it", async () => {
+    const key = "monthly_inference_token_budget";
+    server.state.enforcedCeilings = { [key]: 2_000_000 };
+    for (const [previous, value] of [[1_000_000, 2_000_000], [2_000_000, 1], [1, 2_000_000]]) {
+      const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ previous, now: value, changed: true, sent: true });
+      expect(server.state.inferenceBudgets.get(tenant)).toBe(value);
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_000 }, { [key]: 1 }, { [key]: 2_000_000 }]);
+  });
+
+  it("lets the older instance accept zero as well as a higher budget", async () => {
+    const key = "monthly_inference_token_budget";
+    for (const value of [2_000_001, 0]) {
+      const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ now: value, changed: true, sent: true });
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_001 }, { [key]: 0 }]);
+  });
+
+  it("still tells a caller which permissions are needed when the write answers forbidden", async () => {
+    const key = "monthly_inference_token_budget";
+    server.state.servePermissions = false;
+    const restricted = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: [] });
+    const result = await cli(sb, ["limits", "set", key, "2000000", "--confirm", "--json"], { env: { CAVELON_URL: server.url, CAVELON_TOKEN: restricted } });
+    expect(result.code, result.stderr).toBe(7);
+    expect(errorOf(result)).toMatchObject({
+      code: "forbidden",
+      status: 403,
+      message: expect.stringContaining("This credential may not change the inference budget."),
+      hint: expect.stringContaining(`Changing ${key} needs limits.inference_budget.manage or limits.manage.`),
+      details: { key, permissions: ["limits.inference_budget.manage", "limits.manage"], changed: false },
+    });
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_000 }]);
+  });
+
+  it.each([true, false])("cavelon api handles a zero inference budget with ceiling enforcement %s", async (enforced) => {
+    const key = "monthly_inference_token_budget";
+    const maximum = 2_000_000;
+    if (enforced) server.state.enforcedCeilings = { [key]: maximum };
+    const result = await cli(sb, ["api", "update_tenant_limits_api_v1_tenants__tenant_id__limits_patch", `tenant_id=${tenant}`, "--body", JSON.stringify({ [key]: 0 }), "--json"], { tty: true });
+    if (enforced) {
+      expect(result.code, result.stdout + result.stderr).toBe(3);
+      expect(errorOf(result)).toMatchObject({
+        code: "limit_above_platform_ceiling",
+        status: 403,
+        message: expect.stringContaining("The platform allows 2000000 tokens a month here."),
+        hint: "Set monthly_inference_token_budget from 1 to 2000000. Only the instance operator can give more or remove the limit.",
+        details: { setting: key, value: 0, maximum, maximum_setting: key },
+      });
+    } else {
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ [key]: 0 });
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 0 }]);
   });
 });
 
@@ -744,16 +820,18 @@ describe("limits set refuses before sending", () => {
     expect(patches()).toEqual([]);
   });
 
-  it("explain limit_above_platform_ceiling: the catalog's meaning, today's ceilings and that only an operator raises one", async () => {
+  it("explain limit_above_platform_ceiling: the inference budget range and the published rate limits", async () => {
     const result = await cli(sb, ["explain", "limit_above_platform_ceiling"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/meaning:\s+The value is above the platform's ceiling for this limit; a tenant may only lower it\./);
-    expect(result.stdout).toMatch(/fix:\s+Send at most `maximum`\. Only an operator raises the ceiling, through `maximum_setting`\./);
-    const json = (await cli(sb, ["explain", "limit_above_platform_ceiling", "--json"])).json<{ area: string; kit_hint: string }>();
+    expect(result.stdout).toMatch(/meaning:\s+The platform refused a value outside the allowed range for this limit\./);
+    expect(result.stdout).toMatch(/fix:\s+For `monthly_inference_token_budget`, on instances that enforce the platform allocation, a Tenant Owner can set it from 1 token up to that allocation\./);
+    const json = (await cli(sb, ["explain", "limit_above_platform_ceiling", "--json"])).json<{ area: string; hint: string; kit_hint: string }>();
     expect(json.area).toBe("limits");
+    expect(json.hint).toBe(json.kit_hint);
     expect(json.kit_hint).toContain("rate_limit_chat_rpm up to 200 requests/min (RATE_LIMIT_CHAT_RPM)");
     expect(json.kit_hint).toContain("rate_limit_chat_visitor_rpm up to 60 requests/min (RATE_LIMIT_CHAT_VISITOR_RPM), rate_limit_widget_visitor_rpm up to 20 requests/min (RATE_LIMIT_WIDGET_VISITOR_RPM)");
     expect(json.kit_hint).toMatch(/only the instance operator raises a ceiling, with the setting named\.$/);
+    expect(json.kit_hint).toContain("Only the instance operator can give more or remove the limit.");
   });
 
   it("the archive formats are the operator's: the refusal names the tenant's switch", async () => {

@@ -411,7 +411,7 @@ export interface FakeState {
   catalogCodes: Array<{ code: string; area: string; message: string; hint: string | null; docs: string }>;
   /** Rule or API error codes an older instance leaves out of its catalog. */
   catalogWithout: string[];
-  /** The ceilings the routes enforce, by `change.field`, where they differ from the published `maximum` (an operator changed one since). */
+  /** The ceilings the routes enforce by `change.field`, including ones they do not publish. */
   enforcedCeilings: Record<string, number>;
   /** What /tenants/current/quota-usage answers, in TenantQuotaUsage's shape. */
   quotaUsage: Record<string, unknown>;
@@ -2531,7 +2531,25 @@ export async function startFakeServer(
     if (value !== undefined && value !== null && !(Number.isInteger(value) && (value as number) >= 0)) {
       return send(res, 422, { detail: [{ type: "greater_than_equal", loc: ["body", "monthly_inference_token_budget"], msg: "Input should be greater than or equal to 0" }] });
     }
-    if (typeof value === "number") state.inferenceBudgets.set(tid, value);
+    if (typeof value === "number") {
+      const setting = "monthly_inference_token_budget";
+      const maximum = state.enforcedCeilings[setting];
+      if (maximum && !info.permissions?.includes("limits.manage") && (value === 0 || value > maximum)) {
+        const detail = `The platform allows ${maximum} tokens a month here. This role may set a number from 1 to ${maximum}; only the platform operator gives more or no limit.`;
+        return send(res, 403, {
+          detail,
+          code: "limit_above_platform_ceiling",
+          message: detail,
+          hint: "Send at most `maximum`. Only an operator raises the ceiling, through `maximum_setting`.",
+          docs: "/docs/reference/api-endpoints#errors-and-retries",
+          setting,
+          value,
+          maximum,
+          maximum_setting: setting,
+        });
+      }
+      state.inferenceBudgets.set(tid, value);
+    }
     return send(res, 200, tenantDetail(tid, {}));
   }
 

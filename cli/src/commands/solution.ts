@@ -2123,8 +2123,9 @@ export const explain: CommandSpec = {
     const fix = cliFix(entry);
     const cli = entry.kind === "cli" || !fix ? undefined : spoken(fix);
     const writeAdvice = entry.code === "confirmation_unavailable" && catalog?.api_error_codes?.some(e => e.code === "write_needs_confirmation");
-    const hint = writeAdvice ? WRITE_PATH_HINT : entry.hint ? spoken(entry.hint) : entry.hint;
-    const data = { ...entry, hint, ...(writeAdvice ? { instance_hint: entry.hint } : {}), ...(entry.area === KNOWLEDGE_OUTCOME_AREA ? { kind: "knowledge_outcome" } : {}), docs, ...(cli ? { cli_fix: cli } : {}), ...(kitHint ? { kit_hint: kitHint } : {}), ...(read.length ? { read } : {}) };
+    const message = ceiling ? "The platform refused a value outside the allowed range for this limit." : entry.message;
+    const hint = writeAdvice ? WRITE_PATH_HINT : ceiling ? kitHint : entry.hint ? spoken(entry.hint) : entry.hint;
+    const data = { ...entry, message, hint, ...(writeAdvice || ceiling ? { instance_hint: entry.hint } : {}), ...(entry.area === KNOWLEDGE_OUTCOME_AREA ? { kind: "knowledge_outcome" } : {}), docs, ...(cli ? { cli_fix: cli } : {}), ...(kitHint ? { kit_hint: kitHint } : {}), ...(read.length ? { read } : {}) };
     return {
       data,
       text: keyValues([
@@ -2141,10 +2142,10 @@ export const explain: CommandSpec = {
                   ? OUTCOME_KIND
                   : `API error code${entry.area ? ` (${entry.area})` : ""}`,
         ],
-        ["meaning", entry.message],
+        ["meaning", message],
         ["fix", hint ?? undefined],
         ["with the CLI", cli],
-        [capacity || stepCap || ceiling ? "raise" : confirmationPointer(entry.code) ? "with cavelon" : "order", kitHint],
+        [capacity || stepCap ? "raise" : confirmationPointer(entry.code) ? "with cavelon" : "order", ceiling ? undefined : kitHint],
         ["why", entry.explanation ? clip(entry.explanation.replace(/\s+/g, " "), 600) : undefined],
         ["docs", docs],
         ["read", read.length ? read.map((r) => r.command).join("; ") : undefined],

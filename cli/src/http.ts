@@ -570,14 +570,15 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   if (orderDetails && Object.keys(orderDetails).length) {
     details = Array.isArray(details) ? { validation: details, ...orderDetails } : { ...(details as Record<string, unknown> | undefined), ...orderDetails };
   }
-  const exitCode = exitCodeForStatus(status);
+  const aboveCeiling = code === LIMIT_ABOVE_CEILING;
+  const exitCode = aboveCeiling ? ExitCode.validation : exitCodeForStatus(status);
   const retryAfter = headers?.get("retry-after");
   if (status === 429 && !hint) hint = retryAfter ? `Retry after ${retryAfter} seconds.` : "Retry later.";
   // A refusal for run or endpoint capacity: which limit to raise, and who can.
   const capacity = capacityCodeIn(code) ?? (status === 429 || status === 503 ? capacityCodeIn(message) : undefined);
   if (capacity) hint = [hint, capacityHint(capacity), `\`${cavelonCommand("explain", capacity)}\` says more.`].filter(Boolean).join(" ");
-  // A value above a platform ceiling: the ceiling and the operator's setting that raises it, from the refusal's fields.
-  const ceiling = code === LIMIT_ABOVE_CEILING ? ceilingRefusal(body) : undefined;
+  // A coded ceiling refusal can use HTTP 403 even when the caller can change the limit.
+  const ceiling = aboveCeiling ? ceilingRefusal(body) : undefined;
   if (ceiling) {
     hint = ceiling.hint;
     details = details && typeof details === "object" ? { ...(details as Record<string, unknown>), ...ceiling.details } : ceiling.details;
@@ -607,7 +608,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   } else if (status === 409 && /^Edit this (?:template|preparation step) in Settings → KB Order, profile /u.test(message ?? "")) {
     // Older instances name the owner in a plain 409 detail.
     hint ??= `Read the named profile with \`${cavelonCommand("kb-order", "profile", fill("slug"))}\` and edit it through the profile.`;
-  } else if (status === 403 && sent.credential) {
+  } else if (status === 403 && !aboveCeiling && sent.credential) {
     const forbidden = forbiddenHint(message ?? "", sent.credential);
     if (forbidden.details.needs_a_person === true) {
       // The principal names who may act; retain additional advice that is specific to this refusal.
@@ -615,10 +616,10 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
       if (details === undefined) details = forbidden.details;
     }
   }
-  const textHint = sent.accessTokenPage && status === 401
+  const textHint = sent.accessTokenPage && status === 401 && !aboveCeiling
     ? `${hint ?? "The token is missing, expired or revoked."} A person creates a new token on ${sent.accessTokenPage} and runs \`cavelon login\`.`
     : undefined;
-  if ((status === 401 || status === 403) && !hint) {
+  if ((status === 401 || status === 403) && !aboveCeiling && !hint) {
     hint =
       status === 401
         ? "The token is missing, expired or revoked. A person runs `cavelon login` with a new one."

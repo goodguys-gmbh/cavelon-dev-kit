@@ -100,10 +100,12 @@ for a public widget), **propose the change; the person decides.**
   `--tenant` of the preview). Never raise a limit on
   your own, never pick a value higher than the need you named, and never change
   one without telling them.
-- The same goes for the tenant's monthly inference budget
-  (`monthly_inference_token_budget`) and the monthly Processing Step cap
-  (`monthly_processing_step_cap`, a Tenant Owner's; `none` removes it): both
-  decide what the tenant pays. When new work is refused at the cap,
+- A Tenant Owner sets the monthly token limit for platform models
+  (`monthly_inference_token_budget`) from 1 token up to the platform's
+  allocation where the instance enforces one. Only the operator can give
+  more or no limit (`0`). Older instances may let the owner do either.
+- A Tenant Owner also sets the monthly Processing Step cap
+  (`monthly_processing_step_cap`). `none` removes it. When new work is refused at the cap,
   `cavelon explain processing_step_cap` says when it resets and who raises it.
 - An operator's or the licence's limit (`changeable_by: operator`: the run
   caps, the slot waits, timeouts, `licence_max_harnesses`) goes to the

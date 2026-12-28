@@ -33,6 +33,13 @@ CLI, the skills and the plugin.
   12. A package that omits the setting creates new profiles with the prefix
   off on supporting instances and keeps the choice for existing profiles.
 
+### Fixed
+
+- Token budget refusals show the allowed range. Where the platform enforces
+  an allocation, a Tenant Owner can set the monthly limit for platform models
+  from 1 token up to that allocation. Only the operator can give more or
+  remove the limit. Older instances may allow owners to do either.
+
 ## [0.5.0] - 2026-12-23
 
 ChatFlow 2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`) is the

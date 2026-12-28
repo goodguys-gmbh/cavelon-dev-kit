@@ -120,8 +120,8 @@ Admin actions. See [Connect a database](connect-a-database.md).
 
 | Who | What | How |
 |---|---|---|
-| **A tenant admin** | the tenant's upload defaults, archive uploads and caps, agent defaults, rate limits, the monthly inference budget | `cavelon limits set` with their personal access token or a tenant API key with the permission |
-| **A Tenant Owner** | additionally the monthly Processing Step cap | `cavelon limits set monthly_processing_step_cap …` |
+| **A tenant admin** | the tenant's upload defaults, archive uploads and caps, agent defaults, rate limits | `cavelon limits set` with their personal access token or a tenant API key with the permission |
+| **A Tenant Owner** | the monthly token limit for platform models and the monthly Processing Step cap | `cavelon limits set monthly_inference_token_budget …` or `cavelon limits set monthly_processing_step_cap …` |
 | **The instance operator** | platform values, the run caps, a single tenant's run cap, database connection/query caps or capacity limits, whether a tenant's branches run concurrently | the Admin, or `cavelon limits set … --tenant <tenant>` with a Platform-mode token |
 | **Nobody at runtime** | values from the licence or the instance's environment, without a published change | `limits` names the setting; the operator changes the deployment |
 
@@ -157,10 +157,16 @@ cavelon limits set monthly_processing_step_cap none --confirm # a Tenant Owner r
 A Processing Step cap of `0` caps nothing, like `none`: with no cap set,
 either says it is already none and sends nothing.
 
-A value above an operator's ceiling (a rate limit above the platform's
-maximum, for example) is refused with `limit_above_platform_ceiling`, naming
-the ceiling and the setting the operator raises. `cavelon explain
-limit_above_platform_ceiling` lists today's ceilings.
+Where the platform enforces an allocation, a Tenant Owner can set the monthly
+token limit for platform models from 1 token up to that allocation, including
+raising it again after lowering it. Only the operator can grant more or remove
+the limit (`0`). The command takes a number for this budget. Older instances
+may accept a higher value or `0` from the owner.
+
+If the instance refuses a token budget, `limit_above_platform_ceiling` gives
+the allowed range (exit 3). For rate limits, the same code names the ceiling
+and the setting the operator raises. `cavelon explain limit_above_platform_ceiling`
+shows the guidance for both.
 
 `limits set` refuses, before sending, when:
 
