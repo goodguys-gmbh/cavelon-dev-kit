@@ -16,10 +16,10 @@ CLI, the skills and the plugin.
 - Keep checking possible trace ID types after a type probe returns 403. If
   there is no match, report the refusal. KB order and database commands keep
   the instance's explanation when an API key's solution restriction applies.
-- The generic CLI and MCP `api` calls take an explicit `harness_id`, including
-  for persona operations. After a 404, they point out the missing ID where the
-  published contract accepts it. Limits absent from capabilities are reported
-  as unpublished.
+- After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
+  where the published contract accepts it. Persona operations still use the
+  folder's solution when called there without an explicit ID. Limits absent
+  from capabilities are reported as unpublished.
 
 ## [0.5.0] - 2026-12-29
 

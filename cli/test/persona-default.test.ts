@@ -296,16 +296,16 @@ describe("the default route", () => {
 });
 
 describe("persona reads through cavelon api", () => {
-  it("sends a solution only when the caller provides harness_id", async () => {
+  it("pass the folder's solution as harness_id, unless one is given; outside a folder, none", async () => {
     server.state.personas.set(harnessId("support"), { bot_name: "Mia" });
     const dir = await initSolution();
     const got = await cli(sb, ["api", "get_bot_persona", "--json"], { cwd: dir });
     expect(got.code, got.stderr).toBe(0);
-    expect(got.json()).toMatchObject({ harness_id: harnessId("default") });
-    expect(server.state.requests.findLast(r => r.path === "/api/v1/bot-persona")?.query.has("harness_id")).toBe(false);
+    expect(got.json()).toMatchObject({ harness_id: harnessId("support"), bot_name: "Mia" });
+    expect(got.stderr).toMatch(/Sent harness_id=.*the solution support from cavelon\.yaml/);
 
-    const other = await cli(sb, ["api", "get_bot_persona", `harness_id=${harnessId("support")}`, "--json"], { cwd: dir });
-    expect(other.json()).toMatchObject({ harness_id: harnessId("support"), bot_name: "Mia" });
+    const other = await cli(sb, ["api", "get_bot_persona", `harness_id=${harnessId("default")}`, "--json"], { cwd: dir });
+    expect(other.json()).toMatchObject({ harness_id: harnessId("default") });
     const outside = await cli(sb, ["api", "get_bot_persona", "--json"]);
     expect(outside.json()).toMatchObject({ harness_id: harnessId("default") });
     // Other operations with an optional harness_id are left as they are.
@@ -313,6 +313,24 @@ describe("persona reads through cavelon api", () => {
     await cli(sb, ["api", "list_harnesses"], { cwd: dir });
     expect(server.state.requests.every((r) => !r.query.has("harness_id"))).toBe(true);
   });
+});
+
+it("updates the folder's persona without changing the tenant's default persona", async () => {
+  const supportId = harnessId("support");
+  const defaultId = harnessId("default");
+  const defaultPersona = { bot_name: "Default persona" };
+  server.state.personas.set(supportId, { bot_name: "Previous persona" });
+  server.state.personas.set(defaultId, defaultPersona);
+  const dir = await initSolution();
+  const persona = { bot_name: "Updated persona" };
+  const result = await cli(sb, ["api", "upsert_bot_persona", "--body", JSON.stringify(persona), "--json"], { cwd: dir });
+
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.json()).toMatchObject({ harness_id: supportId, ...persona });
+  expect(result.stderr).toContain(`Sent harness_id=${supportId}, the solution support from cavelon.yaml`);
+  expect(server.state.requests.findLast(r => r.method === "PUT" && r.path === "/api/v1/bot-persona")?.query.get("harness_id")).toBe(supportId);
+  expect(server.state.personas.get(supportId)).toEqual(persona);
+  expect(server.state.personas.get(defaultId)).toEqual(defaultPersona);
 });
 
 describe("explain", () => {

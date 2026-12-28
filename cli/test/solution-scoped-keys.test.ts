@@ -210,15 +210,15 @@ it.each(credentials)("preserves the instance's restriction reason for KB order a
 });
 
 it.each(credentials)("offers an explicit published harness_id after a 404 (%s)", async credential => {
-  fail("GET", /\/bot-persona$/, 404, "Harness not found");
+  fail("GET", /\/agents$/, 404, "Harness not found");
   fail("POST", /\/agent-graph\/import\/preview$/, 404, "Harness not found");
-  const noId = await run(credential, ["api", "get_bot_persona", "--json"]);
+  const noId = await run(credential, ["api", "list_agent_definitions", "--json"]);
   expect(noId.json()).toMatchObject({ error: { status: 404, hint: expect.stringContaining("harness_id") } });
-  expect(server.state.requests.findLast(r => r.path.endsWith("/bot-persona"))?.query.has("harness_id")).toBe(false);
-  const explicit = await run(credential, ["api", "get_bot_persona", `harness_id=${allowed}`, "--json"]);
+  expect(server.state.requests.findLast(r => r.path.endsWith("/agents"))?.query.has("harness_id")).toBe(false);
+  const explicit = await run(credential, ["api", "list_agent_definitions", `harness_id=${allowed}`, "--json"]);
   expect(explicit.json()).toMatchObject({ error: { status: 404 } });
   expect(explicit.json<{ error: object }>().error).not.toHaveProperty("hint");
-  const tool = await mcp(credential, "api", { operation: "get_bot_persona" });
+  const tool = await mcp(credential, "api", { operation: "list_agent_definitions" });
   expect(tool.isError).toBe(true);
   expect(tool.body).toMatchObject({ error: { status: 404, hint: expect.stringContaining("harness_id") } });
   const write = await run(credential, ["api", "preview_agent_graph_package_import", "--body", '{"package":{}}', "--json"]);

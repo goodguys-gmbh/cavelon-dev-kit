@@ -788,9 +788,10 @@ repeat them:
   by the words of the path instead and refuses an operation that changes a
   secret, creates or revokes a credential (personal access tokens, API keys,
   sign-in) or decides an approval.
-- **Targeting a solution in `api`.** Pass `harness_id` explicitly when the
-  instance's contract accepts it, including on persona calls. After a 404,
-  the tool points out a missing `harness_id` on those operations.
+- **Targeting a solution in `api`.** In a solution folder, persona operations
+  use the folder's solution unless you pass `harness_id` explicitly. For
+  other operations, pass the target yourself. After a 404, the tool points out
+  a missing `harness_id` where the published operation accepts it.
 - **No secret value in a body.** `api` also refuses, even with `confirm`, a
   body that sets a field the instance marks as holding a secret value
   (`"x-cavelon-secret": true`, with `"writeOnly": true`), in nested objects
