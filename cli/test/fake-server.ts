@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
-import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, preBudgetCurrentProfile, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
+import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, preBudgetCurrentProfile, restoreSchema, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
 import { targetSolutionSkips, tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
@@ -2164,6 +2164,14 @@ export async function startFakeServer(
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
     const caps = JSON.parse(releaseContract("meta-capabilities.json"));
+    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      const { package_versions, limit_values } = JSON.parse(readFileSync(path.join(CONTRACTS, "../cavelon-2026.12.8/meta-capabilities-changes.json"), "utf8"));
+      caps.contracts.package_versions = package_versions;
+      caps.limits.values = caps.limits.values.flatMap((entry: { key: string }) => {
+        const previous = limit_values[entry.key];
+        return previous === null ? [] : [previous ?? entry];
+      });
+    }
     if (since(state.kbOrders, "m5") && !since(state.kbOrders, "e4fd4f90c")) caps.contracts.package_versions.format_level = 10;
     caps.features = { ...caps.features, ...state.features };
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
@@ -2757,6 +2765,9 @@ export async function startFakeServer(
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      restoreSchema(schema, "cavelon-2026.12.8", "meta-package-schema-v3");
+    }
     if (since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const previous = schema as Record<string, any>;
       previous["x-schema-version"] = "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6";

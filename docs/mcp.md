@@ -537,8 +537,11 @@ approve, including in YOLO mode.
   budget stop. Filter by a published `kind`
   such as `summary_incomplete` for missing or unfinished summaries or
   `search_chunks_lost` for missing search passages or pending or failed
-  reading search pointers. The instance closes the finding once the gap is
-  resolved. Use `state: "closed"` to review it.
+  reading search pointers. Where reported, inspect `no_stored_text` on an
+  unread indexed document and `reading_gaps` or `summary_missing` on an
+  incomplete summary. A disabled summary reports `not_started` and any
+  open summary finding closes on the next collection change. Use
+  `state: "closed"` to review closed findings.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.

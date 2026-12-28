@@ -24,6 +24,7 @@ type J = Record<string, any>;
 
 let server: FakeServer;
 let acceptFindingPreparation: (() => J) | undefined;
+let refuseNewStep = false;
 let sb: Sandbox;
 let tenant: string;
 let admin: string;
@@ -33,11 +34,18 @@ const PROFILES = "/api/v1/knowledge-bases/order-profiles";
 const SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const ORDERS = "/api/v1/knowledge-bases/orders";
 const PERMISSIONS = ["harnesses.manage", "knowledge_bases.manage", "knowledge_bases.view", "settings.manage", "settings.view"];
+const AGENT_QUOTA_MESSAGE = "This tenant has reached its agent quota (1 of 1 in use; adding the step 'reading' requires 1 more agent). Raise the tenant limit before adding the step.";
 
 beforeAll(async () => {
   server = await startFakeServer(request => {
     if (acceptFindingPreparation && request.method === "POST" && request.path === findingsPath + "/judge") {
       return { status: 202, body: acceptFindingPreparation() };
+    }
+    if (refuseNewStep && request.method === "PUT" && request.path === `${PROFILES}/court/document` &&
+        (request.body as J)?.profile?.reading?.enabled === true) {
+      const code = "tenant_capacity_exhausted";
+      const message = AGENT_QUOTA_MESSAGE;
+      return { status: 409, body: { error: { code, message, reason_code: code } } };
     }
   });
 });
@@ -45,6 +53,7 @@ afterAll(() => server.close());
 
 beforeEach(async () => {
   acceptFindingPreparation = undefined;
+  refuseNewStep = false;
   server.state.kbOrders = kbOrderState();
   server.state.serveOpenapi = true;
   server.state.interruptions = [];
@@ -365,6 +374,26 @@ describe("kb-order profile create", () => {
 });
 
 describe("kb-order profile save", () => {
+  it.each([false, true])("preserves an agent quota refusal with confirm=%s", async confirm => {
+    await profile("court");
+    const file = await snapshot("court", doc => {
+      Object.assign(doc.profile.reading, { enabled: true, model: "gpt-test", instruction: "Read key statements." });
+    });
+    const localPath = path.join(sb.home, file);
+    const original = readFileSync(localPath, "utf8");
+    refuseNewStep = true;
+    const result = await run(["kb-order", "profile", "save", "court", file, ...(confirm ? ["--confirm"] : [])]);
+
+    expect(result.code, result.stdout).toBe(4);
+    expect(result.json<J>().error).toMatchObject({
+      code: "tenant_capacity_exhausted", message: `PUT ${PROFILES}/court/document: ${AGENT_QUOTA_MESSAGE}`,
+    });
+    expect(result.stdout).not.toMatch(/reload|fresh snapshot/i);
+    expect(sent("PUT", `${PROFILES}/court/document`).map(r => r.query.get("dry_run"))).toEqual([confirm ? null : "true"]);
+    expect(readFileSync(localPath, "utf8")).toBe(original);
+    expect((await call("GET", `${PROFILES}/court/document`)).profile.reading.enabled).toBe(false);
+  });
+
   it("checks the file, previews the impact, saves with the version and updates the kit's snapshot", async () => {
     const before = await profile("court", { columns: true });
     const file = await snapshot("court", (doc) => {

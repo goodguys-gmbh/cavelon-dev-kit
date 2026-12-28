@@ -801,6 +801,8 @@ graph_edges:
   and evidence records `refused`. A direct node fails with that code; an Agent
   receives the tool's refusal. Read queries have no
   run cap. Agent per-turn limits apply in addition to the shared run cap.
+  For agent assignments, `max_calls` also applies where supported to an
+  MCP server across all its tools and to web search run by the platform.
   Ordinary chat per-turn limits stay as they are. Do not infer runtime acceptance
   from kit fixtures, or raise a query's saved run cap with assignment `config_overrides`.
 - **Validation.** `validate` checks argument names in `input_schema` and a

@@ -130,6 +130,10 @@ permissions the instance publishes for your credential and refuses before
 sending a change you could not make (`forbidden`, exit 7, naming the
 permission).
 
+On instances with unified agent counting, the limit counts the draft agents
+of a solution with unpublished changes and the stored agents elsewhere,
+including when copying a solution or an order profile.
+
 ## Changing a limit
 
 `limits set` shows the change first and sends it only with `--confirm`:

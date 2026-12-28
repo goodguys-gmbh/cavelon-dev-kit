@@ -44,6 +44,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   server.state.capsPatch = {};
+  server.state.kbOrders.release = "main";
   server.state.tenantLimits.clear();
   delete server.state.uploadRequestMaxMb;
   server.state.inferenceBudgets.clear();
@@ -872,7 +873,7 @@ describe("limits set refuses before sending", () => {
     const error = errorOf(result);
     expect(error.code).toBe("limit_not_found");
     expect(error.hint).toMatch(
-      /^A tenant admin or owner changes these: kb_upload_max_file_size_mb, kb_upload_allowed_extensions, kb_upload_archive_enabled, .*rate_limit_widget_rpm, rate_limit_chat_visitor_rpm, rate_limit_widget_visitor_rpm, monthly_inference_token_budget, monthly_processing_step_cap\. An operator changes these in Platform mode: max_concurrent_agent_runs_per_tenant, max_concurrent_agent_runs_global, agent_run_slot_wait_seconds, orchestration_parallel_branches, max_knowledge_bases, max_documents_per_kb, max_storage_bytes, max_agents, max_tools\./,
+      /^A tenant admin or owner changes these: kb_upload_max_file_size_mb, kb_upload_allowed_extensions, kb_upload_archive_enabled, .*rate_limit_widget_rpm, rate_limit_chat_visitor_rpm, rate_limit_widget_visitor_rpm, rate_limit_channel_sender_rpm, rate_limit_channel_binding_rpm, rate_limit_kb_orders_rpm, monthly_inference_token_budget, monthly_processing_step_cap\. An operator changes these in Platform mode: max_concurrent_agent_runs_per_tenant, max_concurrent_agent_runs_global, agent_run_slot_wait_seconds, orchestration_parallel_branches, max_knowledge_bases, max_documents_per_kb, max_storage_bytes, max_agents, max_tools\./,
     );
   });
 
@@ -911,16 +912,20 @@ describe("limits set refuses before sending", () => {
     }
   });
 
-  it("a person without the permission: refused before sending from /meta/principal's permissions", async () => {
+  it.each([
+    ["main", "settings.manage or agents.edit"],
+    ["2026.12.8", "settings.manage, settings.uploads.manage or settings.retention.manage"],
+  ] as const)("a person without the permission: refused before sending on %s", async (release, required) => {
     const memberSb = sandbox();
     try {
+      server.state.kbOrders.release = release;
       await login(memberSb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: ["agents.view"] }));
       const result = await cli(memberSb, ["limits", "set", "agent_max_turns", "40", "--json"]);
       expect(result.code).toBe(7);
       const error = errorOf(result);
       expect(error.code).toBe("forbidden");
       expect(error.message).toBe(
-        'The personal access token "laptop" may not change agent_max_turns: it needs settings.manage, settings.uploads.manage or settings.retention.manage, which this credential does not hold. Nothing was sent.',
+        `The personal access token "laptop" may not change agent_max_turns: it needs ${required}, which this credential does not hold. Nothing was sent.`,
       );
       expect(error.details).toMatchObject({ sent: false, held: ["agents.view"] });
       expect(patches()).toEqual([]);
@@ -939,7 +944,7 @@ describe("limits set refuses before sending", () => {
       const error = errorOf(result);
       expect(error.code).toBe("forbidden");
       expect(error.message).toBe("PATCH /api/v1/tenants/current/agent-defaults: This credential may not change these settings. (agent_max_turns was not changed.)");
-      expect(error.hint).toMatch(/^Changing agent_max_turns needs settings\.manage, settings\.uploads\.manage or settings\.retention\.manage\./);
+      expect(error.hint).toMatch(/^Changing agent_max_turns needs settings\.manage or agents\.edit\./);
       expect(server.state.tenantLimits.get(tenant)?.has("agent_max_turns") ?? false).toBe(false);
       // An instance without /meta/principal leaves the decision to the instance as well.
       server.state.servePrincipal = false;

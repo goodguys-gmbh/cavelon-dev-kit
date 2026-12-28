@@ -274,7 +274,12 @@ Structured knowledge extracted from ordered collections has three layers:
    identifiers or dates) stay separate and are flagged as a cross-row conflict.
    Differing verified values on `compare` fields mark a row `contested` — note
    that textually different values can still count as agreeing under the
-   date/token containment matching rules. When Step 9 `merging` is configured,
+   date/token containment matching rules. Amounts are not suited as `key`,
+   `split` or `compare` fields: signs are ignored, and decimals are compared as
+   separate numbers, so `+50` and `-50` count as the same value. In the field
+   that orders a register by date, ask for ISO dates (`YYYY-MM-DD`). German
+   spellings such as `12.05.2026` are also understood. Any other spelling, such
+   as an English `March 2026`, is sorted as text after the dates. When Step 9 `merging` is configured,
    an optional model-assisted person-matching pass can run after the mechanical
    merge and record derived match verdicts (`same` / `different` / `unclear`).
    Each source names a list that Step 6 reads; saving or previewing a profile
@@ -339,7 +344,9 @@ Step 7 (**Verify quotes**) runs automatically on every entry produced by Step 6
 1. Each proposed quote is trimmed to at most 300 characters before lookup (at a
    word boundary when a space exists, or hard-cut if there is no space) and
    searched in its originating text window (which may be a split half/part)
-   independently of the extracted field values. Lookup first tries verbatim
+   independently of the extracted field values. Only the trimmed wording is
+   checked. If a very long string without spaces follows the first word, that
+   one word can be enough for a verified quote. Lookup first tries verbatim
    matching (ignoring line breaks and spacing, without splitting a number, with
    a case-folded equality check running before the tolerant matcher) and then a
    tolerant passage match that allows minor inflection or OCR slips only in
@@ -354,6 +361,10 @@ Step 7 (**Verify quotes**) runs automatically on every entry produced by Step 6
    no page number. Repetitions confined to the same page can keep the original
    location. The matcher also checks adjacent page pieces for a copy crossing their
    boundary. A further copy spanning three or more page pieces can still be missed.
+   When a section is read again in halves because a list was full, a passage that
+   stands in both halves on different pages can be listed once more than it
+   occurs: once for each page and once as ambiguous. Count such passages in the
+   document, not in the list.
 3. When not found, the platform attempts **one** retry call per section for
    missed nonblank quotes from the ordinary section result when the reading
    budget permits. Blank quotes (`kein_zitat`) and entries carried over from a
@@ -409,7 +420,9 @@ What verified and unverified entries mean in practice:
   document can also count. The check does **not** verify every name, proposition,
   or relationship between facts. Flagged sentences get one repair attempt,
   which may fail; unrepairable sentences are dropped, so one or more of the
-  three summary forms can end up empty.
+  three summary forms can end up empty. When every sentence was dropped, the
+  document counts as incomplete at this step and has a finding for its missing
+  summary.
 
 ## Summaries in levels
 
@@ -473,7 +486,10 @@ The optional upper-level reference field `coverage` reports `covered`,
 its entry quotes for citation. Partly covered and uncovered sentences
 remain signposts at every stage, including when a claim can only point
 to a document summary or when the checker response is unusable. Failed
-checks retain the sentence and record a gap. Older references without a
+checks retain the sentence and record a gap. A sentence the checker leaves
+out of its reply, or whose missing verdict alone would decide the result,
+counts as not checked: it is recorded and checked again like a failed
+check. Older references without a
 coverage verdict are served with `verified: false`. Document summaries
 use the document cross-read described above, and reading-section
 summaries are stored from the reading calls.
@@ -484,7 +500,8 @@ the sentences that remain unverified. Their coverage verdicts still
 describe the evidence the checker saw.
 
 Group and collection summaries use published documents and may be partial,
-missing or behind the current readings. In the tool output, check gaps,
+missing or behind the current readings. An answer without any text counts
+as a failed summary and is retried. In the tool output, check gaps,
 freshness and coverage. Documents in scope, documents used as input and
 documents named by the surviving sentences are different counts. A
 completed order or a current profile comparison does not imply complete
@@ -495,6 +512,12 @@ with the form and its sentence and character counts before and after the rewrite
 If the rewrite fails, the leading checked sentences that fit are
 kept and the size gap counts the rest. An interrupted collection reduction
 can repeat its intermediate work on a later run while reusing completed groups.
+The summary of a very large document is also written in parts. If one part still
+fails after its retries, the next run writes that document's summary again from
+the start, without reading the document again.
+When a group summary fails after its documents were read again, its earlier text
+stays visible and marked. The collection summary then uses the current document
+summaries of that group instead.
 See [order limits](/docs/reference/limits-and-quotas#knowledge-base-order-limits).
 
 When re-redaction changes the stored text, the old document reading and
@@ -542,7 +565,7 @@ orchestration pipeline graph. Each call builds the harness and invokes its
 | Role | Invoked when | Reads | Returns |
 |---|---|---|---|
 | Metadata (Step 5) | per document with stored text (or on schema propagation) | fits in one window (`min(12,000, ceiling / 2)` tokens), or sections capped at `METADATA_REEXTRACT_MAX_SECTIONS_PER_DOCUMENT` (default 256, enlarging sections and sampling only oversized sections; splitting in halves up to twice if cut off or if a list hits its per-call cap) | structured JSON — the document's metadata facets and lists assigned to `record` |
-| Read (Step 6) | per document with stored text (documents without stored text are skipped) | unsampled traversal of available stored text (~16,000-character sections), with preceding context and automatic half-splitting when cut off or full, subject to per-document `max_tokens` (checked before each call) and tenant ingestion budgets | section summaries and structured entries with proposed quotes (verified in Step 7); sections can fail or stay unread, and a read ends `failed` if no section produced usable output |
+| Read (Step 6) | per document with stored text (a document indexed without its stored text is reported as not read, `no_stored_text`, and read once the text is back) | unsampled traversal of available stored text (~16,000-character sections), with preceding context and automatic half-splitting when cut off or full, subject to per-document `max_tokens` (checked before each call) and tenant ingestion budgets | section summaries and structured entries with proposed quotes (verified in Step 7); sections can fail or stay unread, and a read ends `failed` if no section produced usable output |
 | Condense (Step 8) | per read document | section summaries and entries, grouped targeting 12 parts / ~120,000 characters (at most 5 stages; an oversized part still enters a group and the final call can exceed 120,000 characters) | up to three summary forms per document (sentence, paragraph, structured), passed through the cross-read heuristic |
 | Merging (Step 9, optional) | after readings settle, up to `max_calls` pairs per run (later runs can decide remaining pairs) | candidate pairs of register rows with matching names | derived match verdicts (`same` / `different` / `unclear`), never citable |
 | Answering (Use) | once per question | the ordered collections the request names, plus non-ordered reference corpora within the agent's corpus ceiling and order `references` narrowing | prose for the reader with document citations |
@@ -577,6 +600,19 @@ manifest omits `folder` (`ordner`), `document_type` (`dokumentart`) or
 such as `ON 5`, items without one are treated as positions and do not
 overwrite an extracted ordinal. In manifests without prefixed designations,
 bare ordinals count as source facts.
+
+The profile setting `fetch.prefix_plain_numbers` (Step 1, **Prefix plain document
+numbers**) decides how such a bare number is shown. On puts the text `ON` in
+front, so `5` reads `ON 5` in file names, indexes and summaries. Off shows it as
+delivered. A new profile starts with it off, a copy takes the value of its
+source, and a profile saved before the setting existed keeps the prefix. Numbers
+in a manifest that writes its own designations are always shown as written.
+
+After a change, an existing collection shows the new form in its indexes at once
+and in its summaries when they are next rewritten. The change alone does not
+start that rewrite; when one runs, it rewrites the group and collection summaries.
+Documents fetched afterwards get the new form in their file name; existing file
+names stay.
 
 The facts belong to the file version the manifest names. If a replacement fails
 and the previous version keeps answering, that version also keeps the facts of
@@ -728,11 +764,11 @@ While a preparation runs or is stopped, source-order polling, status requests an
 
 ### Research guidance in the answering solution
 
-Open **Solutions → Agents → Prompt** on the answering agent. Assigning its first collection overview or index lookup enables the standard guide. Existing assignments and imported packages without guide settings keep their previous prompt. The guide uses the configured tool names and the menu for the opened, readable collection. Add local instructions below the standard guide or supply a replacement. The preview can use any profile that names the solution.
+Open **Solutions → Agents → Prompt** on the answering agent. Assigning its first collection overview or index lookup enables the standard guide. Existing assignments and imported packages without guide settings keep their previous prompt. The guide uses the configured tool names and the menu for the opened, readable collection. A collection whose reading is switched off gets no menu, and the guide sends nobody to a lookup there. Where no collection is read, the guide names no overview card either. Add local instructions below the standard guide or supply a replacement. The preview can use any profile that names the solution.
 
 The overview card shows known pages, documents, groups, available summary levels and search signposts, and incomplete readings. A small collection has at most 300 known pages by default. A medium collection has at most 2,000. The remaining collections are large. Set both limits in the solution. A small collection permits reading relevant documents in full. For a medium one, narrow the selection before opening documents. For a large one, follow the group, document and page references and state the coverage. Only original passages can support citations.
 
-A marked catch-all list holds entries outside the more specific lists. An index lookup with several document references returns the known documents and lists unrecognized references in `unknown_documents`. If none resolve, the tool returns an error. Copy the short page cursor within the run to continue the same filters. An unreadable cursor calls for starting over. A changed reading or register build calls for repeating the lookup against the new data.
+A marked catch-all list holds entries outside the more specific lists. An index lookup with several document references returns the known documents and lists unrecognized references in `unknown_documents`. If none resolve, the tool returns an error. Copy the short page cursor within the run to continue the same filters. An overview cursor continues its own collection only. An unreadable cursor calls for starting over. A changed reading or register build calls for repeating the lookup against the new data.
 
 Under **Tools**, set the collection and document labels once for the agent. Saving or clearing them also updates its direct prepared-tool assignments. Older packages can supply both words on a binding. The overview binding has priority over the lookup binding, and each plural belongs to its singular. Level 11 packages carry agent-wide words in the agent’s `research_guide` object. A level 10 export warns about omitting those settings and retains labels on direct assignments.
 

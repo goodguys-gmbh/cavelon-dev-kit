@@ -76,14 +76,14 @@ Two of them — the fleet limit and the default working window — are **not** e
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENT_MAX_TURNS` | `25` | Maximum agent turns (one LLM round-trip = one turn) per request. Bounds hand-off / consult routing depth — **not** the number of tool calls (use `AGENT_MAX_TOOL_CALLS` for that) |
+| `AGENT_MAX_TURNS` | `25` | Maximum agent turns (one LLM round-trip = one turn) per request. Bounds hand-off / consult routing depth — **not** the number of tool calls (use `AGENT_MAX_TOOL_CALLS` for that). At least 1; with 0 the platform does not start. |
 | `AGENT_CONTEXT_FALLBACK_TOKENS` | `32768` | Capacity assumed when nothing establishes a model's window — no operator-verified served limit and no catalog match. A model whose window *is* known uses its own. See [Context budgets](/docs/concepts/context-budgets) |
 | `AGENT_CONTEXT_MAX_TOKENS` | _(unset)_ | Optional hard cap over every resolved capacity, including a verified larger one — one number for every model in the deployment. Unset **here** no longer means "no global cap": a Platform Owner can store one under Context defaults, and this variable overrides it. For "this agent stays small", use the per-node working window instead; a fleet-wide cap set low enough to matter for one small agent also cuts every large model that is genuinely large. This variable used to double as the fallback, which capped every model at 32,768; an explicitly configured value still caps exactly as configured |
 | `AGENT_CONTEXT_DEFAULT_WORKING_WINDOW` | _(unset → built-in 120,000)_ | The working window a node gets when it names none itself. Same precedence as the cap above: set here it wins, unset the stored Context default applies, with neither the built-in 120,000 does. It only ever narrows, so a 32,768-token model is unaffected. The built-in was chosen against measurement — across 2,511 production calls the largest input was 78,979 tokens and none reached 120,000 — because the alternative was "whatever the model serves", which is not a decision anybody made. To give every model its whole window back, set this above the largest window in the fleet |
 | `AGENT_CONTEXT_SERVED_LIMIT_MAX_AGE_DAYS` | `90` | Age past which an operator's served-limit record is reported stale. It still applies — it only ever narrows — but stops being presented as a recent verification |
 | `AGENT_CONTEXT_OUTPUT_RESERVE` | `4096` | Default output reserve sent to the provider when no explicit output cap is configured, or a quarter of the window where that is smaller. An agent's own *Max output tokens* replaces it — bounded in turn by the model's output maximum and by three quarters of the working window, so the question always keeps room |
 | `AGENT_CONTEXT_UNKNOWN_BYTES_PER_TOKEN` | `3.0` | UTF-8 bytes per estimated token for unknown tokenizers, followed by a 20% margin; finite range 1–8. This visible approximation may overestimate or underestimate and does not guarantee provider acceptance. It applies to models the daily sweep has **not** measured: once a model has 20 completed calls carrying both our byte count and the provider's own token count, the median of that ratio is stored on the model and used instead. Restart to apply. |
-| `AGENT_MAX_TOOL_CALLS` | `0` | Global per-message cap on the number of function/webhook tool calls a run may make (`0` = unlimited). Independent of `AGENT_MAX_TURNS`. Per-tool overrides are set in the Node Workbench by expanding an assigned tool row and opening **Advanced limits → Max calls per message**. Hosted `web_search`, hand-offs/consults, and MCP tools are not counted |
+| `AGENT_MAX_TOOL_CALLS` | `0` | Global per-message cap on the number of function/webhook tool calls a run may make (`0` = unlimited). Independent of `AGENT_MAX_TURNS`. Per-tool overrides are set in the Node Workbench by expanding an assigned tool row and opening **Advanced limits → Max calls per message**. Hosted `web_search`, hand-offs/consults, and MCP tools are not counted. A limit per tool also holds for an MCP server, and for web search where the platform runs the search, not the model's provider |
 | `AGENT_DYNAMIC_SUBAGENTS_ENABLED` | `true` | Allow agents to spawn dynamic sub-agents at run time |
 | `ORCHESTRATION_MAX_STAGES` | `500` | Hard ceiling on pipeline stages per run — a backstop against unbounded condition-edge cycles |
 | `ORCHESTRATION_PARALLEL_FANOUT_ENABLED` | `true` | Platform switch for concurrent fan-out branches and Map loops; each tenant's feature flag **Concurrent parallel fanout** must be on as well. Off runs them one after another with the same result |
@@ -171,7 +171,7 @@ Chat keeps its friendly conversational refusal with HTTP 200 and machine-readabl
 
 ## Retrieval and reranking
 
-Deployment bootstrap defaults for the retrieval pipeline; the effective embedding and reranker providers are shown and overridden in [Retrieval Models](/docs/administration/retrieval-models). Individual knowledge bases can still override retrieval thresholds and counts in the dashboard.
+Deployment bootstrap defaults for the retrieval pipeline; the effective embedding and reranker providers are shown and overridden in [Retrieval Models](/docs/administration/retrieval-models). Individual knowledge bases can still override retrieval thresholds and counts in the dashboard; one without a value of its own follows these variables, also when they change.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -226,11 +226,11 @@ The standalone embedding and reranker services additionally read their own micro
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CHUNKING_TARGET_TOKENS` | `512` | Target chunk size (tokens) |
-| `CHUNKING_OVERLAP_TOKENS` | `64` | Overlap between adjacent chunks (tokens) |
+| `CHUNKING_TARGET_TOKENS` | `512` | Target chunk size (tokens) of a knowledge base created from then on (held to 128–1024); an existing one keeps its own value unless it stores none |
+| `CHUNKING_OVERLAP_TOKENS` | `64` | Overlap between adjacent chunks (tokens) of a knowledge base created from then on (held to 0–128) |
 | `CHUNKING_MIN_TOKENS` | `50` | Minimum chunk size (tokens) |
 | `CHUNKING_MAX_TOKENS` | `1024` | Maximum chunk size (tokens) |
-| `DEDUP_SIMILARITY_THRESHOLD` | `0.8` | Similarity above which near-duplicate chunks are dropped |
+| `DEDUP_SIMILARITY_THRESHOLD` | `0.8` | Similarity from which near-duplicate chunks are dropped. From 0 to 1.0; at 1.0 only identical chunks are dropped (spacing does not count, letter case and punctuation do). Any number outside 0 to 1 counts as the default 0.8, with a warning in the log. |
 | `CONTEXTUAL_PREFIX_MAX_CONCURRENCY` | `1` | Concurrent prefix calls per document batch; integer 1–16. No change to embedding concurrency. |
 | `CONTEXTUAL_PREFIX_RETRY_ROUNDS` | `3` | Rounds in which prefix calls that failed transiently (throttled, timed out, server error, dropped connection) are retried after the document's first pass; integer 0–10, `0` keeps the single attempt. |
 | `CONTEXTUAL_PREFIX_RETRY_BUDGET_SECONDS` | `180` | Total seconds one document may wait between those rounds; 0–900. The provider's `Retry-After` is honoured, and one beyond what is left ends the retries. |
@@ -239,6 +239,7 @@ The standalone embedding and reranker services additionally read their own micro
 | `QDRANT_UPSERT_BATCH_SIZE` | `100` | Vectors per Qdrant upsert batch |
 | `DOCUMENT_SHARD_THRESHOLD_BYTES` | `4194304` | Converted documents larger than this (bytes) are split into shards |
 | `DOCUMENT_SHARD_TARGET_BYTES` | `1048576` | Target size per document shard (bytes) |
+| `HTTP_UPLOAD_MAX_SIZE_MB` | `100` | Installation-wide HTTP upload ceiling in MB (1–2048); sets nginx `client_max_body_size` on `/api/` and internal error/429 routes and caps tenant upload limits and ordered-corpus items |
 | `UPLOAD_MAX_FILE_SIZE_MB` | `25` | Maximum upload size for documents (MB) |
 | `OFFICE_DOCUMENT_MAX_EXPANDED_MB` | `1024` | Total unpacked size (MB) the entries of a ZIP-based Office document may declare before it is converted; a larger one is refused |
 | `UPLOAD_ALLOWED_EXTENSIONS` | see below | Comma-separated allowlist of upload file extensions |
@@ -288,9 +289,9 @@ The live database connector lets agents query, and with the tenant's consent wri
 |----------|---------|-------------|
 | `DATABASE_CONNECTOR_ENABLED` | `false` | Switches the whole feature on. While off, every `/api/v1/database-connectors` route answers 404, no agent or workflow gets a database tool, a running conversation's database tool answers `unavailable`, and the Databases section and the connector's docs pages are hidden |
 | `DATABASE_CONNECTOR_DB2_ENABLED` | `false` | Offers IBM Db2 (LUW). While off, Db2 is not offered; creating a Db2 connection, changing one to Db2 or importing a package whose query needs one answers `dialect_not_enabled`; an existing one answers `unavailable` |
-| `DATABASE_CONNECTOR_STATEMENT_TIMEOUT_MS_MAX` | `30000` | Largest statement timeout a connection may be saved with (at least 100) |
-| `DATABASE_CONNECTOR_MAX_ROWS_MAX` | `500` | Largest rows a query may pass to the model (at least 1) |
-| `DATABASE_CONNECTOR_MAX_RESULT_CHARS_MAX` | `20000` | Largest result a query may pass to the model, in characters (at least 500) |
+| `DATABASE_CONNECTOR_STATEMENT_TIMEOUT_MS_MAX` | `30000` | Largest statement timeout of a connection (at least 100), also for one saved with more |
+| `DATABASE_CONNECTOR_MAX_ROWS_MAX` | `500` | Largest rows a query may pass to the model (at least 1), also for one saved with more |
+| `DATABASE_CONNECTOR_MAX_RESULT_CHARS_MAX` | `20000` | Largest result a query may pass to the model, in characters (at least 500), also for one saved with more |
 | `DATABASE_CONNECTOR_CONNECT_TIMEOUT_SECONDS` | `5` | Seconds for TCP, TLS and login of one new connection to a customer database (2-60) |
 | `DATABASE_CONNECTOR_MAX_FETCH_BYTES` | `1048576` | Bytes read per call before fetching stops and the model is told more rows matched (at least 65,536) |
 | `DATABASE_CONNECTOR_POOL_SIZE` | `2` | Pooled connections per database connection per process (1-20). A call that waits more than 2 seconds for one answers `busy` |
@@ -361,7 +362,7 @@ Used by the built-in web search tool when the selected model endpoint has no nat
 | `TELEPHONY_UNSIGNED_WEBHOOKS_LOCAL_DEVELOPMENT` | `false` | Local development only: with `APP_ENV=dev` set explicitly, on an API reachable only privately, a FreeSWITCH or Vonage line without a signing secret takes unsigned call webhooks. No effect anywhere else, and never on a customer-managed or packaged installation; see [Telephony](/docs/channels/telephony#provider-and-credentials) |
 | `TELEPHONY_AUDIO_DUMP_DIR` | (empty) | Diagnostic: dump per-call PCM streams to this directory (leave empty in production) |
 | `TELEPHONY_PACER_VERBOSE_LOGGING` | `false` | Diagnostic: per-chunk audio pacing logs |
-| `VOICE_PUBLIC_SESSIONS_PER_IP_PER_DAY` | `5` | Public voice demo: sessions allowed per IP per day |
+| `VOICE_PUBLIC_SESSIONS_PER_IP_PER_DAY` | `5` | Public voice demo: sessions allowed per IP per day; `0` switches the demo off |
 
 ## Agent memory
 
@@ -372,10 +373,8 @@ Used by the built-in web search tool when the selected model endpoint has no nat
 | `MEMORY_EXTRACTION_MAX_OUTPUT_TOKENS` | (unset) | Optional output cap for the extraction model |
 | `MEMORY_FACT_TOKEN_BUDGET` | `800` | Token budget for recalled facts injected into a run |
 | `MEMORY_EPISODE_TOKEN_BUDGET` | `400` | Token budget for recalled episodes injected into a run |
-| `MEMORY_SESSION_TTL_HOURS` | `2` | Session window before memories are extracted |
+| `MEMORY_SESSION_TTL_HOURS` | `2` | Session window before memories are extracted. At least 1; with 0 the platform does not start. |
 | `MEMORY_QDRANT_SCORE_THRESHOLD` | `0.3` | Minimum similarity for memory recall |
-| `MEMORY_EXTRACTION_BATCH_SIZE` | `8` | Conversations per extraction batch |
-| `MEMORY_EXTRACTION_BATCH_WAIT_MS` | `200` | Wait while filling an extraction batch (milliseconds) |
 
 ## Email and connections
 
@@ -383,14 +382,14 @@ Platform-level switches for the enterprise email service. The OAuth client crede
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `EMAIL_POLL_INTERVAL_SECONDS` | `60` | Inbound mailbox polling interval |
+| `EMAIL_POLL_INTERVAL_SECONDS` | `15` | How often the scheduler looks for mailboxes due for a poll (seconds). Each mailbox has its own poll interval; it is never polled more often than this |
 | `EMAIL_INBOUND_EML_TTL_DAYS` | `90` | Retention for stored inbound raw messages (days) |
 | `EMAIL_MAX_ATTACHMENT_MB` | `25` | Fallback outbound attachment total and generated-attachment staging limit (MB) |
 | `EMAIL_INBOUND_MAX_MB` | `50` | Maximum inbound message size (MB) |
 | `EMAIL_INBOUND_MAX_PARTS` | `100` | Maximum MIME nodes per inbound message |
 | `EMAIL_INBOUND_MAX_DECODED_MB` | `25` | Maximum combined decoded MIME payload size (MB) |
 | `EMAIL_INBOUND_BODY_MAX_CHARS` | `32000` | Maximum retained characters per inbound body field |
-| `EMAIL_DAILY_CAP_DEFAULT` | `1000` | Default outbound emails per tenant per day |
+| `EMAIL_DAILY_CAP_DEFAULT` | `1000` | Outbound email recipients per tenant per UTC day, where neither the sending mailbox nor the tenant sets a cap |
 | `EMAIL_DMARC_DEFAULT_POLICY` | `drop_fail` | Default handling for inbound mail failing DMARC |
 | `EMAIL_STAGING_GRACE_HOURS` | `24` | Grace period for staged attachments (hours) |
 | `EMAIL_STAGING_ORPHAN_DAYS` | `14` | Cleanup age for orphaned staged attachments (days) |
@@ -436,10 +435,9 @@ End-user self-registration optionally verifies a captcha. It needs **both** `HCA
 | `BACKUP_S3_SECURE` | `true` | Use TLS for off-host backup upload; `false` is only for an isolated S3 test fixture |
 | `BACKUP_WEBHOOK_URL` | (empty) | Webhook notified about backup results |
 | `CONVERSATION_RETENTION_DEFAULT_DAYS` | (unset) | Installation default for tenants that set no conversation period: positive days switch deletion on for them; `0` or unset leaves it off and conversations are kept. A tenant's own switch wins. |
-| `MONGODB_DELETED_TTL_DAYS` | `30` | Days before soft-deleted documents are hard-deleted (0 disables cleanup). This is also the window in which a removed knowledge-base page can be restored without re-scraping |
+| `MONGODB_DELETED_TTL_DAYS` | `30` | Days before soft-deleted documents are hard-deleted (0 disables cleanup). This is also the window in which a removed knowledge-base page can be restored without re-scraping. Lowering it, or going from `0` back to a number, deletes everything already older than the new period soon after the restart, for good. |
 | `RECORD_RETENTION_ENABLED` | `false` | Activate newly introduced Postgres pruning. Existing explicit finite conversation policies remain active unless held. |
-| `RETENTION_GLOBAL_LEGAL_HOLD` | `false` | Block Postgres record pruning, including legacy conversations, global audit and platform-user tokens. Independent MongoDB TTL/governance policies are unchanged. |
-| `RETENTION_CONVERSATION_DAYS` | `90` | No longer applies: conversations are deleted only after a period a tenant or the operator chose. |
+| `RETENTION_GLOBAL_LEGAL_HOLD` | `false` | Block Postgres record pruning, including legacy conversations, global audit and platform-user tokens. Also keeps original emails, the files of conversations and the records of connection use, database queries and searches. The MongoDB TTL of soft-deleted documents is unchanged. |
 | `RETENTION_TRACE_DAYS` | `90` | Completed trace-tree eligibility after completion; active runs/spans and starred conversations are excluded. A tenant's own shorter conversation period applies to its conversation traces instead. |
 | `RETENTION_AGENT_RUN_DAYS` | `90` | Terminal-run eligibility after completion; preserve live state, idempotency keys, pending delivery/storage and raw usage references. |
 | `RETENTION_USAGE_DAYS` | `90` | Raw usage eligibility, 32–36500 days; archive acknowledgement and durable aggregates are required; current billing month is always retained. |

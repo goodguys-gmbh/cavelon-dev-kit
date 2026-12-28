@@ -96,7 +96,7 @@ Request body:
 | `kb_type` | string | No | `prose` (default) or `structured`. |
 | `content_language` | string | No | ISO code (max 10 chars). Improves BM25 keyword matching; see [Knowledge bases](/docs/concepts/knowledge-bases). |
 | `chunking_config` | object | No | Per-KB chunking overrides (`target_tokens`, `overlap`, …). |
-| `retrieval_config` | object | No | Per-KB retrieval overrides (`top_k`, `rerank_candidates`, `rerank_top_k`, `score_threshold`, `rerank_score_threshold`). |
+| `retrieval_config` | object | No | Per-KB retrieval overrides (`top_k`, `rerank_candidates`, `rerank_top_k`, `score_threshold`, `rerank_score_threshold`). A prose KB stores only what you send; a value left out follows the platform default. The response's `effective_retrieval_config` holds the values a search uses. |
 | `scraping_config` | object | No | Per-KB scraping defaults. |
 | `document_processing_config` | object | No | Validated processing options. `classification_deny`, when present, must be a list of picture-class names (`["logo", "icon", …]`); an empty list means no image kind is skipped, and omitting the key inherits the converter's own default of logo/icon/signature/stamp/qr_code/bar_code. `table_optimizer`, `export_tables_xlsx` and `export_docx` are booleans; `export_docx` (default off) also keeps the redacted document as a Word file, `redacted_docx`, and takes effect only while `privacy_outputs` is on; `privacy_document` and `privacy_outputs` are `off`, `pseudonymize` or `anonymize`, and when both are on they must be the same mode (400 otherwise; a knowledge base has one privacy mode); `privacy_model` is the **id of a Model Registry entry** (not a model name) used as the names model, and must not be one of OpenAI's models or lack a base URL (400 otherwise). `privacy_unclean` is `release` (the default, also when the key is absent) or `hold`: what happens to a document whose redaction is not clean ([Privacy](/docs/concepts/kb-ingestion#privacy-pseudonymize-and-anonymize)). Changing it from `hold` to `release` releases the documents held so far and needs a person signed in to the dashboard who holds `knowledge_bases.manage_documents` while any is held (403 otherwise). See [Tables](/docs/concepts/kb-ingestion#tables) and [Privacy](/docs/concepts/kb-ingestion#privacy-pseudonymize-and-anonymize). |
 | `acl_groups` | string[] | No | Access-control groups that gate this KB's content. |
@@ -836,7 +836,7 @@ curl -X PATCH https://your-instance.com/api/v1/knowledge-bases/{kb_id}/structure
   }'
 ```
 
-`PATCH` accepts `column_overrides`, `display_mapping`, `display_name`, `tool_name`, `tool_description`, `detail_tool_enabled`, `detail_card_prompt`, `max_results` (1–100), `max_enum_values` (0–200), and `selected_table` (switch tables in a multi-table SQLite file).
+`PATCH` accepts `column_overrides`, `display_mapping`, `display_name`, `tool_name`, `tool_description`, `detail_tool_enabled`, `detail_card_prompt`, `max_results` (1–100), `max_enum_values` (1–200), and `selected_table` (switch tables in a multi-table SQLite file).
 
 ### Index and manage
 
@@ -1245,7 +1245,7 @@ Returns the JSON Schema of the `PUT /order-profiles/{slug}/document` payload
   `kb_order_profiles.schema_version` in `/api/v1/meta/capabilities`).
 - `x-reason-codes` — discovery map from published machine-readable
   `reason_code` values to `{"code": "<wire code>", "http_status": [<status>, ...]}`.
-- `x-warning-codes` — advisory codes for list ownership, incompatible entry shapes, computed tags and an index over a list the profile does not read.
+- `x-warning-codes` — advisory codes for list ownership, incompatible entry shapes, computed tags, an index over a list the profile does not read and an index named like a built-in register (`index`, `contradictions`).
 
 The profile document reports each list’s configured producer (`reading`, `record` or `none`) in
 `limits.list_sources`. Applicable warnings appear in `limits.warnings`.
@@ -1466,6 +1466,12 @@ check `use.chat.unavailable_reason` or `GET /order-profiles`) and returns
   token threshold, `use.chat.harness_id: null` falls back to the tenant
   fallback, and `metadata.skipped_reason: null` means no skip reason). Unmapped
   stored keys are preserved under each block's `other`.
+  `fetch.prefix_plain_numbers` (boolean) says whether a document number the
+  order delivers as a bare number is shown with `ON ` in front in file names,
+  indexes and summaries. `GET` always returns it; a `PUT` without it keeps the
+  stored value. A new profile starts with `false`, a profile saved before the
+  setting existed reads `true`. See
+  [KB orders](/docs/concepts/kb-orders).
 - `version` — opaque 64-character lowercase hex SHA-256 revision string
   required on `PUT`.
 - `limits` — read-only installation and tenant limits (`pages_per_document`,
@@ -1480,6 +1486,12 @@ response with `limits` unchanged), plus optional `renames` (`columns`, `lists`,
 `fields` old-to-new maps to preserve unshown keys when renaming).
 
 - A stale `version` returns `409 profile_conflict`.
+- A new step creates an agent. If the agents of all new steps do not fit in the
+  tenant's [agent limit](/docs/reference/limits-and-quotas#tenant-resource-quotas),
+  the save returns `409 tenant_capacity_exhausted`, also with `?dry_run=true`,
+  and nothing is stored. Reading the profile again does not help: remove agents
+  or raise the limit. At the limit, to exchange one step for another, switch the
+  old one off and save, then switch the new one on.
 - Enabling an unbound step (`metadata`, `reading`, `condensing`, or `merging`)
   requires an instruction and an explicit active `model` ID; the platform
   creates a hidden, locked managed harness for it. For `metadata`, `reading`,
@@ -1786,6 +1798,13 @@ How to interpret preparation evidence:
   and left the collection incomplete. If every document is unavailable when the run
   is requested, admission refuses it and keeps the previous preparation.
 - Stage states are `not_started`, `running`, `done`, `failed`, and `incomplete`.
+- `documents[].reading` is `failed` with reason `no_stored_text` when the
+  document is indexed but was never read and its stored text is missing. The
+  document is read once the text is stored again. A reading that already exists
+  stays as it is.
+- `documents[].condensing` is `incomplete` with reason `reading_gaps` when the
+  summary rests on a reading with gaps, and with reason `summary_missing` when
+  the check dropped every sentence of the summary.
 - `collection.profile_comparison` compares the current profile against the
   preparation pin, or against recorded reading, condensing, and index evidence
   for collections without a pin. It reports `current`, `older` for a difference,
@@ -1995,6 +2014,9 @@ gives the page range or offset accepted by `read_document`. Open the original
 before using or citing a fact. The preparation result reports checked units,
 exclusions and failures by kind. Section prose remains available in the overview.
 Changing only this switch rebuilds the pointer index from the retained reading.
+After a change to the condensing step's assistant, pointers can come from the previous
+document summaries until the new ones are written. They still lead to the
+original passages.
 The profile API omits `reading.search_pointers` when it is off. A search that
 reaches the pointer scan limit or its deadline marks the pointer index incomplete
 and preserves the passage results. A recheck awaiting redaction or recovery

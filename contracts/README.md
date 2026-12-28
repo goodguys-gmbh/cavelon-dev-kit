@@ -6,109 +6,72 @@ and the fake server in `cli/test/` serves them.
 
 ## Framework API
 
-The kit OpenAPI snapshot comes from the unreleased ChatFlow merge
-[`2bbc44063`](https://github.com/goodguys-gmbh/ChatFlow/tree/2bbc44063d8bcc95e5f930db3e428e3a0d1e54aa).
-The full catalog has 1,345 operations and 1,667 schemas. The Framework
-catalog has 10 operations and 42 schemas. The kit trim contains 188
-operations and 447 schemas. To reproduce it from the kit root, set
-`CHATFLOW` to the ChatFlow repository and run
+The kit snapshots and Framework API 1.0.0-beta.1 downloads come from the
+ChatFlow 2026.12.10 source at
+[`78498ad556c2e01fa2285d0e4f23e8cd34bda668`](https://github.com/goodguys-gmbh/ChatFlow/tree/78498ad556c2e01fa2285d0e4f23e8cd34bda668).
+The full catalog has 1,348 operations and 1,681 schemas. The Framework catalog
+has 10 operations and 42 schemas. The kit trim contains 188 operations and
+448 schemas. To reproduce the trim, export that revision to `CHATFLOW` and
+run from the kit root:
 
 ```sh
 mkdir -p cli/build
-git -C "$CHATFLOW" show 2bbc44063d8bcc95e5f930db3e428e3a0d1e54aa:docs/openapi.json > cli/build/framework-openapi-source.json
-node cli/scripts/trim-openapi.mjs cli/build/framework-openapi-source.json cli/build/framework-openapi.json
+node cli/scripts/trim-openapi.mjs "$CHATFLOW/docs/openapi.json" cli/build/framework-openapi.json
 cmp cli/build/framework-openapi.json contracts/cavelon/openapi.json
 ```
 
-The upload operation publishes structured 503 with `Retry-After` in positive
-integer seconds. On older servers and for pending storage confirmation, a
-missing `received` indicates unknown receipt. Reconcile before resending.
-A missing `reading.reason_code` means structured evidence is unavailable.
-The optional `preparation_hold` reports a recorded gap in the published
-collection while deliveries continue.
+The upload operation publishes 202 with `OrderItemAccepted` and structured
+503 with `Retry-After` in positive integer seconds. An absent `received`
+means the receipt is unknown. Reconcile before resending. The optional
+`preparation_hold` reports a preparation gap while deliveries continue.
 The converters publish optional page diagnostics. Variable PUT publishes
-`If-Match`, `If-None-Match` and 412.
+`If-Match`, `If-None-Match` and 412. Both Framework result reads require the
+Solution user header. Shared order routes carry personal and delivery variants.
 
-The offline package `docs/framework-examples.zip` comes from ChatFlow
-[`c7b363a45`](https://github.com/goodguys-gmbh/ChatFlow/tree/c7b363a45e8d4873a2efa085376a8af1a109b584)
-and has SHA-256
-`3c7890147b6c1e68672ce73758b19662d9f9dcb67185212a10d5d0d973982e3a`.
-The archive includes the API Keys and Auth chapter from the same source.
-Generate the ZIP from a clean export of `c7b363a45` using Python
-3.11.16 on Linux x86_64 and the checked-in PDFs in
-`examples/framework/guides/` with
+The offline package `docs/framework-examples.zip` has SHA-256
+`77283b8c445642484ef85335ee1bfdbc4bd5c5c00761d026d845c18134b3ebab`.
+It refreshes the API Keys and Auth and KB Order Round-trip chapters, the
+HTML handbook and the inventory. Both PDF guides and the Framework OpenAPI
+are byte-identical to their copies at the previous kit revision. Generate
+the ZIP from the clean export using Python 3.11.16 on Linux x86_64, the locked
+client wheels and checked-in PDFs in `examples/framework/guides/` with
 `python -B scripts/package_framework_examples.py --zip --from-image framework-examples.zip`.
 Run `python -I -B -S verify.py` from the extracted archive and use
-`(cd docs && sha256sum --strict -c SHA256SUMS)` for the direct PDF downloads and examples ZIP.
-Both direct PDF downloads are dated 2026-12-23 and match their copies in the ZIP.
-Both PDFs are byte-identical to the files at the merge. The checked-in
-Developer Guide attachment remains at ChatFlow 2026.12.8
-(`17e5ce96c4b51e32a1842f9629e62d42586aa85f`). The ZIP's standalone
-`framework-openapi.json` matches the merge byte for byte. The generated
-handbook also takes changes to the API Keys and Auth, Deliver and Restore
-a Document Collection, and Framework Search chapters. The multipart refresh
-updates the KB order round-trip chapter, the HTML handbook and the ZIP's
-inventory. Both PDF guides and the Framework OpenAPI are byte-identical
-between the two merges.
-
-Both result reads require the Solution user header. The snapshot keeps the
-key list bindings and personal and delivery variants on shared order routes.
-Upload returns 202 with `OrderItemAccepted`. The order, status and upload
-routes describe 404 with `OrderError` or `OrderReferenceNotFound`. Preparation
-uses `OrderError` with the profile fields. On refresh compare methods, paths, scopes
-and proofs with `docs/framework-openapi.json` in ChatFlow and
-`cli/src/framework-access.ts` in the kit. To simulate a pre-Framework
-instance, first restore the 2026.12.8 replacements below, then
-`cavelon-pre-framework/openapi-changes.json`, then the older replacements.
+`(cd docs && sha256sum --strict -c SHA256SUMS)` to verify the downloads.
+The direct PDF downloads match their ZIP copies. The ZIP's standalone
+`framework-openapi.json` matches ChatFlow's file byte for byte.
 
 ## `cavelon/`
 
-The Built-in Tools, KB Management API, KB Order Round-trip and source-system
-sync tutorial pages were rendered and scrubbed from ChatFlow `c7b363a45`.
-The full and Framework OpenAPI files and the error catalog, package v3 and
-order profile publishers produce the same contracts as `2bbc44063`.
+The offline publishers and the kit scrubber rendered the five JSON
+contracts and 20 docs files. The capabilities and docs index keep the
+synthetic instance version and tenant settings. Use `PYTHONHASHSEED=0`
+when running the package publisher.
 
-The error catalog and the Ordered Knowledge Bases and KB Management API
-pages come from the merge's offline publishers. The catalog revises the
-`collection_profile_current` hint. The profile schema and the v3 package
-schema are byte-identical after scrubbing. Compared with 2026.12.8, the
-trim also takes two changes already present in the merge's parent.
+Capabilities and the v3 package schema publish a level-12 ceiling. The
+export query accepts targets through level 12. An export states the level
+its content needs. The profile schema and capabilities carry the same
+profile schema version. The profile schema publishes the reserved-name
+warnings and the optional `fetch.prefix_plain_numbers` field. The package
+schema places this choice directly under `kb_orders.profiles.<name>`.
+The database connector instance document also publishes `maximums`.
 
-- `StructuredKBConfigResponse` publishes `max_upload_file_size_mb`.
-- `UploadDefaultsChange.max_file_size_mb` drops its static
-  maximum of 100.
-
-Restore `cavelon-2026.12.8/openapi-changes.json` and the saved
-`collection_profile_current` catalog entry to test the older contract.
-
-The profile schema updates were first published offline at ChatFlow
-[`6f9cff786`](https://github.com/goodguys-gmbh/ChatFlow/tree/6f9cff7860460a04e1624d51e02defd7a39d05dd).
-The schema publishes `profile_index_list_not_read` and the capabilities mirror
-its version. The save refusal still uses HTTP 422 and `profile_index_invalid`.
-The profile schema also publishes optional `applied_limit` and
-`applied_limit_contract_starts_at` on the knowledge-base count. The fake
-can serve the earlier 2026.12.8 profile schema and behavior.
-
-The error catalog includes `precondition_failed` and the revised hint for
-`collection_profile_current`. The KB order profile publisher includes
-`sign_in_method_not_allowed` as an HTTP 403 reason. The profile document and
-capabilities carry the same schema version. The API Keys and Auth and
-Settings pages cover tenant sign-in methods, and the index links to
-Dashboard Single Sign-On. The dashboard sign-in operations are outside the
-trim. The v3 package schema matches the 2026.12.6 snapshot byte for byte and
-the format level stays 11. Use `PYTHONHASHSEED=0` with the offline publishers
-to reproduce the package schema's definition order.
+The fake server restores earlier shapes from `cavelon-2026.12.8/` and the
+profile schema at ChatFlow #8597 from `cavelon-8597/`. Profile schema
+replacements for the earlier December cuts live alongside their OpenAPI
+replacements. The pre-Framework scenario restores the 2026.12.8 OpenAPI
+replacements before `cavelon-pre-framework/openapi-changes.json`.
 
 | Snapshot | SHA-256 |
 | --- | --- |
-| `openapi.json` | `86c653903e95e293865413850b42c14b6317d811f3baafeb842e3b9b37bf12c1` |
-| `meta-error-catalog.json` | `9706c62e452ab9bbdb0895775879d3e7ad634206775d2fa2afece244cc8400f0` |
-| `meta-package-schema-v3.json` | `1a9ea4d2642ac1592af748af294a0f4acad0740fdbd2ae9783ad5ca961059e9a` |
-| `order-profile-schema.json` | `c8a53ada104e0a032d6250b4943c393fb55b284cf8e7c01f711544f386ad985e` |
-| `meta-capabilities.json` | `d3ddc06ba5946add24c31a91f9416773dc202d6c00d06b42f81d8ac153cb0b41` |
+| `openapi.json` | `4c39c11b505b680edbfcfc72178d8192bf1b2e67b9c7ec0d1f70949497b86464` |
+| `meta-error-catalog.json` | `27537d3b33d4f555e012810da5c43ddf374b8815f5c72273b1b698ec7571fd5a` |
+| `meta-package-schema-v3.json` | `7477f572a217c980b51c512dc40d08e6ca89b01f0e8351ad69b13055f220ff23` |
+| `order-profile-schema.json` | `740c2d2927c82592de385d6b0127125b05f28e3f44114a114ef921b4441e885a` |
+| `meta-capabilities.json` | `f24410bc14b4d8e8bce64b3027e77c8107a4989f5f078674a2de55fb4b0279cb` |
 
 From `contracts/cavelon/`, the following command gives
-`f01b7491bc1f4d0a55271494ab18005dc4fdebb001f488129109c2affaaef90a`.
+`b7d92d3340a5a89825b686470e31737cfe99c18b722ea83cd8e7106af1a9d2c0`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum

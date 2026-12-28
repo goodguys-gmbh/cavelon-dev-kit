@@ -77,6 +77,10 @@ guides published by the connected instance. Pass these page IDs to
    over those in the snapshot. On older instances a local preview only
    describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
+   Enabling a new step can create an agent. Where reported,
+   `tenant_capacity_exhausted` also blocks the preview. Free an agent slot
+   or ask the operator to raise the limit. To swap steps at capacity, save
+   with the old step off before enabling the new one.
    The preview samples open orders. Before confirming, check each collection
    with `cavelon kb-order preparation <external_ref> --json` where offered. Follow
    [Access and existing collections](#access-and-existing-collections).
@@ -134,6 +138,12 @@ guides published by the connected instance. Pass these page IDs to
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
    and the manifest with the retrieval token redacted. Use
    `kb-order binding <kb>` to identify a knowledge base's order binding.
+   For `conversion_failed` or `scan_unreadable`, use `permanent` where
+   reported. With `true`, correct the file and send a new item version.
+   An open order can retry the fetch and clear the entry itself. With
+   `false` after the order failed, a new order can fetch the same version
+   again. Its reports can retain the entry until the fetch. If the collection
+   is busy, an order can take about a minute longer to finish.
    Where offered, use `kb-order preparation <external-ref>` for reading, condensing and
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
@@ -169,10 +179,19 @@ supplied. An absent cause leaves it unknown. A Framework reading can report
 budget covers one model call including transport retries. Check
 `summary_incomplete` for missing or unfinished document, group or collection
 summaries and `search_chunks_lost` for missing search passages or pending or
-failed reading search pointers. The instance closes these findings once the
-underlying gap is resolved. Review them with `--state closed` or MCP
+failed reading search pointers. Disabling summaries reports `not_started`
+where reported. An open summary finding then closes on the next change to
+the collection. Review closed findings with `--state closed` or MCP
 `state: "closed"`. The overview card's `not_read_completely` entries can
 include a model timeout.
+
+Where reported, `no_stored_text` means an indexed document has never been
+read and its stored text is missing. It can be read once the text returns.
+Existing readings stay available. An incomplete summary with `reading_gaps`
+used a partial reading. Reading returns to `running` while sections are
+retried. With `summary_missing`, verification dropped every sentence, so
+`counts.failed_runs` can be zero. Repeating preparation with the same text,
+rules and profile does not resolve that finding.
 
 For `item_unavailable`, read the reported `counts.parts_failed` and
 `counts.parts_total` for part loss. `place.stored_parts` lists the IDs
@@ -377,6 +396,8 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   lists. A list's `items` describes its rows in JSON Schema. Use `merge_key`
   to identify repeated entries where applicable. `reading.lists_read`
   selects lists for **Read** (`null` selects all).
+- Keep amounts out of register `key`, `split` and `compare` fields. The
+  normalizer ignores signs and compares the parts of decimals separately.
 - Check `limits.list_sources` on a profile read or `result.limits.list_sources`
   in a create preview. The save preview shows projected advice in CLI text
   and MCP `warnings`. Save previews and confirmed saves return reported
@@ -517,6 +538,9 @@ route is absent, report that limitation. Check tool behavior in a test.
   `akt_overview` and `lookup_akt_register` still work.
 - Continue a `collection_overview` cursor in the collection that returned
   it. Start from the first page when its documents or groups change.
+- Read group keys such as `g1` and `g2` from the current `collection_overview`.
+  They are positions that can move. Where reported, `group` can be a value
+  or `null`, and `references[].groups` can be empty.
 - Use a `row` handle with its register. If you also pass `document`,
   choose a document that contributes to that row. For `match_field` on
   `index`, use `number` (`ordnungsnummer` with the legacy German alias),

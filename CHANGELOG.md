@@ -7,44 +7,13 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
-### Changed
+## [0.5.0]
 
-- Limits and status account for lower quotas from signed future contracts.
-  Limits show both values and the contract start date when available.
-- A published zero solution licence cap now explains that the grace period
-  has ended and directs you to the operator for a renewed licence.
-- Upload-size changes show the requested value and flag a smaller size applied
-  by the instance. Tenant limit resets can clear an override at a platform cap.
-- KB order judgement and preparation previews include the locations and
-  counts reported for selected findings, including unavailable document
-  parts. The guides explain when to reconvert the stored original.
-- KB order status shows reported ingestion-budget holds and the number of
-  affected documents. Deliveries can continue. Findings and preparation
-  previews show the reported reason, so operators can review the gaps and
-  prepare the collection again once budget is available.
-- On instances that check register sources, profile reads show which lists
-  a register names but the profile does not read. When previewing or saving
-  such a profile, the instance names the sources to fix, even for an edit
-  to another setting. Use `cavelon explain profile_index_list_not_read` or
-  `cavelon explain profile_index_invalid` for repair guidance.
-- KB order profile reads and writes show reserved index and list-field
-  warnings and the plain-number prefix choice where the instance reports
-  them. Packages with an explicit prefix-off setting require format level
-  12. A package that omits the setting creates new profiles with the prefix
-  off on supporting instances and keeps the choice for existing profiles.
+<!-- Set the release date in the heading on publication day. -->
 
-### Fixed
-
-- Token budget refusals show the allowed range. Where the platform enforces
-  an allocation, a Tenant Owner can set the monthly limit for platform models
-  from 1 token up to that allocation. Only the operator can give more or
-  remove the limit. Older instances may allow owners to do either.
-
-## [0.5.0] - 2026-12-23
-
-ChatFlow 2026.12.8 (`17e5ce96c4b51e32a1842f9629e62d42586aa85f`) is the
-baseline for the full delivery, variable precondition, page diagnostics
-and findings behavior. The kit discovers Framework routes and converter
+The ChatFlow 2026.12.10 source at `78498ad556c2e01fa2285d0e4f23e8cd34bda668`
+is the baseline for the full feature set, including KB order profile
+warnings, document number prefixes and package format level 12. The kit discovers Framework routes and converter
 parameters from the instance contract.
 On older instances, omit `diagnostics` when it is absent from `api describe`.
 The kit accepts the older HTTP 200 upload response. It reads advertised KB
@@ -103,8 +72,34 @@ the kit sends `If-Match` only when the read returns a strong ETag.
 
 ### Changed
 
+- Limits and status account for lower quotas from signed future contracts.
+  Limits show both values and the contract start date when available.
+- A published zero solution licence cap now explains that the grace period
+  has ended and directs you to the operator for a renewed licence.
+- Upload-size changes show the requested value and flag a smaller size applied
+  by the instance. Tenant limit resets can clear an override at a platform cap.
+- KB order judgement and preparation previews include the locations and
+  counts reported for selected findings, including unavailable document
+  parts. The guides explain when to reconvert the stored original.
+- KB order status shows reported ingestion-budget holds and the number of
+  affected documents. Deliveries can continue. Findings and preparation
+  previews show the reported reason, so operators can review the gaps and
+  prepare the collection again once budget is available.
+- On instances that check register sources, profile reads show which lists
+  a register names but the profile does not read. When previewing or saving
+  such a profile, the instance names the sources to fix, even for an edit
+  to another setting. Use `cavelon explain profile_index_list_not_read` or
+  `cavelon explain profile_index_invalid` for repair guidance.
+- KB order profile reads and writes show reserved index and list-field
+  warnings and the plain-number prefix choice where the instance reports
+  them. Packages with an explicit prefix-off setting require format level
+  12. A package that omits the setting creates new profiles with the prefix
+  off on supporting instances and keeps the choice for existing profiles.
+
+- The KB order skill explains group keys, incomplete preparation,
+  failed order items and profile saves at the agent limit.
 - Refresh the contract snapshots, documentation and Framework example bundle
-  for ChatFlow 2026.12.8. The error catalog explains variable precondition
+  from the ChatFlow 2026.12.10 source. The error catalog explains variable precondition
   failures and how to review findings when the collection profile is current.
 - CLI and MCP can request and describe optional doc2md and OCR page
   diagnostics on platforms that publish them. The Node invoice example
@@ -129,6 +124,11 @@ the kit sends `If-Match` only when the read returns a strong ETag.
   Hono to 4.13.28. The Hono update includes upstream security fixes.
 
 ### Fixed
+
+- Token budget refusals show the allowed range. Where the platform enforces
+  an allocation, a Tenant Owner can set the monthly limit for platform models
+  from 1 token up to that allocation. Only the operator can give more or
+  remove the limit. Older instances may allow owners to do either.
 
 - Explain the server-determined scope of `kb-order reprepare-findings` in
   CLI and MCP previews and help, including targeted reading retries and

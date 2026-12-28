@@ -725,7 +725,7 @@ in each solution with generated entries. Move manual pins and
 refresh the local files from the new
 [offline bundle](offline-bundle.md).
 
-Version 0.5.0 targets ChatFlow 2026.12.8 for the full feature set.
+Version 0.5.0 targets the ChatFlow 2026.12.10 source for the full feature set.
 On older instances, the kit uses the published contracts and reports
 unavailable operations. The [upgrade notes](../CHANGELOG.md#upgrading-from-040)
 cover the changes to exit codes, confirmation tokens and `init`.

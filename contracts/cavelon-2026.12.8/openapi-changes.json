@@ -1,6 +1,161 @@
 {
-  "paths": {},
+  "paths": {
+    "/api/v1/agent-graph/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Export Agent Graph Package",
+        "operationId": "export_agent_graph_package_api_v1_agent_graph_export_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(agent_graph|full_config)$",
+              "default": "agent_graph",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "harness_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Harness Id"
+            }
+          },
+          {
+            "name": "include_tenant_wide",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Tenant Wide"
+            }
+          },
+          {
+            "name": "engagement_rules_kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "starters",
+                      "calendar",
+                      "banner",
+                      "decoration"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engagement Rules Kinds"
+            }
+          },
+          {
+            "name": "format_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 11,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Format Level"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        }
+      }
+    }
+  },
   "schemas": {
+    "DatabaseConnectorInstanceResponse": {
+      "properties": {
+        "runnable_dialects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Runnable Dialects"
+        },
+        "ssh_tunnels": {
+          "type": "boolean",
+          "title": "Ssh Tunnels",
+          "default": false
+        },
+        "network": {
+          "$ref": "#/components/schemas/DatabaseConnectorNetwork"
+        },
+        "kerberos_dialects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Kerberos Dialects"
+        },
+        "write_queries": {
+          "type": "boolean",
+          "title": "Write Queries",
+          "default": true
+        },
+        "max_affected_rows_limit": {
+          "type": "integer",
+          "title": "Max Affected Rows Limit",
+          "default": 100
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DatabaseConnectorTenantLimits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "runnable_dialects",
+        "network"
+      ],
+      "title": "DatabaseConnectorInstanceResponse"
+    },
+    "DatabaseConnectorMaximums": null,
     "DeliveryOrderStatus": {
       "properties": {
         "order_id": {

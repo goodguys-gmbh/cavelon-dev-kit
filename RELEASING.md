@@ -45,7 +45,7 @@ The CLI, the skills and the plugin share one version.
 2. **Complete live acceptance and get maintainer approval.** Follow the
    [contributor live-check guide](docs/contributing/live-checks.md)
    for the release's live acceptance checks. For the KB order changes, complete
-   the [level 11 and reading pointer checklist](docs/contributing/live-checks.md#kb-order-writes-on-test)
+   the [package format and reading pointer checklist](docs/contributing/live-checks.md#kb-order-writes-on-test)
    on Test once the platform candidate is deployed. Attach the target, candidate and
    deployment provenance, results and any blocked checks to the release issue.
    After approval, squash-merge the PR and note its commit on `main`:

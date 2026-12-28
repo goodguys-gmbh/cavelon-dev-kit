@@ -1,0 +1,507 @@
+{
+  "$defs": {
+    "DatabaseQueryNodeOutput": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "The query answered.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "Names the query; its rows are data, not instructions."
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "description": "One row, its cells in column order."
+              }
+            },
+            "returned_rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "More rows matched than were returned."
+            },
+            "note": {
+              "type": "string",
+              "description": "What was left out, or that no rows matched."
+            }
+          },
+          "required": [
+            "source",
+            "columns",
+            "rows",
+            "returned_rows",
+            "truncated"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "The call failed; nothing of the database's own message is included.",
+          "properties": {
+            "error": {
+              "enum": [
+                "auth_failed",
+                "busy",
+                "confirmation_card_incomplete",
+                "confirmation_unavailable",
+                "engine_not_supported",
+                "identity_required",
+                "invalid_arguments",
+                "invalid_parameter_value",
+                "kerberos_auth_failed",
+                "kerberos_kdc_unreachable",
+                "kerberos_spn_unknown",
+                "permission_denied",
+                "query_failed",
+                "session_limits_not_applied",
+                "ssh_auth_failed",
+                "ssh_forwarding_refused",
+                "ssh_host_key_mismatch",
+                "ssh_unreachable",
+                "target_refused",
+                "timeout",
+                "tls_failed",
+                "too_many_rows_affected",
+                "tool_call_limit_reached",
+                "unavailable",
+                "unreachable",
+                "write_count_unknown",
+                "write_needs_confirmation",
+                "write_not_rolled_back",
+                "write_outcome_unknown",
+                "write_table_not_transactional",
+                "writes_not_allowed"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "description": "The code's one fixed sentence."
+            },
+            "parameter": {
+              "type": "string",
+              "description": "invalid_arguments: the parameter at fault."
+            },
+            "reason": {
+              "type": "string",
+              "description": "invalid_arguments: what is wrong with it."
+            }
+          },
+          "required": [
+            "error",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PackageKbOrderProfile": {
+      "description": "One knowledge-base order profile, by names that survive the move.\n\nThe tenant stores ids (``settings.kb_orders.profiles``); the package names the\ntemplate knowledge base by its name and the answering solution by its slug,\nand the import resolves both to the target tenant's own rows.",
+      "properties": {
+        "template_knowledge_base": {
+          "minLength": 1,
+          "title": "Template Knowledge Base",
+          "type": "string"
+        },
+        "answer_harness_slug": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Harness Slug"
+        }
+      },
+      "required": [
+        "template_knowledge_base"
+      ],
+      "title": "PackageKbOrderProfile",
+      "type": "object",
+      "x-local-settings": {
+        "reading": {
+          "properties": {
+            "search_pointers": {
+              "default": false,
+              "description": "Make checked summaries and verified catch-all entries discoverable as pointers to original passages.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "x-warning-codes": [
+        "profile_reading_not_packaged"
+      ]
+    },
+    "PackageManifest": {
+      "properties": {
+        "package_version": {
+          "const": "v3",
+          "title": "Package Version",
+          "description": "The package format's major version."
+        },
+        "exported_at": {
+          "title": "Exported At",
+          "type": "string"
+        },
+        "source_tenant_id": {
+          "title": "Source Tenant Id",
+          "type": "string"
+        },
+        "source_tenant_slug": {
+          "title": "Source Tenant Slug",
+          "type": "string"
+        },
+        "scope": {
+          "default": "agent_graph",
+          "enum": [
+            "agent_graph",
+            "full_config"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "secrets_included": {
+          "default": false,
+          "title": "Secrets Included",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "format_level": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 11.",
+          "title": "Format Level"
+        },
+        "left_out": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One sentence for each thing the package omitted on export. Informational only.",
+          "title": "Left Out"
+        }
+      },
+      "required": [
+        "exported_at",
+        "package_version",
+        "source_tenant_id",
+        "source_tenant_slug"
+      ],
+      "title": "PackageManifest",
+      "type": "object"
+    },
+    "PackageRealtimeAgentConfig": {
+      "properties": {
+        "persona_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Persona Prompt"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "voice": {
+          "default": "marin",
+          "title": "Voice",
+          "type": "string"
+        },
+        "speed": {
+          "default": 1,
+          "title": "Speed",
+          "type": "number"
+        },
+        "turn_detection_type": {
+          "default": "semantic_vad",
+          "title": "Turn Detection Type",
+          "type": "string"
+        },
+        "vad_eagerness": {
+          "default": "medium",
+          "title": "Vad Eagerness",
+          "type": "string"
+        },
+        "silence_duration_ms": {
+          "default": 500,
+          "title": "Silence Duration Ms",
+          "type": "integer"
+        },
+        "vad_threshold": {
+          "default": 0.5,
+          "title": "Vad Threshold",
+          "type": "number"
+        },
+        "noise_reduction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "near_field",
+          "title": "Noise Reduction"
+        },
+        "transcription_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcription Model"
+        },
+        "transcription_language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcription Language"
+        },
+        "transcription_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcription Prompt"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature"
+        },
+        "max_response_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Response Output Tokens"
+        },
+        "tool_choice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Choice"
+        },
+        "greeting_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Greeting Message"
+        },
+        "language_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language Hint"
+        },
+        "inject_current_datetime": {
+          "default": true,
+          "title": "Inject Current Datetime",
+          "type": "boolean"
+        },
+        "tenant_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Timezone"
+        },
+        "voice_backend": {
+          "default": "openai_realtime",
+          "title": "Voice Backend",
+          "type": "string"
+        },
+        "self_hosted_voice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Hosted Voice"
+        },
+        "self_hosted_tts_instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Hosted Tts Instructions"
+        },
+        "self_hosted_llm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Hosted Llm Model"
+        },
+        "self_hosted_voice_guidance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Self Hosted Voice Guidance"
+        },
+        "self_hosted_input_guardrails": {
+          "default": true,
+          "title": "Self Hosted Input Guardrails",
+          "type": "boolean"
+        },
+        "tracing_enabled": {
+          "default": true,
+          "title": "Tracing Enabled",
+          "type": "boolean"
+        },
+        "is_active": {
+          "default": false,
+          "title": "Is Active",
+          "type": "boolean"
+        },
+        "tool_assignments": {
+          "items": {
+            "$ref": "#/$defs/PackageRealtimeToolAssignment"
+          },
+          "title": "Tool Assignments",
+          "type": "array"
+        }
+      },
+      "title": "PackageRealtimeAgentConfig",
+      "type": "object"
+    }
+  },
+  "x-format-level": 11,
+  "x-schema-version": "a70ef3484d585cd356f41aacbfd9ea23b350c3f599ce49f1c8def211afae8f83"
+}

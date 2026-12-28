@@ -223,6 +223,9 @@ refresh, `404` is permanent, and `429` and `5xx` responses use bounded retries.
 The source retry budget is six attempts with exponential backoff. A later
 `Retry-After` on a transient response extends the wait.
 Fetch failures appear under `failed_items` as `unreachable`.
+A file that arrives but cannot be converted is fetched again while its order is
+open, at most six more times. A new order that still names it starts over. This
+count and the source retry budget are separate: neither uses up the other.
 
 Both order shapes require `items[].checksum`. The source can compute SHA-256
 once when it stores a revision and reuse the digest on subsequent manifests.
@@ -285,7 +288,9 @@ manifest first. The instance independently derives the target fingerprint.
 
 The comparison is against the last **accepted** target, which may differ from
 the generation currently answering. A valid new order supersedes outstanding
-work for the previous target. A matching fingerprint does not prove that all
+work for the previous target. An item whose bytes arrive only after that is kept
+for the order that is running then, and discarded when none is: it never becomes
+searchable on its own. A matching fingerprint does not prove that all
 preparation is finished. `manifest_version` does not decide ordering.
 
 Titles, paths, source labels, folders and page counts are outside the hash.
@@ -497,6 +502,17 @@ refusal codes. A permanent source/content failure requires correction and a
 new item version. Escalate `platform_error` to the instance operator rather
 than changing a valid source. `retrieval_credential_expired` is non-permanent:
 refresh credentials for the same source and current target using `status`.
+
+`conversion_failed` and `scan_unreadable` say that the file arrived and could
+not be read. Their `permanent` depends on whether the failed document is still
+in the corpus:
+
+- `true` while an order runs and after it ended `incomplete`: the document is
+  there and stays failed. Correct the file and send it as a new item version. A
+  running order may still repeat the fetch on its own and drop the entry.
+- `false` after an order ended `failed`: the document was discarded with the
+  order. A new order that names the same version fetches the file again. Until
+  that fetch, its reports, including the `202` answer, still carry the entry.
 
 ## Callback verification and delivery
 
@@ -792,6 +808,16 @@ item must already belong to the accepted manifest with that version and
 checksum. The bytes are verified with the checksum's algorithm, SHA-256 or MD5.
 Successful intake is `202`; it still needs preparation. This can
 save a source fetch, but does not bypass the manifest or its fingerprint.
+
+While an order runs, the item is published with that order. When none runs, it
+is published as soon as it is prepared: this supplies an item the last order
+could not fetch.
+
+An item is discarded, and never becomes searchable, when a new order that does
+not name these bytes is accepted during the upload or begins before the item is
+prepared. An item already prepared by then answers until that order completes,
+like any other withdrawn item. A discarded upload is answered `202` as well, so
+read the current target to see what counts.
 
 ## From a prepared corpus to an authenticated conversation
 

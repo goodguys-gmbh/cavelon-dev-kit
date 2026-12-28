@@ -332,7 +332,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 11,
+                  "maximum": 12,
                   "minimum": 0
                 },
                 {
@@ -20812,14 +20812,41 @@
                 "type": "null"
               }
             ]
+          },
+          "maximums": {
+            "$ref": "#/components/schemas/DatabaseConnectorMaximums"
           }
         },
         "type": "object",
         "required": [
           "runnable_dialects",
-          "network"
+          "network",
+          "maximums"
         ],
         "title": "DatabaseConnectorInstanceResponse"
+      },
+      "DatabaseConnectorMaximums": {
+        "properties": {
+          "statement_timeout_ms": {
+            "type": "integer",
+            "title": "Statement Timeout Ms"
+          },
+          "max_rows": {
+            "type": "integer",
+            "title": "Max Rows"
+          },
+          "max_result_chars": {
+            "type": "integer",
+            "title": "Max Result Chars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_timeout_ms",
+          "max_rows",
+          "max_result_chars"
+        ],
+        "title": "DatabaseConnectorMaximums"
       },
       "DatabaseConnectorNetwork": {
         "properties": {

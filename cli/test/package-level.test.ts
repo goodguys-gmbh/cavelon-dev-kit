@@ -66,8 +66,8 @@ function target(level?: number) {
       delete legacy.$defs.DiscoveryHistory;
       delete legacy.$defs.PackageSourceURL!.properties.discovery_context;
     }
-    if ((level ?? 0) >= 12) {
-      legacy.$defs.PackageKbOrderProfile!.properties.prefix_plain_numbers = { type: ["boolean", "null"] };
+    if ((level ?? 0) < 12) {
+      delete legacy.$defs.PackageKbOrderProfile!.properties.prefix_plain_numbers;
     }
     if (level === undefined) {
       delete legacy["x-format-level"];

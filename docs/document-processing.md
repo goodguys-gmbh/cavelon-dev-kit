@@ -204,6 +204,11 @@ and confirmed saves also expose reported warning entries in
 
 Both reserved-name warnings allow the save to proceed.
 
+Enabling a new step can create an agent. Where reported, HTTP 409
+`tenant_capacity_exhausted` blocks both a preview and a save. Free an agent
+slot or ask the operator to raise the limit. At capacity, save with the
+old step disabled before enabling its replacement.
+
 On instances with this check, each source under **Indexes** must name a
 list that **Read** reads. An existing profile can still load with
 `profile_index_list_not_read` in `limits.warnings`. Its `columns` field

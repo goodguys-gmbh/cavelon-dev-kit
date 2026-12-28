@@ -319,10 +319,6 @@ function templateFor(state: KbOrderState, tenantId: string, kbId: string): strin
 const UNREAD_INDEX_LIST = "profile_index_list_not_read";
 const RESERVED_INDEX = "profile_index_name_reserved";
 const RESERVED_LIST_FIELD = "profile_list_field_reserved";
-const RESERVED_WARNINGS = {
-  [RESERVED_INDEX]: "An index has a name the lookup keeps for a built-in register, so the lookup opens the built-in one under it. Rename the index to make its rows readable.",
-  [RESERVED_LIST_FIELD]: "A field of this list has a name the platform keeps for its own details of an entry, so the reading does not fill the list as defined. Rename the field and prepare the collections again.",
-};
 
 /** The fake's single document type uses compatible list shapes. */
 function readListNames(reading: J): string[] {
@@ -339,10 +335,11 @@ function unreadIndexSources(indexes: J[], lists: string[]) {
 function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
   const sources: J = {};
   const warnings = [];
+  const messages = kbOrderProfileSchema(state.release)["x-warning-codes"] ?? {};
   for (const { name, reading_only, items } of reading.lists) {
-    if (state.release === "main" && Object.hasOwn(items?.properties ?? {}, "quote_source")) {
+    if (messages[RESERVED_LIST_FIELD] && Object.hasOwn(items?.properties ?? {}, "quote_source")) {
       sources[name] = { source: "record", reason: "reserved_reading_field" };
-      warnings.push({ reason_code: RESERVED_LIST_FIELD, columns: [name], message: `${RESERVED_WARNINGS[RESERVED_LIST_FIELD]} Reserved here: quote_source.` });
+      warnings.push({ reason_code: RESERVED_LIST_FIELD, columns: [name], message: `${messages[RESERVED_LIST_FIELD]} Reserved here: quote_source.` });
       continue;
     }
     const reason = !reading.enabled ? "reading_disabled" : reading.lists_read && !reading.lists_read.includes(name) ? "list_not_selected" : undefined;
@@ -351,13 +348,12 @@ function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
       warnings.push({ reason_code: "profile_list_without_producer", columns: [name], message: "This list has no step that fills it." });
     }
   }
-  if (since(state, "8597") && reading.enabled) {
+  if (messages[RESERVED_INDEX] && reading.enabled) {
     const reserved = [...new Set(indexes.map(({ name }) => name).filter(name => name === "index" || name === "contradictions"))].sort();
-    if (reserved.length) warnings.push({ reason_code: RESERVED_INDEX, columns: reserved, message: RESERVED_WARNINGS[RESERVED_INDEX] });
+    if (reserved.length) warnings.push({ reason_code: RESERVED_INDEX, columns: reserved, message: messages[RESERVED_INDEX] });
     const unread = unreadIndexSources(indexes, readListNames(reading));
     if (unread.length) {
-      const message = kbOrderProfileSchema(state.release)["x-warning-codes"][UNREAD_INDEX_LIST];
-      warnings.push({ reason_code: UNREAD_INDEX_LIST, columns: [...new Set(unread.map(source => source.list))].sort(), message });
+      warnings.push({ reason_code: UNREAD_INDEX_LIST, columns: [...new Set(unread.map(source => source.list))].sort(), message: messages[UNREAD_INDEX_LIST] });
     }
   }
   return { list_sources: sources, ...(warnings.length && { warnings }) };
@@ -1801,27 +1797,22 @@ const BINDING = /^\/api\/v1\/knowledge-bases\/([^/]+)\/order-binding$/;
 const TENANT = /^\/api\/v1\/tenants\/([0-9a-f-]{36})$/;
 const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
+export function restoreSchema(schema: J, folder: string, name: string) {
+  const { $defs, ...fields } = JSON.parse(readFileSync(new URL(`../../contracts/${folder}/${name}-changes.json`, import.meta.url), "utf8"));
+  Object.assign(schema, fields);
+  for (const [key, value] of Object.entries($defs ?? {})) {
+    if (value === null) delete schema.$defs[key];
+    else schema.$defs[key] = value;
+  }
+}
+
 export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
-  if (since({ release }, "8597")) {
-    schema["x-warning-codes"][RESERVED_INDEX] = RESERVED_WARNINGS[RESERVED_INDEX];
-    schema["x-schema-version"] = "acc73daac9265dea73890ca087a21ff26db59a9064365fff908d3fed777e72f9";
-  }
-  if (release === "main") {
-    schema["x-warning-codes"][RESERVED_LIST_FIELD] = RESERVED_WARNINGS[RESERVED_LIST_FIELD];
-    schema.$defs.Fetch.properties.prefix_plain_numbers = { type: "boolean" };
-    schema["x-schema-version"] = "77c7b8693ab968056c986817a97355c4d81374f471429ba5a6f86959a61468f1";
-  }
-  if (contract === "cavelon" && !since({ release }, "8597")) {
-    delete schema["x-warning-codes"][UNREAD_INDEX_LIST];
-    delete schema.$defs.KnowledgeBaseCount.properties.applied_limit;
-    delete schema.$defs.KnowledgeBaseCount.properties.applied_limit_contract_starts_at;
-    schema["x-schema-version"] = "4b41710ff64cadbf5d658dd3b8d82e6c54647030be42962db9728b35ae32fb77";
-  }
-  if (contract === "cavelon" && !since({ release }, "bfa7c7ada")) {
-    delete schema["x-reason-codes"].document_processing_failed;
-    schema["x-schema-version"] = "00537ca4d6446816c6677813258b1d978bbc1f26bc380617984f718213674356";
+  if (contract === "cavelon" && release !== "main") {
+    // Both cuts published the same profile schema.
+    const revision = release === "e4fd4f90c" ? "d3172d898" : release;
+    restoreSchema(schema, `cavelon-${revision}`, "order-profile-schema");
   }
   return schema;
 }

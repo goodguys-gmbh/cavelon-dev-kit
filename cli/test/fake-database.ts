@@ -96,7 +96,16 @@ export interface DatabaseState {
   writeFields: boolean;
   draftResult?: Record<string, unknown>;
   /** What GET /instance answers: the dialects this host runs and its network side. */
-  instance: { runnable_dialects: string[]; network: { egress_ips: string[]; connections_per_process: number; private_targets?: Array<{ cidr: string; ports: number[]; source: string; usable: boolean }> }; kerberos_dialects?: string[]; ssh_tunnels?: boolean; write_queries?: boolean; max_affected_rows_limit?: number; limits?: import("../src/database-limits.js").DatabaseTenantLimits };
+  instance: {
+    runnable_dialects: string[];
+    network: { egress_ips: string[]; connections_per_process: number; private_targets?: Array<{ cidr: string; ports: number[]; source: string; usable: boolean }> };
+    maximums?: { statement_timeout_ms: number; max_rows: number; max_result_chars: number };
+    kerberos_dialects?: string[];
+    ssh_tunnels?: boolean;
+    write_queries?: boolean;
+    max_affected_rows_limit?: number;
+    limits?: import("../src/database-limits.js").DatabaseTenantLimits;
+  };
 }
 
 export function databaseState(): DatabaseState {
@@ -109,7 +118,11 @@ export function databaseState(): DatabaseState {
     mayView: true,
     procedureFields: true,
     writeFields: true,
-    instance: { runnable_dialects: ["mssql", "mysql", "postgresql"], network: { egress_ips: ["203.0.113.10", "203.0.113.11"], connections_per_process: 5 } },
+    instance: {
+      runnable_dialects: ["mssql", "mysql", "postgresql"],
+      network: { egress_ips: ["203.0.113.10", "203.0.113.11"], connections_per_process: 5 },
+      maximums: { statement_timeout_ms: 30_000, max_rows: 500, max_result_chars: 20_000 },
+    },
   };
 }
 

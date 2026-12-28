@@ -1,6 +1,6 @@
 # Framework API
 
-Version 0.5.0 targets ChatFlow 2026.12.8 for the full feature set. On older
+Version 0.5.0 targets the ChatFlow 2026.12.10 source for the full feature set. On older
 instances, the kit uses the published contracts and reports unavailable
 operations.
 
@@ -247,8 +247,11 @@ in `reading_incomplete` or the list continuation in `reading_list_cut`.
 collection summary. `search_chunks_lost` can indicate clipped or deduplicated
 search passages, or reading search pointers that are pending or failed.
 Filter by `--kind` or MCP `kind` where the instance publishes the choice.
-The instance closes each finding once the underlying gap is resolved.
-Use `--state closed` or MCP `state: "closed"` to review those findings.
+Where reported, `no_stored_text` identifies a missing input to the first
+reading, and `reading_gaps` or `summary_missing` explains an incomplete
+summary. A disabled summary reports `not_started` and an existing summary
+finding closes on the next collection change. Use `--state closed` or MCP
+`state: "closed"` to review closed findings.
 Where present, `detail.reason_code` identifies the recorded cause. Use
 `--json` for the complete text and structured details. For budget-stopped
 reading or summaries, raise the budget or wait for its reset, then have
