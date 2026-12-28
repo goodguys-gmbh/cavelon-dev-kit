@@ -44,7 +44,7 @@ The direct PDF downloads match their ZIP copies. The ZIP's standalone
 ## `cavelon/`
 
 The offline publishers and the kit scrubber rendered the five JSON
-contracts and 20 docs files. The capabilities and docs index keep the
+contracts and 19 docs files. The capabilities and docs index keep the
 synthetic instance version and tenant settings. Use `PYTHONHASHSEED=0`
 when running the package publisher.
 
