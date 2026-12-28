@@ -25,7 +25,7 @@ import { isUuid } from "../session.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { archiveFrom } from "../tar.js";
 import { TIMEOUT_OPTION, timeoutMs, waitAndReport } from "./async.js";
-import { resolveHarnessId } from "../harness-ref.js";
+import { hasFullSolutionVisibility, resolveHarnessId } from "../harness-ref.js";
 
 /**
  * Sandboxes: inspect them, seed them, take results out. Each Sandbox runs in
@@ -100,7 +100,14 @@ async function sandboxesOn(ctx: Context): Promise<void> {
 
 export async function resolveSandbox(ctx: Context, ref: string): Promise<Sandbox> {
   await sandboxesOn(ctx);
-  if (isUuid(ref)) return callStable<Sandbox>(ctx, "GET", "/api/v1/sandboxes/{sandbox_id}", "Sandboxes", { params: { sandbox_id: [ref] } });
+  if (isUuid(ref)) {
+    try {
+      return await callStable<Sandbox>(ctx, "GET", "/api/v1/sandboxes/{sandbox_id}", "Sandboxes", { params: { sandbox_id: [ref] } });
+    } catch (error) {
+      if (!(error instanceof CavelonError && error.status === 404) || await hasFullSolutionVisibility(ctx)) throw error;
+      throw new CavelonError(error.exitCode, { ...error, message: error.message, hint: sandboxVisibilityHint() });
+    }
+  }
   const all: Sandbox[] = [];
   let after: string | undefined;
   for (let page = 0; page < MAX_SANDBOX_PAGES; page++) {
@@ -112,11 +119,17 @@ export async function resolveSandbox(ctx: Context, ref: string): Promise<Sandbox
   let hits = all.filter((s) => s.name === ref);
   if (hits.length === 0) hits = all.filter((s) => s.name.toLowerCase() === ref.toLowerCase());
   if (hits.length === 1) return hits[0]!;
+  const full = hits.length > 0 || await hasFullSolutionVisibility(ctx);
   throw new CavelonError(ExitCode.failure, {
     code: hits.length ? "sandbox_ambiguous" : "sandbox_not_found",
-    message: hits.length ? `${hits.length} Sandboxes are named "${ref}"; pass its id.` : `No Sandbox "${ref}" in this tenant.`,
-    hint: `\`${cavelonCommand("sandbox", "list")}\` lists them.`,
+    message: hits.length ? `${hits.length} Sandboxes are named "${ref}"; pass its id.` : `${full ? "No Sandbox" : "No accessible Sandbox"} "${ref}" in this tenant.`,
+    hint: full ? `\`${cavelonCommand("sandbox", "list")}\` lists them.` : sandboxVisibilityHint(),
   });
+}
+
+function sandboxVisibilityHint() {
+  return "Check the tenant, the Sandbox name or ID, and which solutions the API key may use. " +
+    `\`${cavelonCommand("sandbox", "list")}\` lists the Sandboxes visible to this credential.`;
 }
 
 const REFUSALS: Record<Offer, { code: string; what: string; elsewhere: (s: Sandbox) => string }> = {

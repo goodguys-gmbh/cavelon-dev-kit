@@ -234,6 +234,8 @@ export interface TokenInfo {
   /** An API key's scopes, as /meta/principal lists them; ["admin"] by default. */
   scopes?: string[];
   allowedHarnessIds?: string[];
+  /** Older principal replies can omit the solution restriction even when the route is available. */
+  omitHarnessIds?: boolean;
   visibleFindingDocuments?: string[];
   /**
    * A person's permissions in the tenant; every permission by default. /meta/principal
@@ -1184,7 +1186,7 @@ export async function startFakeServer(
                 prefix,
                 scopes: info.scopes ?? ["admin"],
                 expires_at: info.expiresAt ?? null,
-                harness_ids: null,
+                ...(info.omitHarnessIds ? {} : { harness_ids: info.allowedHarnessIds ?? null }),
               }
             : null,
         tenant_id: tenantId ?? null,

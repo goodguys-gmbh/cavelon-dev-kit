@@ -25,10 +25,10 @@ instance's token dialog recommends:
 
 Keep **May activate** off unless the token should put solutions live; without
 it, activation, publish and rollback are refused and a person performs them in the Admin.
-`cavelon whoami` lists what the token may do in the tenant (its permissions,
-an API key's scopes, and the operations a person runs instead), and the MCP
-server marks the tools it may not use, so your agent does not learn it from
-refusals. The
+`cavelon whoami` lists permissions, API key scopes, published solution
+restrictions, and the operations a person runs instead. MCP tool descriptions
+can reflect published permissions. The instance still checks the solution
+named by each request and may return 404 or 403 for a restricted key. The
 instance's page on personal access tokens explains each ceiling:
 `/docs/administration/personal-access-tokens` on your instance, or
 `cavelon docs get administration/personal-access-tokens`.

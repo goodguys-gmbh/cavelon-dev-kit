@@ -473,6 +473,8 @@ approve, including in YOLO mode.
   Preview and obtain a fresh person's approval via `needs_person`. Only queued
   members are cancelled. Running steps continue and completed work is kept.
   Both batch tools require `settings.manage` or API key scope `admin`.
+  When the instance restricts this work to a credential that can act across
+  the tenant, an API key restricted to individual solutions receives 403.
 - `kb_order_preparations` takes the same `slug`. Filter by `operation_id` for a
   specific run while it is still visible. Its `items` include changed
   steps, run progress by step and batch status, including reasons for stops
@@ -786,6 +788,9 @@ repeat them:
   by the words of the path instead and refuses an operation that changes a
   secret, creates or revokes a credential (personal access tokens, API keys,
   sign-in) or decides an approval.
+- **Targeting a solution in `api`.** Pass `harness_id` explicitly when the
+  instance's contract accepts it, including on persona calls. After a 404,
+  the tool points out a missing `harness_id` on those operations.
 - **No secret value in a body.** `api` also refuses, even with `confirm`, a
   body that sets a field the instance marks as holding a secret value
   (`"x-cavelon-secret": true`, with `"writeOnly": true`), in nested objects

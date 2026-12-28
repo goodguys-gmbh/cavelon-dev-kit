@@ -23,7 +23,7 @@ import { readPrincipal, readTenantless } from "../principal.js";
 import { ENV_DIR, parseProject, PROJECT_FILE, type ProjectConfig } from "../project.js";
 import { canAsk, readLine } from "../prompt.js";
 import { pick } from "../choose.js";
-import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG, slugFromName, type HarnessLookup, type HarnessSummary } from "../harness-ref.js";
+import { harnessNotFoundError, hasFullSolutionVisibility, listHarnesses, lookupHarness, SLUG, slugFromName, type HarnessLookup, type HarnessSummary } from "../harness-ref.js";
 import { isUuid, lookupTenantId, normalizeUrl, requireInstance, requireToken, tenantRequiredError, type Session } from "../session.js";
 import type { PackageSchema } from "../contracts.js";
 import { cavelonCommand, fill, folderCommand } from "../printed.js";
@@ -485,14 +485,15 @@ async function initHarness(ctx: Context, given: string | undefined, displayName 
       });
     }
     if (lookup.harness) return { slug: lookup.harness.slug };
+    const notFound = () => harnessNotFoundError(ctx, given, lookup.candidates, undefined, (s) => cavelonCommand("init", "--harness", s, ...target));
+    if (!choice.create && !(await hasFullSolutionVisibility(ctx))) throw await notFound();
     const slug = SLUG.test(given) ? given : slugFromName(given);
     const title = (displayName ?? given).trim().slice(0, 255) || slug;
     // Run once cavelon.yaml names the tenant, so it needs no --tenant.
     const create = folderCommand("harness", "new", slug, "--name", title);
-    const notFound = () => harnessNotFoundError(given, lookup.candidates, undefined, (s) => cavelonCommand("init", "--harness", s, ...target));
-    if (!slug || isUuid(given)) throw notFound();
+    if (!slug || isUuid(given)) throw await notFound();
     if (lookup.candidates.length && !choice.create) {
-      const error = notFound();
+      const error = await notFound();
       const createNew = cavelonCommand("init", "--harness", title, "--new", ...target);
       throw new CavelonError(error.exitCode, {
         code: error.code,
@@ -516,16 +517,23 @@ async function initHarness(ctx: Context, given: string | undefined, displayName 
   const choices = all.map((h) => ({ id: h.id, slug: h.slug, name: h.name, status: h.status }));
   if (!canAsk(ctx)) return { choices };
   const write = (text: string) => ctx.io.stderr.write(`${text}\n`);
+  const full = await hasFullSolutionVisibility(ctx);
+  if (!full && !all.length) {
+    write("No solutions are visible to this credential in this tenant.");
+    return {};
+  }
   let name: string;
   if (all.length) {
     const picked = await pick(ctx, {
-      intro: `This tenant has ${all.length === 1 ? "1 solution; choose it" : `${all.length} solutions; choose one`}, or start a new one:`,
+      intro: full ? `This tenant has ${all.length === 1 ? "1 solution; choose it" : `${all.length} solutions; choose one`}, or start a new one:` :
+        "Choose a solution visible to this credential:",
       question: "Which solution does this folder hold?",
       items: all,
       extra: (h) => h.status,
-      other: { label: "a new solution (or type new)", word: "new" },
+      ...(full ? { other: { label: "a new solution (or type new)", word: "new" } } : { later: "choose later" }),
     });
     if ("item" in picked) return { slug: picked.item.slug };
+    if ("later" in picked) return {};
     name = await readLine(ctx.io, "Name of the new solution: ");
   } else {
     write("This tenant has no solutions yet.");
@@ -711,7 +719,7 @@ async function checkExistingTarget(ctx: Context, project: ProjectConfig, request
   const selected = await lookupHarness(ctx, requested);
   if (!selected.harness) {
     if (project.harness) throw conflict("solution", project.harness, requested);
-    throw harnessNotFoundError(requested, selected.candidates);
+    throw await harnessNotFoundError(ctx, requested, selected.candidates);
   }
   if (project.harness && selected.harness.slug !== project.harness) {
     const bound = await lookupHarness(ctx, project.harness);
@@ -921,7 +929,7 @@ export const init: CommandSpec = {
   readOnly: false,
   destructive: true,
   mcpEffect:
-    "Changes nothing on the instance (as a tool it never creates a solution; it names the `harness_new` call for one that is missing, and `pull` after it). Writes files in the solution folder; never overwrites a " +
+    "Changes nothing on the instance. For a known missing solution or an explicit new solution, it names the `harness_new` call and `pull` after it. Writes files in the solution folder; never overwrites a " +
     "file it did not create, and changes only the blocks between its markers in AGENTS.md, CLAUDE.md and .gitignore.",
   idempotent: true,
   mcpTool: "init",
@@ -931,9 +939,9 @@ export const init: CommandSpec = {
       type: "string",
       value: "<harness>",
       description:
-        "The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. One that is not on the instance yet is created as a draft with that name, unless an existing solution's name is close to it: then init refuses, naming that one, and --new creates the new one. Without it, init asks on a terminal.",
+        "The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. With complete visibility, a missing name is created as a draft unless a similar solution is found. Use --new to ask for a new solution explicitly. Without --harness, init asks on a terminal.",
       mcpDescription:
-        "The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. One that is not on the instance yet is not created: init names the harness_new call that creates it as a draft, and pull after it. A name close to an existing solution's is refused, naming that one, unless new is set.",
+        "The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. With complete visibility and no similar match, a missing solution is not created: init names the harness_new call and then pull. Set new to ask for a fresh draft explicitly.",
     },
     new: {
       type: "boolean",

@@ -1,5 +1,5 @@
 import { boolOption, CURSOR_OPTION, intOption, LIMIT_OPTION, listOption, pageOf, positional, stringOption, type CommandSpec, type Context } from "../command.js";
-import { CavelonError, ExitCode, usageError, validationError } from "../errors.js";
+import { CavelonError, describesSolutionRestriction, ExitCode, usageError, validationError } from "../errors.js";
 import { connectorOffer, isProcedureCall, queryTools } from "../database-queries.js";
 import { requireSolution, validatePackage } from "./solution.js";
 import { requireFeature } from "../features.js";
@@ -166,7 +166,7 @@ export const connectorOn = (ctx: Context) => requireFeature(ctx, FEATURE, "datab
 
 /** An answer of 403 with the permission it needs and who holds it, instead of the generic hint. */
 export function withPermissionHint(error: unknown, hint: string): unknown {
-  if (!(error instanceof CavelonError) || error.status !== 403) return error;
+  if (!(error instanceof CavelonError) || error.status !== 403 || describesSolutionRestriction(error.message)) return error;
   return new CavelonError(error.exitCode, {
     code: error.code,
     status: error.status,

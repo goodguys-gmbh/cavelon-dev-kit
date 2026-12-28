@@ -50,13 +50,10 @@ it changed; do not add live triggers just to provide a demo.
 ## Before you plan: the instance's limits
 
 Read `cavelon limits` (or the `limits` MCP tool) before you design or change a
-solution. It lists, for this tenant, every limit the instance enforces that a
-solution can run into: knowledge-base upload size and file types, structured
-knowledge-base sizes, agent turns and tool calls, pipeline stages and
-`harness_call` depth, webhook, API Request, MCP and model timeouts and sizes,
-rate limits, the licence's cap on solutions, and branch concurrency; and the
-tenant's quotas (agents, tools, knowledge bases, storage, monthly tokens, the
-monthly Processing Step cap) with their use.
+solution. It lists limits published in the instance's capabilities, such as
+knowledge-base uploads, agent turns, rate limits and branch concurrency. It
+also shows the tenant's quotas and their use where published. Other limits
+can apply when the instance handles a request.
 
 - Design within them: a webhook timeout above `webhook_max_timeout_seconds`
   or a document above `kb_upload_max_file_size_mb` fails on the instance.

@@ -25,7 +25,6 @@ import { callOperation, previewRequest, type CallArguments, type CallResult } fr
 import { confinedPath } from "../paths.js";
 import { deref, describeSchema, findOperation, jsonBodySchema, matchedLoosely, operations, schemaTypes, secretFields, secretPaths, type Operation } from "../openapi.js";
 import type { OpenApiDoc } from "../contracts.js";
-import { harnessNotFoundError, lookupHarness } from "../harness-ref.js";
 import { CONFIRM_TOKEN, confirmInTerminal, confirmThroughClient, confirmToken, confirmTokenRequired, personApproves, personRoute } from "../confirm-token.js";
 import { actingTarget, targetLine } from "../acting.js";
 import { accessFor, operationAccess, type CredentialAccess, type OperationAccess } from "../access.js";
@@ -272,32 +271,33 @@ function checkDiscoveryCertificate(doc: OpenApiDoc, op: Operation, args: CallArg
   if (args.files?.length) throw validationError("Discovery with a client certificate requires a JSON body with the certificate name.");
 }
 
-/**
- * The persona routes: without `harness_id` they read and write the persona of
- * the tenant's default route, which in a solution folder is rarely the
- * solution being built, so a new persona looked as if it had not arrived.
- */
-const PERSONA_ROUTE = "/api/v1/bot-persona";
-
-/**
- * In a solution folder, a persona operation that is not given `harness_id`
- * gets the folder's solution (env file, then cavelon.yaml), and says so. The
- * caller's own `harness_id` always wins.
- */
-async function solutionForPersona(ctx: Context, op: Operation, params: Record<string, string[]>): Promise<void> {
-  if (op.path !== PERSONA_ROUTE && !op.path.startsWith(`${PERSONA_ROUTE}/`)) return;
-  if (params.harness_id || !op.parameters.some((p) => p.name === "harness_id" && p.in === "query")) return;
-  const session = await ctx.session();
-  const ref = session.envFile?.harness ?? session.project?.harness;
-  if (!ref) return;
-  const source = session.envFile?.harness ? `env/${session.envFile.name}.yaml` : "cavelon.yaml";
-  const { harness, candidates } = await lookupHarness(ctx, ref);
-  if (!harness) throw harnessNotFoundError(ref, candidates, source, (slug) => `harness_id=<id of ${slug}>`);
-  params.harness_id = [harness.id];
-  ctx.warn(
-    `Sent harness_id=${harness.id}, the solution ${harness.slug} from ${source}: without it, ${op.alias} reaches the tenant's default route. ` +
-      "Pass harness_id=<id> for another solution.",
+/** Follow top-level body schema variants because nested resource fields do not select the request's target. */
+function hasHarnessIdField(doc: OpenApiDoc, schema: unknown, depth = 0): boolean {
+  const shape = deref(doc, schema) as Record<string, unknown> | undefined;
+  if (depth > 8 || !shape || typeof shape !== "object") return false;
+  if (shape.properties && Object.hasOwn(shape.properties, "harness_id")) return true;
+  return [shape.allOf, shape.anyOf, shape.oneOf].some(
+    variants => Array.isArray(variants) && variants.some(variant => hasHarnessIdField(doc, variant, depth + 1)),
   );
+}
+
+function missingHarnessIdHint(error: unknown, doc: OpenApiDoc, op: Operation, args: CallArguments): unknown {
+  if (!(error instanceof CavelonError) || error.status !== 404) return error;
+  const bodyId = (args.body as { harness_id?: unknown } | null | undefined)?.harness_id;
+  if (args.params?.harness_id?.some(value => value !== "") || Object.keys(args.headers ?? {}).some(key => key.toLowerCase() === "harness_id") ||
+    (bodyId != null && bodyId !== "") || args.files?.some(file => file.field === "harness_id")) return error;
+  const param = op.parameters.find(p => p.name === "harness_id");
+  const content = op.requestBody?.content;
+  const multipart = Boolean(args.files?.length || (content?.["multipart/form-data"] && !content["application/json"]));
+  const schema = multipart ? content?.["multipart/form-data"]?.schema : jsonBodySchema(op);
+  if (!param && !hasHarnessIdField(doc, schema)) return error;
+  const where = param ? "Pass harness_id=<solution-id> as a parameter." : "Set harness_id in the request body to the solution ID.";
+  const hint = `This operation accepts harness_id. ${where} \`${cavelonCommand("harness", "list")}\` shows the solutions visible to this credential.`;
+  return new CavelonError(error.exitCode, {
+    ...error, message: error.message,
+    hint: [error.hint, hint].filter(Boolean).join(" "),
+    ...(error.textHint ? { textHint: `${error.textHint} ${hint}` } : {}),
+  });
 }
 
 export const api: CommandSpec = {
@@ -333,8 +333,7 @@ export const api: CommandSpec = {
     "instance that marks no operation, one that changes a secret, creates or revokes a credential or decides an\n" +
     "approval is refused. A person's own terminal sends ordinary requests directly unless a preview token is given. Releasing held documents needs\n" +
     "a dashboard person; no kit credential sends either release operation, including with YOLO.\n" +
-    "In a solution folder, the persona operations (get_bot_persona, upsert_bot_persona, …) get the folder's solution as\n" +
-    "harness_id when none is passed, since without it they reach the tenant's default route.",
+    "Pass harness_id explicitly when targeting a solution, including for persona operations. After a 404, the kit points out a missing harness_id where the instance's contract accepts one.",
   readOnly: false,
   destructive: true,
   mcpTool: "api",
@@ -409,7 +408,6 @@ export const api: CommandSpec = {
       });
     }
     const args: CallArguments = { params: parseParams(input) };
-    await solutionForPersona(ctx, op, args.params!);
     const rawBody = stringOption(input, "body");
     if (rawBody !== undefined) args.body = await readBody(ctx, rawBody, confine);
     // This credential is independent of the manifest size and of older schema annotations.
@@ -451,11 +449,13 @@ export const api: CommandSpec = {
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
     if (framework) {
-      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) });
+      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
+        .catch((error: unknown) => { throw missingHarnessIdHint(error, doc, op, args); });
       return render(response);
     }
     const client = await ctx.client();
-    const result = await callOperation(ctx, client, doc, op, args);
+    const result = await callOperation(ctx, client, doc, op, args)
+      .catch((error: unknown) => { throw missingHarnessIdHint(error, doc, op, args); });
     const guide = KB_ORDER_OPERATIONS["guide.preview"];
     if (op.method === guide.method && op.path === guide.path) warnMissingEffectiveDescriptions(ctx, result.data);
     if (op.method === "GET" && (op.path === CERTIFICATES || op.path === CERTIFICATE)) {

@@ -296,16 +296,16 @@ describe("the default route", () => {
 });
 
 describe("persona reads through cavelon api", () => {
-  it("pass the folder's solution as harness_id, unless one is given; outside a folder, none", async () => {
+  it("sends a solution only when the caller provides harness_id", async () => {
     server.state.personas.set(harnessId("support"), { bot_name: "Mia" });
     const dir = await initSolution();
     const got = await cli(sb, ["api", "get_bot_persona", "--json"], { cwd: dir });
     expect(got.code, got.stderr).toBe(0);
-    expect(got.json()).toMatchObject({ harness_id: harnessId("support"), bot_name: "Mia" });
-    expect(got.stderr).toMatch(/Sent harness_id=.*the solution support from cavelon\.yaml/);
+    expect(got.json()).toMatchObject({ harness_id: harnessId("default") });
+    expect(server.state.requests.findLast(r => r.path === "/api/v1/bot-persona")?.query.has("harness_id")).toBe(false);
 
-    const other = await cli(sb, ["api", "get_bot_persona", `harness_id=${harnessId("default")}`, "--json"], { cwd: dir });
-    expect(other.json()).toMatchObject({ harness_id: harnessId("default") });
+    const other = await cli(sb, ["api", "get_bot_persona", `harness_id=${harnessId("support")}`, "--json"], { cwd: dir });
+    expect(other.json()).toMatchObject({ harness_id: harnessId("support"), bot_name: "Mia" });
     const outside = await cli(sb, ["api", "get_bot_persona", "--json"]);
     expect(outside.json()).toMatchObject({ harness_id: harnessId("default") });
     // Other operations with an optional harness_id are left as they are.

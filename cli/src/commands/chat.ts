@@ -138,7 +138,7 @@ function harnessRef(session: Session, input: Input): { ref?: string; source?: st
 async function findHarness(ctx: Context, ref: string, source: string | undefined, command: (slug: string) => string): Promise<HarnessSummary> {
   const { harness, candidates } = await lookupHarness(ctx, ref);
   if (harness) return harness;
-  throw harnessNotFoundError(ref, candidates, source === "option" ? undefined : source, command);
+  throw await harnessNotFoundError(ctx, ref, candidates, source === "option" ? undefined : source, command);
 }
 
 const HARNESS_OPTION = {

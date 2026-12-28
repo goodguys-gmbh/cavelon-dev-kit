@@ -284,12 +284,13 @@ describe("cavelon limits", () => {
     expect(older).not.toContain("none lifts the limit");
   });
 
-  it("filters by key and source, and says when the instance lists no such limit", async () => {
+  it("filters by key and source and reports unpublished limits", async () => {
     const one = await cli(sb, ["limits", "--key", "kb_upload_allowed_extensions,no_such_limit", "--json"]);
     const data = one.json<{ groups: Array<{ limits: LimitEntry[] }>; tenant_quotas: unknown; warnings?: string[] }>();
     expect(data.groups.flatMap((g) => g.limits).map((l) => l.key)).toEqual(["kb_upload_allowed_extensions"]);
     expect(data.tenant_quotas).toBeNull();
-    expect(one.stderr).toMatch(/lists no limit no_such_limit/);
+    expect(one.stderr).toContain("no_such_limit is not published by this instance");
+    expect(one.stderr).not.toContain("does not bind");
     const licence = await cli(sb, ["limits", "--source", "licence"]);
     expect(licence.stdout).toMatch(/No published limit matches/);
   });

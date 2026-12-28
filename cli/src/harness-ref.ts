@@ -1,4 +1,5 @@
 import { closest, displayName, exactMatch } from "./choose.js";
+import { principalOf } from "./access.js";
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import { callStable } from "./invoke.js";
@@ -55,21 +56,28 @@ export async function lookupHarness<T extends HarnessSummary = HarnessSummary>(c
   return { candidates: closest(all, ref) };
 }
 
-/**
- * A solution that is not in this tenant, naming the closest ones and the
- * command for each (`cavelonCommand` lines, which act in the tenant this
- * command did).
- */
-export function harnessNotFoundError(ref: string, candidates: HarnessSummary[], source?: string, command?: (slug: string) => string): CavelonError {
+/** Only positive evidence of an unrestricted credential makes absence in a list conclusive. */
+export async function hasFullSolutionVisibility(ctx: Context): Promise<boolean> {
+  if ((await ctx.session()).tokenKind === "personal_access_token") return true;
+  const principal = await ctx.client().then(principalOf, () => undefined);
+  return principal !== undefined && (principal.kind !== "api_key" || principal.api_key?.harness_ids === null);
+}
+
+/** Describe a miss in terms of what the credential can see. Nearby matches belong to the same tenant. */
+export async function harnessNotFoundError(ctx: Context, ref: string, candidates: HarnessSummary[], source?: string, command?: (slug: string) => string): Promise<CavelonError> {
+  const full = await hasFullSolutionVisibility(ctx);
   const near = candidates.map(displayName).join(", ");
   const lines = candidates.map((h) => `  ${command ? command(h.slug) : `--harness ${shellWord(h.slug)}`}`).join("\n");
   return new CavelonError(ExitCode.failure, {
     code: "solution_not_found",
-    message: `No solution "${ref}" in this tenant${source ? ` (from ${source})` : ""}.${near ? ` Closest: ${near}.` : ""}`,
+    message: `${full ? "No solution" : "No accessible solution"} "${ref}" in this tenant${source ? ` (from ${source})` : ""}.${near ? ` ${full ? "Closest" : "Visible matches"}: ${near}.` : ""}`,
     hint:
       (candidates.length ? `If you meant one of them:\n${lines}\n` : "") +
-      `\`${cavelonCommand("harness", "list")}\` shows this tenant's solutions with name, slug and id; ` +
-      `\`${cavelonCommand("harness", "new", fill("slug"), "--name", fill("name"))}\` creates one as a draft.`,
+      (full
+        ? `\`${cavelonCommand("harness", "list")}\` shows this tenant's solutions with name, slug and id; ` +
+          `\`${cavelonCommand("harness", "new", fill("slug"), "--name", fill("name"))}\` creates one as a draft.`
+        : "Check the tenant, the solution name or ID, and which solutions the API key may use. " +
+          `\`${cavelonCommand("harness", "list")}\` shows the solutions visible to this credential.`),
     details: candidates.length ? { candidates: candidates.map((h) => ({ id: h.id, slug: h.slug, name: h.name })) } : undefined,
   });
 }
@@ -78,7 +86,7 @@ export function harnessNotFoundError(ref: string, candidates: HarnessSummary[], 
 export async function resolveHarnessId(ctx: Context, ref: string): Promise<string> {
   if (isUuid(ref)) return ref;
   const { harness, candidates } = await lookupHarness(ctx, ref);
-  if (!harness) throw harnessNotFoundError(ref, candidates);
+  if (!harness) throw await harnessNotFoundError(ctx, ref, candidates);
   return harness.id;
 }
 

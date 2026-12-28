@@ -1765,6 +1765,7 @@ export const trace: CommandSpec = {
   description:
     "<run> is a trigger run id, a test run id, a conversation id or an operation id (op_…).\n" +
     "A test run batch operation lists its passes with a trace command for each.\n" +
+    "Without --kind, checks the possible ID types. A forbidden type probe does not prevent finding an accessible trace or test result.\n" +
     "Retrieval spans show ranked and shown reading pointer counts and incomplete status when recorded.\n" +
     "A visible reading pointer in a tool preview leads to the original. Check read_document before citing it.\n" +
     "Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full.\n" +
@@ -1846,14 +1847,15 @@ export const trace: CommandSpec = {
       try {
         detail = await callStable(ctx, "GET", template, "traces", { params: { [owner]: [id], trace_id: [traceId] } });
       } catch (error) {
-        if (!notFound(error)) throw error;
-        if (kind) throw traceNotFound(id, kind, traceId, error);
+        if (kind && notFound(error)) throw traceNotFound(id, kind, traceId, error);
+        const probeRefusal = !kind && error instanceof CavelonError && error.status === 403 ? error : undefined;
+        if (!probeRefusal && !notFound(error)) throw error;
         try {
           detail = await callStable(ctx, "GET", "/api/v1/conversations/{conversation_id}/traces/{trace_id}", "traces", {
             params: { conversation_id: [id], trace_id: [traceId] },
           });
         } catch (second) {
-          throw notFound(second) ? traceNotFound(id, undefined, traceId, second) : second;
+          throw notFound(second) ? (probeRefusal ?? traceNotFound(id, undefined, traceId, second)) : second;
         }
       }
       const spans = (detail.spans ?? []).slice().sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
@@ -1906,22 +1908,32 @@ export const trace: CommandSpec = {
     // A run: try what the id can be, unless --kind says. Some routes answer an
     // unknown id with an empty list, so when guessing, an empty answer means "not this".
     const order: TraceKind[] = kind ? [kind] : ["trigger", "test", "conversation"];
+    let probeRefusal: CavelonError | undefined;
+    const probe = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await read();
+      } catch (error) {
+        if (kind || !(error instanceof CavelonError && error.status === 403)) throw error;
+        probeRefusal ??= error;
+        return undefined;
+      }
+    };
     for (const candidate of order) {
       if (candidate === "test") {
         let results: TestResultState[] | undefined;
         try {
-          results = await callStable<TestResultState[]>(ctx, "GET", "/api/v1/test-runs/{run_id}/results", "test results", { params: { run_id: [id] } });
+          results = await probe(() => callStable<TestResultState[]>(ctx, "GET", "/api/v1/test-runs/{run_id}/results", "test results", { params: { run_id: [id] } }));
         } catch (error) {
           if (!(error instanceof CavelonError && (error.status === 404 || error.status === 422))) throw error;
         }
         if (!results || (!kind && results.length === 0)) continue;
         return testRunView(ctx, id, results, { limit, cursor, full: boolOption(input, "full") });
       }
-      const traces = await tryTraces(ctx, candidate, id);
-      if (candidate === "trigger" && !traces?.length) {
+      const traces = candidate === "trigger" ? await probe(() => tryTraces(ctx, candidate, id)) : await tryTraces(ctx, candidate, id);
+      if (candidate === "trigger" && !traces?.length && !probeRefusal) {
         // A run waiting for run capacity, or refused for it, has no traces yet;
         // a loop's iteration child is a trigger run too, found without --kind.
-        const untraced = await untracedRun(ctx, id);
+        const untraced = await probe(() => untracedRun(ctx, id));
         if (untraced) {
           const { run, note, stages } = untraced;
           return {
@@ -1952,6 +1964,7 @@ export const trace: CommandSpec = {
           (await capacityFooter(ctx, page.items.map((t) => t.error))),
       };
     }
+    if (probeRefusal) throw probeRefusal;
     if (kind) {
       throw new CavelonError(ExitCode.failure, {
         code: "run_not_found",

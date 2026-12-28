@@ -10,7 +10,7 @@ limit through the operation the instance names.
 ## Reading the limits
 
 ```bash
-cavelon limits                                  # every limit and the tenant's quotas
+cavelon limits                                  # published limits and the tenant's quotas
 cavelon limits --key kb_upload_max_file_size_mb # one limit
 cavelon limits --source tenant                  # only the tenant's own values
 cavelon limits --json                           # everything, for scripts and agents
@@ -53,9 +53,9 @@ JSON and MCP keep `limit` for the current terms and add `applied_limit` and
 count agents from the editor, solutions with unpublished edits contribute
 their draft agents. Other solutions contribute their published agents.
 
-A limit the instance does not publish is never assumed. An older instance that
-publishes no limits gets a note from `limits`, and the other commands send
-their requests and let the instance decide.
+`limits` reads the instance's capabilities. When a requested limit is missing,
+the command reports it as unpublished. The instance applies its own limits
+when it handles a request.
 
 ## Checked before sending
 

@@ -146,10 +146,11 @@ version:           v1.42.0
 
 `permissions` is what the instance accepts from this token in the tenant: its
 role there, capped by the token's ceiling. A tenant API key shows its
-`scopes` too, and the operations a person runs instead ("needs a person"). The
-kit offers and suggests only what these allow. An older instance publishes the
-permissions of a person's token only; for an API key there the kit says
-nothing up front and behaves as before.
+`scopes` and the operations a person runs instead ("needs a person").
+`whoami` also shows which solutions the key can use, or reports unrestricted
+or unknown. In JSON, `credential.harness_ids` is an ID list, `null` for
+unrestricted, or omitted when unknown. The instance can reply with 404 or 403
+to a request outside the key's solutions.
 
 To work in another tenant later, run `cavelon use`: it shows the same list.
 `cavelon tenant list` shows each tenant's name, slug and id.
@@ -190,13 +191,14 @@ Next:
 ```
 
 To answer up front, name them: `cavelon init --tenant acme-support --harness
-"Support FAQ"`. When no solution matches the name, `init` creates the draft
-right away, named as given and with a slug made from the name, and prints the
-same `Created the draft solution Support FAQ (support-faq).` For a solution
+"Support FAQ"`. When the credential can see every solution and no name
+matches, `init` can create the draft and prints `Created the draft solution
+Support FAQ (support-faq).` For a solution
 that already exists, `init` writes its slug, and `cavelon pull` brings it into
-`package/`. As your coding agent's MCP tool, `init` never creates a solution:
-it names the `cavelon harness new` command that does, for you to run or
-approve.
+`package/`. The `init` MCP tool offers a `harness_new` call for a known
+missing solution or when you explicitly ask to create a draft. If the key's
+view could be incomplete, check the selected tenant and the solutions the key
+can use. `cavelon harness list` shows the solutions visible to that credential.
 
 For a solution that exists already, `init` ends with the step that brings it
 into the folder:
@@ -620,6 +622,8 @@ tool calls), each level with the command that shows the next. A knowledge
 search's spans show what the agent recorded the search found, in a
 KNOWLEDGE_OUTCOME column, on an instance that records it. A test run's id
 where a conversation id belongs answers with a hint naming the id to use.
+Without `--kind`, a 403 during a type probe leaves other candidates to check.
+If none matches, the command reports the refusal.
 
 Change the prompt in `package/agents.yaml`, the skill in `package/skills.yaml`
 or the cases in `tests/smoke.yaml`, then run the loop again: `validate`,

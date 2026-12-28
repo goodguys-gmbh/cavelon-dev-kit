@@ -24,7 +24,8 @@ export interface MetaPrincipal {
     prefix: string;
     scopes: string[];
     expires_at: string | null;
-    harness_ids: string[] | null;
+    /** Null is unrestricted. An older response can omit the field. */
+    harness_ids?: string[] | null;
   } | null;
   tenant_id: string | null;
   /** "none": asked without a tenant, a token that acts only in a tenant it names (its ceiling leaves it no platform role). */
@@ -80,6 +81,13 @@ export async function readPrincipal(client: ApiClient, options: { sendTenant?: b
       ? rest.withheld_operations.filter(o => typeof o?.method === "string" && typeof o.path === "string")
       : [],
   };
+  if (principal.api_key) {
+    const { harness_ids: ids, ...apiKey } = principal.api_key;
+    principal.api_key = {
+      ...apiKey,
+      ...(ids === null || (Array.isArray(ids) && ids.every(id => typeof id === "string" && id.trim())) ? { harness_ids: ids } : {}),
+    };
+  }
   if (Array.isArray(permissions)) principal.permissions = permissions.filter((p) => typeof p === "string");
   if (Array.isArray(needsAPerson)) principal.needs_a_person = operationsNeedingAPerson(needsAPerson);
   if (Array.isArray(needsAPersonWhen)) principal.needs_a_person_when = conditionalOperations(needsAPersonWhen);

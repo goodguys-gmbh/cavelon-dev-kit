@@ -19,7 +19,7 @@ import { cacheDir, realPath, within } from "../paths.js";
 import { uncommitted } from "../git.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
-import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
+import { harnessNotFoundError, hasFullSolutionVisibility, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, EXPIRED_SOLUTION_LICENCE, LIMIT_ABOVE_CEILING, parseLimits, readLimits, SOLUTION_LICENCE_CAP, solutionLicenceExpired, type PublishedLimits } from "../limits.js";
 import {
@@ -113,7 +113,7 @@ function harnessRef(session: Session, input: Parameters<CommandSpec["run"]>[1]):
 
 async function findHarness(ctx: Context, ref: string, source?: string): Promise<Harness> {
   const { harness, candidates } = await lookupHarness<Harness>(ctx, ref);
-  if (!harness) throw harnessNotFoundError(ref, candidates, source);
+  if (!harness) throw await harnessNotFoundError(ctx, ref, candidates, source);
   return harness;
 }
 
@@ -1502,7 +1502,9 @@ async function applyTarget(
   if (!ref) return undefined;
   const { harness: found, candidates } = await lookupHarness<Harness>(ctx, ref);
   if (found) return found;
-  if (!source || source === "option" || isUuid(ref) || !SLUG.test(ref)) throw harnessNotFoundError(ref, candidates, source);
+  if (!source || source === "option" || isUuid(ref) || !SLUG.test(ref) || !(await hasFullSolutionVisibility(ctx))) {
+    throw await harnessNotFoundError(ctx, ref, candidates, source);
+  }
   const name = packageHarnessName(pkg, ref) ?? ref;
   // In the tenant the preview was for: a --tenant given here goes into the command, or the draft lands in another one.
   const create = cavelonCommand("harness", "new", ref, ...(name !== ref ? ["--name", name] : []));
@@ -1612,8 +1614,8 @@ export const apply: CommandSpec = {
     "An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step.\n" +
     "The preview shows what changes, which active solutions it reaches, what the target\n" +
     "still needs (secrets and variables with the command that sets each, client certificates with their Admin setup step, grants, runtime bindings, trigger identities), loop\n" +
-    "budgets and ignored sections, and is stored in .cavelon/. A preview never creates the solution: one the env file names\n" +
-    "that is not on the instance yet gets the `cavelon harness new` command that creates it as a draft. A person sets the\n" +
+    "budgets and ignored sections, and is stored in .cavelon/. A preview needs an existing, accessible solution. When the\n" +
+    "credential can see every solution, the kit can suggest creating a draft for a missing configured solution. A person sets the\n" +
     "secrets (`cavelon secrets set <name>`, or in the Admin where the instance lets no token set one), never the agent.\n" +
     "Where the instance says this credential cannot import (needs_a_person), it still previews but prints no confirm\n" +
     "command: a person imports in the Admin or with their own personal access token. --confirm refuses before sending (exit 5).\n" +
@@ -2305,7 +2307,12 @@ export async function solutionState(ctx: Context, ref: string): Promise<Solution
   } catch (error) {
     return { harness: null, unavailable: error instanceof Error ? error.message : String(error) };
   }
-  if (!harness) return { harness: null, unavailable: `This tenant has no solution "${ref}".` };
+  if (!harness) {
+    const unavailable = await hasFullSolutionVisibility(ctx)
+      ? `This tenant has no solution "${ref}".`
+      : `No accessible solution "${ref}" in this tenant. Check the tenant, the solution name or ID, and which solutions the API key may use.`;
+    return { harness: null, unavailable };
+  }
   const state: SolutionState = { harness: { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status } };
   const route = await defaultRouteFor(ctx, harness);
   const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;
@@ -2436,7 +2443,7 @@ async function defaultRouteAfterActivation(
   if (defaultRefusal) {
     return {
       data: { default_route: { is_default: route.isDefault, known: route.known, current, changed: false, error: defaultRefusal.toJSON() } },
-      lines: [...(route.isDefault === null ? ["The instance does not say whether this solution is already the default."] : []), defaultRefusal.message],
+      lines: [...(!route.known ? ["The tenant's current default route is unknown."] : []), defaultRefusal.message],
       ...(make && { exitCode: defaultRefusal.exitCode }),
       ...(make && route.isDefault === false && { refusal: defaultRefusal }),
     };
@@ -2468,7 +2475,9 @@ async function defaultRouteAfterActivation(
       lines: [`Default route: ${named(harness)}${current ? ` (was ${named(current)})` : ""}.`],
     };
   }
-  if (!route.known && !make) return { data: { default_route: { is_default: route.isDefault, known: false } }, lines: [] };
+  if (!route.known && !make) {
+    return { data: { default_route: { is_default: route.isDefault, known: false, current } }, lines: ["The tenant's current default route is unknown."] };
+  }
   if (gate) {
     const confirm = cavelonCommand("activate", "--harness", harness.slug, "--make-default", "--confirm");
     return {

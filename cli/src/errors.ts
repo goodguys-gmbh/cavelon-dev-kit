@@ -98,3 +98,8 @@ export function asCavelonError(error: unknown): CavelonError {
   const message = error instanceof Error ? error.message : String(error);
   return new CavelonError(ExitCode.failure, { code: "internal_error", message });
 }
+
+/** Some instances explain this refusal in plain text, without a separate error code. */
+export function describesSolutionRestriction(message: string): boolean {
+  return /(?:requires? an unrestricted (?:admin )?API key|API key without a (?:solution|workflow) restriction|key is limited to specific (?:solutions|workflows))/i.test(message);
+}
