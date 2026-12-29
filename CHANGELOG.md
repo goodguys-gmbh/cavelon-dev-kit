@@ -7,7 +7,7 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
-## [0.5.0]
+## [0.5.0] - 2026-12-29
 
 <!-- Set the release date in the heading on publication day. -->
 
