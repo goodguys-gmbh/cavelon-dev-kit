@@ -20,7 +20,7 @@ import { ACTIVATOR, accessFor, accessOf, mayActivate, withheldRefusal } from "..
 import type { ApiClient } from "../http.js";
 import { requireInstance } from "../session.js";
 import { listsTenants, searchTenants } from "../tenant-choice.js";
-import { harnessNotFoundError, lookupHarness, resolveHarnessId } from "../harness-ref.js";
+import { harnessNotFoundError, hasFullSolutionVisibility, lookupHarness, resolveHarnessId } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { rememberTenant } from "./session.js";
@@ -324,7 +324,7 @@ function draftMark(value: boolean | undefined): string {
 
 export const harnessList: CommandSpec = {
   name: "harness list",
-  summary: "List the tenant's solutions (harnesses), marking the default route.",
+  summary: "List the solutions (harnesses) visible to this credential, marking the default route when shown.",
   description:
     "DEFAULT marks the tenant's default route: the solution that answers where a conversation names none (the tenant's chat\n" +
     "and widget). An instance that does not say which one it is leaves the column out; `is_default` in --json is null then.\n" +
@@ -363,9 +363,12 @@ export const harnessList: CommandSpec = {
     );
     const rows = page.items.map((h) => ({ ...h, default: h.is_default ? "yes" : "", draft: draftMark(h.has_draft) }));
     const columns = ["slug", "name", "status", ...(marksDefault ? ["default"] : []), ...(harnesses.some(h => typeof h.published_version === "number" || typeof h.has_draft === "boolean") ? ["published_version", "draft"] : []), ...(boolOption(input, "readiness") ? ["ready_to_activate"] : []), "id"];
+    const text = table(rows, columns) || ((await hasFullSolutionVisibility(ctx))
+      ? `No solutions yet. Create one: ${cavelonCommand("harness", "new", fill("slug"))}`
+      : "No solutions are visible to this credential in the selected tenant.");
     return {
       data: page,
-      text: (table(rows, columns) || `No solutions yet. Create one: ${cavelonCommand("harness", "new", fill("slug"))}`) + moreHint(page.next_cursor, cavelonCommand("harness", "list")),
+      text: text + moreHint(page.next_cursor, cavelonCommand("harness", "list")),
     };
   },
 };
@@ -396,7 +399,7 @@ export const harnessDefault: CommandSpec = {
     // Refused before anything is read, as every confirming tool refuses true.
     if (ctx.mode === "mcp" && input.options.confirm === true) throw confirmTokenRequired("harness_default");
     const { harness, candidates } = await lookupHarness<Harness>(ctx, ref);
-    if (!harness) throw harnessNotFoundError(ref, candidates, undefined, (slug) => cavelonCommand("harness", "default", slug));
+    if (!harness) throw await harnessNotFoundError(ctx, ref, candidates, undefined, (slug) => cavelonCommand("harness", "default", slug));
     const route = await defaultRouteFor(ctx, harness);
     const target = { id: harness.id, slug: harness.slug, name: harness.name, status: harness.status };
     const current = route.current ? { id: route.current.id, slug: route.current.slug, name: route.current.name } : null;

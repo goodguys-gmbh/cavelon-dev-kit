@@ -82,7 +82,9 @@ has resolved the tenant's capacity. Include the request ID.
   `cavelon whoami` says who the token acts as, when it expires, whether it may
   enter Platform mode, which tenants it reaches, and what it may do there: its
   permissions (an API key's scopes too), whether it may activate and set
-  variables, and the operations a person runs instead.
+  variables, and the operations a person runs instead. It shows an API key's
+  solution restrictions where published. On 404, check the selected tenant,
+  the name or ID, and the key's visible solutions before suggesting a draft.
   Its optional `needs_a_person_when` lists conditional identity choices
   separately; `api list` and `api describe` show their reasons, and
   `api list --usable` keeps them only when unconditional access checks allow
@@ -236,7 +238,9 @@ their existing behavior and are not isolated by the graph draft.
 `cavelon harness discard-draft --harness <solution>` reviews removal of the
 pending draft; `cavelon harness rollback --harness <solution>` reviews an earlier
 pinned version as a new publication. Rollback first retains unpublished edits
-in a pinned recovery snapshot and clears the draft; report its warnings.
+in a pinned recovery snapshot and clears the draft when the confirmed request
+succeeds. The instance may reject a confirmed rollback on solution scope.
+Report the confirmed result and its warnings.
 
 1. **Pull** the instance's editable package: `cavelon pull`. It refuses when `package/` has
    uncommitted changes (outside git: files changed since the last pull);

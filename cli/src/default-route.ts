@@ -1,5 +1,5 @@
 import type { Context } from "./command.js";
-import { listHarnesses, type HarnessSummary } from "./harness-ref.js";
+import { hasFullSolutionVisibility, listHarnesses, type HarnessSummary } from "./harness-ref.js";
 import { callStable } from "./invoke.js";
 import { cavelonCommand } from "./printed.js";
 
@@ -17,18 +17,18 @@ export interface DefaultRoute {
   current?: HarnessSummary;
 }
 
-function listedDefault(all: HarnessSummary[]): DefaultRoute {
+async function listedDefault(ctx: Context, all: HarnessSummary[]): Promise<DefaultRoute> {
   if (!Array.isArray(all) || !all.every(h => h && typeof h.id === "string" && typeof h.slug === "string" && typeof h.name === "string"
     && (h.is_default == null || typeof h.is_default === "boolean"))) {
     throw new Error("The instance returned an invalid solution list.");
   }
   const current = all.find(h => h.is_default === true);
-  // A partially marked list without an owner cannot establish that the tenant has no default.
-  return { known: Boolean(current) || (all.length > 0 && all.every(h => h.is_default === false)), current };
+  // Without an owner, only a fully marked list with known coverage establishes absence.
+  return { known: Boolean(current) || (all.length > 0 && all.every(h => h.is_default === false) && await hasFullSolutionVisibility(ctx)), current };
 }
 
 export async function readDefaultRoute(ctx: Context): Promise<DefaultRoute> {
-  return listedDefault(await listHarnesses(ctx));
+  return listedDefault(ctx, await listHarnesses(ctx));
 }
 
 /** The item can establish its own ownership even when the collection cannot name the tenant's default. */
@@ -37,7 +37,7 @@ export async function defaultRouteFor(ctx: Context, target: HarnessSummary): Pro
   let known = false;
   try {
     const all = await listHarnesses(ctx);
-    const route = listedDefault(all);
+    const route = await listedDefault(ctx, all);
     if (route.current) return { ...route, isDefault: route.current.id === target.id };
     ownership = all.find(h => h.id === target.id)?.is_default ?? ownership;
     known = route.known;

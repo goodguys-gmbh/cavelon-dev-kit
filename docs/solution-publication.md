@@ -97,7 +97,9 @@ its affected waiting runs. Rollback retains existing unpublished edits in a
 pinned recovery snapshot and clears the working draft; the result reports its
 recovery warning. Readiness problems are warnings on this emergency path and
 are rechecked on the restored version. Authorization and the person's
-confirmation still apply.
+confirmation still apply. The instance can refuse a rollback at confirmation
+if restoring the pinned version requires access outside the key's solutions.
+Check the result of the confirmed command before reporting a new publication.
 
 The corresponding MCP tools are `harness_publication`, `solution_publish`,
 `harness_discard_draft` and `harness_rollback`. They use the same implementation,

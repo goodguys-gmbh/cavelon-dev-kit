@@ -7,6 +7,20 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Fixed
+
+- Show which solutions an API key can use in `whoami` when the instance
+  publishes the restriction. A filtered solution list leaves an unseen default
+  route unknown. Solution lookups explain access ambiguity without assuming a
+  draft needs to be created.
+- Keep checking possible trace ID types after a type probe returns 403. If
+  there is no match, report the refusal. KB order and database commands keep
+  the instance's explanation when an API key's solution restriction applies.
+- After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
+  where the published contract accepts it. Persona operations still use the
+  folder's solution when called there without an explicit ID. Limits absent
+  from capabilities are reported as unpublished.
+
 ## [0.5.0] - 2026-12-29
 
 <!-- Set the release date in the heading on publication day. -->

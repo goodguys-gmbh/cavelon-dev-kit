@@ -5,7 +5,7 @@ import { CONFIRMATION_REQUIRED, confirmationRefused } from "./change-confirmatio
 import type { ErrorCatalog } from "./contracts.js";
 import { kitErrorEntry } from "./kit-codes.js";
 import { ceilingRefusal, LIMIT_ABOVE_CEILING } from "./limits.js";
-import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
+import { CavelonError, describesSolutionRestriction, ExitCode, type ExitCodeValue } from "./errors.js";
 import { blockerDetails, type BlockerDetail } from "./preview-report.js";
 import { cavelonCommand, fill } from "./printed.js";
 import { KIT_VERSION } from "./version.js";
@@ -571,6 +571,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
     details = Array.isArray(details) ? { validation: details, ...orderDetails } : { ...(details as Record<string, unknown> | undefined), ...orderDetails };
   }
   const aboveCeiling = code === LIMIT_ABOVE_CEILING;
+  const solutionRestricted = status === 403 && describesSolutionRestriction(message ?? "");
   const exitCode = aboveCeiling ? ExitCode.validation : exitCodeForStatus(status);
   const retryAfter = headers?.get("retry-after");
   if (status === 429 && !hint) hint = retryAfter ? `Retry after ${retryAfter} seconds.` : "Retry later.";
@@ -608,7 +609,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   } else if (status === 409 && /^Edit this (?:template|preparation step) in Settings → KB Order, profile /u.test(message ?? "")) {
     // Older instances name the owner in a plain 409 detail.
     hint ??= `Read the named profile with \`${cavelonCommand("kb-order", "profile", fill("slug"))}\` and edit it through the profile.`;
-  } else if (status === 403 && !aboveCeiling && sent.credential) {
+  } else if (status === 403 && !aboveCeiling && !solutionRestricted && sent.credential) {
     const forbidden = forbiddenHint(message ?? "", sent.credential);
     if (forbidden.details.needs_a_person === true) {
       // The principal names who may act; retain additional advice that is specific to this refusal.
@@ -619,7 +620,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
   const textHint = sent.accessTokenPage && status === 401 && !aboveCeiling
     ? `${hint ?? "The token is missing, expired or revoked."} A person creates a new token on ${sent.accessTokenPage} and runs \`cavelon login\`.`
     : undefined;
-  if ((status === 401 || status === 403) && !aboveCeiling && !hint) {
+  if ((status === 401 || status === 403) && !aboveCeiling && !solutionRestricted && !hint) {
     hint =
       status === 401
         ? "The token is missing, expired or revoked. A person runs `cavelon login` with a new one."

@@ -88,7 +88,7 @@ export const limits: CommandSpec = {
     "Branch concurrency: the width per node, the ceiling per process, and whether branches run concurrently (and which switch is off).\n" +
     "The tenant quotas include the monthly Processing Step cap with this billing month's use, where the instance publishes it.\n" +
     "Database connection/query limits include current counts from the connector where published, including counts above a lowered cap.\n" +
-    "A limit the instance does not list does not bind there. An instance older than the published limits lists none.",
+    "Shows the limits published in this instance's capabilities. An older instance may publish none.",
   readOnly: true,
   idempotent: true,
   mcpTool: "limits",
@@ -118,7 +118,7 @@ export const limits: CommandSpec = {
     const source = stringOption(input, "source");
     const values = published.values.filter((v) => (!keys.length || keys.includes(v.key)) && (!source || v.source === source));
     const unknown = keys.filter((k) => !published.byKey.has(k));
-    if (unknown.length) ctx.warn(`This instance lists no limit ${unknown.join(", ")}; it does not bind here.`);
+    for (const key of unknown) ctx.warn(`Limit ${key} is not published by this instance.`);
     const groups = groupBySource(values);
     const databaseLimits = await readDatabaseLimits(ctx, values.map(value => value.key));
 
@@ -157,7 +157,7 @@ export const limits: CommandSpec = {
       text += `\n\nOnly while another limit is on:\n${lines.join("\n")}`;
     }
     if (branches) text += `\n\nBranch concurrency (fan-outs and Map loops):\n${branchConcurrencyText(branches)}`;
-    if (!groups.length) text = keys.length || source ? "No published limit matches." : "This instance publishes no binding limit.";
+    if (!groups.length) text = keys.length || source ? "No published limit matches." : "This instance publishes no limits in its capabilities.";
     if (values.some(solutionLicenceExpired)) text += `\n\n${EXPIRED_SOLUTION_LICENCE.message} ${EXPIRED_SOLUTION_LICENCE.hint}`;
     if (databaseLimits.length) text += `\n\n${databaseLimitsText(databaseLimits)}`;
     if (quotas || quotaValues.length) {

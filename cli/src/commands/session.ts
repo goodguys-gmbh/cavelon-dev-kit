@@ -372,7 +372,7 @@ function reachText(reach: Reach): string {
 export const whoami: CommandSpec = {
   name: "whoami",
   summary: "Show who the token acts as, in which tenant, and where the token came from.",
-  description: "Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance applies where ordinary requests are otherwise allowed. An omitted list stays unknown.",
+  description: "Shows API key solution restrictions where published. In JSON, credential.harness_ids is a list of IDs, null for unrestricted, or omitted when unknown. Shows needs_a_person and the optional needs_a_person_when separately. Conditional identity guidance applies where ordinary requests are otherwise allowed. An omitted list stays unknown.",
   readOnly: true,
   idempotent: true,
   mcpTool: "whoami",
@@ -429,6 +429,7 @@ export const whoami: CommandSpec = {
     const expiry = expiryOf(principal, ctx.io.now());
     if (expiry.warning) ctx.warn(expiry.warning);
     const access = accessOf(principal);
+    const harnessIds = principal?.api_key?.harness_ids;
     const data = {
       instance: {
         url: session.url,
@@ -453,6 +454,7 @@ export const whoami: CommandSpec = {
         ceiling_role: principal?.token?.ceiling_role ?? null,
         platform_mode_allowed: principal?.token?.platform_mode_allowed ?? null,
         scopes: principal?.api_key?.scopes ?? null,
+        ...(harnessIds !== undefined ? { harness_ids: harnessIds } : {}),
         // What the routes accept from it where it acts; null where the instance does not publish it for this credential.
         permissions: access?.permissions ?? null,
         // The operations those permissions would allow that a person still runs; null on an instance that does not say.
@@ -508,6 +510,11 @@ export const whoami: CommandSpec = {
         ["may set secrets", secretsText(data.credential.may_set_secrets, access?.complete === true)],
         ["may set variables", variablesText(data.credential.may_set_variables)],
         ["scopes", data.credential.scopes ? data.credential.scopes.join(", ") || "none" : undefined],
+        ["solutions", data.credential.kind === "api_key" ? (
+          harnessIds === null ? "unrestricted" :
+            harnessIds === undefined ? "unknown (not published by this instance)" :
+              `restricted to ${harnessIds.join(", ") || "no solutions"}`
+        ) : undefined],
         ["permissions", permissionsText(access)],
         ["needs a person", needsAPersonText(access)],
         ["needs a person when", needsAPersonWhenText(access)],

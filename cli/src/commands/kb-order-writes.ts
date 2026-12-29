@@ -437,7 +437,7 @@ async function chatHarnessId(ctx: Context, profile: J): Promise<string | undefin
   if (!ref || isUuid(ref)) return undefined;
   const { harness, candidates } = await lookupHarness(ctx, ref);
   if (!harness) {
-    const error = harnessNotFoundError(ref, candidates, "use.chat.harness_id");
+    const error = await harnessNotFoundError(ctx, ref, candidates, "use.chat.harness_id");
     throw new CavelonError(error.exitCode, {
       code: error.code,
       message: `${error.message} A profile's managed step harnesses cannot answer its chat and are not listed.`,
@@ -999,7 +999,7 @@ async function answerId(ctx: Context, ref: string | undefined): Promise<string |
   if (ref === "none") return null;
   const { harness, candidates } = await lookupHarness(ctx, ref);
   if (!harness) {
-    const error = harnessNotFoundError(ref, candidates, "--default-answer");
+    const error = await harnessNotFoundError(ctx, ref, candidates, "--default-answer");
     throw new CavelonError(error.exitCode, {
       code: error.code,
       message: `${error.message} A profile's managed step harnesses cannot answer and are not listed.`,

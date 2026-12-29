@@ -315,6 +315,24 @@ describe("persona reads through cavelon api", () => {
   });
 });
 
+it("updates the folder's persona without changing the tenant's default persona", async () => {
+  const supportId = harnessId("support");
+  const defaultId = harnessId("default");
+  const defaultPersona = { bot_name: "Default persona" };
+  server.state.personas.set(supportId, { bot_name: "Previous persona" });
+  server.state.personas.set(defaultId, defaultPersona);
+  const dir = await initSolution();
+  const persona = { bot_name: "Updated persona" };
+  const result = await cli(sb, ["api", "upsert_bot_persona", "--body", JSON.stringify(persona), "--json"], { cwd: dir });
+
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.json()).toMatchObject({ harness_id: supportId, ...persona });
+  expect(result.stderr).toContain(`Sent harness_id=${supportId}, the solution support from cavelon.yaml`);
+  expect(server.state.requests.findLast(r => r.method === "PUT" && r.path === "/api/v1/bot-persona")?.query.get("harness_id")).toBe(supportId);
+  expect(server.state.personas.get(supportId)).toEqual(persona);
+  expect(server.state.personas.get(defaultId)).toEqual(defaultPersona);
+});
+
 describe("explain", () => {
   it("knows the kit's own codes, and names a CLI fix where the instance's names a route", async () => {
     const dir = await initSolution();

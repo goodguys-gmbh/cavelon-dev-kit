@@ -1,6 +1,6 @@
 import type { Context } from "./command.js";
 import type { OpenApiDoc } from "./contracts.js";
-import { CavelonError, ExitCode } from "./errors.js";
+import { CavelonError, describesSolutionRestriction, ExitCode } from "./errors.js";
 import type { QueryValue } from "./http.js";
 import { callStableResult, openapiOrWarn, type CallArguments, type CallResult } from "./invoke.js";
 import { deref, jsonBodySchema, operationAt } from "./openapi.js";
@@ -433,6 +433,7 @@ const PROFILE_OPERATIONS = new Set<KbOrderOperation>(["profile.read", "profile.s
  */
 export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, params?: Record<string, string[]>): unknown {
   if (!(error instanceof CavelonError)) return error;
+  if (error.status === 403 && describesSolutionRestriction(error.message)) return error;
   const details = (error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details : {}) as Record<string, unknown>;
   const reason = typeof details.reason_code === "string" ? details.reason_code : undefined;
   const slug = params?.slug?.[0];

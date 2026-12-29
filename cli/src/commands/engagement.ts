@@ -158,7 +158,7 @@ export const engagementPreview: CommandSpec = {
     const { ref, source } = harnessRef(session, input);
     if (!ref) throw usageError("Name the solution: --harness <name or slug>, or work in its folder (cavelon.yaml names it).");
     const { harness, candidates } = await lookupHarness<HarnessSummary>(ctx, ref);
-    if (!harness) throw harnessNotFoundError(ref, candidates, source === "option" ? undefined : source);
+    if (!harness) throw await harnessNotFoundError(ctx, ref, candidates, source === "option" ? undefined : source);
     // A POST is read-only only where the instance says so: an older instance's preview is not sent.
     const { doc, op } = await workflowOperation(ctx, "POST", PREVIEW_ROUTE, "previewing engagement rules");
     if (doc && !op.readOnly) {

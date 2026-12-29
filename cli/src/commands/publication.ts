@@ -33,7 +33,7 @@ async function target(ctx: Context, input: Input) {
   const ref = stringOption(input, "harness") ?? positional(input, "solution") ?? session.envFile?.harness ?? session.project?.harness;
   if (!ref) throw usageError("Which solution?", "Pass --harness <name-or-id>, or select one in cavelon.yaml or the environment.");
   const { harness, candidates } = await lookupHarness(ctx, ref);
-  if (!harness) throw harnessNotFoundError(ref, candidates);
+  if (!harness) throw await harnessNotFoundError(ctx, ref, candidates);
   return harness;
 }
 
