@@ -1300,6 +1300,19 @@
           ],
           "default": null,
           "title": "Answer Harness Slug"
+        },
+        "prefix_plain_numbers": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a document number delivered as a bare number is shown with \"ON \" in front.",
+          "title": "Prefix Plain Numbers"
         }
       },
       "required": [
@@ -1667,7 +1680,7 @@
             }
           ],
           "default": null,
-          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 11.",
+          "description": "The package format level the content needs: the count of format additions an importing instance must read (app/services/package_format_level.py). Written by the export; left out for a package that uses none. An instance that reads a lower level refuses the package and says so. This instance reads up to level 12.",
           "title": "Format Level"
         },
         "left_out": {
@@ -2512,6 +2525,7 @@
             }
           ],
           "default": null,
+          "description": "Tokens the voice model may use for one answer: 1 to 4096, or null for no limit. An import refuses any other number.",
           "title": "Max Response Output Tokens"
         },
         "tool_choice": {
@@ -6993,7 +7007,7 @@
             },
             "message": {
               "type": "string",
-              "description": "The code's one fixed sentence."
+              "description": "A fixed sentence for the code."
             },
             "parameter": {
               "type": "string",
@@ -13346,6 +13360,6 @@
     "v2",
     "v3"
   ],
-  "x-format-level": 11,
-  "x-schema-version": "a70ef3484d585cd356f41aacbfd9ea23b350c3f599ce49f1c8def211afae8f83"
+  "x-format-level": 12,
+  "x-schema-version": "e0a18a7613d764ee2b99cc80d07559815c9a277a769b58524bcfb2b20d8ba2f7"
 }

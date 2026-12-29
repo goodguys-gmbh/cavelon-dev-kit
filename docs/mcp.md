@@ -42,7 +42,7 @@ or receive project assets and references. See [Agents without a plugin](installa
 ```json
 {
   "mcpServers": {
-    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.4", "mcp"] }
+    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.5", "mcp"] }
   }
 }
 ```
@@ -51,15 +51,15 @@ With `cavelon` installed (the one-line install, Homebrew or `npm i -g`),
 `{ "command": "cavelon", "args": ["mcp"] }` works as well, without Node.js, and
 `cavelon init --update` keeps an entry changed to it. In Claude Code:
 `claude mcp add cavelon -- cavelon mcp`, or
-`claude mcp add cavelon -- npx -y @cavelon/cli@0.4 mcp`. The plugin's entry
+`claude mcp add cavelon -- npx -y @cavelon/cli@0.5 mcp`. The plugin's entry
 starts the installed `cavelon` when there is one, and `npx` otherwise.
 
-The entry pins the kit's minor version (`@0.4`). A new minor version may
+The entry pins the kit's minor version (`@0.5`). A new minor version may
 change behaviour. Update the plugin or run `cavelon setup` or
 `cavelon init --update` to move generated entries. The server's first result
 of a session says when an update is due ([Results and errors](#results-and-errors)).
-`setup` and `init --update` move entries that match the kit's 0.1, 0.2 or 0.3
-forms to 0.4 and preserve customized entries. See
+`setup` and `init --update` move entries that match the kit's 0.1 through 0.4
+forms to 0.5 and preserve customized entries. See
 [Moving to a new minor version](installation.md#moving-to-a-new-minor-version).
 
 ## Before the agent starts
@@ -295,10 +295,24 @@ approve, including in YOLO mode.
   the solution folder. Where available, `limits.list_sources` maps each
   list to its configured `source` and optional `reason`. Read `limits.warnings`
   for advisory codes, affected columns and messages. A create preview
-  returns these under `result.limits`.
+  returns these under `result.limits`. An existing profile can load with
+  `profile_index_list_not_read`. Its `columns` lists the unread sources,
+  which add no rows to the affected indexes. Copying can carry the warning
+  into the new profile. Older instances can omit this code.
+  `profile_index_name_reserved` names a built-in register collision
+  (`index` or `contradictions`). Rename the index, keep its sources, and
+  preview the save again. For `profile_list_field_reserved`, `columns` names
+  the list. Rename the field named at the end of the message, save, and
+  prepare the collections again. Both warnings allow saving. Read the
+  save preview and confirmed save's `profile_warnings` for these entries
+  where reported.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
+- Where published, `profile.fetch.prefix_plain_numbers` is a boolean.
+  Read it in the document and in the create result. A save reports the
+  effective choice as `prefix_plain_numbers`. Omit the field from the
+  snapshot to keep the stored value. Older profile schemas can omit it.
 - Check the profile schema for `reading.search_pointers` (boolean, default
   false, omitted when off). Set it explicitly in the snapshot to change it.
   `kb_order_profile_save` reports the previous and requested choice in
@@ -328,6 +342,10 @@ approve, including in YOLO mode.
   external reference, including each item's reading state where the instance
   reports it. The by-reference status and preparation endpoints use
   `knowledge_bases.view` for a person and `knowledge_bases.order` for an API key.
+  An optional `preparation_hold` reports a recorded preparation gap.
+  `ingestion_budget_exceeded` can include zero identified current documents
+  for an upper-level summary gap. Deliveries continue. Leave an absent
+  field unknown and use `kb_order_findings` to investigate recorded gaps.
 - A missing profile in the path returns 404 with `details.reason_code`
   `kb_order_profile_not_found`. Older instances return 422 with
   `kb_order_profile_unknown`. Both point to `kb_order_profiles`.
@@ -357,6 +375,11 @@ approve, including in YOLO mode.
   profile schema first (`profile_schema_invalid`). Where published, the
   instance's `dry_run` is the full pre-check and also validates rules such as
   case-insensitive uniqueness of outline headings and document type keys.
+  Where enforced, an index source over an unread list causes HTTP 422 with
+  `details.reason_code: profile_index_invalid` in both preview and save,
+  even for an edit to another setting. The message names the source and the
+  lists the profile reads. Correct or remove the source, or define and
+  select the intended list in `reading.lists` and `reading.lists_read`.
   Review the projected list sources and profile warnings in the preview's
   `warnings` alongside the kit's preparation advice before seeking approval.
   Supply renamed columns, lists and fields with `rename`. Read the profile
@@ -501,12 +524,24 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  An `item_unavailable` finding can include `counts.parts_failed`,
+  `counts.parts_total` and `place.stored_parts`. A deleted record can
+  contribute to the count without a part ID. Metadata findings can
+  identify a further part in `place.stored_part`. Judge and preparation
+  previews include reported `place` and `counts`.
+  [Repair a document with a missing stored part](document-processing.md#a-kb-order-document-has-a-missing-stored-part)
+
   Read `summary` for section timeouts in `reading_incomplete` and list
-  continuation timeouts in `reading_list_cut`. Filter by a published `kind`
+  continuation timeouts in `reading_list_cut`. The optional
+  `detail.reason_code` identifies recorded causes such as an ingestion
+  budget stop. Filter by a published `kind`
   such as `summary_incomplete` for missing or unfinished summaries or
   `search_chunks_lost` for missing search passages or pending or failed
-  reading search pointers. The instance closes the finding once the gap is
-  resolved. Use `state: "closed"` to review it.
+  reading search pointers. Where reported, inspect `no_stored_text` on an
+  unread indexed document and `reading_gaps` or `summary_missing` on an
+  incomplete summary. A disabled summary reports `not_started` and any
+  open summary finding closes on the next collection change. Use
+  `state: "closed"` to review closed findings.
   The read requires `knowledge_bases.view` or key scope `knowledge_bases.order`.
   Reader permissions can narrow both the findings and the counts.
   The instance may refresh and store derived findings during this read.
@@ -528,8 +563,10 @@ approve, including in YOLO mode.
   preparation without judgement. Supply the same `external_ref` and
   `finding_id` array. The server rechecks the findings and sets the scope
   at acceptance. The preview shows no work plan. For a new run with a
-  current profile, supporting instances may retry only matching open
-  reading gaps from the selection and keep confirmed results. An
+  current profile, supporting instances may retry matching open reading
+  gaps and, where supported, reading and summaries stopped by the monthly
+  ingestion budget. Raise the budget or wait for the reset first, then
+  explicitly request preparation. The budget change alone schedules no work. An
   ineligible selection or an instance without targeted repair results in
   `collection_profile_current`. With a changed profile or when resuming a
   stopped run, preparation can cover the whole collection, including newly
@@ -540,12 +577,14 @@ approve, including in YOLO mode.
   on its saved target. A different collection pin causes refusal. Other
   stopped runs resume on the saved target and reconcile the document set.
   There is no retry key. The tool checks the accepted `operation_id` once.
+  If the run stops, review `kb_order_status` and `kb_order_findings`.
   If an older instance omits the ID, inspect `kb_order_preparations` with
   the returned `slug` and match the external reference before any further
   action. If `prepare_again` is unavailable, use `kb_order_reprepare` where offered.
 - Both tools read up to ten pages of 500 findings. For later selections pass
   a `cursor` from `kb_order_findings` with `state: "all"`. Show the person
-  the collection, IDs, timestamps and effect. Both require read access and
+  the collection, IDs, timestamps and effect. The preparation preview
+  includes the selected summaries and reason codes where reported. Both require read access and
   `settings.manage` or key scope `admin`. Follow `needs_person` even in YOLO
   mode. The confirmation covers the exact `expected_updated_at` per selected ID.
   After `finding_changed` or `finding_closed`, review the refreshed selection

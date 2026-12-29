@@ -441,7 +441,11 @@ no entry. An older response with only standard text cannot verify edits.
 For an unmarked POST, follow the [approval guidance](security.md).
 Use `cavelon kb-order collections manuals --card-for REF` to check size
 and coverage. The card's `not_read_completely` entries can include a model
-timeout. Only wholly readable collections yield a card.
+timeout or a recorded ingestion-budget stop. Only wholly readable
+collections yield a card. Check `kb-order status REF` for any reported
+`preparation_hold`. This field describes preparation gaps while deliveries
+continue. Use `kb-order findings REF` to see which reading or summary gaps
+have a recorded reason.
 
 ### Reading pointers in the package schema
 
@@ -675,6 +679,25 @@ other side of the same validity period. If all boundaries depend on numeric
 days, it omits the validity policy. Check the actual losses in
 `manifest.left_out`. The resulting manifest states the level its remaining
 content needs.
+
+### Plain document number prefixes in KB order packages
+
+An explicit `prefix_plain_numbers: false` under `kb_orders.profiles.<name>`
+requires format level 12. A value of `true` or an omitted field adds no
+format requirement. A package that declares level 12 still requires a
+level-12 reader for a single-solution import, even though that import
+leaves KB order settings out.
+
+For a level-11 target, request `cavelon pull --format-level 11` from the
+source tenant's full-configuration folder. The export drops the explicit
+off setting and reports the loss in `manifest.left_out`. That older
+target writes `ON ` before document numbers delivered as bare numbers.
+
+On an instance with the setting, a package that leaves it out creates new
+profiles with the prefix off, even if the source profile showed it.
+Existing profiles keep their choice. To see `ON 5` instead of `5`,
+add `"prefix_plain_numbers": true` to the profile in the package before
+importing, or turn the setting on in the profile afterwards.
 
 ### Moving web sources between instances
 

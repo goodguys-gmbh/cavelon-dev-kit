@@ -1,0 +1,7 @@
+{
+  "code": "collection_profile_current",
+  "area": "knowledge_base",
+  "message": "The collection already uses this profile state.",
+  "hint": "For a profile change, preview collections prepared with an earlier profile. If you selected findings, refresh the findings list and check the selection for failed reading sections or list windows still open after a timeout.",
+  "docs": "/docs/reference/api-endpoints#errors-and-retries"
+}

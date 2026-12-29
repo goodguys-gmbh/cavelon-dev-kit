@@ -403,6 +403,36 @@ describe("cavelon mcp", () => {
     server.state.tenantLimits.clear();
   });
 
+  it.each([true, false])("limits_set handles a zero inference budget with ceiling enforcement %s", async (enforced) => {
+    const key = "monthly_inference_token_budget";
+    const maximum = 2_000_000;
+    if (enforced) server.state.enforcedCeilings = { [key]: maximum };
+    try {
+      const args = { key, value: 0 };
+      const preview = await client.callTool({ name: "limits_set", arguments: args });
+      expect(preview.isError).toBeFalsy();
+      const result = await client.callTool({ name: "limits_set", arguments: { ...args, confirm: payload(preview).confirm_token } });
+      if (enforced) {
+        expect(result.isError).toBe(true);
+        expect(payload(result).error).toMatchObject({
+          code: "limit_above_platform_ceiling",
+          exit_code: 3,
+          status: 403,
+          hint: "Set monthly_inference_token_budget from 1 to 2000000. Only the instance operator can give more or remove the limit.",
+          details: { key, setting: key, value: 0, maximum, maximum_setting: key, changed: false },
+        });
+        expect(server.state.inferenceBudgets.has(tenant)).toBe(false);
+      } else {
+        expect(result.isError).toBeFalsy();
+        expect(payload(result)).toMatchObject({ now: 0, sent: true });
+        expect(server.state.inferenceBudgets.get(tenant)).toBe(0);
+      }
+    } finally {
+      server.state.enforcedCeilings = {};
+      server.state.inferenceBudgets.delete(tenant);
+    }
+  });
+
   it("runs a read-only tool with the stored login", async () => {
     const result = await client.callTool({ name: "whoami", arguments: {} });
     expect(result.isError).toBeFalsy();
@@ -417,6 +447,25 @@ describe("cavelon mcp", () => {
     expect(result.isError).toBeFalsy();
     const data = payload(result);
     expect(data.groups).toEqual([{ source: "platform", limits: [expect.objectContaining({ key: "kb_upload_max_file_size_mb", value: 25 })] }]);
+  });
+
+  it("reports both quota limits through MCP when a later contract limits creation today", async () => {
+    const original = server.state.quotaUsage;
+    try {
+      const applied = { applied_limit: 8, applied_limit_contract_starts_at: "2027-02-01T00:00:00+00:00" };
+      server.state.quotaUsage = { ...original, agents: { current: 8, limit: 20, ...applied } };
+      const newer = payload(await client.callTool({ name: "limits", arguments: {} }));
+      expect(newer.tenant_quotas.items.find((q: { key: string }) => q.key === "agents")).toMatchObject({
+        current: 8, limit: 20, ...applied, ratio: 1, near: true,
+      });
+      server.state.quotaUsage = { ...original, agents: { current: 8, limit: 20 } };
+      const older = payload(await client.callTool({ name: "limits", arguments: {} }));
+      const row = older.tenant_quotas.items.find((q: { key: string }) => q.key === "agents");
+      expect(row).toMatchObject({ current: 8, limit: 20, ratio: 0.4, near: false });
+      expect(row).not.toHaveProperty("applied_limit");
+    } finally {
+      server.state.quotaUsage = original;
+    }
   });
 
   it("returns an operation id at once instead of blocking", async () => {

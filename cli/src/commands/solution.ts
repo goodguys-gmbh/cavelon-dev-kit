@@ -21,7 +21,7 @@ import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
-import { ceilingHint, LIMIT_ABOVE_CEILING, parseLimits, readLimits, type PublishedLimits } from "../limits.js";
+import { ceilingHint, EXPIRED_SOLUTION_LICENCE, LIMIT_ABOVE_CEILING, parseLimits, readLimits, SOLUTION_LICENCE_CAP, solutionLicenceExpired, type PublishedLimits } from "../limits.js";
 import {
   digest,
   fileDigest,
@@ -306,24 +306,31 @@ async function canPreviewStoredReasoning(ctx: Context, disk: PackageOnDisk, erro
   return Boolean(schemas?.ModelResponse?.properties?.reasoning_invalid);
 }
 
-/** A retained registry stays in the request so the instance can report it under left_out. */
-async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, solutionOnly: boolean, route: string) {
-  const scope = (pkg.manifest as { scope?: unknown } | null)?.scope ?? "agent_graph";
-  if (!solutionOnly || scope !== "agent_graph" || !hasReasoningMarker(pkg)) return pkg;
+type ImportScope = "solution" | "solution-with-tenant-wide" | "tenant";
+
+/** Sections kept by the target can stay in the request so it can report them under left_out. */
+async function importLevelContent(ctx: Context, pkg: Record<string, unknown>, version: string | undefined, ceiling: number | undefined, scope: ImportScope, route: string, schema: PackageSchema | null) {
+  const manifest = pkg.manifest as { scope?: unknown; format_level?: number } | null;
+  if (scope === "tenant" || (manifest?.scope ?? "agent_graph") !== "agent_graph") return pkg;
   const supported = ceiling ?? 0;
   if (requiredPackageLevel(pkg) <= supported) return pkg;
+
+  // The instance checks the manifest before deciding which sections to apply.
+  const omitsKbOrders = (manifest?.format_level ?? 0) <= supported && targetSolutionSkips(schema).has("kb_orders");
+  const content = omitsKbOrders ? { ...pkg, kb_orders: undefined } : pkg;
+  if (scope !== "solution" || !hasReasoningMarker(content) || requiredPackageLevel(content) <= supported) return content;
 
   // Either contract can change under the same release name. Only an explicit current
   // scope marker and a current default-false opt-in establish that the receiver skips the registry.
   const contracts = await ctx.contracts();
-  const [schema, doc] = await Promise.all([
+  const [currentSchema, doc] = await Promise.all([
     contracts.packageSchema(version, { refresh: true }).catch(() => null),
     contracts.openapi({ refresh: true }).catch(() => undefined),
   ]);
-  if (schema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return pkg;
+  if (currentSchema?.properties?.model_registry?.["x-cavelon-scope"] !== "tenant") return content;
   const op = doc && operationAt(doc, "POST", route);
-  if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return pkg;
-  return { ...pkg, model_registry: undefined };
+  if (!doc || !op || tenantWideParameter(doc, op)?.default !== false) return content;
+  return { ...content, model_registry: undefined };
 }
 
 /**
@@ -600,7 +607,7 @@ export async function validatePackage(
   ctx: Context,
   project: ProjectConfig,
   offline: boolean,
-  importScope?: "solution" | "tenant",
+  importScope?: ImportScope,
 ) {
   const forImport = importScope !== undefined;
   const disk = await readPackage(project.root, project.layout);
@@ -640,7 +647,7 @@ export async function validatePackage(
     catalog,
     accepted: versions?.accepted,
     formatLevel: formatLevel ?? null,
-    formatPackage: importScope === "solution" ? await importLevelContent(ctx, disk.package, version, formatLevel, true, PREVIEW_ROUTE) : undefined,
+    formatPackage: importScope ? await importLevelContent(ctx, disk.package, version, formatLevel, importScope, PREVIEW_ROUTE, schema) : undefined,
     forImport,
     limits: advisoryCaps ? parseLimits(advisoryCaps) : undefined,
     inventory,
@@ -1330,10 +1337,11 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   // A saved preview can outlive a release at this URL. Check the package that confirmation actually sends.
   if (requiredPackageLevel(stored.request.package) > 0) {
     const version = packageVersionOf(stored.request.package);
-    const { formatLevel } = await schemaFor(ctx, version, false, true);
+    const { formatLevel, schema } = await schemaFor(ctx, version, false, true);
     const shared = tenantWideReport(stored.preview.tenant_wide);
-    const solutionOnly = Boolean(stored.request.harness_id) && !stored.request.include_tenant_wide && !shared?.imports.includes("model_registry");
-    const content = await importLevelContent(ctx, stored.request.package, version, formatLevel, solutionOnly, IMPORT_ROUTE);
+    const scope = !stored.request.harness_id ? "tenant" :
+      stored.request.include_tenant_wide || shared?.imports.includes("model_registry") ? "solution-with-tenant-wide" : "solution";
+    const content = await importLevelContent(ctx, stored.request.package, version, formatLevel, scope, IMPORT_ROUTE, schema);
     const message = formatLevelProblem(content, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
   }
@@ -1673,7 +1681,7 @@ export const apply: CommandSpec = {
     if (mode !== "overwrite" && mode !== "replace") throw usageError(`--mode must be overwrite or replace, got "${mode}".`);
 
     const tenantWide = boolOption(input, "include-tenant-wide");
-    const importScope = harnessRef(session, input).ref && !tenantWide ? "solution" : "tenant";
+    const importScope = !harnessRef(session, input).ref ? "tenant" : tenantWide ? "solution-with-tenant-wide" : "solution";
     const { disk, findings, schema, caps } = await validatePackage(ctx, project, false, importScope);
     if (disk.empty) throw usageError(`No package files in ${project.layout.package}/.`, "Run `cavelon pull --harness <name or slug>` first (`cavelon harness list` shows them), or write the package files.");
     const errors = findings.filter((f) => f.severity === "error");
@@ -1728,7 +1736,7 @@ export const apply: CommandSpec = {
       // Capabilities recovered after the schema was read without an instance version.
       const ceiling = currentCaps.contracts?.package_versions?.format_level ?? 0;
       const version = packageVersionOf(sent.package) ?? project.packageVersion;
-      const content = await importLevelContent(ctx, sent.package, version, ceiling, solutionImport && !tenantWide, PREVIEW_ROUTE);
+      const content = await importLevelContent(ctx, sent.package, version, ceiling, importScope, PREVIEW_ROUTE, schema);
       const message = formatLevelProblem(content, ceiling);
       if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
     }
@@ -1944,6 +1952,7 @@ export const apply: CommandSpec = {
 
 /** The refusal of new work at the monthly Processing Step cap. */
 const PROCESSING_STEP_CAP_CODE = "PROCESSING_STEP_CAP_REACHED";
+const INGESTION_BUDGET_HINT = "If an order status shows preparation_hold, raising or resetting the budget does not restart that preparation. Once budget is available, review kb-order findings and use kb-order reprepare-findings where supported.";
 
 /**
  * A code as people and refusals spell it: in any case, or without its last
@@ -2088,10 +2097,15 @@ export const explain: CommandSpec = {
         details: { similar },
       });
     }
+    if (entry.code === "license_limit_reached") {
+      const limits = await readLimits(ctx).catch(() => undefined);
+      if (solutionLicenceExpired(limits?.byKey.get(SOLUTION_LICENCE_CAP))) entry = { ...entry, ...EXPIRED_SOLUTION_LICENCE };
+    }
     const docs = entry.docs?.startsWith("/") ? `${requireInstance(await ctx.session())}${entry.docs}` : entry.docs;
     // A capacity refusal: the kit adds which limit to raise and who can, with today's values.
     const capacity = capacityCodeIn(entry.code);
     const stepCap = entry.code.toUpperCase() === PROCESSING_STEP_CAP_CODE;
+    const ingestionBudget = entry.code.toUpperCase() === "INGESTION_BUDGET_EXCEEDED";
     // A value above a platform ceiling: today's ceilings and who raises them.
     const ceiling = entry.code === LIMIT_ABOVE_CEILING;
     const kitText = capacity
@@ -2100,7 +2114,7 @@ export const explain: CommandSpec = {
         ? processingStepCapHint(await readLimits(ctx).catch(() => undefined))
         : ceiling
           ? ceilingHint(await readLimits(ctx).catch(() => undefined))
-          : (pairOrderPointer(entry.code) ?? confirmationPointer(entry.code));
+          : (ingestionBudget ? INGESTION_BUDGET_HINT : pairOrderPointer(entry.code) ?? confirmationPointer(entry.code));
     const kitHint = kitText ? spoken(kitText) : undefined;
     // The instance's own pages on capacity, where it lists them; an endpoint's limit is planned in the tutorial.
     const pages = capacity === MODEL_ENDPOINT_BUSY ? [CAPACITY_TUTORIAL_PAGE, CAPACITY_CONCEPT_PAGE] : [CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE];
@@ -2109,8 +2123,9 @@ export const explain: CommandSpec = {
     const fix = cliFix(entry);
     const cli = entry.kind === "cli" || !fix ? undefined : spoken(fix);
     const writeAdvice = entry.code === "confirmation_unavailable" && catalog?.api_error_codes?.some(e => e.code === "write_needs_confirmation");
-    const hint = writeAdvice ? WRITE_PATH_HINT : entry.hint ? spoken(entry.hint) : entry.hint;
-    const data = { ...entry, hint, ...(writeAdvice ? { instance_hint: entry.hint } : {}), ...(entry.area === KNOWLEDGE_OUTCOME_AREA ? { kind: "knowledge_outcome" } : {}), docs, ...(cli ? { cli_fix: cli } : {}), ...(kitHint ? { kit_hint: kitHint } : {}), ...(read.length ? { read } : {}) };
+    const message = ceiling ? "The platform refused a value outside the allowed range for this limit." : entry.message;
+    const hint = writeAdvice ? WRITE_PATH_HINT : ceiling ? kitHint : entry.hint ? spoken(entry.hint) : entry.hint;
+    const data = { ...entry, message, hint, ...(writeAdvice || ceiling ? { instance_hint: entry.hint } : {}), ...(entry.area === KNOWLEDGE_OUTCOME_AREA ? { kind: "knowledge_outcome" } : {}), docs, ...(cli ? { cli_fix: cli } : {}), ...(kitHint ? { kit_hint: kitHint } : {}), ...(read.length ? { read } : {}) };
     return {
       data,
       text: keyValues([
@@ -2127,10 +2142,10 @@ export const explain: CommandSpec = {
                   ? OUTCOME_KIND
                   : `API error code${entry.area ? ` (${entry.area})` : ""}`,
         ],
-        ["meaning", entry.message],
+        ["meaning", message],
         ["fix", hint ?? undefined],
         ["with the CLI", cli],
-        [capacity || stepCap || ceiling ? "raise" : confirmationPointer(entry.code) ? "with cavelon" : "order", kitHint],
+        [capacity || stepCap ? "raise" : confirmationPointer(entry.code) ? "with cavelon" : "order", ceiling ? undefined : kitHint],
         ["why", entry.explanation ? clip(entry.explanation.replace(/\s+/g, " "), 600) : undefined],
         ["docs", docs],
         ["read", read.length ? read.map((r) => r.command).join("; ") : undefined],

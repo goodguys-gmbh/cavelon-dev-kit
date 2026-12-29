@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
-import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
+import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, preBudgetCurrentProfile, restoreSchema, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
 import { targetSolutionSkips, tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
@@ -411,7 +411,7 @@ export interface FakeState {
   catalogCodes: Array<{ code: string; area: string; message: string; hint: string | null; docs: string }>;
   /** Rule or API error codes an older instance leaves out of its catalog. */
   catalogWithout: string[];
-  /** The ceilings the routes enforce, by `change.field`, where they differ from the published `maximum` (an operator changed one since). */
+  /** The ceilings the routes enforce by `change.field`, including ones they do not publish. */
   enforcedCeilings: Record<string, number>;
   /** What /tenants/current/quota-usage answers, in TenantQuotaUsage's shape. */
   quotaUsage: Record<string, unknown>;
@@ -569,6 +569,8 @@ export interface FakeState {
   models: FakeModel[];
   /** Each tenant's own limit values by limit key, set through the routes the limits' `change` names. */
   tenantLimits: Map<string, Map<string, unknown>>;
+  /** The upload request ceiling applied to the effective file size, when published. */
+  uploadRequestMaxMb?: number;
   /** Each tenant's monthly inference budget, as PATCH /tenants/{tenant_id}/limits sets it. */
   inferenceBudgets: Map<string, number>;
   /** Whether /meta/principal lists `permissions`; off is an older instance. */
@@ -866,11 +868,12 @@ export async function startFakeServer(
   respond?: (request: RecordedRequest) => { status: number; body?: unknown; headers?: Record<string, string> } | undefined,
 ): Promise<FakeServer> {
   function releaseContract(name: string): string {
-    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
+    if (name === "meta-error-catalog.json" && since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
       const catalog = JSON.parse(readContract(name));
-      const absent = ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
+      const absent = since(state.kbOrders, "bfa7c7ada") ? [] : ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
       if (!since(state.kbOrders, "d3172d898")) absent.push("search_pointer_index_incomplete");
-      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code));
+      catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code))
+        .map((entry: { code: string }) => entry.code === preBudgetCurrentProfile.code ? preBudgetCurrentProfile : entry);
       return JSON.stringify(catalog);
     }
     const previous = path.join(CONTRACTS, "../cavelon-m4", name);
@@ -1787,6 +1790,11 @@ export async function startFakeServer(
         preview_id?: string | null;
         include_tenant_wide?: boolean;
       };
+      const marker = (b.package.manifest as { format_level?: number } | undefined)?.format_level;
+      const ceiling = caps.contracts?.package_versions?.format_level;
+      if (typeof marker === "number" && ceiling !== undefined && marker > ceiling) {
+        return send(res, 422, { detail: `This package needs package format level ${marker}; this instance reads up to level ${ceiling}.` });
+      }
       const config = configFor(tid);
       const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
       const request = {
@@ -2156,6 +2164,14 @@ export async function startFakeServer(
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
     const caps = JSON.parse(releaseContract("meta-capabilities.json"));
+    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      const { package_versions, limit_values } = JSON.parse(readFileSync(path.join(CONTRACTS, "../cavelon-2026.12.8/meta-capabilities-changes.json"), "utf8"));
+      caps.contracts.package_versions = package_versions;
+      caps.limits.values = caps.limits.values.flatMap((entry: { key: string }) => {
+        const previous = limit_values[entry.key];
+        return previous === null ? [] : [previous ?? entry];
+      });
+    }
     if (since(state.kbOrders, "m5") && !since(state.kbOrders, "e4fd4f90c")) caps.contracts.package_versions.format_level = 10;
     caps.features = { ...caps.features, ...state.features };
     if (info) caps.database_connector.may_write_queries = caps.features.database_connector_enabled === true && mayWriteQueries(info, tenantId);
@@ -2178,6 +2194,10 @@ export async function startFakeServer(
     for (const entry of merged.limits?.values ?? []) {
       const key = String(entry.key);
       if (own?.has(key)) Object.assign(entry, { value: own.get(key), source: "tenant" });
+      if (key === "rate_limit_chat_rpm" && entry.value === (entry.change as { maximum?: number } | undefined)?.maximum) entry.source = "platform";
+      if (key === "kb_upload_max_file_size_mb" && typeof entry.value === "number" && state.uploadRequestMaxMb !== undefined) {
+        entry.value = Math.min(entry.value, state.uploadRequestMaxMb);
+      }
       // An operator's stored run cap wins over the default; a tenant's own cap over the platform's.
       if (stored[key] !== undefined) Object.assign(entry, { value: stored[key], origin: "platform_setting" });
       if (key === "max_concurrent_agent_runs_per_tenant" && state.tenantRunCaps.has(tenantId)) {
@@ -2428,13 +2448,13 @@ export async function startFakeServer(
       }
       updates.push([entry, value]);
     }
-    const changed = updates.map(([entry, value]) => {
+    const changed = updates.flatMap(([entry, value]) => {
       const old = own.has(entry.key) ? own.get(entry.key) : null;
       // On an older instance, archive_uploads.enabled switched the archive formats the entry listed; a current one has its own boolean entry.
       const shown = entry.change.field.endsWith("enabled") && entry.unit !== "boolean" ? (value ? ["zip"] : []) : value;
       if (value === null) own.delete(entry.key);
       else own.set(entry.key, shown);
-      return { setting: entry.setting, old, new: value };
+      return old === value ? [] : [{ setting: entry.setting, old, new: value }];
     });
     state.tenantLimits.set(tid, own);
     const now = ((capabilitiesFor(tid).limits as { values?: Entry[] }).values ?? []).filter((e) => e.change?.path === p);
@@ -2519,7 +2539,25 @@ export async function startFakeServer(
     if (value !== undefined && value !== null && !(Number.isInteger(value) && (value as number) >= 0)) {
       return send(res, 422, { detail: [{ type: "greater_than_equal", loc: ["body", "monthly_inference_token_budget"], msg: "Input should be greater than or equal to 0" }] });
     }
-    if (typeof value === "number") state.inferenceBudgets.set(tid, value);
+    if (typeof value === "number") {
+      const setting = "monthly_inference_token_budget";
+      const maximum = state.enforcedCeilings[setting];
+      if (maximum && !info.permissions?.includes("limits.manage") && (value === 0 || value > maximum)) {
+        const detail = `The platform allows ${maximum} tokens a month here. This role may set a number from 1 to ${maximum}; only the platform operator gives more or no limit.`;
+        return send(res, 403, {
+          detail,
+          code: "limit_above_platform_ceiling",
+          message: detail,
+          hint: "Send at most `maximum`. Only an operator raises the ceiling, through `maximum_setting`.",
+          docs: "/docs/reference/api-endpoints#errors-and-retries",
+          setting,
+          value,
+          maximum,
+          maximum_setting: setting,
+        });
+      }
+      state.inferenceBudgets.set(tid, value);
+    }
     return send(res, 200, tenantDetail(tid, {}));
   }
 
@@ -2727,6 +2765,9 @@ export async function startFakeServer(
   /** The package schema as the instance serves it, with the test's edit. */
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
+    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+      restoreSchema(schema, "cavelon-2026.12.8", "meta-package-schema-v3");
+    }
     if (since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const previous = schema as Record<string, any>;
       previous["x-schema-version"] = "762331b67babf400856ad7516544ac25dbd691cb7e35a8192a2a98fcc8a31ae6";

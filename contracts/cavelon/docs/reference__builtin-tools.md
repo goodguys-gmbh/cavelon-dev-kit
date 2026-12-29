@@ -89,6 +89,8 @@ The text response is a JSON object with `text`, `truncated`, `total_chars`, and 
 
 `file` fetches one of those files: `redacted_pdf`, the redacted PDF of a document whose knowledge base pseudonymizes or anonymizes it, or `tables_xlsx`, its tables as an Excel workbook ([Files of a document](/docs/concepts/kb-ingestion#files-of-a-document)). The file passes the same tenant, knowledge-base, ACL and conversation checks as a read of the text, and becomes a document of the conversation: the answer carries its `document_id`, `filename` and a `ref`, the widget offers it for download, and `send_email` can attach it. The vault and the conversion report are never returned. A document **held** for its privacy review answers `held_for_privacy_review` to both reading and fetching until a person releases it.
 
+A very long document is stored in several parts. Read by the document's own id, which `list_documents` and the link of a search hit carry, it is one text: `offset` counts through all parts in their order, `total_chars` and `word_count` are those of the whole document, `truncated` is false only at the end of the last readable part, and the section plan and a read by PDF page reach every part. If a part cannot be read (it is still being prepared, it failed, its access list excludes the reader, or it is outside its validity period), the response's `note` says which one, or the error message when no page can be read, and its text is left out; offsets then count without it. A part also has an id of its own, which the search pointers of a read document and the `Document ID:` line of a search hit in a later part name: read by that id, `offset` counts in that part's text alone and the text ends with the part.
+
 The section plan (`outline=true`) follows the document's Markdown headings. Neighbouring small parts are merged, and a part longer than one read window is split at a paragraph boundary. However long the document is, it yields at most 48 sections. Each section carries `index`, `title`, `heading_path`, `headings`, `offset`, `length` and `document_id`, so `read_document(offset=…, max_chars=…)` reads exactly that section. The response also carries `total_chars`, `section_count` and `read_window_chars`. A `tool_call` node can produce the plan and feed a `for_each_item` loop in `map` mode, which summarizes or extracts from every section concurrently. The plan passes the same tenant, knowledge-base, ACL and conversation checks as a read of the text.
 
 Operators set the body-text ceiling with `READ_DOCUMENT_MAX_CHARS` (default 20,000;
@@ -164,15 +166,15 @@ Passing both `register` and `entry_list`, omitting both without a filter, or pas
 | `document` | string or array | no | Restrict to entries from one document (or an array of documents): index number, document ID, or filename. On `index`, includes the document's paragraph and sectioned `derived_summary` when condensed (summary availability varies independently of whether reading completed). |
 | `knowledge_base_id` | string | no | The collection, required when the conversation addresses several. |
 | `match` | string | no | Literal case-insensitive substring matching: every whitespace-separated word must appear in the same entry's values or verified quote (no synonyms or stemming; field names are not searched). An unverified entry is matched on its field values only. On `index`, `match` searches the document number, filename, title, document type, and one-sentence summary. |
-| `match_field` | string | no | With `match`: look only in this field. In cross-list search mode, lists without this field are named under `left_out`, not searched. |
+| `match_field` | string | no | With `match`: look only in this field. In cross-list search mode, lists without this field are named under `left_out`, not searched. On `index`, the field is `number`, `document`, `title`, `document_type` or `derived_summary`; any other name is refused with the known ones. |
 | `fields` | array | no | Return only these fields in `values`. |
 | `quotes` | integer | no | Quoted places per row, `0` to `5`. Default `0` when listing a register (compact), `2` with `match` or `row`. |
 | `limit` | integer | no | Rows per page, at most `500`. Without it, a compact page (`quotes: 0`) is still capped at `500` rows (or earlier at the size budget), and a quoted page ends at `100` rows (or earlier at the size budget). |
-| `cursor` | string | no | `next_cursor` of the previous page. |
-| `row` | string | no | Inspect one row by its `row` handle, including any rows kept apart from it. |
+| `cursor` | string | no | `next_cursor` of the previous page. An overview's cursor continues the one collection it came from. Repeat the call with `match` spelled exactly as before: another search word is refused, but one that differs only in `ß` and `ss` is not noticed, and the next page can then list the hits of the other spelling. |
+| `row` | string | no | Inspect one row by its `row` handle, including any rows kept apart from it. A handle passed with a `register` or `document` it does not belong to is refused. |
 | `places_from` | integer | no | With `row`: continue listing its places from this offset. |
 
-A row has a `title`, a `state` (`supported`, `supported_several`, `contested`, `unverified`), its `values` (every stated value of every field, each with the places stating it, such as `DOC-14, PDF page 2`, marked `(unverified)` where the quote was not found in the originating text window), and the count of its `places`. With `quotes > 0`, each returned quote record carries `verified`, a place, and `cite_as` when a document link is available. A verified quote carries the matched wording and the available page in `pdf_page` for a single place. An ambiguous place is labelled in `at` (for example, two candidate pages in a maintenance bulletin). Returned quote records and plain list entries use `place_ambiguous: true` and `ambiguous_pages` for known candidates, and `unmapped_candidate: true` if another candidate is unpaged. These multiple-location results omit `pdf_page`. Inspect the candidate passages to establish which one supports the claim. A quote the reader could not find has no returned wording. A recognized image-description match can return its matched wording with `verified: false`, `in_image_description: true`, and `quote_source` set to `image_description` or `partial_image_description`. Register value places label these matches as image descriptions. Unverified entries cannot make the row contested or earn `register_evidence` opening credit. A contested row lists under `contested` every differing verified value with its places and chooses none (note that textually different values can still count as agreeing under the date/token containment rules, and `contradictions` reads stored contested flags that can lag behind newer readings until rebuilt). In the built-in `index` register, available page counts are shown and a condensed document's one-sentence summary stands under `derived_summary` (with `partial` when reading had gaps) and a note that it is derived and never a source; answer post-checks never count `derived_summary` as support. Plain entries of an entry list need no register build; their `next_cursor` is refused once the list's entries change. A row whose `identity` is `mentions` was joined on a name alone (gathering mentions that may belong to different entities) and lists same-name rows kept apart from it under `kept_apart`.
+A row has a `title`, a `state` (`supported`, `supported_several`, `contested`, `unverified`), its `values` (every stated value of every field, each with the places stating it, such as `DOC-14, PDF page 2`, marked `(unverified)` where the quote was not found in the originating text window), and the count of its `places`. The title and date come from verified entries wherever one states them, and from unverified ones only otherwise. With `quotes > 0`, each returned quote record carries `verified`, a place, and `cite_as` when a document link is available. A verified quote carries the matched wording and the available page in `pdf_page` for a single place. An ambiguous place is labelled in `at` (for example, two candidate pages in a maintenance bulletin). Returned quote records and plain list entries use `place_ambiguous: true` and `ambiguous_pages` for known candidates, and `unmapped_candidate: true` if another candidate is unpaged. These multiple-location results omit `pdf_page`. Inspect the candidate passages to establish which one supports the claim. A quote the reader could not find has no returned wording. A recognized image-description match can return its matched wording with `verified: false`, `in_image_description: true`, and `quote_source` set to `image_description` or `partial_image_description`. Register value places label these matches as image descriptions. Unverified entries cannot make the row contested or earn `register_evidence` opening credit. A contested row lists under `contested` every differing verified value with its places and chooses none (note that textually different values can still count as agreeing under the date/token containment rules, and `contradictions` reads stored contested flags that can lag behind newer readings until rebuilt). In the built-in `index` register, available page counts are shown and a condensed document's one-sentence summary stands under `derived_summary` (with `partial` when reading had gaps) and a note that it is derived and never a source; answer post-checks never count `derived_summary` as support. Plain entries of an entry list need no register build; their `next_cursor` is refused once the list's entries change. A row whose `identity` is `mentions` was joined on a name alone (gathering mentions that may belong to different entities) and lists same-name rows kept apart from it under `kept_apart`. When these don't fit beside the row, `kept_apart` carries only their `row` handles, titles, states and place counts; look each one up with `row` to see its values.
 
 `match` performs literal case-insensitive substring matching across an entry's extracted values and verified quote sentence, requiring all words in the same entry. For example, searching `"pressure valve"` in a turbine manual set matches an entry whose verified quote says `"replace the main pressure valve before restart"`, but not one that says only `"valve"`; searching `"delivery notice"` in a case file matches `"signed delivery notice of 2025-04-12"`, but not `"shipment receipt"`. For a conceptual topic rather than a name, date, or exact term, the agent searches chunks with `search_documents` first and uses `lookup_index` for structured coverage over an entry kind (listing the register/list or matching on exact names and dates found).
 
@@ -218,7 +220,8 @@ progress.
 | Reading section | `lookup_index` with `register: "index"`, one `document` and `sections: true` | `derived_summary.section_summaries` in the document row, with the stored text, read state, headings and any available page range |
 
 For collection and group views, `coverage_documents: true` requests the
-names behind the coverage counts. Pass `derived_summary.next_cursor` back
+names behind the coverage counts. A cursor that stands inside those names
+continues them without the argument. Pass `derived_summary.next_cursor` back
 as `cursor` on an overview. Group and document-section lookups return their
 continuation as the lookup's `next_cursor`. Keep the original selection and
 filters as you page. The response budget can omit individual forms or
@@ -227,12 +230,20 @@ section view the page range may be estimated from stored entry locations
 when the section itself has no stored range. Missing text or pages are
 possible even when a section is listed.
 
+Group keys (`g1`, `g2`) are positions and move when a group comes or goes.
+While the collection's text is older than the groups shown, its references
+name the group each cited document is in now, and no group where the document
+is gone or none is cited. A group that lost its documents stays listed as
+outdated until the next build; if its key belongs to another group by then,
+its `group` is its value (for example the document type), or null.
+
 For sentences shown with references, follow `references` to the groups,
 documents, entries or section numbers named by that view, and use the place
 labels to find pages. Verified entries with an ambiguous place show the
 candidate pages. A reference can be unverified, refer only to a document or
 group, or lack a recoverable page. The section view has no sentence-level
-references. All content under `derived_summary` is excluded as supporting
+references. A document sentence reports `verified: true`
+only when every entry it names is verified document-text evidence. All content under `derived_summary` is excluded as supporting
 text in both grounding modes. Open the relevant document or inspect its
 register entries to find evidence.
 
@@ -243,7 +254,10 @@ claim and the whole sentence as written, and every cited entry still
 qualifies as verified document-text evidence. To cite a covered claim,
 fetch the entry quote or read the original page. Partly covered and uncovered sentences remain pointers
 to the documents below, including when evidence is incomplete or the
-check fails. Older references without
+check fails. The `note` and `statements_without_checkable_detail` count
+the statements that have no name, date or number to compare or could not be
+checked. The references do not mark these one by one, so go by each
+reference's `coverage`. Older references without
 a coverage verdict omit the optional field and report `verified: false`.
 A missing entry can still be named by its stored ID until the summary is
 rebuilt. The reference reports `verified: false` and gives no place for

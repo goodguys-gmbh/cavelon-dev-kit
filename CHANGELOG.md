@@ -7,35 +7,25 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
-### Added
+## [0.5.0] - 2026-12-29
 
-- Create standalone or mixed projects with `init --framework`, validate
-  them and run the offline invoice examples with `framework test`. Use
-  scoped Framework access in CLI and MCP, including staged order uploads.
-  The offline bundle includes the Framework examples and both PDF guides.
-  The Developer Guide and Visual Guide are also separate GitHub release assets.
-- Check Framework upload receipts before resending. On a 503 storage
-  refusal, CLI and MCP show the wait in seconds from a valid `Retry-After`
-  header. The updated Developer Guide and offline examples include the
-  delivery evidence and reading timeout fields.
-- Read finding summaries directly in `kb-order findings`, including
-  affected sections and list continuations when a model request times out.
+<!-- Set the release date in the heading on publication day. -->
 
-### Changed
+The ChatFlow 2026.12.10 source at `78498ad556c2e01fa2285d0e4f23e8cd34bda668`
+is the baseline for the full feature set, including KB order profile
+warnings, document number prefixes and package format level 12. The kit discovers Framework routes and converter
+parameters from the instance contract.
+On older instances, omit `diagnostics` when it is absent from `api describe`.
+The kit accepts the older HTTP 200 upload response. It reads advertised KB
+order routes and reports `operation_unavailable` for unsupported writes.
+Older instances can ignore variable preconditions. For existing variables,
+the kit sends `If-Match` only when the read returns a strong ETag.
 
-- Refresh the contract snapshots, documentation and Framework downloads
-  for ChatFlow 2026.12.7. The error catalog explains variable precondition
-  failures and how to review findings when the collection profile is current.
-- CLI and MCP can request and describe optional doc2md and OCR page
-  diagnostics on platforms that publish them. The Node invoice example
-  requires complete, consistent coverage for PDF and images before comparing
-  totals. A genuine blank page is allowed. The controlled DOCX example
-  still accepts a legacy Markdown result with a null page count.
-- The Framework invoice example and offline comparison accept a total
-  formatted as a Markdown heading. A second total line makes the amount
-  unresolved even when that line is empty or unreadable.
-- Standalone installers show executable download progress on interactive
-  terminals. Agent setup shows plain progress lines on stderr in text mode.
+### Upgrading from 0.4.0
+
+- Refresh installed plugins, run `cavelon setup` for generated user entries
+  and run `cavelon init --update` in each solution. Update manual MCP pins to
+  `@cavelon/cli@0.5` and update CI ranges separately.
 - Write previews put the no-write status first and offer a copyable
   `next_command`, or `person_command` for a person in their own terminal.
   Read these fields in automation and keep `confirm` for display. Structured
@@ -55,13 +45,89 @@ CLI, the skills and the plugin.
   `init --from` leaves an existing project file untouched. Set its
   `harness` explicitly if the project should use the imported solution.
   An unbound tenant is reported even when the command can use a default.
-- Framework errors use the common HTTP-to-exit-code mapping. Update scripts
-  that expected exit 8 for every non-authentication refusal.
+- Update scripts that expected exit 8 for every non-authentication Framework
+  refusal. Framework now uses the common mapping: 400/422 exit 3, 409/412
+  exit 4, 428 exit 5, 401/403 exit 7, 408/429/5xx exit 8 and other HTTP
+  errors exit 1. Treat variable write conflicts (HTTP 412, exit 4) as a
+  reason to read the current value and request a fresh preview.
 - Completed test runs print a trace command. Scripts that scrape the old
   text layout should use `test run --json` and read each run's `run_id`.
 
+### Added
+
+- Create standalone or mixed projects with `init --framework`, validate
+  them and run the offline invoice examples with `framework test`. Use
+  scoped Framework access in CLI and MCP, including staged order uploads.
+  A person stores scoped credentials in the system keyring.
+  The offline bundle includes the Framework examples and both PDF guides.
+  The Developer Guide and Visual Guide are also separate GitHub release assets.
+- Framework staged uploads recognize HTTP 202 and return the accepted
+  document ID. Check order and preparation receipts before resending. CLI
+  and MCP report restored-work holds and tenant capacity refusals. On a 503
+  storage refusal they report the wait in seconds from a valid `Retry-After`
+  header. The Developer Guide and offline examples cover delivery evidence
+  and reading timeouts.
+- Read finding summaries directly in `kb-order findings`, including
+  affected sections and list continuations when a model request times out.
+
+### Changed
+
+- Limits and status account for lower quotas from signed future contracts.
+  Limits show both values and the contract start date when available.
+- A published zero solution licence cap now explains that the grace period
+  has ended and directs you to the operator for a renewed licence.
+- Upload-size changes show the requested value and flag a smaller size applied
+  by the instance. Tenant limit resets can clear an override at a platform cap.
+- KB order judgement and preparation previews include the locations and
+  counts reported for selected findings, including unavailable document
+  parts. The guides explain when to reconvert the stored original.
+- KB order status shows reported ingestion-budget holds and the number of
+  affected documents. Deliveries can continue. Findings and preparation
+  previews show the reported reason, so operators can review the gaps and
+  prepare the collection again once budget is available.
+- On instances that check register sources, profile reads show which lists
+  a register names but the profile does not read. When previewing or saving
+  such a profile, the instance names the sources to fix, even for an edit
+  to another setting. Use `cavelon explain profile_index_list_not_read` or
+  `cavelon explain profile_index_invalid` for repair guidance.
+- KB order profile reads and writes show reserved index and list-field
+  warnings and the plain-number prefix choice where the instance reports
+  them. Packages with an explicit prefix-off setting require format level
+  12. A package that omits the setting creates new profiles with the prefix
+  off on supporting instances and keeps the choice for existing profiles.
+- The KB order skill explains group keys, incomplete preparation,
+  failed order items and profile saves at the agent limit.
+- Refresh the contract snapshots, documentation and Framework example bundle
+  from the ChatFlow 2026.12.10 source. The error catalog explains variable precondition
+  failures and how to review findings when the collection profile is current.
+- CLI and MCP can request and describe optional doc2md and OCR page
+  diagnostics on platforms that publish them. The Node invoice example
+  requires complete, consistent coverage for PDF and images before comparing
+  totals. A genuine blank page is allowed. The controlled DOCX example
+  still accepts a legacy Markdown result with a null page count.
+- On the new platform, PDF doc2md returns HTTP 422 (exit 3) for an unreadable
+  document and HTTP 503 (exit 8) if conversion is unavailable, including
+  when the PDF models cannot load.
+- Use a dashboard sign-in method allowed by your tenant to reach the token
+  page. A tenant that requires its company account can refuse personal
+  access tokens. `cavelon login` still uses an issued token or tenant API key.
+- The Framework invoice example and offline comparison accept a total
+  formatted as a Markdown heading. A second total line makes the amount
+  unresolved even when that line is empty or unreadable.
+- The testing skill documents preparation notices in the answer language.
+  On current instances, status-check failures appear in diagnostics. In
+  structured CLI and MCP answers, use the notice's `code`.
+- Standalone installers show executable download progress on interactive
+  terminals. Agent setup shows plain progress lines on stderr in text mode.
+- Update the MCP SDK to 1.32.3, the optional native keyring to 2.1.3, and
+  Hono to 4.13.28. The Hono update includes upstream security fixes.
+
 ### Fixed
 
+- Token budget refusals show the allowed range. Where the platform enforces
+  an allocation, a Tenant Owner can set the monthly limit for platform models
+  from 1 token up to that allocation. Only the operator can give more or
+  remove the limit. Older instances may allow owners to do either.
 - Explain the server-determined scope of `kb-order reprepare-findings` in
   CLI and MCP previews and help, including targeted reading retries and
   possible collection-wide preparation.
@@ -121,8 +187,9 @@ CLI, the skills and the plugin.
   text or JSON explicitly if your scripts relied on the prior re-encoding.
 - A KB profile removal blocked by a collection explains how to withdraw the
   collection and account for its conversations before retrying.
-- The security guide distinguishes an unanswered confirmation dialog from
-  an explicit decline.
+- Setup explains how a person can reopen a confirmation in their terminal.
+  The security guide distinguishes an unanswered dialog from an explicit
+  decline.
 
 ## [0.4.0] - 2026-12-21
 
@@ -2640,6 +2707,7 @@ Cavelon solution from a repository with Claude Code or Codex.
   or revoked. The README's step 2 says the
   instance needs personal access tokens and the operations API turned on.
 
-[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.0...v0.3.1

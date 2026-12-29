@@ -1,0 +1,266 @@
+{
+  "package_versions": {
+    "current": "v3",
+    "accepted": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "format_level": 11
+  },
+  "limit_values": {
+    "agent_max_turns": {
+      "key": "agent_max_turns",
+      "value": 25,
+      "unit": "count",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "agent_max_turns",
+      "docs": "/docs/administration/settings#runtime-defaults",
+      "scope": "tenant",
+      "description": "Model round-trips one agent run may take; an edge may set its own.",
+      "change": {
+        "operation": "update_agent_defaults_api_v1_tenants_current_agent_defaults_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/agent-defaults",
+        "field": "agent_max_turns",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 100
+      }
+    },
+    "kb_upload_allowed_extensions": {
+      "key": "kb_upload_allowed_extensions",
+      "value": [
+        "adoc",
+        "asc",
+        "asciidoc",
+        "bmp",
+        "csv",
+        "docm",
+        "docx",
+        "dotm",
+        "dotx",
+        "htm",
+        "html",
+        "jpeg",
+        "jpg",
+        "md",
+        "pdf",
+        "png",
+        "potm",
+        "potx",
+        "ppsm",
+        "ppsx",
+        "pptm",
+        "pptx",
+        "tif",
+        "tiff",
+        "txt",
+        "webp",
+        "xhtml",
+        "xlsm",
+        "xlsx"
+      ],
+      "unit": "file_extensions",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "upload_defaults.allowed_extensions",
+      "docs": "/docs/reference/limits-and-quotas#upload-and-storage-quotas",
+      "scope": "tenant",
+      "description": "File types a knowledge base accepts; a knowledge base may accept fewer.",
+      "change": {
+        "operation": "update_upload_defaults_api_v1_tenants_current_upload_defaults_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/upload-defaults",
+        "field": "allowed_extensions",
+        "permissions": [
+          "settings.uploads.manage",
+          "settings.manage"
+        ]
+      }
+    },
+    "rate_limit_admin_rpm": {
+      "key": "rate_limit_admin_rpm",
+      "value": 120,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.admin",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute this tenant may send to the admin endpoints; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "admin",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 120,
+        "maximum_setting": "RATE_LIMIT_ADMIN_RPM"
+      }
+    },
+    "rate_limit_channel_binding_rpm": null,
+    "rate_limit_channel_sender_rpm": null,
+    "rate_limit_chat_rpm": {
+      "key": "rate_limit_chat_rpm",
+      "value": 200,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.chat",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute this tenant may send to the chat endpoints; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "chat",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 200,
+        "maximum_setting": "RATE_LIMIT_CHAT_RPM"
+      }
+    },
+    "rate_limit_chat_visitor_rpm": {
+      "key": "rate_limit_chat_visitor_rpm",
+      "value": 60,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.chat_per_visitor",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute one visitor may send to the chat endpoints, inside the tenant's lane; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "chat_per_visitor",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 60,
+        "maximum_setting": "RATE_LIMIT_CHAT_VISITOR_RPM"
+      }
+    },
+    "rate_limit_kb_orders_rpm": null,
+    "rate_limit_read_rpm": {
+      "key": "rate_limit_read_rpm",
+      "value": 600,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.read",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute this tenant may send to the read endpoints; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "read",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 600,
+        "maximum_setting": "RATE_LIMIT_READ_RPM"
+      }
+    },
+    "rate_limit_webhook_rpm": {
+      "key": "rate_limit_webhook_rpm",
+      "value": 120,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.webhook",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute this tenant may send to the webhook endpoints; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "webhook",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 120,
+        "maximum_setting": "RATE_LIMIT_WEBHOOK_RPM"
+      }
+    },
+    "rate_limit_widget_rpm": {
+      "key": "rate_limit_widget_rpm",
+      "value": 120,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.widget",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute this tenant may send to the widget endpoints; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "widget",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 120,
+        "maximum_setting": "RATE_LIMIT_WIDGET_RPM"
+      }
+    },
+    "rate_limit_widget_visitor_rpm": {
+      "key": "rate_limit_widget_visitor_rpm",
+      "value": 20,
+      "unit": "requests_per_minute",
+      "source": "platform",
+      "changeable_by": "tenant_admin",
+      "setting": "rate_limits.widget_per_visitor",
+      "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+      "scope": "tenant",
+      "description": "Requests per minute one visitor may send to the widget endpoints, inside the tenant's lane; a tenant may lower it, only an operator raises the ceiling.",
+      "change": {
+        "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+        "method": "PATCH",
+        "path": "/api/v1/tenants/current/rate-limits",
+        "field": "widget_per_visitor",
+        "permissions": [
+          "settings.manage",
+          "settings.uploads.manage",
+          "settings.retention.manage"
+        ],
+        "minimum": 1,
+        "maximum": 20,
+        "maximum_setting": "RATE_LIMIT_WIDGET_VISITOR_RPM"
+      }
+    }
+  }
+}

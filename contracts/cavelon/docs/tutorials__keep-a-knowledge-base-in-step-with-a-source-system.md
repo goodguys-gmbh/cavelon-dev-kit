@@ -297,7 +297,9 @@ Three rules that matter:
 
 An `incomplete` target may still answer from the material it published.
 Check `chat_ready`, `failed_items` and the report's completeness details
-before displaying the collection as ready. An unreadable scan can produce a
+before displaying the collection as ready. A long document is stored in several
+parts: it counts as done once every part is indexed, and it stands in
+`failed_items` when one of them failed for good, while its other parts answer. An unreadable scan can produce a
 failed item or a known page gap, depending on how conversion ended.
 
 ## When something is refused

@@ -8,7 +8,7 @@ import type { InStream, Io } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import type { Operation } from "../src/openapi.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
-import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { askingClient, cli, login, sandbox, type PersonAtClient, type Sandbox } from "./helpers.js";
 
 function op(method: string, path: string, personOnly?: Operation["personOnly"]): Operation {
   return {
@@ -99,13 +99,14 @@ describe("api over MCP with the instance's person-only marker", () => {
       sb.cleanup();
     }
     server.state.personOnly = {};
+    server.state.openapiEdit = null;
   });
   afterAll(async () => {
     await server.close();
   });
 
   /** An agent's MCP client in a fresh sandbox, so the OpenAPI is read anew. */
-  async function agent(): Promise<{ client: Client; sb: Sandbox }> {
+  async function agent(person?: PersonAtClient, yolo = false): Promise<{ client: ReturnType<typeof askingClient>; sb: Sandbox }> {
     const sb = sandbox();
     await login(sb, server.url, token);
     const io: Io = {
@@ -117,10 +118,10 @@ describe("api over MCP with the instance's person-only marker", () => {
       now: () => new Date(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     };
-    const mcp = createMcpServer(io, COMMANDS);
+    const mcp = createMcpServer(io, COMMANDS, {}, { yolo });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await mcp.connect(serverSide);
-    const client = askingClient();
+    const client = askingClient({ person });
     await client.connect(clientSide);
     open.push({ client, sb });
     return { client, sb };
@@ -133,6 +134,42 @@ describe("api over MCP with the instance's person-only marker", () => {
   }
 
   const changes = (before: number) => server.state.requests.slice(before).filter((r) => r.method !== "GET");
+
+  it("keeps the published limit PATCH behind personal approval in CLI and MCP, even with YOLO", async () => {
+    const operation = "change_one_limit";
+    const path = "/api/v1/limits/{limit_id}";
+    const params = ["limit_id=uploads.knowledge_base.file_size"];
+    const body = '{"level":"tenant","value":30}';
+    const args = ["api", operation, ...params, "--body", body, "--yolo", "--json"];
+    const env = { CAVELON_AGENT: "1" };
+
+    const older = await agent();
+    const unavailable = await cli(older.sb, args, { env });
+    expect(unavailable.json()).toMatchObject({ error: { code: "operation_not_found" } });
+
+    server.state.openapiEdit = (doc) => {
+      doc.paths[path] = { patch: {
+        operationId: "change_one_limit_api_v1_limits__limit_id__patch",
+        parameters: [{ name: "limit_id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: { required: true, content: { "application/json": { schema: {
+          type: "object", required: ["level", "value"], properties: { level: { type: "string" }, value: { type: "number" } },
+        } } } },
+        responses: { "200": { description: "Updated limit" } },
+      } };
+    };
+    const { client, sb } = await agent("declines", true);
+    const before = server.state.requests.length;
+    const preview = await cli(sb, args, { env });
+    expect(preview.json()).toMatchObject({ sent: false, needs_person: "terminal", person_command: expect.any(String) });
+    expect(preview.json()).not.toHaveProperty("confirm_token");
+    const mcp = await call(client, { operation, params, body });
+    expect(mcp.body).toMatchObject({ sent: false, needs_person: "client", confirm_token: expect.any(String) });
+    expect(client.asked).toEqual([]);
+    const denied = await call(client, { operation, params, body, confirm: mcp.body.confirm_token });
+    expect(denied.body.error).toMatchObject({ code: "confirm_declined" });
+    expect(client.asked).toHaveLength(1);
+    expect(changes(before)).toEqual([]);
+  });
 
   it("refuses the operations the instance marks, with its reason, and only those", async () => {
     // The snapshot marks setting and deleting a secret; this instance also marks a variable and the secrets list.

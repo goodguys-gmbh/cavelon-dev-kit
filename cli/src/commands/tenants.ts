@@ -13,7 +13,7 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { confirmation, confirmTokenRequired, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { keyValues, moreHint, table } from "../format.js";
 import { callStable } from "../invoke.js";
-import { formatQuota, limitError, limitsOrWarn, readQuotas } from "../limits.js";
+import { EXPIRED_SOLUTION_LICENCE, formatQuota, limitError, limitRef, limitsOrWarn, quotaContractText, quotaSummary, readQuotas, SOLUTION_LICENCE_CAP, solutionLicenceExpired } from "../limits.js";
 import { containing } from "../choose.js";
 import { readPrincipal, readTenantless, type MetaPrincipal } from "../principal.js";
 import { ACTIVATOR, accessFor, accessOf, mayActivate, withheldRefusal } from "../access.js";
@@ -462,22 +462,37 @@ const HARNESS_QUOTA = "harnesses";
 async function checkHarnessCapacity(ctx: Context, slug: string): Promise<void> {
   const published = await limitsOrWarn(ctx);
   if (!published?.published) return;
-  const licence = published.byKey.get("licence_max_harnesses");
+  const licence = published.byKey.get(SOLUTION_LICENCE_CAP);
   const cap = typeof licence?.value === "number" ? licence.value : undefined;
-  const quotas = published.tenantQuotas ? await readQuotas(ctx, published).catch(() => undefined) : undefined;
+  const expired = licence && solutionLicenceExpired(licence) ? licence : undefined;
+  const quotas = !expired && published.tenantQuotas ? await readQuotas(ctx, published).catch(() => undefined) : undefined;
   const quota = quotas?.items.find((q) => q.key === HARNESS_QUOTA);
-  const quotaFull = (quota?.ratio ?? 0) >= 1;
+  const quotaFull = quota?.applied_limit === 0 || (quota?.ratio ?? 0) >= 1;
   if (!quotaFull && cap === undefined) return;
   const harnesses = await callStable<Harness[]>(ctx, "GET", "/api/v1/harnesses", "listing solutions");
   // An existing slug is the instance's to answer: a replay of the same create, or a conflict.
   if (harnesses.some((h) => h.slug === slug)) return;
+  if (expired) {
+    throw new CavelonError(ExitCode.unauthorized, {
+      code: "license_limit_reached",
+      ...EXPIRED_SOLUTION_LICENCE,
+      docs: expired.docs || undefined,
+      details: { limits: [limitRef(expired)], sent: false },
+    });
+  }
   if (quota && quotas && quotaFull) {
+    const contract = quotaContractText(quota);
+    const { ratio: _ratio, ...summary } = quotaSummary(quota);
     throw new CavelonError(ExitCode.validation, {
       code: "tenant_quota_reached",
-      message: `This tenant has used ${formatQuota(quota)} of its solution quota, so nothing was sent.`,
-      hint: `A platform administrator raises the tenant's quotas; \`${cavelonCommand("limits")}\` shows them${quotas.docs ? ` (docs: ${quotas.docs})` : ""}. Archiving an unused solution frees one.`,
+      message: contract
+        ? `This tenant's solution quota is full (${formatQuota(quota)}; ${contract}), so nothing was sent.`
+        : `This tenant has used ${formatQuota(quota)} of its solution quota, so nothing was sent.`,
+      hint: contract
+        ? `Ask the instance operator to review the tenant's contract. \`${cavelonCommand("limits")}\` shows the quotas.`
+        : `A platform administrator raises the tenant's quotas; \`${cavelonCommand("limits")}\` shows them${quotas.docs ? ` (docs: ${quotas.docs})` : ""}. Archiving an unused solution frees one.`,
       docs: quotas.docs ?? undefined,
-      details: { quota: { key: quota.key, current: quota.current, limit: quota.limit, path: quotas.path }, sent: false },
+      details: { quota: { ...summary, path: quotas.path }, sent: false },
     });
   }
   if (licence && cap !== undefined) {

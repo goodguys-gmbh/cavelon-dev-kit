@@ -77,6 +77,10 @@ guides published by the connected instance. Pass these page IDs to
    over those in the snapshot. On older instances a local preview only
    describes the request.
    If the saved version changed, read a fresh snapshot and reapply your edit.
+   Enabling a new step can create an agent. Where reported,
+   `tenant_capacity_exhausted` also blocks the preview. Free an agent slot
+   or ask the operator to raise the limit. To swap steps at capacity, save
+   with the old step off before enabling the new one.
    The preview samples open orders. Before confirming, check each collection
    with `cavelon kb-order preparation <external_ref> --json` where offered. Follow
    [Access and existing collections](#access-and-existing-collections).
@@ -126,10 +130,20 @@ guides published by the connected instance. Pass these page IDs to
    `error.details.order_code`, do not resend until the installation operator
    has resolved the tenant's capacity. Include the request ID.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
+   Where reported, `preparation_hold` names a gap in published preparation.
+   Deliveries continue. For `ingestion_budget_exceeded`, the count covers
+   distinct current documents identified in reading or summary gaps and can
+   be zero for an upper-level summary gap. Check `kb-order findings`.
    `kb-order orders --ref <external-ref>` finds order IDs, and
    `kb-order order <id> --manifest` shows items, fetch attempts, callbacks
    and the manifest with the retrieval token redacted. Use
    `kb-order binding <kb>` to identify a knowledge base's order binding.
+   For `conversion_failed` or `scan_unreadable`, use `permanent` where
+   reported. With `true`, correct the file and send a new item version.
+   An open order can retry the fetch and clear the entry itself. With
+   `false` after the order failed, a new order can fetch the same version
+   again. Its reports can retain the entry until the fetch. If the collection
+   is busy, an order can take about a minute longer to finish.
    Where offered, use `kb-order preparation <external-ref>` for reading, condensing and
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
@@ -159,15 +173,35 @@ see fewer findings and smaller counts. The instance may refresh and store
 derived findings while serving the list.
 
 Read each `summary` for affected sections (`reading_incomplete`) or
-list continuations (`reading_list_cut`). A Framework reading can report
+list continuations (`reading_list_cut`). Read `detail.reason_code` where
+supplied. An absent cause leaves it unknown. A Framework reading can report
 `preparation_timeout`. Where the extended deadline applies, the 60-minute
 budget covers one model call including transport retries. Check
 `summary_incomplete` for missing or unfinished document, group or collection
 summaries and `search_chunks_lost` for missing search passages or pending or
-failed reading search pointers. The instance closes these findings once the
-underlying gap is resolved. Review them with `--state closed` or MCP
+failed reading search pointers. Disabling summaries reports `not_started`
+where reported. An open summary finding then closes on the next change to
+the collection. Review closed findings with `--state closed` or MCP
 `state: "closed"`. The overview card's `not_read_completely` entries can
 include a model timeout.
+
+Where reported, `no_stored_text` means an indexed document has never been
+read and its stored text is missing. It can be read once the text returns.
+Existing readings stay available. An incomplete summary with `reading_gaps`
+used a partial reading. Reading returns to `running` while sections are
+retried. With `summary_missing`, verification dropped every sentence, so
+`counts.failed_runs` can be zero. Repeating preparation with the same text,
+rules and profile does not resolve that finding.
+
+For `item_unavailable`, read the reported `counts.parts_failed` and
+`counts.parts_total` for part loss. `place.stored_parts` lists the IDs
+still recorded. A metadata finding's `place.stored_part` names a further
+part. Leave absent fields unknown. `incomplete` ends the order and can
+publish readable parts. Check current findings even after `completed`.
+On instances that read across stored parts, `read_document` with the root
+ID still returns one window. Check its `note` for gaps even at the last
+window. Read `cavelon docs get reference/builtin-tools` for offsets and
+PDF page ranges.
 
 - Filter with `--state` (default `active`, also `open`, `unjudged`,
   `acknowledged`, `harmless`, `closed` or `all`), `--kind` and `--document`
@@ -195,10 +229,22 @@ requests preparation without judgement. The server rechecks the findings
 and sets the scope at acceptance. The preview shows no work plan. For a
 new run with a current profile, supporting instances may retry only
 matching open reading gaps from the selection and keep confirmed results.
+Where supported, this also covers budget-stopped reading and summaries.
+First raise the ingestion budget or wait for its reset, then explicitly
+preview and confirm preparation again. The budget change alone schedules
+no work. Later processing, such as a new delivery, can pick up stopped work.
 An ineligible selection or an instance without targeted repair results in
 `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
 added documents. This can spend tenant model budget.
+
+For a lost stored part, ask an operator to reprocess the root
+(`stored_document_id`) with `reconvert=true` if the original is available.
+A failed, active part with stored Markdown can be reprocessed by its own
+ID. An unchanged delivery can reuse the existing root. On a current
+profile, targeted reading repair refuses this finding with
+`collection_profile_current`. See
+[document recovery](../../../../docs/document-processing.md#a-kb-order-document-has-a-missing-stored-part).
 
 Use `kb-order reprepare` to preview resuming saved work. From findings, a
 stopped reading repair is replanned for the selected remaining gaps on its
@@ -207,11 +253,13 @@ resume on the saved target and reconcile the document set.
 There is no retry key. Follow the returned
 `operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
 If the ID is absent, inspect `kb-order preparations <slug>` by reference.
+If the run stops, check the by-reference status and findings before a resume.
 Never restart automatically. If the action is unavailable, use the single
 collection preview below where offered.
 
 Both changes require read access and `settings.manage` or key scope `admin`.
-Show the person the action, IDs, timestamps, note and effect. Follow
+Show the person the action, IDs, timestamps, note and effect, with the
+summary and reason where the preparation preview supplies them. Follow
 `needs_person` even in YOLO mode. The preview scans ten pages at most.
 Use `--cursor` from `findings --state all` for later selections. If a finding
 changes or closes, review the refreshed findings and obtain a fresh approval.
@@ -348,9 +396,12 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   lists. A list's `items` describes its rows in JSON Schema. Use `merge_key`
   to identify repeated entries where applicable. `reading.lists_read`
   selects lists for **Read** (`null` selects all).
+- Keep amounts out of register `key`, `split` and `compare` fields. The
+  normalizer ignores signs and compares the parts of decimals separately.
 - Check `limits.list_sources` on a profile read or `result.limits.list_sources`
   in a create preview. The save preview shows projected advice in CLI text
-  and MCP `warnings`. Each list has one configured source. For `reading`,
+  and MCP `warnings`. Save previews and confirmed saves return reported
+  entries in JSON `profile_warnings`. Each list has one configured source. For `reading`,
   **Read** supplies the entries and metadata extraction skips that list.
   Unverified entries may lack a verified quote or location.
 - If **Read** is off, the list is unselected or the definition is incompatible,
@@ -363,8 +414,25 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   select the list. For `profile_reading_list_shape_differs`, check the item
   schema against actual reading output. For `profile_list_tag_undeclared`,
   align the answering tool's `holds_field` and `truncated_field` with the
-  reading settings. These are advisories. The instance's profile schema
-  lists supported codes under `x-warning-codes` where available.
+  reading settings. For `profile_index_list_not_read`, the affected lists
+  appear in `columns` and add no rows to the indexes that name them. A stored
+  or copied profile can still be read with this warning. The instance's
+  profile schema lists supported codes under `x-warning-codes` where available.
+- For `profile_index_name_reserved`, rename the index to avoid `index`
+  and `contradictions`. Keep its sources and preview the save again.
+  For `profile_list_field_reserved`, `columns` names the list. Rename the
+  field named at the end of the message, save, and prepare the collections
+  again. Both reserved-name warnings allow saving.
+- Where the profile schema offers `fetch.prefix_plain_numbers`, set it to
+  `true` for `ON 5` or `false` for `5`. Omission on save keeps the stored
+  choice. Indexes reflect the change immediately, summaries on their next
+  rewrite, and file names on later fetches.
+- In a tenant package the field sits directly under
+  `kb_orders.profiles.<name>`. An explicit `false` needs package format
+  level 12. Omitting the field on import keeps an existing profile's
+  choice and creates a new profile with the prefix off. To keep `ON 5`
+  for a new profile, add `"prefix_plain_numbers": true` before importing
+  or turn it on in the profile afterwards.
 - A new empty profile includes the editable **Key statements**
   (`key_statements`) catch-all preset on instances that support it. **Read**
   starts disabled. Mark at most one list with `catch_all: true`. The reader
@@ -397,6 +465,13 @@ in the snapshot. Edit a step marked `custom` in **Solutions**.
   eligible published, current reading entries. A row groups entries whose
   normalized `key` and `split` values match. Rows that share a `key` and have
   different `split` values stay separate and are flagged as a conflict.
+  Each source must name a list read by Step 6. Where the instance enforces
+  this, both preview and save refuse an unread list with reason
+  `profile_index_invalid` (HTTP 422) and name the lists the profile reads.
+  Even a change to another setting can be refused. Correct or remove the
+  source, or define and select its list in `reading.lists` and
+  `reading.lists_read`. Profile copying and package import can leave the
+  issue in place. Check the profile's warnings before editing it.
 - When renaming a column or list, pass `--rename old=new` to `profile save`.
   Use `columns:` or `lists:` before the old name to disambiguate and
   `--rename list.old_field=new_field` for a field. In MCP use `rename`.
@@ -461,6 +536,15 @@ route is absent, report that limitation. Check tool behavior in a test.
   page through register rows and their source evidence or to look up entries
   in an entry list without a register. Both require **Read**. Existing aliases
   `akt_overview` and `lookup_akt_register` still work.
+- Continue a `collection_overview` cursor in the collection that returned
+  it. Start from the first page when its documents or groups change.
+- Read group keys such as `g1` and `g2` from the current `collection_overview`.
+  They are positions that can move. Where reported, `group` can be a value
+  or `null`, and `references[].groups` can be empty.
+- Use a `row` handle with its register. If you also pass `document`,
+  choose a document that contributes to that row. For `match_field` on
+  `index`, use `number` (`ordnungsnummer` with the legacy German alias),
+  `document`, `title`, `document_type` or `derived_summary`.
 - For an ordered request, built-in corpus tools can reach its selected
   ordered collections and non-ordered reference knowledge bases, subject to
   access, the agent's selections and the order's `references` limits. In the

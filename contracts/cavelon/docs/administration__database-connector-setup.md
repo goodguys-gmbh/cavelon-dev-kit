@@ -319,9 +319,9 @@ These are not tenant settings. The instance operator sets them for the whole ins
 | `DATABASE_CONNECTOR_PRIVATE_TARGET_WIDEST_IPV4_PREFIX` | `16` | The widest IPv4 range a private target may name (16-32); it can only narrow the /16 limit |
 | `DATABASE_CONNECTOR_PRIVATE_TARGET_WIDEST_IPV6_PREFIX` | `48` | The same for IPv6 (48-128) |
 | `DATABASE_CONNECTOR_PRIVATE_TARGETS_CACHE_SECONDS` | `5` | A fallback re-read of a tenant's ranges; every add or removal takes effect at once in every process anyway |
-| `DATABASE_CONNECTOR_STATEMENT_TIMEOUT_MS_MAX` | `30000` | Largest statement timeout a connection may be saved with (at least 100) |
-| `DATABASE_CONNECTOR_MAX_ROWS_MAX` | `500` | Largest **Rows the model gets at most** (at least 1) |
-| `DATABASE_CONNECTOR_MAX_RESULT_CHARS_MAX` | `20000` | Largest **Characters the model gets at most** (at least 500) |
+| `DATABASE_CONNECTOR_STATEMENT_TIMEOUT_MS_MAX` | `30000` | Largest statement timeout of a connection (at least 100). Checked at a save, and applied at every run: a connection saved with more runs with this |
+| `DATABASE_CONNECTOR_MAX_ROWS_MAX` | `500` | Largest **Rows the model gets at most** (at least 1). A query saved with more runs with this |
+| `DATABASE_CONNECTOR_MAX_RESULT_CHARS_MAX` | `20000` | Largest **Characters the model gets at most** (at least 500). A query saved with more runs with this |
 | `DATABASE_CONNECTOR_CONNECT_TIMEOUT_SECONDS` | `5` | Seconds for TCP, TLS and login of one new connection (2-60) |
 | `DATABASE_CONNECTOR_MAX_FETCH_BYTES` | `1048576` | Bytes read per call before fetching stops (at least 65,536) |
 | `DATABASE_CONNECTOR_POOL_SIZE` | `2` | Connections per database connection per process (1-20); the customer sees this times the processes that run agents |

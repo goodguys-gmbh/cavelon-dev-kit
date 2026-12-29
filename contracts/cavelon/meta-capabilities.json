@@ -1,6 +1,6 @@
 {
   "kb_order_profiles": {
-    "schema_version": "0b9074b97c394f749b7dcc29dc374ce5cbce6507afe9d90639534e724f952267",
+    "schema_version": "77c7b8693ab968056c986817a97355c4d81374f471429ba5a6f86959a61468f1",
     "schema_path": "/api/v1/knowledge-bases/order-profiles/schema",
     "operations": [
       "document_schema",
@@ -28,7 +28,7 @@
         "v2",
         "v3"
       ],
-      "format_level": 11
+      "format_level": 12
     }
   },
   "features": {
@@ -131,6 +131,7 @@
           "html",
           "jpeg",
           "jpg",
+          "json",
           "md",
           "pdf",
           "png",
@@ -287,8 +288,7 @@
           "field": "agent_max_turns",
           "permissions": [
             "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "agents.edit"
           ],
           "minimum": 1,
           "maximum": 100
@@ -310,9 +310,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "chat",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 200,
@@ -335,9 +333,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "read",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 600,
@@ -360,9 +356,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "admin",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 120,
@@ -385,9 +379,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "webhook",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 120,
@@ -410,9 +402,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "widget",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 120,
@@ -435,9 +425,7 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "chat_per_visitor",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 60,
@@ -460,13 +448,80 @@
           "path": "/api/v1/tenants/current/rate-limits",
           "field": "widget_per_visitor",
           "permissions": [
-            "settings.manage",
-            "settings.uploads.manage",
-            "settings.retention.manage"
+            "settings.manage"
           ],
           "minimum": 1,
           "maximum": 20,
           "maximum_setting": "RATE_LIMIT_WIDGET_VISITOR_RPM"
+        }
+      },
+      {
+        "key": "rate_limit_channel_sender_rpm",
+        "value": 20,
+        "unit": "requests_per_minute",
+        "source": "platform",
+        "changeable_by": "tenant_admin",
+        "setting": "rate_limits.channel_per_sender",
+        "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+        "scope": "tenant",
+        "description": "Messages per minute one sender may send to one messaging channel that start a run; a message over it is not answered and is counted on the channel's turned-away incident.",
+        "change": {
+          "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+          "method": "PATCH",
+          "path": "/api/v1/tenants/current/rate-limits",
+          "field": "channel_per_sender",
+          "permissions": [
+            "settings.manage"
+          ],
+          "minimum": 1,
+          "maximum": 20,
+          "maximum_setting": "RATE_LIMIT_CHANNEL_SENDER_RPM"
+        }
+      },
+      {
+        "key": "rate_limit_channel_binding_rpm",
+        "value": 300,
+        "unit": "requests_per_minute",
+        "source": "platform",
+        "changeable_by": "tenant_admin",
+        "setting": "rate_limits.channel_per_binding",
+        "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+        "scope": "tenant",
+        "description": "Messages per minute one messaging channel accepts from all its senders together that start a run; a message over it is not answered and is counted on the channel's turned-away incident.",
+        "change": {
+          "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+          "method": "PATCH",
+          "path": "/api/v1/tenants/current/rate-limits",
+          "field": "channel_per_binding",
+          "permissions": [
+            "settings.manage"
+          ],
+          "minimum": 1,
+          "maximum": 300,
+          "maximum_setting": "RATE_LIMIT_CHANNEL_BINDING_RPM"
+        }
+      },
+      {
+        "key": "rate_limit_kb_orders_rpm",
+        "value": 120,
+        "unit": "requests_per_minute",
+        "source": "platform",
+        "changeable_by": "tenant_admin",
+        "setting": "rate_limits.kb_orders",
+        "docs": "/docs/reference/configuration#concurrency-rate-limits-and-circuit-breaker",
+        "scope": "tenant",
+        "description": "Requests per minute this tenant may send to the knowledge-base order resource, inside its admin limit; a tenant may lower it, to raise it raise the admin limit.",
+        "change": {
+          "operation": "update_rate_limits_api_v1_tenants_current_rate_limits_patch",
+          "method": "PATCH",
+          "path": "/api/v1/tenants/current/rate-limits",
+          "field": "kb_orders",
+          "permissions": [
+            "settings.manage"
+          ],
+          "minimum": 1,
+          "maximum": 120,
+          "maximum_setting": "RATE_LIMIT_ADMIN_RPM"
         }
       },
       {
@@ -636,7 +691,7 @@
       },
       {
         "key": "agent_run_slot_wait_seconds",
-        "value": 30,
+        "value": 30.0,
         "unit": "seconds",
         "source": "platform",
         "changeable_by": "operator",
@@ -705,7 +760,7 @@
       },
       {
         "key": "api_request_max_total_seconds",
-        "value": 600,
+        "value": 600.0,
         "unit": "seconds",
         "source": "platform",
         "changeable_by": "operator",
@@ -727,7 +782,7 @@
       },
       {
         "key": "mcp_discovery_timeout_seconds",
-        "value": 10,
+        "value": 10.0,
         "unit": "seconds",
         "source": "platform",
         "changeable_by": "operator",
@@ -760,7 +815,7 @@
       },
       {
         "key": "llm_request_timeout_seconds",
-        "value": 180,
+        "value": 180.0,
         "unit": "seconds",
         "source": "platform",
         "changeable_by": "operator",
@@ -771,7 +826,7 @@
       },
       {
         "key": "model_endpoint_slot_wait_seconds",
-        "value": 120,
+        "value": 120.0,
         "unit": "seconds",
         "source": "platform",
         "changeable_by": "operator",

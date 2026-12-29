@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "Fetch": {
+      "additionalProperties": false,
+      "properties": {
+        "max_file_mb": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max File Mb"
+        },
+        "allowed_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allowed Types"
+        },
+        "other": {
+          "additionalProperties": true,
+          "title": "Other",
+          "type": "object"
+        }
+      },
+      "required": [
+        "max_file_mb",
+        "allowed_types",
+        "other"
+      ],
+      "title": "Fetch",
+      "type": "object"
+    }
+  },
+  "x-schema-version": "acc73daac9265dea73890ca087a21ff26db59a9064365fff908d3fed777e72f9",
+  "x-warning-codes": {
+    "profile_index_list_not_read": "An index names a list this profile does not read, so that list adds no rows to it.",
+    "profile_index_name_reserved": "An index has a name the lookup keeps for a built-in register, so the lookup opens the built-in one under it. Rename the index to make its rows readable.",
+    "profile_list_tag_undeclared": "The answering tool names tags the reading step does not supply.",
+    "profile_list_without_producer": "This list has no step that fills it.",
+    "profile_reading_list_shape_differs": "The reading writes a different entry shape from this list's definition."
+  }
+}

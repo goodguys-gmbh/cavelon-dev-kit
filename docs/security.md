@@ -387,8 +387,10 @@ tenant. Even clearing a judgement or marking a finding harmless requires
 personal approval. `kb-order reprepare-findings` separately requests
 preparation without judgement. The server rechecks the selected findings
 and sets the scope at acceptance. The preview shows no work plan. For a
-new run with a current profile, supporting instances may retry only
-matching open reading gaps from the selection. An ineligible selection
+new run with a current profile, supporting instances may retry matching
+open reading gaps and, where supported, budget-stopped reading and
+summaries. Raise the budget or wait for its reset before requesting
+preparation again. An ineligible selection
 or an instance without targeted repair results in `collection_profile_current`.
 With a changed profile or when resuming a stopped run, preparation can
 cover the whole collection, including newly added documents.
@@ -397,7 +399,8 @@ This route has no retry key.
 
 Both commands also require `settings.manage` or API key scope `admin`.
 The preview binds the collection, action, selected IDs, timestamps and any
-note. If a finding changes or closes, review the current findings and approve
+note. Preparation previews display summaries and reason codes when supplied.
+If a finding changes or closes, review the current findings and approve
 a new preview. The generic `api` command requires a person for every
 `findings/judge` POST. Without that route, use the available reads only.
 On a 403, check the selected tenant and credential. A by-reference 404

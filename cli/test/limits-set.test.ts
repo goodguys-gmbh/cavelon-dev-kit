@@ -18,7 +18,7 @@ import { cli, login, sandbox, type CliResult, type Sandbox } from "./helpers.js"
 
 type LimitEntry = Record<string, unknown> & { key: string };
 interface ErrorBody {
-  error: { code: string; message: string; hint?: string; details?: Record<string, unknown> };
+  error: { code: string; message: string; status?: number; hint?: string; details?: Record<string, unknown> };
 }
 
 let server: FakeServer;
@@ -44,7 +44,9 @@ beforeAll(async () => {
 });
 afterEach(() => {
   server.state.capsPatch = {};
+  server.state.kbOrders.release = "main";
   server.state.tenantLimits.clear();
+  delete server.state.uploadRequestMaxMb;
   server.state.inferenceBudgets.clear();
   server.state.requests.length = 0;
   server.state.servePrincipal = true;
@@ -72,7 +74,7 @@ describe("limits set without --confirm", () => {
     expect(result.code, result.stderr).toBe(0);
     expect(result.stdout.startsWith(
       "Preview — nothing was saved.\n" +
-      "kb_upload_max_file_size_mb: 25 MB → 50 MB (source now: platform).\n" +
+      "kb_upload_max_file_size_mb: 25 MB → 50 MB requested (source now: platform).\n" +
         'Sends: PATCH /api/v1/tenants/current/upload-defaults {"max_file_size_mb":50}\n' +
         "Allowed: a credential with settings.uploads.manage or settings.manage (a session, a personal access token, or an admin API key of the tenant).\n" +
         `acts on: ${server.url}, tenant Acme (acme, ${tenant}) from \`cavelon use\`, tenant mode\n`,
@@ -138,6 +140,23 @@ describe("docs/limits.md", () => {
 });
 
 describe("limits set --confirm", () => {
+  it("distinguishes the requested upload size from a smaller effective size in the instance's answer", async () => {
+    // The advertised write bounds allow this request, but the effective size read back is capped.
+    server.state.uploadRequestMaxMb = 25;
+    const args = ["limits", "set", "kb_upload_max_file_size_mb", "50"];
+    const preview = await cli(sb, args);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("25 MB → 50 MB requested (source now: platform).");
+    expect(patches()).toEqual([]);
+
+    const confirmed = await cli(sb, [...args, "--confirm"]);
+    expect(confirmed.code, confirmed.stderr).toBe(0);
+    expect(confirmed.stdout).toBe("Requested kb_upload_max_file_size_mb: 50 MB. The instance applies 25 MB (source: tenant).\n");
+    expect(patches()[0]?.body).toEqual({ max_file_size_mb: 50 });
+    const json = (await cli(sb, [...args, "--confirm", "--json"])).json();
+    expect(json).toMatchObject({ previous: 25, value: 50, now: 25, source: "tenant", changed: false, sent: true });
+  });
+
   it("upload defaults: sends exactly the field and prints the new value from the answer", async () => {
     const result = await cli(sb, ["limits", "set", "kb_upload_max_file_size_mb", "50", "--confirm"]);
     expect(result.code, result.stderr).toBe(0);
@@ -232,10 +251,22 @@ describe("limits set --confirm", () => {
       ["/api/v1/tenants/current/rate-limits", { chat: 100 }],
       ["/api/v1/tenants/current/rate-limits", { chat: null }],
     ]);
-    // Clearing a value the tenant does not have is no change.
+    // The reported source is still platform. Only the instance knows there is nothing to clear.
     const nothing = await cli(sb, ["limits", "set", "rate_limit_chat_rpm", "none", "--confirm"]);
-    expect(nothing.stdout).toBe("rate_limit_chat_rpm has no value of this tenant's own to clear (source: platform); nothing to change.\n");
-    expect(patches()).toHaveLength(2);
+    expect(nothing.stdout).toBe("Current rate_limit_chat_rpm: 200 requests/min (source: platform). The instance reported no change.\n");
+    expect(patches()).toHaveLength(3);
+  });
+
+  it("clears a tenant rate stored at the platform ceiling even when the effective source is platform", async () => {
+    const key = "rate_limit_chat_rpm";
+    server.state.tenantLimits.set(tenant, new Map([[key, 200]]));
+    const preview = (await cli(sb, ["limits", "set", key, "none", "--json"])).json();
+    expect(preview).toMatchObject({ limit: { source: "platform" }, previous: 200, value: null, sent: false, next_command: expect.any(String) });
+    expect(patches()).toEqual([]);
+    const cleared = await cli(sb, ["limits", "set", key, "none", "--confirm", "--json"]);
+    expect(cleared.json()).toMatchObject({ now: 200, source: "platform", changed: true, sent: true });
+    expect(patches()[0]?.body).toEqual({ chat: null });
+    expect(server.state.tenantLimits.get(tenant)?.has(key)).toBe(false);
   });
 
   it("the inference budget, through tenant_quotas.changes, for this tenant", async () => {
@@ -262,6 +293,82 @@ describe("limits set --confirm", () => {
     server.state.quotaUsage = usage;
     const older = await cli(sb, ["limits", "set", "monthly_inference_token_budget", "3000000"]);
     expect(older.stdout).toMatch(/^Preview — nothing was saved\.\nmonthly_inference_token_budget: not published → 3000000\.\n/);
+  });
+
+  it.each([2_000_001, 0])("reports an unpublished inference budget ceiling on the confirmed write of %i", async (value) => {
+    const key = "monthly_inference_token_budget";
+    const maximum = 2_000_000;
+    server.state.enforcedCeilings = { [key]: maximum };
+    const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+    expect.soft(result.code, result.stdout + result.stderr).toBe(3);
+    expect(errorOf(result)).toMatchObject({
+      code: "limit_above_platform_ceiling",
+      status: 403,
+      message: expect.stringContaining("The platform allows 2000000 tokens a month here."),
+      hint: "Set monthly_inference_token_budget from 1 to 2000000. Only the instance operator can give more or remove the limit.",
+      details: { key, setting: key, value, maximum, maximum_setting: key, changed: false },
+    });
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: value }]);
+    expect(server.state.inferenceBudgets.has(tenant)).toBe(false);
+  });
+
+  it("sets the inference budget up to the allocation and raises it again after lowering it", async () => {
+    const key = "monthly_inference_token_budget";
+    server.state.enforcedCeilings = { [key]: 2_000_000 };
+    for (const [previous, value] of [[1_000_000, 2_000_000], [2_000_000, 1], [1, 2_000_000]]) {
+      const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ previous, now: value, changed: true, sent: true });
+      expect(server.state.inferenceBudgets.get(tenant)).toBe(value);
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_000 }, { [key]: 1 }, { [key]: 2_000_000 }]);
+  });
+
+  it("lets the older instance accept zero as well as a higher budget", async () => {
+    const key = "monthly_inference_token_budget";
+    for (const value of [2_000_001, 0]) {
+      const result = await cli(sb, ["limits", "set", key, String(value), "--confirm", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ now: value, changed: true, sent: true });
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_001 }, { [key]: 0 }]);
+  });
+
+  it("still tells a caller which permissions are needed when the write answers forbidden", async () => {
+    const key = "monthly_inference_token_budget";
+    server.state.servePermissions = false;
+    const restricted = server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: [] });
+    const result = await cli(sb, ["limits", "set", key, "2000000", "--confirm", "--json"], { env: { CAVELON_URL: server.url, CAVELON_TOKEN: restricted } });
+    expect(result.code, result.stderr).toBe(7);
+    expect(errorOf(result)).toMatchObject({
+      code: "forbidden",
+      status: 403,
+      message: expect.stringContaining("This credential may not change the inference budget."),
+      hint: expect.stringContaining(`Changing ${key} needs limits.inference_budget.manage or limits.manage.`),
+      details: { key, permissions: ["limits.inference_budget.manage", "limits.manage"], changed: false },
+    });
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 2_000_000 }]);
+  });
+
+  it.each([true, false])("cavelon api handles a zero inference budget with ceiling enforcement %s", async (enforced) => {
+    const key = "monthly_inference_token_budget";
+    const maximum = 2_000_000;
+    if (enforced) server.state.enforcedCeilings = { [key]: maximum };
+    const result = await cli(sb, ["api", "update_tenant_limits_api_v1_tenants__tenant_id__limits_patch", `tenant_id=${tenant}`, "--body", JSON.stringify({ [key]: 0 }), "--json"], { tty: true });
+    if (enforced) {
+      expect(result.code, result.stdout + result.stderr).toBe(3);
+      expect(errorOf(result)).toMatchObject({
+        code: "limit_above_platform_ceiling",
+        status: 403,
+        message: expect.stringContaining("The platform allows 2000000 tokens a month here."),
+        hint: "Set monthly_inference_token_budget from 1 to 2000000. Only the instance operator can give more or remove the limit.",
+        details: { setting: key, value: 0, maximum, maximum_setting: key },
+      });
+    } else {
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.json()).toMatchObject({ [key]: 0 });
+    }
+    expect(patches().map((r) => r.body)).toEqual([{ [key]: 0 }]);
   });
 });
 
@@ -714,16 +821,18 @@ describe("limits set refuses before sending", () => {
     expect(patches()).toEqual([]);
   });
 
-  it("explain limit_above_platform_ceiling: the catalog's meaning, today's ceilings and that only an operator raises one", async () => {
+  it("explain limit_above_platform_ceiling: the inference budget range and the published rate limits", async () => {
     const result = await cli(sb, ["explain", "limit_above_platform_ceiling"]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/meaning:\s+The value is above the platform's ceiling for this limit; a tenant may only lower it\./);
-    expect(result.stdout).toMatch(/fix:\s+Send at most `maximum`\. Only an operator raises the ceiling, through `maximum_setting`\./);
-    const json = (await cli(sb, ["explain", "limit_above_platform_ceiling", "--json"])).json<{ area: string; kit_hint: string }>();
+    expect(result.stdout).toMatch(/meaning:\s+The platform refused a value outside the allowed range for this limit\./);
+    expect(result.stdout).toMatch(/fix:\s+For `monthly_inference_token_budget`, on instances that enforce the platform allocation, a Tenant Owner can set it from 1 token up to that allocation\./);
+    const json = (await cli(sb, ["explain", "limit_above_platform_ceiling", "--json"])).json<{ area: string; hint: string; kit_hint: string }>();
     expect(json.area).toBe("limits");
+    expect(json.hint).toBe(json.kit_hint);
     expect(json.kit_hint).toContain("rate_limit_chat_rpm up to 200 requests/min (RATE_LIMIT_CHAT_RPM)");
     expect(json.kit_hint).toContain("rate_limit_chat_visitor_rpm up to 60 requests/min (RATE_LIMIT_CHAT_VISITOR_RPM), rate_limit_widget_visitor_rpm up to 20 requests/min (RATE_LIMIT_WIDGET_VISITOR_RPM)");
     expect(json.kit_hint).toMatch(/only the instance operator raises a ceiling, with the setting named\.$/);
+    expect(json.kit_hint).toContain("Only the instance operator can give more or remove the limit.");
   });
 
   it("the archive formats are the operator's: the refusal names the tenant's switch", async () => {
@@ -764,7 +873,7 @@ describe("limits set refuses before sending", () => {
     const error = errorOf(result);
     expect(error.code).toBe("limit_not_found");
     expect(error.hint).toMatch(
-      /^A tenant admin or owner changes these: kb_upload_max_file_size_mb, kb_upload_allowed_extensions, kb_upload_archive_enabled, .*rate_limit_widget_rpm, rate_limit_chat_visitor_rpm, rate_limit_widget_visitor_rpm, monthly_inference_token_budget, monthly_processing_step_cap\. An operator changes these in Platform mode: max_concurrent_agent_runs_per_tenant, max_concurrent_agent_runs_global, agent_run_slot_wait_seconds, orchestration_parallel_branches, max_knowledge_bases, max_documents_per_kb, max_storage_bytes, max_agents, max_tools\./,
+      /^A tenant admin or owner changes these: kb_upload_max_file_size_mb, kb_upload_allowed_extensions, kb_upload_archive_enabled, .*rate_limit_widget_rpm, rate_limit_chat_visitor_rpm, rate_limit_widget_visitor_rpm, rate_limit_channel_sender_rpm, rate_limit_channel_binding_rpm, rate_limit_kb_orders_rpm, monthly_inference_token_budget, monthly_processing_step_cap\. An operator changes these in Platform mode: max_concurrent_agent_runs_per_tenant, max_concurrent_agent_runs_global, agent_run_slot_wait_seconds, orchestration_parallel_branches, max_knowledge_bases, max_documents_per_kb, max_storage_bytes, max_agents, max_tools\./,
     );
   });
 
@@ -803,16 +912,20 @@ describe("limits set refuses before sending", () => {
     }
   });
 
-  it("a person without the permission: refused before sending from /meta/principal's permissions", async () => {
+  it.each([
+    ["main", "settings.manage or agents.edit"],
+    ["2026.12.8", "settings.manage, settings.uploads.manage or settings.retention.manage"],
+  ] as const)("a person without the permission: refused before sending on %s", async (release, required) => {
     const memberSb = sandbox();
     try {
+      server.state.kbOrders.release = release;
       await login(memberSb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant, permissions: ["agents.view"] }));
       const result = await cli(memberSb, ["limits", "set", "agent_max_turns", "40", "--json"]);
       expect(result.code).toBe(7);
       const error = errorOf(result);
       expect(error.code).toBe("forbidden");
       expect(error.message).toBe(
-        'The personal access token "laptop" may not change agent_max_turns: it needs settings.manage, settings.uploads.manage or settings.retention.manage, which this credential does not hold. Nothing was sent.',
+        `The personal access token "laptop" may not change agent_max_turns: it needs ${required}, which this credential does not hold. Nothing was sent.`,
       );
       expect(error.details).toMatchObject({ sent: false, held: ["agents.view"] });
       expect(patches()).toEqual([]);
@@ -831,7 +944,7 @@ describe("limits set refuses before sending", () => {
       const error = errorOf(result);
       expect(error.code).toBe("forbidden");
       expect(error.message).toBe("PATCH /api/v1/tenants/current/agent-defaults: This credential may not change these settings. (agent_max_turns was not changed.)");
-      expect(error.hint).toMatch(/^Changing agent_max_turns needs settings\.manage, settings\.uploads\.manage or settings\.retention\.manage\./);
+      expect(error.hint).toMatch(/^Changing agent_max_turns needs settings\.manage or agents\.edit\./);
       expect(server.state.tenantLimits.get(tenant)?.has("agent_max_turns") ?? false).toBe(false);
       // An instance without /meta/principal leaves the decision to the instance as well.
       server.state.servePrincipal = false;

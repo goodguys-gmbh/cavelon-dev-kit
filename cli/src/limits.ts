@@ -128,8 +128,12 @@ export interface PublishedLimits {
 export interface Quota {
   key: string;
   current: number | null;
+  /** The limit in force under the current terms. */
   limit: number | null;
-  /** current / limit, when both are known and the limit binds. */
+  /** A lower limit that already applies to new objects under a signed future contract. */
+  applied_limit?: number;
+  applied_limit_contract_starts_at?: string | null;
+  /** Current use divided by the limit that applies to new objects, where known and bounded. */
   ratio: number | null;
   /** The ratio from which it counts as close: the quota's own warning_ratio, else 0.8. */
   warning_ratio: number;
@@ -162,6 +166,17 @@ const NEAR = 0.8;
 
 /** A quota row's `zero_means` on a capacity limit: a limit of 0 allows none. */
 const NONE_ALLOWED = "none_allowed";
+
+export const SOLUTION_LICENCE_CAP = "licence_max_harnesses";
+export const EXPIRED_SOLUTION_LICENCE = {
+  message: "The licence and its grace period have ended. Creating new solutions is blocked.",
+  hint: "Ask the operator to install a renewed licence.",
+};
+
+/** A published zero for this entitlement means both the licence and grace period have ended. */
+export function solutionLicenceExpired(limit: Limit | undefined): boolean {
+  return limit?.key === SOLUTION_LICENCE_CAP && limit.value === 0;
+}
 
 /** A capacity change's `null_means`: an explicit null lifts the limit. */
 export const NO_LIMIT = "no_limit";
@@ -246,8 +261,9 @@ export function limitRef(limit: Limit): Record<string, unknown> {
   return { key, value, unit, source, changeable_by, setting, docs, scope, ...(origin ? { origin } : {}), ...(binds_when ? { binds_when } : {}) };
 }
 
-/** The refusal of a value above a platform ceiling; a tenant only lowers such a limit. */
+/** The refusal of a value outside the range the platform allows for a tenant. */
 export const LIMIT_ABOVE_CEILING = "limit_above_platform_ceiling";
+const INFERENCE_TOKEN_BUDGET = "monthly_inference_token_budget";
 
 /**
  * What a `limit_above_platform_ceiling` refusal names, from the fields the
@@ -269,6 +285,13 @@ export function ceilingRefusal(body: unknown): { hint: string; details: Record<s
     ...(maximum === undefined ? {} : { maximum }),
     ...(ceiling ? { maximum_setting: ceiling } : {}),
   };
+  if (setting === INFERENCE_TOKEN_BUDGET || ceiling === INFERENCE_TOKEN_BUDGET) {
+    const upper = maximum ?? "the platform's allocation";
+    return {
+      hint: `Set ${INFERENCE_TOKEN_BUDGET} from 1 to ${upper}. Only the instance operator can give more or remove the limit.`,
+      details,
+    };
+  }
   const what = setting ?? "This limit";
   const most = maximum === undefined ? "a value up to the platform's ceiling" : `at most ${maximum}`;
   const raise = ceiling ? `Only the instance operator raises the ceiling, with ${ceiling}; ask them.` : "Only the instance operator raises the ceiling; ask them.";
@@ -276,16 +299,15 @@ export function ceilingRefusal(body: unknown): { hint: string; details: Record<s
 }
 
 /**
- * The ceilings a tenant may only stay under, from the published changes that
- * name a `maximum_setting`, and who raises them; for `explain
- * limit_above_platform_ceiling`.
+ * The inference budget rule and published ceilings, for `explain limit_above_platform_ceiling`.
  */
 export function ceilingHint(published: PublishedLimits | undefined): string {
-  const lower = "A tenant admin sets a value up to the ceiling with `cavelon limits set <key> <value>`; only the instance operator raises a ceiling, with the setting named.";
+  const inference = `For \`${INFERENCE_TOKEN_BUDGET}\`, on instances that enforce the platform allocation, a Tenant Owner can set it from 1 token up to that allocation. Only the instance operator can give more or remove the limit.`;
+  const lower = "For rate limits, a tenant admin sets a value up to the ceiling with `cavelon limits set <key> <value>`; only the instance operator raises a ceiling, with the setting named.";
   const capped = (published?.values ?? []).filter((l) => l.change?.maximum_setting && l.change.maximum !== undefined);
-  if (!capped.length) return lower;
+  if (!capped.length) return `${inference} ${lower}`;
   const each = capped.map((l) => `${l.key} up to ${formatValue({ value: l.change!.maximum!, unit: l.unit })} (${l.change!.maximum_setting})`);
-  return `The ceilings here: ${each.join(", ")}. ${lower}`;
+  return `${inference} The ceilings here: ${each.join(", ")}. ${lower}`;
 }
 
 /** A published `change`, or undefined when it is absent or not in the shape the kit can send. */
@@ -446,9 +468,14 @@ function quotaOf(key: string, raw: Record<string, unknown>): Quota {
   // A limit of none caps nothing, and so does 0 unless the row says 0 allows none.
   const limit = typeof raw.limit === "number" ? raw.limit : null;
   const noneAllowedAtZero = raw.zero_means === NONE_ALLOWED;
+  const binds = (value: number | null): value is number => value !== null && (value > 0 || (value === 0 && noneAllowedAtZero));
+  const applied = typeof raw.applied_limit === "number" ? raw.applied_limit : null;
+  const lower = binds(applied) && (!binds(limit) || applied < limit);
+  const appliedLimit = lower ? applied : limit;
+  const startsAt = typeof raw.applied_limit_contract_starts_at === "string" ? raw.applied_limit_contract_starts_at : null;
   // Nothing more may be created under a limit of 0 that allows none: the quota is full.
-  const full = noneAllowedAtZero && limit === 0 && current !== null;
-  const ratio = full ? 1 : current !== null && limit !== null && limit > 0 ? current / limit : null;
+  const full = noneAllowedAtZero && appliedLimit === 0 && current !== null;
+  const ratio = full ? 1 : current !== null && appliedLimit !== null && appliedLimit > 0 ? current / appliedLimit : null;
   const warning = typeof raw.warning_ratio === "number" && raw.warning_ratio > 0 ? raw.warning_ratio : NEAR;
   const link = raw.change as { key?: unknown; field?: unknown } | undefined;
   const change = link && typeof link.key === "string" && typeof link.field === "string" ? { key: link.key, field: link.field } : undefined;
@@ -456,12 +483,21 @@ function quotaOf(key: string, raw: Record<string, unknown>): Quota {
     key,
     current,
     limit,
+    ...(lower ? { applied_limit: applied, applied_limit_contract_starts_at: startsAt } : {}),
     ratio,
     warning_ratio: warning,
     near: ratio !== null && ratio >= warning,
     details: raw,
     ...(change ? { change } : {}),
     none_allowed_at_zero: noneAllowedAtZero,
+  };
+}
+
+/** The two published limits are surfaced together when the future contract binds already. */
+export function quotaSummary({ key, current, limit, ratio, applied_limit, applied_limit_contract_starts_at }: Quota) {
+  return {
+    key, current, limit, ratio,
+    ...(applied_limit === undefined ? {} : { applied_limit, applied_limit_contract_starts_at }),
   };
 }
 
@@ -530,11 +566,21 @@ export function formatQuotaValue(quota: QuotaValue): string {
 
 /** "9 of 10 (90%)". */
 export function formatQuota(quota: Quota): string {
-  if (quota.current === null && quota.limit === null) return "-";
+  const limit = quota.applied_limit ?? quota.limit;
+  if (quota.current === null && limit === null) return "-";
   const used = quota.current === null ? "?" : String(quota.current);
-  if (quota.limit === 0 && quota.none_allowed_at_zero) return `${used} of 0 (none allowed)`;
-  if (quota.limit === null || quota.limit <= 0) return `${used} (no limit)`;
-  return `${used} of ${quota.limit}${quota.ratio === null ? "" : ` (${Math.round(quota.ratio * 100)}%)`}`;
+  if (limit === 0 && quota.none_allowed_at_zero) return `${used} of 0 (none allowed)`;
+  if (limit === null || limit <= 0) return `${used} (no limit)`;
+  return `${used} of ${limit}${quota.ratio === null ? "" : ` (${Math.round(quota.ratio * 100)}%)`}`;
+}
+
+/** Why the applied limit differs from the limit under the current terms. */
+export function quotaContractText(quota: Quota): string | undefined {
+  if (quota.applied_limit === undefined) return undefined;
+  const current = quotaLimitText(quota.limit, quota.none_allowed_at_zero);
+  const applied = quotaLimitText(quota.applied_limit, quota.none_allowed_at_zero);
+  const starts = quota.applied_limit_contract_starts_at;
+  return `current limit ${current}; applied limit ${applied}${starts ? ` (contract starts ${starts})` : ""}`;
 }
 
 /**

@@ -65,6 +65,26 @@ document after the instance is updated. With its IDs in `KB_ID` and `DOC_ID`, ru
 cavelon api reprocess_document kb_id="$KB_ID" doc_id="$DOC_ID" reconvert=true
 ```
 
+### A KB order document has a missing stored part
+
+On instances that report part loss, use `kb-order findings <external-ref>`
+to check the `item_unavailable` finding and its part counts. If an active
+part failed and still has stored Markdown, an operator can reprocess it by its
+UUID from `place.stored_parts`. If a part or its text is gone, reprocess
+the root using `stored_document_id` and `reconvert=true` as above while
+the original upload is available. This rebuilds every part and can
+temporarily remove the document from search. Check the findings afterward.
+
+If a replacement is needed, deliver a revised file with its new checksum
+under the same manifest `document_id`. An identical delivery can reuse
+the existing root even if a part is gone. The `retry_failed` action is
+for web scraping. With a current profile and no stopped run,
+`kb-order reprepare` and `kb-order reprepare-findings` refuse a part-loss
+repair with `collection_profile_current`. If `reprepare` can resume
+saved ingestion work or replay a changed profile, check its plan for a
+conversion or search step. Rebuilding a missing part record requires
+conversion of the original.
+
 ## Inspect and download files
 
 ```sh
@@ -156,14 +176,49 @@ shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
+On instances with **Prefix plain document numbers**, set
+`profile.fetch.prefix_plain_numbers` to `true` for `ON 5` or `false` for
+`5` when the source delivers the bare number `5`. Leaving it out of a
+save keeps the stored choice. New empty profiles start with it off,
+profiles created before the setting keep the prefix, and copies inherit
+their source's choice. A change shows up in indexes immediately, in
+summaries the next time they are rewritten, and in file names for documents
+fetched afterwards. Existing file names stay as they are.
+
 Check the source of each list before confirming. Where supported, the
 profile's `limits.list_sources` names one producer per list. **Read** fills
 `reading` lists and metadata extraction skips them. A regular list can fall
 back to `record` (metadata). A reading-only list with **Read** disabled or
 the list unselected has source `none`. Review the reported `reason` and
-`limits.warnings` for missing producers, incompatible row shapes and missing
-tags. The save preview shows the proposed sources and warnings in CLI text
-and MCP `warnings`. Leave missing fields unknown on older instances.
+`limits.warnings` for missing producers, incompatible row shapes, missing
+tags and index sources that name unread lists. The save preview shows the
+proposed sources and warnings in CLI text and MCP `warnings`. Save previews
+and confirmed saves also expose reported warning entries in
+`profile_warnings` in JSON. Leave missing fields unknown on older instances.
+
+- `profile_index_name_reserved` identifies an index named `index` or
+  `contradictions`. Rename the index, keep its sources, and preview again.
+- `profile_list_field_reserved` identifies a list in `columns`. Rename
+  the field named at the end of the message, save, and prepare the collections
+  again.
+
+Both reserved-name warnings allow the save to proceed.
+
+Enabling a new step can create an agent. Where reported, HTTP 409
+`tenant_capacity_exhausted` blocks both a preview and a save. Free an agent
+slot or ask the operator to raise the limit. At capacity, save with the
+old step disabled before enabling its replacement.
+
+On instances with this check, each source under **Indexes** must name a
+list that **Read** reads. An existing profile can still load with
+`profile_index_list_not_read` in `limits.warnings`. Its `columns` field
+names the unread lists, which contribute no rows to the affected indexes.
+Both preview and save return HTTP 422 with reason `profile_index_invalid`
+and list the names the profile reads. This can block a save even when the
+edit affects a different setting. Correct or remove the source, or define
+and select the intended list in **Read**. Package import and profile copying
+can carry existing settings without running this check. Read the resulting
+profile and review its warnings.
 
 Saving starts no preparation. The answering solution still resolves from
 current settings. A profile can serve both pinned and unpinned collections.
@@ -280,6 +335,15 @@ index evidence and, where fingerprints are available, compares the
 collection's preparation with the current profile. Continue with
 `--cursor` when the response gives a next cursor. Use the order report for
 fetch attempts and `cavelon kb documents --kb <kb>` for document status.
+
+If status reports `preparation_hold` with `ingestion_budget_exceeded`,
+orders and uploads continue while metadata, reading or summaries may
+remain incomplete. The count covers distinct current documents identified
+in reading and summary gaps. A higher-level summary gap can have zero
+identified documents. Check `kb-order findings <external-ref>` for
+recorded reasons. Raise the budget or wait for a reset, then preview and
+confirm `kb-order reprepare-findings` where supported. The budget change
+alone schedules no preparation.
 
 On a recent instance the preparation API also accepts `include=documents`
 for per-document source, conversion, ingestion, extraction, reading and

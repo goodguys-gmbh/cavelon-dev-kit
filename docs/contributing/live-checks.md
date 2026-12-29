@@ -111,8 +111,9 @@ owner-approved disposable profile, collection and draft answering solution.
 Agree the model budget, retention and restoration plan first. Keep other
 fixtures idle. Record the kit commit and served contracts with each result.
 
-- [ ] Verify format level 11 in capabilities, package schema and export.
-  Pull a baseline. Check the profile schema for `reading.search_pointers`
+- [ ] Verify the level-12 ceiling in capabilities, the package schema and
+  the export query on the 0.5.0 target. The manifest states the level the
+  exported content needs. Pull a baseline. Check for `reading.search_pointers`
   and the binding, agent and skill assignment schemas for
   `config_overrides.max_pointer_results`. Validate 0 and 50 and check that
   -1 and 51 fail locally where these bounds are published.

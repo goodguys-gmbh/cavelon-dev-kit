@@ -77,6 +77,10 @@ monthly Processing Step cap) with their use.
   long document takes with that, and tell the person.
 - A limit the instance does not list does not bind there. `cavelon docs get
   <page>` with a limit's `docs` path explains it.
+- When a quota lists a lower `applied_limit`, use that limit to plan new
+  objects. The instance applies it now and reports when the contract starts.
+- If `licence_max_harnesses` is `0`, the licence and its grace period have
+  ended. Ask the operator to install a renewed licence before creating solutions.
 
 ## Changing a limit
 
@@ -96,10 +100,12 @@ for a public widget), **propose the change; the person decides.**
   `--tenant` of the preview). Never raise a limit on
   your own, never pick a value higher than the need you named, and never change
   one without telling them.
-- The same goes for the tenant's monthly inference budget
-  (`monthly_inference_token_budget`) and the monthly Processing Step cap
-  (`monthly_processing_step_cap`, a Tenant Owner's; `none` removes it): both
-  decide what the tenant pays. When new work is refused at the cap,
+- A Tenant Owner sets the monthly token limit for platform models
+  (`monthly_inference_token_budget`) from 1 token up to the platform's
+  allocation where the instance enforces one. Only the operator can give
+  more or no limit (`0`). Older instances may let the owner do either.
+- A Tenant Owner also sets the monthly Processing Step cap
+  (`monthly_processing_step_cap`). `none` removes it. When new work is refused at the cap,
   `cavelon explain processing_step_cap` says when it resets and who raises it.
 - An operator's or the licence's limit (`changeable_by: operator`: the run
   caps, the slot waits, timeouts, `licence_max_harnesses`) goes to the
@@ -795,6 +801,8 @@ graph_edges:
   and evidence records `refused`. A direct node fails with that code; an Agent
   receives the tool's refusal. Read queries have no
   run cap. Agent per-turn limits apply in addition to the shared run cap.
+  For agent assignments, `max_calls` also applies where supported to an
+  MCP server across all its tools and to web search run by the platform.
   Ordinary chat per-turn limits stay as they are. Do not infer runtime acceptance
   from kit fixtures, or raise a query's saved run cap with assignment `config_overrides`.
 - **Validation.** `validate` checks argument names in `input_schema` and a

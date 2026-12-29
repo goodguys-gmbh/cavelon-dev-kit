@@ -14,8 +14,8 @@ import { cli, login, sandbox, type Sandbox } from "./helpers.js";
  * must still treat them as the kit's own, and leave everything else as it was.
  */
 
-const CURRENT = "@cavelon/cli@0.4";
-const EARLIER_LINE = "0.3";
+const CURRENT = "@cavelon/cli@0.5";
+const EARLIER_LINE = "0.4";
 const EARLIER = `@cavelon/cli@${EARLIER_LINE}`;
 const read = (file: string) => readFileSync(file, "utf8");
 const earlier = (text: string) => text.split(CURRENT).join(EARLIER);

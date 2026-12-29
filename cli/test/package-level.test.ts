@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { ExitCode } from "../src/errors.js";
-import { requiredPackageLevel } from "../src/package-check.js";
+import { formatLevelProblem, requiredPackageLevel } from "../src/package-check.js";
 import { CONTRACTS, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -65,6 +65,9 @@ function target(level?: number) {
     if ((level ?? 0) < 5) {
       delete legacy.$defs.DiscoveryHistory;
       delete legacy.$defs.PackageSourceURL!.properties.discovery_context;
+    }
+    if ((level ?? 0) < 12) {
+      delete legacy.$defs.PackageKbOrderProfile!.properties.prefix_plain_numbers;
     }
     if (level === undefined) {
       delete legacy["x-format-level"];
@@ -1056,6 +1059,86 @@ it("counts a present guide key but ignores empty description edits on a level-10
   for (const research_guide of [null, {}]) {
     expect(requiredPackageLevel({ ...pkg, agents: [{ research_guide }] })).toBe(11);
   }
+});
+
+it("requires level 12 only for an explicit off setting or a declared marker", () => {
+  const pkg = (prefix_plain_numbers: unknown, format_level?: number) => ({
+    manifest: { format_level },
+    kb_orders: { profiles: { forms: { prefix_plain_numbers } } },
+  });
+  for (const value of [true, undefined, null, 0, "false"]) expect(requiredPackageLevel(pkg(value))).toBe(0);
+  expect(requiredPackageLevel(pkg(false))).toBe(12);
+  expect(requiredPackageLevel(pkg(false, 11))).toBe(12);
+  expect(requiredPackageLevel(pkg(false, 13))).toBe(13);
+  expect(requiredPackageLevel(pkg(true, 12))).toBe(12);
+  expect(formatLevelProblem(pkg(true, 12), 11)).not.toContain('"ON "');
+  expect(formatLevelProblem(pkg(false, 11), 12)).toBeUndefined();
+  const message = formatLevelProblem({ ...pkg(false, 11), agents: [{ research_guide: {} }] }, 10);
+  expect(message).toContain("needs package format level 12");
+  expect(message).toContain("omits the agent guide");
+  expect(message).toContain('writes "ON "');
+  expect(message).toContain("manifest.left_out");
+});
+
+it("checks an explicit level-12 marker before a solution import can leave KB orders out", async () => {
+  expect((await cli(sb, ["pull"])).code).toBe(0);
+  const profiles = { forms: { template_knowledge_base: "Forms", prefix_plain_numbers: false } };
+  writeFileSync(path.join(sb.home, "package", "kb_orders.yaml"), stringify({ profiles }));
+  const original = manifest();
+  writeFileSync(manifestFile(), stringify({ ...original, format_level: 12 }));
+  target(11);
+  for (const args of [[], ["--include-tenant-wide"]]) {
+    const refused = await cli(sb, ["apply", "--json", ...args]);
+    expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+    expect(refused.stdout).toContain("needs package format level 12");
+  }
+  expect(server.state.requests.some(r => r.path === preview)).toBe(false);
+  writeFileSync(manifestFile(), stringify({ ...original, format_level: 11 }));
+  expect((await cli(sb, ["validate", "--json"])).code).toBe(ExitCode.validation);
+  for (const args of [[], ["--include-tenant-wide"]]) {
+    const review = await cli(sb, ["apply", "--json", ...args]);
+    expect(review.code, review.stdout).toBe(0);
+    expect(server.state.requests.filter(r => r.path === preview).at(-1)?.body).toMatchObject({ package: { kb_orders: { profiles } } });
+  }
+  useFullConfig();
+  const refused = await cli(sb, ["apply", "--json"]);
+  expect(refused.code, refused.stdout).toBe(ExitCode.validation);
+  expect(refused.stdout).toContain("needs package format level 12");
+});
+
+it("preserves true, false and absent number prefixes through pull, validation and promotion", async () => {
+  const profiles = {
+    forms: { template_knowledge_base: "Handbook", prefix_plain_numbers: false },
+    letters: { template_knowledge_base: "Handbook", prefix_plain_numbers: true },
+    other: { template_knowledge_base: "Handbook" },
+  };
+  target(12);
+  useFullConfig();
+  server.editConfig(tenant, pkg => {
+    pkg.kb_orders = { profiles };
+    Object.assign(pkg.manifest as object, { format_level: 12 });
+  });
+  const pulled = await cli(sb, ["pull", "--json"]);
+  expect(pulled.code, pulled.stdout).toBe(0);
+  const file = path.join(sb.home, "package", "kb_orders.yaml");
+  expect(parse(readFileSync(file, "utf8"))).toEqual({ profiles });
+  expect((await cli(sb, ["validate", "--json"])).code).toBe(0);
+
+  const destination = server.addTenant("production", "Production");
+  await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant, destination], defaultTenant: tenant }));
+  mkdirSync(path.join(sb.home, "env"), { recursive: true });
+  writeFileSync(path.join(sb.home, "env", "prod.yaml"), stringify({ tenant: destination }));
+  const review = await cli(sb, ["apply", "--env", "prod", "--json"]);
+  expect(review.code, review.stdout).toBe(0);
+  const id = review.json<{ preview_id: string }>().preview_id;
+  const done = await cli(sb, ["apply", "--env", "prod", "--confirm", id, "--json"]);
+  expect(done.code, done.stdout).toBe(0);
+  for (const route of [preview, "/api/v1/agent-graph/import"]) {
+    const request = server.state.requests.filter(r => r.path === route).at(-1);
+    expect(request?.body).toMatchObject({ package: { kb_orders: { profiles } } });
+    expect((request?.body as { package: { kb_orders: { profiles: unknown } } }).package.kb_orders.profiles).toEqual(profiles);
+  }
+  expect(parse(readFileSync(file, "utf8"))).toEqual({ profiles });
 });
 
 it("counts prepared overrides across binding owners and leaves unrelated tool wording alone", () => {

@@ -39,6 +39,7 @@ const LICENCE: LimitEntry = {
   scope: "instance",
   description: "Active solutions (harnesses) the licence allows on this instance.",
 };
+const CONTRACT_START = "2027-02-01T00:00:00+00:00";
 
 const uploads = () => server.state.requests.filter((r) => r.path.endsWith("/documents/upload"));
 const creates = () => server.state.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/harnesses");
@@ -194,6 +195,66 @@ describe("cavelon limits", () => {
     expect(text).toMatch(/knowledge_bases\s+9 of 10 \(90%\)\s+close to the quota/);
     expect(text).toMatch(/documents_per_kb\s+current_total 3, limit_per_kb 2000/);
     expect(text).toMatch(/Close to a quota: knowledge_bases 9 of 10 \(90%\)/);
+  });
+
+  it("shows the limit in force and the lower limit applied now, with its contract date", async () => {
+    server.state.quotaUsage = { ...defaultQuotaUsage(), agents: {
+      current: 8, limit: 20, applied_limit: 9, applied_limit_contract_starts_at: CONTRACT_START,
+    } };
+    const text = (await cli(sb, ["limits"])).stdout;
+    expect(text).toMatch(/^agents\s+8 of 9 \(89%\)\s+close to the quota/m);
+    expect(text).toContain(`agents: current limit 20; applied limit 9 (contract starts ${CONTRACT_START})`);
+
+    const applied = { key: "agents", current: 8, limit: 20, applied_limit: 9, applied_limit_contract_starts_at: CONTRACT_START, ratio: 8 / 9 };
+    const json = (await cli(sb, ["limits", "--json"])).json<{ tenant_quotas: { items: Array<{ key: string }> }; near: unknown[] }>();
+    expect(json.tenant_quotas.items.find((q) => q.key === "agents")).toMatchObject({ ...applied, near: true });
+    expect(json.near).toContainEqual(applied);
+    const status = (await cli(sb, ["status", "--json"])).json<{ limits: { near: unknown[] } }>();
+    expect(status.limits.near).toContainEqual(applied);
+    expect((await cli(sb, ["status"])).stdout).toContain(`agents 8 of 9 (89%), current limit 20; applied limit 9 (contract starts ${CONTRACT_START})`);
+  });
+
+  it.each([
+    ["lower zero", 20, { applied_limit: 0 }, 1, 0],
+    ["a cap starting from no limit", null, { applied_limit: 2 }, 1, 2],
+    ["null", 20, { applied_limit: null }, 0.1, undefined],
+    ["absent", 20, {}, 0.1, undefined],
+    ["unchanged", 20, { applied_limit: 20 }, 0.1, undefined],
+    ["higher than the limit in force", 20, { applied_limit: 21 }, 0.1, undefined],
+  ])("reads an applied limit that is %s", async (_case, limit, fields, ratio, applied) => {
+    server.state.quotaUsage = { ...defaultQuotaUsage(), agents: { current: 2, limit, ...fields } };
+    const json = (await cli(sb, ["limits", "--json"])).json<{ tenant_quotas: { items: Array<{ key: string; applied_limit?: number }> } }>();
+    const row = json.tenant_quotas.items.find((q) => q.key === "agents");
+    expect(row).toMatchObject({ limit, ratio, near: ratio >= 0.8 });
+    expect(row?.applied_limit).toBe(applied);
+    const text = (await cli(sb, ["limits"])).stdout;
+    if (applied === 0) expect(text).toMatch(/^agents\s+2 of 0 \(none allowed\)/m);
+    if (applied === undefined) {
+      expect(text).toMatch(/^agents\s+2 of 20 \(10%\)/m);
+      expect(text).not.toContain("agents: current limit");
+    }
+  });
+
+  it("explains a published zero licence cap and keeps the ordinary guidance for positive or missing caps", async () => {
+    for (const cap of [0, 2, undefined]) {
+      server.state.capsPatch = { limits: limitsWith((values) => cap === undefined ? values : [...values, { ...LICENCE, value: cap }]) };
+      const limits = await cli(sb, ["limits", "--source", "licence"]);
+      const explanation = await cli(sb, ["explain", "license_limit_reached", "--json"]);
+      expect(explanation.code).toBe(0);
+      if (cap === 0) {
+        expect(limits.stdout).toContain("The licence and its grace period have ended. Creating new solutions is blocked.");
+        expect(limits.stdout).toContain("Ask the operator to install a renewed licence.");
+        expect(explanation.json()).toMatchObject({
+          code: "license_limit_reached",
+          message: "The licence and its grace period have ended. Creating new solutions is blocked.",
+          hint: "Ask the operator to install a renewed licence.",
+        });
+        expect(explanation.stdout).not.toMatch(/archive/i);
+      } else {
+        expect(limits.stdout).not.toContain("grace period");
+        expect(explanation.json()).toMatchObject({ hint: expect.stringMatching(/Archive what is unused/) });
+      }
+    }
   });
 
   it("a capacity limit: null is no limit and 0 allows none, as the row's zero_means says; an older instance's 0 reads as before", async () => {
@@ -560,6 +621,37 @@ describe("kb upload checks a zip archive against the published archive rules", (
 
 describe("harness new checks the licence and the quota before creating", () => {
   const harness = (slug: string, status = "draft") => ({ id: randomUUID(), tenant_id: tenant, slug, name: slug, status });
+
+  it("reports expiry with the instance's code and exit even when the tenant also reached its quota", async () => {
+    server.state.capsPatch = { limits: limitsWith((values) => [...values, { ...LICENCE, value: 0 }]) };
+    server.state.quotaUsage = { ...defaultQuotaUsage(), harnesses: { current: 3, limit: 3 } };
+    const result = await cli(sb, ["harness", "new", "blocked", "--json"]);
+    expect(result.code).toBe(7);
+    expect(result.json()).toMatchObject({ error: {
+      code: "license_limit_reached",
+      message: "The licence and its grace period have ended. Creating new solutions is blocked.",
+      hint: "Ask the operator to install a renewed licence.",
+      details: { sent: false, limits: [{ key: "licence_max_harnesses", value: 0 }] },
+    } });
+    expect(creates()).toHaveLength(0);
+  });
+
+  it("uses the applied quota for creation and sends when an older instance omits it", async () => {
+    server.state.quotaUsage = { ...defaultQuotaUsage(), harnesses: {
+      current: 0, limit: 10, zero_means: "none_allowed", applied_limit: 0, applied_limit_contract_starts_at: CONTRACT_START,
+    } };
+    const result = await cli(sb, ["harness", "new", "blocked", "--json"]);
+    expect(result.code).toBe(3);
+    expect(result.json()).toMatchObject({ error: {
+      code: "tenant_quota_reached",
+      message: expect.stringContaining("0 of 0 (none allowed)"),
+      details: { sent: false, quota: { limit: 10, applied_limit: 0, applied_limit_contract_starts_at: CONTRACT_START } },
+    } });
+    expect(creates()).toHaveLength(0);
+    server.state.quotaUsage.harnesses = { current: 0, limit: 10 };
+    expect((await cli(sb, ["harness", "new", "allowed", "--json"])).code).toBe(0);
+    expect(creates()).toHaveLength(1);
+  });
 
   it("refuses when this tenant alone reaches licence_max_harnesses", async () => {
     server.state.capsPatch = { limits: limitsWith((values) => [...values, LICENCE]) };

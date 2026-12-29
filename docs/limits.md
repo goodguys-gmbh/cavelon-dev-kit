@@ -21,7 +21,7 @@ cavelon limits --json                           # everything, for scripts and ag
 | Source | Meaning |
 |---|---|
 | `tenant` | the tenant's own setting, which overrides the platform's |
-| `platform` | the instance's value for every tenant, set by its operator |
+| `platform` | an effective value from the instance's settings |
 | `licence` | what the instance's licence allows |
 
 Each row names who changes the limit (**a tenant admin** or **the instance
@@ -29,6 +29,10 @@ operator**), the setting behind it, and the docs page that explains it
 (`cavelon docs get <page>`). For a platform value, an origin column says
 whether the operator set it in the Admin, in the environment, or whether it is
 the built-in default.
+
+A tenant override can remain stored when the instance reports `platform` as
+the effective source. `limits set <key> none` can clear a tenant setting where
+the instance publishes that change.
 
 Below the limits, **tenant quotas** show what the tenant has used: knowledge
 bases, documents, storage, agents, tools, and the monthly inference and
@@ -40,6 +44,14 @@ Processing Step budgets, each with its use and state. A capacity limit
 status` names every quota at 80 % or more, and a capacity limit of 0. When the use cannot be read, `limits` still shows
 the limits and says why the quotas are missing (`--json`:
 `tenant_quotas.unavailable`).
+
+A lower limit from a signed future contract can restrict new objects today.
+`limits` shows the current limit, the applied limit and the contract start
+date when the instance reports it. Usage and warnings use the applied limit.
+JSON and MCP keep `limit` for the current terms and add `applied_limit` and
+`applied_limit_contract_starts_at` for the lower limit. On instances that
+count agents from the editor, solutions with unpublished edits contribute
+their draft agents. Other solutions contribute their published agents.
 
 A limit the instance does not publish is never assumed. An older instance that
 publishes no limits gets a note from `limits`, and the other commands send
@@ -59,7 +71,10 @@ preview; see [Database connections and queries](#database-connections-and-querie
   knowledge base may have lower limits of its own, which the instance checks.
 - **`harness new`** refuses when the tenant's solution quota is used up
   (`tenant_quota_reached`, exit 3) or the licence's cap on solutions is reached
-  (`license_limit_reached`, exit 7).
+  (`license_limit_reached`, exit 7). A published `licence_max_harnesses` of `0`
+  means the licence and its grace period have ended. New solutions are blocked
+  until the operator installs a renewed licence. `limits` and
+  `explain license_limit_reached` show this reason when the instance publishes it.
 - **`validate`** warns when a fan-out or Map loop asks for more parallel
   branches than the instance runs per node (`branch_width_capped`), or when the
   tenant runs branches one after another (`branches_run_in_sequence`). It reads
@@ -105,8 +120,8 @@ Admin actions. See [Connect a database](connect-a-database.md).
 
 | Who | What | How |
 |---|---|---|
-| **A tenant admin** | the tenant's upload defaults, archive uploads and caps, agent defaults, rate limits, the monthly inference budget | `cavelon limits set` with their personal access token or a tenant API key with the permission |
-| **A Tenant Owner** | additionally the monthly Processing Step cap | `cavelon limits set monthly_processing_step_cap …` |
+| **A tenant admin** | the tenant's upload defaults, archive uploads and caps, agent defaults, rate limits | `cavelon limits set` with their personal access token or a tenant API key with the permission |
+| **A Tenant Owner** | the monthly token limit for platform models and the monthly Processing Step cap | `cavelon limits set monthly_inference_token_budget …` or `cavelon limits set monthly_processing_step_cap …` |
 | **The instance operator** | platform values, the run caps, a single tenant's run cap, database connection/query caps or capacity limits, whether a tenant's branches run concurrently | the Admin, or `cavelon limits set … --tenant <tenant>` with a Platform-mode token |
 | **Nobody at runtime** | values from the licence or the instance's environment, without a published change | `limits` names the setting; the operator changes the deployment |
 
@@ -114,6 +129,10 @@ The instance decides who holds which permission. `cavelon` reads the
 permissions the instance publishes for your credential and refuses before
 sending a change you could not make (`forbidden`, exit 7, naming the
 permission).
+
+On instances with unified agent counting, the limit counts the draft agents
+of a solution with unpublished changes and the stored agents elsewhere,
+including when copying a solution or an order profile.
 
 ## Changing a limit
 
@@ -142,10 +161,16 @@ cavelon limits set monthly_processing_step_cap none --confirm # a Tenant Owner r
 A Processing Step cap of `0` caps nothing, like `none`: with no cap set,
 either says it is already none and sends nothing.
 
-A value above an operator's ceiling (a rate limit above the platform's
-maximum, for example) is refused with `limit_above_platform_ceiling`, naming
-the ceiling and the setting the operator raises. `cavelon explain
-limit_above_platform_ceiling` lists today's ceilings.
+Where the platform enforces an allocation, a Tenant Owner can set the monthly
+token limit for platform models from 1 token up to that allocation, including
+raising it again after lowering it. Only the operator can grant more or remove
+the limit (`0`). The command takes a number for this budget. Older instances
+may accept a higher value or `0` from the owner.
+
+If the instance refuses a token budget, `limit_above_platform_ceiling` gives
+the allowed range (exit 3). For rate limits, the same code names the ceiling
+and the setting the operator raises. `cavelon explain limit_above_platform_ceiling`
+shows the guidance for both.
 
 `limits set` refuses, before sending, when:
 

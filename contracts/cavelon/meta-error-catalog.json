@@ -2381,7 +2381,7 @@
       "code": "collection_profile_current",
       "area": "knowledge_base",
       "message": "The collection already uses this profile state.",
-      "hint": "For a profile change, preview collections prepared with an earlier profile. If you selected findings, refresh the findings list and check the selection for failed reading sections or list windows still open after a timeout.",
+      "hint": "For a profile change, preview collections prepared with an earlier profile. If you selected findings, refresh the findings list and check the selection for failed reading sections, list windows still open after a timeout, or reading and summaries stopped by the monthly ingestion budget.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -2697,6 +2697,41 @@
       "area": "limits",
       "message": "The value is above the platform's ceiling for this limit; a tenant may only lower it.",
       "hint": "Send at most `maximum`. Only an operator raises the ceiling, through `maximum_setting`.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "limit_change_without_effect",
+      "area": "limits",
+      "message": "Changing this value would do nothing right now.",
+      "hint": "The message says why. GET /api/v1/limits says the same in the level's `note`.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "limit_level_not_the_tenants",
+      "area": "limits",
+      "message": "A tenant changes its own value of a limit only.",
+      "hint": "Send `level: tenant`. The other levels are changed in Platform mode.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "limit_level_unknown",
+      "area": "limits",
+      "message": "The limit has no value at this level.",
+      "hint": "GET /api/v1/limits lists the levels of each limit in `chain`.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "limit_set_elsewhere",
+      "area": "limits",
+      "message": "This value of the limit is not changed here.",
+      "hint": "`via` says what sets it and `name` which setting. An installation's environment value is changed in the Cavelon Hub or the installation's configuration file.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
+      "code": "limit_value_cannot_be_removed",
+      "area": "limits",
+      "message": "This value can be changed but not removed.",
+      "hint": "Send a number. `zero_means` says what 0 does for this limit.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
@@ -3550,7 +3585,7 @@
       "code": "session_limits_not_applied",
       "area": "database_connector",
       "message": "After it set them, the connector read back the session's read-only default and statement timeout, and the server had not kept them, could not report them, or refused the startup options that set them. PgBouncer refuses those options in every pool mode (\"unsupported startup parameter\"), and with ignore_startup_parameters=options drops them; an engine may ignore them. Every new connection checks this once; nothing of the query ran.",
-      "hint": "Connect to the database server itself. Behind PgBouncer, use session mode with ignore_startup_parameters=options and give the connection's login the same limits as server-side defaults: ALTER ROLE <login> SET default_transaction_read_only = on and SET statement_timeout = the connection's statement timeout in milliseconds. The connection test's login step names this code.",
+      "hint": "Connect to the database server itself. Behind PgBouncer, use session mode with ignore_startup_parameters=options and give the connection's login the same limits as server-side defaults: ALTER ROLE <login> SET default_transaction_read_only = on and SET statement_timeout = the connection's saved statement timeout in milliseconds, also where the installation's maximum is lower. The connection test's login step names this code.",
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },
     {
@@ -3654,7 +3689,7 @@
     {
       "code": "write_outcome_unknown",
       "area": "database_connector",
-      "message": "The connection was lost after a write query's COMMIT was sent, so the database may or may not have saved the change. The model is told not to retry, and the run evidence records the outcome as unknown.",
+      "message": "The connection was lost, or the time ran out, after a write query's COMMIT was sent, so the database may or may not have saved the change. The model is told not to retry, and the run evidence records the outcome as unknown.",
       "hint": "Check the database for the change before anyone repeats it. Frequent cases point at the network or the database server: run the connection test.",
       "docs": "/docs/troubleshooting/database-connections#error-codes"
     },

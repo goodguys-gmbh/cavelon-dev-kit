@@ -294,7 +294,11 @@ describe("db commands", () => {
     expect(shown.stdout).toMatch(/Allow 203\.0\.113\.10, 203\.0\.113\.11 through the database's firewall, on the database's port/);
     expect(shown.stdout).toMatch(/opens at most 5 connections per database connection/);
     const json = (await cli(sb, ["db", "instance", "--json"])).json<Record<string, unknown>>();
-    expect(json).toMatchObject({ published: true, runnable_dialects: ["mssql", "mysql", "postgresql"], network: { egress_ips: ["203.0.113.10", "203.0.113.11"], connections_per_process: 5 } });
+    expect(json).toMatchObject({
+      published: true, runnable_dialects: ["mssql", "mysql", "postgresql"],
+      network: { egress_ips: ["203.0.113.10", "203.0.113.11"], connections_per_process: 5 },
+      maximums: { statement_timeout_ms: 30_000, max_rows: 500, max_result_chars: 20_000 },
+    });
     expect(json.firewall).toMatch(/^Allow 203\.0\.113\.10/);
     const before = server.state.db.instance;
     server.state.db.instance = { runnable_dialects: ["postgresql"], network: { egress_ips: [], connections_per_process: 1 } };
@@ -302,6 +306,7 @@ describe("db commands", () => {
       const unnamed = await cli(sb, ["db", "instance"]);
       expect(unnamed.stdout).toMatch(/^egress_ips:\s+none named$/m);
       expect(unnamed.stdout).toMatch(/has named no addresses it connects from, so it does not say what to allowlist: ask the operator/);
+      expect((await cli(sb, ["db", "instance", "--json"])).json()).not.toHaveProperty("maximums");
     } finally {
       server.state.db.instance = before;
     }

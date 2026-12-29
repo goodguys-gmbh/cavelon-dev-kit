@@ -575,9 +575,8 @@ function noChange(target: Target, previous: Value | undefined, value: Value, fro
   if (target.scope !== "tenant") return undefined;
   // An on/off limit of the tenant's (kb_upload_archive_enabled).
   if (typeof value === "boolean") return previous === value ? `${target.key} is already ${from} (source: ${limit.source})` : undefined;
-  const own = limit.source === "tenant";
-  if (value === null && !own) return `${target.key} has no value of this tenant's own to clear (source: ${limit.source})`;
-  if (own && sameValue(previous, value)) return `${target.key} is already ${from} (source: tenant)`;
+  // The effective source can be platform even when a tenant setting is stored.
+  if (limit.source === "tenant" && sameValue(previous, value)) return `${target.key} is already ${from} (source: tenant)`;
   return undefined;
 }
 
@@ -592,9 +591,9 @@ function dig(answer: Record<string, unknown>, field: string): { found: boolean; 
 }
 
 /** What the instance answered: the limit as it now stands, the quota, or the field it stores. */
-function answeredValue(target: Target, data: unknown, sent: Value): { value: unknown; source?: string; origin?: string; changed: unknown[] } {
+function answeredValue(target: Target, data: unknown, sent: Value): { value: unknown; source?: string; origin?: string; changed?: unknown[] } {
   const answer = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const changed = Array.isArray(answer.changed) ? answer.changed : [];
+  const changed = Array.isArray(answer.changed) ? answer.changed : undefined;
   const now = Array.isArray(answer.limits) ? (answer.limits as Array<Record<string, unknown>>).find((l) => l?.key === target.key) : undefined;
   if (now && "value" in now) return { value: now.value, source: typeof now.source === "string" ? now.source : undefined, changed };
   const quota = answer.quota as { key?: unknown; value?: unknown } | undefined;
@@ -605,14 +604,15 @@ function answeredValue(target: Target, data: unknown, sent: Value): { value: unk
     const origin = answer[`${target.change.field}_origin`];
     return { value: field.value, ...(typeof origin === "string" ? { origin } : {}), changed };
   }
-  const own = changed.find((c) => (c as { setting?: unknown })?.setting === target.limit?.setting) as { new?: unknown } | undefined;
+  const own = changed?.find((c) => (c as { setting?: unknown })?.setting === target.limit?.setting) as { new?: unknown } | undefined;
   return { value: own && "new" in own ? own.new : sent, changed };
 }
 
 /** Whether the instance's list of changes changed anything; an answer without one is taken as a change. */
-function reportsChange(changes: unknown[]): boolean {
+function reportsChange(changes: unknown[] | undefined): boolean {
+  if (!changes) return true;
   const pairs = changes.filter((c): c is { old: unknown; new: unknown } => typeof c === "object" && c !== null && "old" in c && "new" in c);
-  return pairs.length < changes.length || changes.length === 0 || pairs.some((c) => !sameValue(c.old, c.new));
+  return pairs.length < changes.length || pairs.some((c) => !sameValue(c.old, c.new));
 }
 
 /** Whether the person named the tenant on this command: then a limit's tenant_change applies. */
@@ -738,6 +738,8 @@ export const limitsSet: CommandSpec = {
     };
     const from = valueText(target, previous, kind);
     const to = valueText(target, value, kind);
+    const uploadSize = key === "kb_upload_max_file_size_mb" && typeof value === "number" ? value : undefined;
+    const requested = uploadSize === undefined ? to : `${to} requested`;
 
     const nothing = noChange(target, previous, value, from);
     if (nothing) return { data: { ...base, changed: false, sent: false }, text: `${nothing}; nothing to change.` };
@@ -750,7 +752,7 @@ export const limitsSet: CommandSpec = {
       // An operator's change goes out in Platform mode: for the one tenant it names, or for every tenant.
       platform: operator ? (target.scope === "one_tenant" ? "tenant" : "outside") : undefined,
       person: {
-        what: `${key}: ${from} → ${to}${target.scope === "platform" ? ", the platform's cap for every tenant without its own" : ""}.`,
+        what: `${key}: ${from} → ${requested}${target.scope === "platform" ? ", the platform's cap for every tenant without its own" : ""}.`,
         words: ["limits", "set", key, argText(value), "--confirm"],
       },
     });
@@ -765,7 +767,7 @@ export const limitsSet: CommandSpec = {
             : [];
       return {
         data: { ...base, changed: false, sent: false, confirm, ...gate.fields },
-        text: [`${key}: ${from} → ${to}${source}.`, ...what, `Sends: ${sends}`, access.uncertain ?? `Allowed: ${allowed}.`, gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Nothing was changed. Change it with: ${confirm}`].join("\n"),
+        text: [`${key}: ${from} → ${requested}${source}.`, ...what, `Sends: ${sends}`, access.uncertain ?? `Allowed: ${allowed}.`, gate.where, ...(gate.mismatch ? [gate.mismatch] : []), `Nothing was changed. Change it with: ${confirm}`].join("\n"),
         ...(gate.exitCode ? { exitCode: gate.exitCode } : {}),
       };
     }
@@ -774,17 +776,6 @@ export const limitsSet: CommandSpec = {
     try {
       result = await callOperation(ctx, client, doc, op, { params, body, ...(operator ? { sendTenant: false } : {}) });
     } catch (error) {
-      if (error instanceof CavelonError && error.status === 403) {
-        const needs = operator ? `a Platform-mode token of a ${anyOf(change.requires_role ?? [], "platform role")}` : anyOf(change.permissions);
-        throw new CavelonError(ExitCode.unauthorized, {
-          code: error.code,
-          status: 403,
-          message: `${error.message} (${key} was not changed.)`,
-          hint: `Changing ${key} needs ${needs}. A person with it runs the command, or uses the Admin.` + (error.hint ? ` ${error.hint}` : ""),
-          docs: error.docs,
-          details: { key, permissions: change.permissions, ...(change.requires_role ? { requires_role: change.requires_role } : {}), changed: false },
-        });
-      }
       if (error instanceof CavelonError && error.code === LIMIT_ABOVE_CEILING) {
         // The instance's ceiling may differ from the one it published.
         throw new CavelonError(ExitCode.validation, {
@@ -796,22 +787,41 @@ export const limitsSet: CommandSpec = {
           details: { key, ...(error.details && typeof error.details === "object" ? (error.details as Record<string, unknown>) : {}), changed: false },
         });
       }
+      if (error instanceof CavelonError && error.status === 403) {
+        const needs = operator ? `a Platform-mode token of a ${anyOf(change.requires_role ?? [], "platform role")}` : anyOf(change.permissions);
+        throw new CavelonError(ExitCode.unauthorized, {
+          code: error.code,
+          status: 403,
+          message: `${error.message} (${key} was not changed.)`,
+          hint: `Changing ${key} needs ${needs}. A person with it runs the command, or uses the Admin.` + (error.hint ? ` ${error.hint}` : ""),
+          docs: error.docs,
+          details: { key, permissions: change.permissions, ...(change.requires_role ? { requires_role: change.requires_role } : {}), changed: false },
+        });
+      }
       throw error;
     }
     const answered = answeredValue(target, result.data, value);
     const now = valueText(target, answered.value as Value, Array.isArray(answered.value) ? "list" : kind);
     const where = answered.source ? ` (source: ${answered.source})` : answered.origin ? ` (origin: ${answered.origin})` : "";
+    const smaller = uploadSize !== undefined && typeof answered.value === "number" && answered.value < uploadSize;
+    const changed = reportsChange(answered.changed);
+    let text = `Changed ${key}: ${from} → ${now}${where}.`;
+    if (smaller) text = `Requested ${key}: ${to}. The instance applies ${now}${where}.`;
+    else if (!changed) text = `Current ${key}: ${now}${where}. The instance reported no change.`;
+    else if (target.scope === "tenant" && value === null && sameValue(previous, answered.value)) {
+      text = `Cleared ${key}. The instance applies ${now}${where}.`;
+    }
     return {
       data: {
         ...base,
         now: answered.value ?? null,
         ...(answered.source ? { source: answered.source } : {}),
         ...(answered.origin ? { origin: answered.origin } : {}),
-        changes: answered.changed,
-        changed: reportsChange(answered.changed),
+        changes: answered.changed ?? [],
+        changed,
         sent: true,
       },
-      text: `Changed ${key}: ${from} → ${now}${where}.`,
+      text,
     };
   },
 };
