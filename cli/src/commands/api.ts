@@ -1,3 +1,4 @@
+import { exactOpenApiNode } from "../openapi-source.js";
 import { JsonDepthError, parseJson, stringifyJson } from "../integer-json.js";
 import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
@@ -782,7 +783,8 @@ export const apiDescribe: CommandSpec = {
   mcpTool: "api_describe",
   positionals: [{ name: "operation", description: "operationId or its short name.", required: true }],
   async run(ctx, input) {
-    const doc = await (await ctx.contracts()).openapi();
+    const contract = await (await ctx.contracts()).openapi();
+    const doc = exactOpenApiNode(contract, contract);
     const name = positional(input, "operation")!;
     const op = findOperation(doc, name);
     if (matchedLoosely(op, name)) ctx.warn(`"${name}" is taken as ${op.alias}; that is the name \`cavelon api\` takes.`);

@@ -1,7 +1,8 @@
+import { exactOpenApiNode, nativeNumbers } from "./openapi-source.js";
 import { numericArgument, stringifyJson } from "./integer-json.js";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
-import { isLargeNumber, validationNumbers, validationRanks } from "./validation-numbers.js";
+import { hasLargeInteger, isLargeNumber, validationNumbers, validationRanks } from "./validation-numbers.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, validationError } from "./errors.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -231,17 +232,20 @@ export function boundPathParameters(template: string, path: string): Record<stri
 // Validation
 // ---------------------------------------------------------------------------
 
+const rankedCache = new WeakMap<OpenApiDoc, Ajv2020>();
 const ajvCache = new WeakMap<OpenApiDoc, Ajv2020>();
 const validatorCache = new WeakMap<object, ValidateFunction>();
 const addFormats = (addFormatsModule as unknown as { default?: typeof addFormatsModule }).default ?? addFormatsModule;
 
-function ajvFor(doc: OpenApiDoc): Ajv2020 {
-  let ajv = ajvCache.get(doc);
+function ajvFor(doc: OpenApiDoc, ranked?: Record<string, unknown>): Ajv2020 {
+  const cache = ranked ? rankedCache : ajvCache;
+  let ajv = cache.get(doc);
   if (!ajv) {
-    ajv = new Ajv2020({ strict: false, allErrors: true, verbose: true, validateSchema: false, validateFormats: true });
+    ajv = new Ajv2020({ strict: false, allErrors: true, verbose: Boolean(ranked), validateSchema: false, validateFormats: true });
     (addFormats as unknown as (a: Ajv2020) => void)(ajv);
-    ajv.addSchema({ $id: "cavelon:openapi", components: validationNumbers(doc.components ?? {}) });
-    ajvCache.set(doc, ajv);
+    const components = ranked ?? (nativeNumbers(doc) ? doc.components : validationNumbers(doc.components));
+    ajv.addSchema({ $id: "cavelon:openapi", components: components ?? {} });
+    cache.set(doc, ajv);
   }
   return ajv;
 }
@@ -267,20 +271,24 @@ export function validatorFor(doc: OpenApiDoc, schema: Record<string, unknown>): 
 }
 
 export function schemaErrors(doc: OpenApiDoc, schema: Record<string, unknown>, value: unknown): string[] {
-  let ranks = validationRanks(value, schema, doc.components);
+  let ranks: ReturnType<typeof validationRanks> | undefined;
   let errors: ValidateFunction["errors"];
-  if (!ranks) {
+  if (!hasLargeInteger(value)) {
     const validate = validatorFor(doc, schema);
     if (validate(value)) return [];
     errors = validate.errors;
-    // An ordinary input can fail a large minimum. Recover the exact bound only on that error.
-    if (errors?.some(e => isLargeNumber(e.params.limit))) {
-      ranks = validationRanks(value, schema, doc.components, true);
-    }
   }
-  if (ranks) {
-    // A ranked schema belongs to this request only. Never reuse it with other ranks.
-    const validate = validatorFor({ ...doc, components: validationNumbers(doc.components, ranks.convert) }, validationNumbers(schema, ranks.convert));
+  // An ordinary input can fail a large minimum. Recover the exact bound only on that error.
+  if (!errors || errors.some(e => isLargeNumber(e.params.limit))) {
+    schema = exactOpenApiNode(doc, schema);
+    const components = exactOpenApiNode(doc, doc).components;
+    ranks = validationRanks(value, schema, components);
+    // Component positions are fixed for this contract. Only the inline
+    // schema and input can change positions with the next request.
+    const ajv = ajvFor(doc, ranks.components);
+    const inline = rebase(validationNumbers(schema, ranks.convert)) as Record<string, unknown>;
+    const validate = ajv.compile(inline);
+    ajv.removeSchema(inline);
     if (validate(validationNumbers(value, ranks.convert))) return [];
     errors = validate.errors;
   }

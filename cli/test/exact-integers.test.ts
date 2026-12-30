@@ -258,3 +258,31 @@ it.each(["", "-"])("orders integers on both sides of %s9.223372036854776e+18 in 
   const inverse = parseJson(`{"${sign ? "maximum" : "minimum"}":${sign}${exact}}`) as Record<string, unknown>;
   expect(schemaErrors(doc, inverse, 1).join()).toContain(sign + exact);
 });
+
+it("reuses identical OpenAPI bytes, restores exact inline limits only on demand and observes refreshes", async () => {
+  sb.env.CAVELON_CACHE_DIR = path.join(sb.home, "contract-reuse");
+  const contracts = new Contracts(new ApiClient({ url: server.url, token: server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }) }), sb.env, () => new Date());
+  const contract = (limit: string) => `{"openapi":"3.1.0","paths":{},"components":{"threshold":{"minimum":${limit}}}}`;
+  const raw = contract("9223372036854775807");
+  intercept("/openapi.json", raw);
+  const parser = vi.spyOn(JSON, "parse");
+  try {
+    const doc = await contracts.openapi();
+    const threshold = doc.components!.threshold as Record<string, unknown>;
+    expect(schemaErrors(doc, threshold, null).join()).not.toContain("minimum");
+    expect.soft(await contracts.openapi()).toBe(doc);
+    const reads = () => parser.mock.calls.filter(([text]) => text === raw).length;
+    expect.soft(reads()).toBe(1);
+    expect.soft(schemaErrors(doc, threshold, 1).join()).toContain("9223372036854775807");
+    expect.soft(schemaErrors(doc, threshold, 9223372036854775806n).join()).toContain("9223372036854775807");
+    expect.soft(schemaErrors(doc, threshold, 9223372036854775807n)).toEqual([]);
+    const reference = { $ref: "#/components/threshold" };
+    expect(schemaErrors(doc, reference, 9223372036854775808n)).toEqual([]);
+    expect(schemaErrors(doc, reference, 9007199254740993n).join()).toContain("9223372036854775807");
+    expect.soft(reads()).toBeLessThanOrEqual(2);
+    intercept("/openapi.json", contract("9223372036854775806"));
+    const next = await contracts.openapi({ refresh: true });
+    expect(next).not.toBe(doc);
+    expect(schemaErrors(next, next.components!.threshold as Record<string, unknown>, 1).join()).toContain("9223372036854775806");
+  } finally { parser.mockRestore(); }
+});

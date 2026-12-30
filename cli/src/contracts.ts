@@ -1,3 +1,4 @@
+import { readOpenApi } from "./openapi-source.js";
 import { parseJson } from "./integer-json.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -254,11 +255,12 @@ export class Contracts {
   private async getJson<T>(
     route: string,
     etag: string | undefined,
-    options: { query?: Record<string, string | undefined>; allow?: number[]; timeoutMs?: number } = {},
+    options: { query?: Record<string, string | undefined>; allow?: number[]; timeoutMs?: number; jsonReader?: (text: string) => unknown } = {},
   ): Promise<Loaded<T> | typeof NOT_MODIFIED | undefined> {
     const response = await this.client.get<T>(route, {
       query: options.query,
       timeoutMs: options.timeoutMs,
+      jsonReader: options.jsonReader,
       allow: [...(options.allow ?? []), ...(etag ? [304] : [])],
       headers: etag ? { "If-None-Match": etag } : undefined,
     });
@@ -279,7 +281,7 @@ export class Contracts {
       "openapi.json",
       async (etag) => {
         for (const candidate of OPENAPI_PATHS) {
-          const loaded = await this.getJson<OpenApiDoc>(candidate, etag, { allow: NOT_HERE, timeoutMs: 120_000 });
+          const loaded = await this.getJson<OpenApiDoc>(candidate, etag, { allow: NOT_HERE, timeoutMs: 120_000, jsonReader: readOpenApi });
           if (loaded === NOT_MODIFIED) return loaded;
           if (loaded?.value && typeof loaded.value === "object" && "paths" in loaded.value) return loaded;
         }
@@ -289,7 +291,7 @@ export class Contracts {
           hint: "`cavelon api` needs the instance's OpenAPI; ask the instance's operator to route it.",
         });
       },
-      (text) => parseJson(text) as OpenApiDoc,
+      readOpenApi,
       options,
     );
   }

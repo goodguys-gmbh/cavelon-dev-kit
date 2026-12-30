@@ -68,6 +68,8 @@ export interface RequestOptions {
   allowEmptyJson?: boolean;
   /** The endpoint publishes text. Ignore a mismatched media type on success. */
   readText?: boolean;
+  /** A contract reader can defer exact parsing until a large number needs validation. */
+  jsonReader?: (text: string) => unknown;
   /** False sends the request as it is, without asking for a confirmation id (the request for one, and the request sent again with it). */
   confirmation?: false;
 }
@@ -245,6 +247,7 @@ export class ApiClient {
       readOnly: ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()),
       allowEmpty: method.toUpperCase() === "HEAD" || options.allowEmptyJson,
       sniffJson: true,
+      jsonReader: response.ok ? options.jsonReader : undefined,
     });
     if (response.status >= 300 && response.status < 400 && !options.allow?.includes(response.status)) {
       throw new CavelonError(ExitCode.server, {
@@ -387,14 +390,14 @@ export function isJsonMediaType(mediaType: string): boolean {
 export function parseResponseBody(
   text: string,
   response: Response,
-  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean },
+  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean; jsonReader?: (text: string) => unknown },
 ): unknown {
   const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   const announcedJson = isJsonMediaType(mediaType);
   if (!text && (options.allowEmpty || response.status === 204 || response.status === 205)) return null;
   if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
-      return parseJson(text);
+      return (options.jsonReader ?? parseJson)(text);
     } catch (error) {
       if (response.ok && announcedJson) {
         throw new CavelonError(ExitCode.server, {
