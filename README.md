@@ -402,6 +402,7 @@ Details in [Troubleshooting](docs/troubleshooting.md#exit-codes).
 | `.claude-plugin/`, `.agents/plugins/` | the plugin marketplaces of Claude Code and Codex |
 | [`examples/support-faq/`](examples/support-faq/) | a small solution to copy and try: one agent answering from a knowledge base |
 | [`examples/expense-approval/`](examples/expense-approval/) | a pipeline to copy and try: chat, agents, routers, an approval by a person, and its test suite |
+| [`examples/masterloop/`](examples/masterloop/) | a [portable Masterloop](docs/masterloop.md) with two solutions, a trigger test and no agent or Sandbox |
 | [`docs/`](docs/) | the documentation |
 | [`contracts/`](contracts/) | snapshots of what an instance publishes, which the tests run against, and the schema of the offline bundle's manifest |
 

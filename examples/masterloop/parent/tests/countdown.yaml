@@ -1,0 +1,21 @@
+name: Countdown
+harness_slug: countdown
+test_cases:
+  - name: Reach zero in two iterations without calling a model
+    type: trigger
+    trigger:
+      trigger_slug: start-countdown
+      input: {}
+      timeout_seconds: 300
+      loop:
+        state: completed
+        min_iterations: 2
+        max_iterations: 2
+        max_model_requests: 0
+        max_input_tokens: 0
+        max_output_tokens: 0
+        max_seconds: 300
+      output:
+        - { json_path: $.ok, equals: true }
+        - { json_path: $.continuation.outcome, equals: done }
+        - { json_path: $.continuation.next_input.steps_left, equals: 0 }

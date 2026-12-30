@@ -1110,11 +1110,16 @@ package:
 
 ```yaml
 tenant: acme-prod          # default: the tenant in cavelon.yaml
-harness: support-faq       # must exist: init or `cavelon harness new` creates it
+harness: countdown         # the parent solution must already exist
 mode: overwrite            # or replace
 runtime_bindings:          # the package's runtime requirement -> this tenant's resource id
-  crm_connection: 6f1c…
+  harness-1: 00000000-0000-4000-8000-000000000001
 ```
+
+The sample UUID stands for the iteration solution in the target tenant.
+The [Masterloop guide](masterloop.md) connects this binding to the node's
+`{{runtime:harness-1}}` placeholder and `runtime_requirements.items`.
+Omit `runtime_bindings` for a solution without runtime requirements.
 
 `init` creates `env/test.yaml` and `env/prod.yaml`. A `--env <name>` without
 its `env/<name>.yaml` is refused (exit 2) before anything is sent, by every

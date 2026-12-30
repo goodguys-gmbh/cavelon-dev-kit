@@ -1,0 +1,80 @@
+orchestration_nodes:
+  - slug: decrement
+    name: Subtract one
+    harness_slug: countdown-step
+    node_type: transform
+    canvas_x: 0
+    canvas_y: 120
+    config:
+      mode: json_mapping
+      mapping:
+        steps_left: { op: subtract, left: $.trigger_payload.task_input.steps_left, right: 1 }
+  - slug: route
+    name: Reached zero?
+    harness_slug: countdown-step
+    node_type: router
+    config: {}
+    canvas_x: 320
+    canvas_y: 120
+  - slug: again
+    name: One step left
+    harness_slug: countdown-step
+    node_type: output
+    canvas_x: 640
+    canvas_y: 240
+    config:
+      mode: log_only
+      result_source: json_mapping
+      mapping:
+        version: { op: literal, value: loop.continuation.v1 }
+        outcome: { op: literal, value: continue }
+        progress_key: { op: literal, value: again }
+        progress_summary: { op: literal, value: One step left }
+        next_input:
+          steps_left: $.previous_output.steps_left
+        pending_operation_ids: { op: literal, value: [] }
+        result_refs: { op: literal, value: [] }
+        checkpoint_ref: { op: literal, value: null }
+        validation_operation_id: { op: literal, value: null }
+        resume_after: { op: literal, value: null }
+        blocked_reason: { op: literal, value: null }
+  - slug: finish
+    name: Reached zero
+    harness_slug: countdown-step
+    node_type: output
+    canvas_x: 640
+    canvas_y: 0
+    config:
+      mode: log_only
+      result_source: json_mapping
+      mapping:
+        version: { op: literal, value: loop.continuation.v1 }
+        outcome: { op: literal, value: done }
+        progress_key: { op: literal, value: finish }
+        progress_summary: { op: literal, value: Reached zero }
+        next_input:
+          steps_left: $.previous_output.steps_left
+        pending_operation_ids: { op: literal, value: [] }
+        result_refs: { op: literal, value: [] }
+        checkpoint_ref: { op: literal, value: null }
+        validation_operation_id: { op: literal, value: null }
+        resume_after: { op: literal, value: null }
+        blocked_reason: { op: literal, value: null }
+
+graph_edges:
+  - harness_slug: countdown-step
+    from_node_ref: { kind: orchestration, slug: decrement }
+    to_node_ref: { kind: orchestration, slug: route }
+    edge_type: pipeline
+    config: { payload_mode: structured_json }
+  - harness_slug: countdown-step
+    from_node_ref: { kind: orchestration, slug: route }
+    to_node_ref: { kind: orchestration, slug: finish }
+    edge_type: condition
+    config:
+      condition: { source: previous_output, path: $.steps_left, operator: equals, value: 0 }
+  - harness_slug: countdown-step
+    from_node_ref: { kind: orchestration, slug: route }
+    to_node_ref: { kind: orchestration, slug: again }
+    edge_type: condition
+    config: { default: true }

@@ -1,0 +1,6 @@
+instance: https://cavelon.example.com
+tenant: acme
+harness: countdown-step
+package_version: v3
+layout:
+  package: package
