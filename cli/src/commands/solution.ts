@@ -1896,6 +1896,9 @@ export const apply: CommandSpec = {
     if (changesNothing(preview)) {
       data.nothing_to_import = true;
       delete data.preview_id;
+      const unchanged = sharedLeftOut.length || skipped.length
+        ? "Nothing to import. The sections included in the preview already match the instance. No preview was stored."
+        : "Nothing to import: the instance already holds what the package files say. No preview was stored.";
       return {
         data,
         text: [
@@ -1903,10 +1906,7 @@ export const apply: CommandSpec = {
           await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
-          notices.length ? "The preview lists no changes. Check the unresolved edges. No preview was stored."
-          : sharedLeftOut.length || skipped.length
-            ? "Nothing to import. The sections included in the preview already match the instance. No preview was stored."
-            : "Nothing to import: the instance already holds what the package files say. No preview was stored.",
+          notices.length ? "The preview lists no changes. Check the unresolved edges. No preview was stored." : unchanged,
         ].join("\n"),
       };
     }

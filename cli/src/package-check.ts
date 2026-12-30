@@ -718,9 +718,11 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkReferences(disk, options.inventory));
   const graph = disk.package.registry_entities && hasManagedFields(options.managed)
     ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
-  findings.push(...checkEdges(graph, { solution: options.solution, complete: options.completeNodeList, schemaErrors: findings }));
-  findings.push(...checkTriggerStarts(graph, options.solution, findings));
-  findings.push(...checkModels(disk, options.inventory));
+  findings.push(
+    ...checkEdges(graph, { solution: options.solution, complete: options.completeNodeList, schemaErrors: findings }),
+    ...checkTriggerStarts(graph, options.solution, findings),
+    ...checkModels(disk, options.inventory),
+  );
   findings.push(...checkPersonaMessages(disk, options.schema));
   findings.push(...checkUncheckedAssertions(disk, options.schema));
   findings.push(...checkSolutionSlug(disk, options.solution));
