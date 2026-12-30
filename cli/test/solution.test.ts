@@ -624,6 +624,153 @@ describe("init --from", () => {
 });
 
 describe("pull", () => {
+  /** Older kits stored bare digests, including files an import left out. */
+  async function legacyState(cwd: string) {
+    const state = path.join(cwd, ".cavelon", "pulled-files.json");
+    const { digests, items } = JSON.parse(read(state));
+    writeFileSync(state, JSON.stringify({ digests: await localState.fileDigests(cwd, Object.keys(digests)), items }));
+  }
+
+  for (const git of [false, true]) {
+    it.runIf(!git || gitAvailable())(`does not trust legacy import digests after a solution-only pull (git: ${git})`, async () => {
+      const cwd = await initSolution();
+      if (git) gitIn(cwd, "init", "-q");
+      const all = () => cli(sb, ["pull", "--include-tenant-wide", "--json"], { cwd });
+      expect((await all()).code).toBe(0);
+      const settings = path.join(cwd, "package", "tenant_settings.yaml");
+      writeFileSync(settings, "inject_current_datetime: false\n");
+      await legacyState(cwd);
+      expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+      const result = await all();
+      expect(result.code, result.stdout).toBe(4);
+      expect(result.json()).toMatchObject({ error: { code: "uncommitted_changes", details: { files: ["package/tenant_settings.yaml"] } } });
+      expect(read(settings)).toBe("inject_current_datetime: false\n");
+    });
+  }
+
+  it.each([false, true])("recognizes only the exact legacy init template on first pull (edited: %s)", async edited => {
+    const cwd = await initSolution();
+    server.editConfig(tenant, pkg => { pkg.persona = { name: "Support" }; });
+    const file = path.join(cwd, "package", "manifest.yaml");
+    if (edited) writeFileSync(file, "# Keep my note\n" + read(file));
+    await legacyState(cwd);
+    const first = await cli(sb, ["pull"], { cwd });
+    expect(first.code, first.stderr).toBe(edited ? 4 : 0);
+    if (edited) expect(read(file)).toContain("# Keep my note");
+    else {
+      expect(parse(read(file)).scope).toBe("agent_graph");
+      expect(parse(read(path.join(cwd, "package", "persona.yaml"))).name).toBe("Support");
+    }
+  });
+
+  it("verifies an unchanged legacy export before accepting a later Admin edit", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    await legacyState(cwd);
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    server.editConfig(tenant, pkg => { pkg.agents = []; });
+    const result = await cli(sb, ["pull"], { cwd });
+    expect(result.code, result.stderr).toBe(0);
+    expect(parse(read(path.join(cwd, "package", "agents.yaml")))).toEqual([]);
+  });
+
+  it("does not accept an arbitrary legacy manifest value as an export time", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const file = path.join(cwd, "package", "manifest.yaml");
+    writeFileSync(file, read(file).replace(/^exported_at: .+$/m, "exported_at: pending"));
+    await legacyState(cwd);
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    server.editConfig(tenant, pkg => { pkg.agents = []; });
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(4);
+    expect(read(file)).toContain("exported_at: pending");
+  });
+
+  it("does not promote a matching legacy digest when the export already differs", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const file = path.join(cwd, "package", "agents.yaml");
+    writeFileSync(file, "[]\n");
+    await legacyState(cwd);
+    const result = await cli(sb, ["pull", "--json"], { cwd });
+    expect(result.code, result.stdout).toBe(4);
+    expect(result.json()).toMatchObject({ error: { hint: expect.stringMatching(/commit|back up/i) } });
+    expect(read(file)).toBe("[]\n");
+  });
+
+  it("does not turn a legacy local edit into a verified file through fmt", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const file = path.join(cwd, "tests", "smoke.yaml");
+    writeFileSync(file, "name: Smoke\nharness_slug: support\ntest_cases: []\n");
+    await legacyState(cwd);
+    expect((await cli(sb, ["fmt"], { cwd })).code).toBe(0);
+    expect(read(file)).toContain("tags: []");
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(4);
+  });
+
+  it("records the init template, even if an editor saves immediately after creation", async () => {
+    const write = fsutil.writeFileAtomic;
+    const spy = vi.spyOn(fsutil, "writeFileAtomic").mockImplementation(async (...args) => {
+      await write(...args);
+      if (args[0].endsWith("manifest.yaml")) writeFileSync(args[0], "# New local note\n" + args[1]);
+    });
+    const cwd = await initSolution().finally(() => spy.mockRestore());
+    const result = await cli(sb, ["pull"], { cwd });
+    expect(result.code, result.stdout).toBe(4);
+    expect(read(path.join(cwd, "package", "manifest.yaml"))).toContain("# New local note");
+  });
+
+  it.runIf(gitAvailable())("keeps local comments protected after an equivalent pull", async () => {
+    const cwd = await initSolution();
+    gitIn(cwd, "init", "-q");
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const file = path.join(cwd, "package", "agents.yaml");
+    const noted = "# Pending review\n" + read(file);
+    writeFileSync(file, noted);
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    server.editConfig(tenant, pkg => { pkg.agents = []; });
+    const result = await cli(sb, ["pull", "--json"], { cwd });
+    expect(result.code, result.stdout).toBe(4);
+    expect(read(file)).toBe(noted);
+  });
+
+  it("reports completed writes even when the state directory runs out of space", async () => {
+    const cwd = await initSolution();
+    const spy = vi.spyOn(localState, "writePulledFiles").mockRejectedValueOnce(Object.assign(new Error("No space"), { code: "ENOSPC" }));
+    try {
+      const result = await cli(sb, ["pull", "--json"], { cwd });
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.json()).toMatchObject({ error: {
+        code: "output_write_failed", details: { written: expect.arrayContaining(["package/agents.yaml"]), removed: [] },
+      } });
+    } finally { spy.mockRestore(); }
+  });
+
+  it("records completed writes after an I/O failure and accepts a retry", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    server.editConfig(tenant, pkg => {
+      pkg.agents = [];
+      (pkg.test_suites as Array<{ description: string }>)[0]!.description = "Changed";
+    });
+    const write = fsutil.writeFileAtomic;
+    const spy = vi.spyOn(fsutil, "writeFileAtomic").mockImplementation(async (...args) => {
+      if (args[0].endsWith("smoke.yaml")) throw Object.assign(new Error("Cannot write suite"), { code: "EIO" });
+      await write(...args);
+    });
+    try {
+      const result = await cli(sb, ["pull", "--json"], { cwd });
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.json()).toMatchObject({ error: { details: {
+        written: ["package/manifest.yaml", "package/agents.yaml"], removed: [], files: ["tests/smoke.yaml"],
+      } } });
+    } finally { spy.mockRestore(); }
+    const retry = await cli(sb, ["pull"], { cwd });
+    expect(retry.code, retry.stderr).toBe(0);
+    expect(read(path.join(cwd, "tests", "smoke.yaml"))).toContain("Changed");
+  });
+
   it("accepts an older solution export without a published schema or optional manifest fields", async () => {
     const cwd = await initSolution();
     server.state.servePackageSchema = false;
@@ -2108,7 +2255,7 @@ describe("apply", () => {
     }
   });
 
-  it("after a confirm, a file whose bytes changed since the preview but whose content the instance holds is the base for pull", async () => {
+  it("after a confirm, an equivalent pull cannot release comments added since the preview", async () => {
     const dir = await pulled();
     const agentsFile = path.join(dir, "package", "agents.yaml");
     writeFileSync(agentsFile, read(agentsFile).replace("temperature: 0.2", "temperature: 0.5"));
@@ -2123,6 +2270,9 @@ describe("apply", () => {
     const pulledAgain = await cli(sb, ["pull"], { cwd: dir });
     expect(pulledAgain.code, pulledAgain.stderr + pulledAgain.stdout).toBe(0);
     expect(read(agentsFile)).toMatch(/^# Tuned for the FAQ\.\n[\s\S]*temperature: 0\.5/);
+    server.editConfig(tenant, pkg => { pkg.agents = []; });
+    expect((await cli(sb, ["pull"], { cwd: dir })).code).toBe(4);
+    expect(read(agentsFile)).toContain("# Tuned for the FAQ.");
   });
 
   it("after a confirm, a changed file stays a local change for pull when the instance's export cannot be read", async () => {

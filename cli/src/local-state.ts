@@ -116,8 +116,13 @@ export async function fileDigests(root: string, files: string[]): Promise<Record
   return digests;
 }
 
+const FILE_ORIGINS = ["init", "pull", "export", "apply", "fmt"] as const;
+type FileOrigin = typeof FILE_ORIGINS[number];
+/** A bare digest from an older kit can include an edit the target never imported. */
+type FileRecords = Record<string, string | { source: FileOrigin; sha256: string }>;
+
 interface PulledFiles {
-  digests?: Record<string, string>;
+  digests?: FileRecords;
   /** Which file the last pull put each entry of a one-file-per-entry section in, by section and the entry's slug or name. */
   items?: Record<string, Record<string, string>>;
 }
@@ -130,7 +135,7 @@ const readPulled = async (root: string) => (await readJsonFile<PulledFiles>(awai
  * what the instance holds. `items` says which file holds which entry of a
  * section kept one file per entry, so the next pull writes it back there.
  */
-export async function writePulledFiles(root: string, digests: Record<string, string>, items?: Record<string, Record<string, string>>): Promise<void> {
+export async function writePulledFiles(root: string, digests: FileRecords, items?: Record<string, Record<string, string>>): Promise<void> {
   const kept = items ?? (await readPulled(root)).items;
   await writeState(root, PULLED_FILES, JSON.stringify({ digests, ...(kept ? { items: kept } : {}) }, null, 2));
 }
@@ -141,22 +146,32 @@ export async function readItemFiles(root: string): Promise<Record<string, Record
   return items && typeof items === "object" && !Array.isArray(items) ? items : {};
 }
 
-/**
- * After an apply: the files whose bytes the instance now holds (`known`), so
- * a later pull may replace them like files it wrote, and the files it does
- * not hold as they are (`unknown`), so pull refuses to overwrite them.
- */
-export async function rememberAppliedFiles(root: string, known: Record<string, string>, unknown: string[] = []): Promise<void> {
-  const digests = { ...(await readPulledFiles(root)), ...known };
+/** Keep the provenance of every other file, including unverified older records. */
+export async function rememberFiles(root: string, source: FileOrigin, known: Record<string, string>, unknown: string[] = []): Promise<void> {
+  const digests = await readFileRecords(root);
+  for (const [file, sha256] of Object.entries(known)) digests[file] = { source, sha256 };
   for (const file of unknown) delete digests[file];
-  const items = (await readPulled(root)).items;
-  await writeState(root, PULLED_FILES, JSON.stringify({ digests, ...(items ? { items } : {}) }, null, 2));
+  await writePulledFiles(root, digests);
 }
 
-/** The package files' digests as the last pull or apply left them. */
-export async function readPulledFiles(root: string): Promise<Record<string, string>> {
+export async function readFileRecords(root: string): Promise<FileRecords> {
   const stored = await readPulled(root);
-  return stored.digests && typeof stored.digests === "object" ? stored.digests : {};
+  return stored.digests && typeof stored.digests === "object" && !Array.isArray(stored.digests) ? stored.digests : {};
+}
+
+export function verifiedDigests(records: FileRecords): Record<string, string> {
+  const verified: Record<string, string> = {};
+  for (const [file, record] of Object.entries(records)) {
+    if (record && typeof record === "object" && FILE_ORIGINS.includes(record.source)) {
+      verified[file] = record.sha256;
+    }
+  }
+  return verified;
+}
+
+/** Bare legacy digests must never authorize a rewrite, even indirectly through fmt. */
+export async function readPulledFiles(root: string): Promise<Record<string, string>> {
+  return verifiedDigests(await readFileRecords(root));
 }
 
 export function digest(value: unknown): string {

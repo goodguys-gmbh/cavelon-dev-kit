@@ -381,15 +381,16 @@ async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile
     throw usageError(`${raw} does not exist.`, guide ? undefined : `Write it with ${cavelonCommand("kb-order", "profile", fill("slug"), "--output", raw)}.`);
   });
   const content = bytes.toString("utf8");
+  const json = path.extname(target).toLowerCase() === ".json";
   let parsed: unknown;
   try {
-    parsed = path.extname(file).toLowerCase() === ".json" ? JSON.parse(content) : parseYaml(content);
+    parsed = json ? JSON.parse(content) : parseYaml(content);
   } catch (error) {
-    throw usageError(`${raw} is not valid ${path.extname(file).toLowerCase() === ".json" ? "JSON" : "YAML"}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    throw usageError(`${raw} is not valid ${json ? "JSON" : "YAML"}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
   const doc = obj(parsed);
   if (!guide && !Object.keys(obj(doc.profile)).length) throw usageError(`${raw} has no profile: it holds the document under profile, as kb-order profile --output writes it.`);
-  return { file, target, bytes, content, doc };
+  return { json, target, bytes, content, doc };
 }
 
 // --- profile save ---------------------------------------------------------
@@ -553,7 +554,8 @@ export const kbOrderProfileSave: CommandSpec = {
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
     "solution by its slug. A successful save updates the snapshot only if the local file is unchanged. On a local conflict,\n" +
-    "file_updated is false. Read the saved version into a new file to compare before editing again.\n" +
+    "file_updated is false. Read the saved version into a new file to compare before editing again. When saving through\n" +
+    "a link, the target file's extension determines the snapshot format.\n" +
     "Where readable, the preview checks preparation for one example per open order state. This sample can miss collections.\n" +
     `${PROFILE_SAVE_GUIDANCE} ${MANAGED_HELP}\n` +
     `${TENANT_WIDE}`,
@@ -582,7 +584,7 @@ export const kbOrderProfileSave: CommandSpec = {
   async run(ctx, input) {
     const slug = positional(input, "slug")!;
     const raw = positional(input, "file")!;
-    const { content, doc, file, target, bytes } = await readOrderFile(ctx, raw, "profile");
+    const { content, doc, json, target, bytes } = await readOrderFile(ctx, raw, "profile");
     const fileSlug = text(doc.slug) ?? text(obj(doc.profile).slug);
     if (fileSlug && fileSlug !== slug) throw usageError(`${raw} holds profile ${fileSlug}, not ${slug}.`);
     const version = stringOption(input, "version") ?? text(doc.version);
@@ -703,7 +705,7 @@ export const kbOrderProfileSave: CommandSpec = {
       };
       try {
         await check();
-        await writeSnapshot(ctx, { file: target, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, guidance, check);
+        await writeSnapshot(ctx, { file: target, json }, slug, saved, guidance, check);
         written = true;
       } catch {
         // The PUT succeeded. A local conflict must never invite a second PUT.

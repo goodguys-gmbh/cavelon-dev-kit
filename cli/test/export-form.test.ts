@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -80,6 +80,23 @@ async function olderInstance(): Promise<Sandbox> {
 }
 
 describe("the export's form", () => {
+  for (const command of ["fmt", "pull"]) {
+    it.skipIf(process.platform === "win32")(`${command} preserves a JSON target behind a YAML suite link`, async () => {
+      const cwd = await pulled();
+      const file = path.join(cwd, "shared.json");
+      writeFileSync(file, JSON.stringify({ name: "Linked", harness_slug: "support", test_cases: [] }));
+      symlinkSync(file, path.join(cwd, "tests", "linked.yaml"));
+      if (command === "pull") {
+        await applied(cwd);
+        suites().find(s => s.name === "Linked")!.description = "Changed";
+      }
+      const result = await cli(sb, [command], { cwd });
+      expect(result.code, result.stderr).toBe(0);
+      expect(JSON.parse(read(file))).toMatchObject(command === "fmt" ? { tags: [] } : { description: "Changed" });
+      expect((await cli(sb, ["validate", "--offline"], { cwd })).code).toBe(0);
+    });
+  }
+
   it.each(["fmt", "pull"])("%s preserves JSON for an individual test suite", async command => {
     const cwd = await pulled();
     const file = path.join(cwd, "tests", "new.json");

@@ -1007,6 +1007,8 @@ exactly what changed on the instance. `validate` checks every file against the
 schema, offline once the schema is cached.
 
 `pull` checks the export manifest and requested scope before changing files.
+These checks cannot establish whether the response contains all optional
+sections or whether the reported source tenant is correct.
 It preserves a single `package/test_suites.json` or YAML list even if the
 layout names a `tests/` folder. Keep just one representation. Individual
 JSON files stay JSON through both `fmt` and `pull`. Choose names that remain
@@ -1016,14 +1018,24 @@ Before overwriting or removing a file, `pull` checks for a clean tracked
 copy in git or matching bytes in `.cavelon/pulled-files.json`. This check
 covers ignored tests too. A confirmed `apply` compares changed files with
 the target export. Sections left out of the import keep their previous
-digests. If the kit cannot verify a change, commit or back it up first.
-`--force` discards existing local changes.
+digests. A pull that leaves equivalent values alone also leaves local
+comments protected. If verification fails, commit or back up your changes
+first. `--force` discards existing local changes.
+
+Versions through 0.5.0 could record a digest for a file the import skipped.
+The kit now records how it verified each file. On upgrade, `pull` can verify
+an older file against the bytes it would generate from the export, keeping
+the manifest's previous export time for comparison. On a first pull it can
+also recognize the exact manifest and persona templates from `init`.
+An older digest alone cannot authorize replacement. If you see a conflict, review the listed
+files and commit them or make a backup before deciding what to discard.
 
 Avoid saving files during a pull. The kit checks the plan after the export
 and checks each target again just before replacing or removing it. A late
-edit can stop a partially completed pull. Review `error.details.written`
-and `error.details.removed` in the JSON output, preserve your edits and
-retry. These checks do not lock files against other writers.
+edit or a write failure can stop a partially completed pull. Review
+`error.details.written` and `error.details.removed` in the JSON output,
+preserve your edits and retry. These checks do not lock files against
+other writers.
 
 A package file may be a symlink to a file elsewhere in the solution folder:
 `validate` and `apply` read the file it leads to, and `pull` writes through the

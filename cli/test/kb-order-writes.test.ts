@@ -377,6 +377,30 @@ describe("kb-order profile create", () => {
 });
 
 describe("kb-order profile save", () => {
+  it.skipIf(process.platform === "win32")("reads a YAML profile behind a JSON link as YAML", async () => {
+    await profile("court");
+    const file = await snapshot("court", doc => { doc.profile.fetch.max_file_mb = 11; });
+    symlinkSync(file, path.join(sb.home, "draft.json"));
+    const saved = await run(["kb-order", "profile", "save", "court", "draft.json", "--confirm"]);
+    expect(saved.code, saved.stdout).toBe(0);
+    expect(readFileSync(path.join(sb.home, file), "utf8")).toMatch(/^# cavelon:/);
+  });
+
+  it.skipIf(process.platform === "win32")("uses the profile link target's format for reading and updating snapshots", async () => {
+    await profile("court");
+    const target = path.join(sb.home, "court.json");
+    expect((await run(["kb-order", "profile", "court", "--output", "court.json"])).code).toBe(0);
+    const doc = JSON.parse(readFileSync(target, "utf8"));
+    doc.profile.fetch.max_file_mb = 11;
+    writeFileSync(target, JSON.stringify(doc));
+    symlinkSync("court.json", path.join(sb.home, "draft.yaml"));
+    const save = ["kb-order", "profile", "save", "court"];
+    const saved = await run([...save, "draft.yaml", "--confirm"]);
+    expect(saved.json()).toMatchObject({ sent: true, file_updated: true });
+    expect(JSON.parse(readFileSync(target, "utf8")).version).toBe(saved.json<J>().version);
+    for (const file of ["court.json", "draft.yaml"]) expect((await run([...save, file])).code).toBe(0);
+  });
+
   for (const change of ["yaml", "json", "delete", "redirect"]) {
     it.skipIf(change === "redirect" && process.platform === "win32")(`preserves a concurrent snapshot change (${change}) after saving the profile`, async () => {
       const before = await profile("court");

@@ -244,8 +244,10 @@ Report the confirmed result and its warnings.
 
 1. **Pull** the instance's editable package with `cavelon pull`. It protects
    local edits, including ignored tests and sections omitted by `apply`.
-   Commit or back up changes the kit cannot verify. If a concurrent edit
-   stops a pull, review any completed writes and removals before retrying.
+   Digests from 0.5.0 and earlier can include omitted edits. On upgrade,
+   review any conflict and commit or back up the files the kit cannot verify.
+   If a concurrent edit or write error stops a pull, review completed writes
+   and removals before retrying.
    `git diff` then shows what someone changed in the Admin. A test
    suite goes back to the file it came from, whatever its name. A solution's
    pull leaves the tenant-wide sections (the tenant's settings, its model

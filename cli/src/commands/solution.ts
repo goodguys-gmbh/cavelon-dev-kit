@@ -17,25 +17,27 @@ import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
 import { cacheDir, realPath, within } from "../paths.js";
 import { pullGuard } from "../pull-files.js";
-import { requiredFields, sectionFields } from "../package-format.js";
+import { requiredFields, sectionContent, sectionFields, yamlComments } from "../package-format.js";
+import { solutionPath } from "../file-boundary.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
 import { harnessNotFoundError, hasFullSolutionVisibility, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
 import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, named, setDefaultRoute } from "../default-route.js";
 import { ceilingHint, EXPIRED_SOLUTION_LICENCE, LIMIT_ABOVE_CEILING, parseLimits, readLimits, SOLUTION_LICENCE_CAP, solutionLicenceExpired, type PublishedLimits } from "../limits.js";
 import {
+  contentDigest,
   digest,
   fileDigests,
   listPreviews,
   loadPreview,
   previewExpiry,
   readItemFiles,
+  readPull,
   readPulledFiles,
-  rememberAppliedFiles,
+  rememberFiles,
   retiredPreview,
   retirePreviews,
   savePreview,
-  writePulledFiles,
   writeState,
   type ImportRequest,
   type PullRecord,
@@ -358,7 +360,8 @@ export const pull: CommandSpec = {
     "A solution's pull leaves the tenant-wide sections (the tenant's settings, its model list) out of the folder, unless\n" +
     "--include-tenant-wide. Pull checks the manifest and scope, and keeps an existing single file of test suites.\n" +
     "Before replacing or removing a file, pull checks for a clean tracked copy or a digest verified by pull or apply.\n" +
-    "This includes ignored files. --force discards existing edits. Changes during the export or write can stop the pull.",
+    "This includes ignored files. Digests from 0.5.0 or earlier need verification. --force discards existing edits.\n" +
+    "Changes during the export or write can stop the pull. Review completed writes and removals before retrying.",
   readOnly: false,
   destructive: true,
   mcpEffect:
@@ -463,17 +466,19 @@ export const pull: CommandSpec = {
     const skip = harness && !tenantWide ? shared : new Set<string>();
     const placed: ItemFiles = {};
     const options: WriteOptions = { guard, skip, itemFiles: await readItemFiles(project.root), placed };
+    const client = await ctx.client();
+    if (typeof guard.digests[`${project.layout.package}/manifest.yaml`] === "string" && !await readPull(project.root)) {
+      options.initTenantId = client.target.tenantId;
+    }
     // Fields cavelon.yaml leaves to the Admin stay out of the folder: the next apply then leaves them alone.
     const folderPackage = packageToWrite(exported, project.managed, schema);
     const report = await writePackage(project.root, project.layout, folderPackage, schema, options);
-    for (const file of report.removed) delete guard.digests[file];
-    await writePulledFiles(project.root, guard.digests, placed);
+    await guard.saveProgress(report, placed);
     await rememberQueries(project.root, exported, schema, "pull", ctx.io.now());
 
     if (harness && !project.harness) await setProjectKey(project, "harness", harness.slug);
     if (version && project.packageVersion !== version) await setProjectKey(project, "package_version", version);
 
-    const client = await ctx.client();
     const inventory = await writeInventory(ctx, project.root, ctx.io.now());
     const record: PullRecord = {
       at: ctx.io.now().toISOString(),
@@ -1205,12 +1210,22 @@ async function rememberImported(
   });
   const known: Record<string, string> = {};
   const unknown: string[] = [];
-  const now = await fileDigests(project.root, verify);
   for (const file of verify) {
-    if (holds?.has(file) && now[file] && now[file] === confirmed[file]) known[file] = now[file];
-    else if (changed.has(file)) unknown.push(file);
+    if (!holds?.has(file)) {
+      if (changed.has(file)) unknown.push(file);
+      continue;
+    }
+    const text = await readTextFile(await solutionPath(project.root, path.join(project.root, file))).catch(() => undefined);
+    if (text === undefined || contentDigest(text) !== confirmed[file]) continue;
+    // The target only received the parsed value. Keep local notes protected,
+    // except for the persona template the kit itself can reproduce.
+    if (!/\.json$/i.test(file) && yamlComments(text).length) {
+      const persona = disk.sources.persona;
+      if (!persona || Array.isArray(persona) || persona.file !== file || text !== sectionContent("persona", disk.package.persona, schema, false)) continue;
+    }
+    known[file] = confirmed[file]!;
   }
-  await rememberAppliedFiles(project.root, known, unknown);
+  await rememberFiles(project.root, "apply", known, unknown);
 }
 
 function solutionTarget(stored: StoredPreview): string | undefined {
