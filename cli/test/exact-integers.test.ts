@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
 import { Contracts } from "../src/contracts.js";
 import { ApiClient } from "../src/http.js";
+import { parseJson } from "../src/integer-json.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { schemaErrors } from "../src/openapi.js";
@@ -210,4 +211,50 @@ it("keeps quota counts exact when calculating a display percentage", async () =>
   expect.soft(result.stdout).toContain(`"key":"storage_bytes","current":${id},"limit":${maximum}`);
   expect.soft(result.stdout).toContain(`"key":"steps","value":${maximum},"unit":"count","used":${id}`);
   expect((await cli(sb, ["limits"])).stdout).toContain(`${id} of ${maximum} (13%)`);
+});
+
+it.each(["update_tenant_limits", "pause_loop"])("refuses an oversized %s before dispatch or MCP confirmation with an exponent bound", async operation => {
+  const doc = readFileSync(path.join(CONTRACTS, "openapi.json"), "utf8").replaceAll("9223372036854776000", "9.223372036854776e+18");
+  sb.env.CAVELON_CACHE_DIR = path.join(sb.home, "exponent-cache");
+  const contracts = intercept("/openapi.json", doc);
+  const run = randomUUID();
+  const loop = randomUUID();
+  const pause = operation === "pause_loop";
+  const params = pause ? ["run_id=" + run, "loop_id=" + loop, "Idempotency-Key=" + randomUUID()] : ["tenant_id=" + tenant];
+  const route = pause ? `/api/v1/triggers/runs/${run}/loops/${loop}/pause` : `/api/v1/tenants/${tenant}/limits`;
+  const writes = intercept(route, "{}");
+  const input = "10000000000000000000";
+  const body = `{"${pause ? "expected_version" : "max_storage_bytes"}":${input}}`;
+  const result = await cli(sb, ["api", operation, ...params, "--body", body, "--json"]);
+  expect.soft(result.code, result.stdout).toBe(3);
+  const mcp = await tool("api", { operation, params, body });
+  expect.soft(mcp).not.toContain("confirm_token");
+  for (const output of [result.stdout, mcp]) {
+    expect.soft(output).toContain(input);
+    expect.soft(output).toContain("9223372036854776000");
+  }
+  expect(contracts.length).toBeGreaterThan(0);
+  expect(writes).toHaveLength(0);
+});
+
+it.each(["", "-"])("orders integers on both sides of %s9.223372036854776e+18 in either notation", sign => {
+  const doc = { openapi: "3.1.0", paths: {} };
+  const keyword = sign ? "minimum" : "maximum";
+  const bound = "9223372036854776000";
+  const schema = (raw: string) => parseJson(`{"type":"integer","${keyword}":${sign}${raw}}`) as Record<string, unknown>;
+  const number = (raw: string) => parseJson(sign + raw);
+  for (const spelling of [bound, "9.223372036854776e+18"]) {
+    const field = schema(spelling);
+    expect(schemaErrors(doc, field, number("9223372036854775999"))).toEqual([]);
+    expect(schemaErrors(doc, field, number(bound))).toEqual([]);
+    expect(schemaErrors(doc, field, number("9.223372036854776e+18"))).toEqual([]);
+    const outside = sign + "9223372036854776001";
+    const message = schemaErrors(doc, field, parseJson(outside)).join();
+    expect.soft(message).toContain(sign + bound);
+    expect.soft(message).toContain(outside);
+    expect(schemaErrors(doc, field, number("1e19")).join()).toContain(sign + bound);
+  }
+  const exact = "9223372036854775807";
+  const inverse = parseJson(`{"${sign ? "maximum" : "minimum"}":${sign}${exact}}`) as Record<string, unknown>;
+  expect(schemaErrors(doc, inverse, 1).join()).toContain(sign + exact);
 });

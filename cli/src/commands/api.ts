@@ -1,4 +1,4 @@
-import { parseJson, stringifyJson } from "../integer-json.js";
+import { JsonDepthError, parseJson, stringifyJson } from "../integer-json.js";
 import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
@@ -111,7 +111,8 @@ export async function readBody(ctx: Context, raw: string, confine = ctx.mode ===
   else if (raw.startsWith("@")) text = await fs.readFile(await confinedPath(ctx, raw.slice(1), "The body file", confine), "utf8");
   try {
     return parseJson(text);
-  } catch {
+  } catch (error) {
+    if (error instanceof JsonDepthError) throw usageError(error.message);
     // JSON.parse diagnostics can quote the submitted body, including a credential.
     throw usageError("The body is not JSON.", "Pass --body '{\"key\": \"value\"}', @file.json or - for stdin.");
   }

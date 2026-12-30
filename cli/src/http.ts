@@ -1,4 +1,4 @@
-import { parseJson, stringifyJson } from "./integer-json.js";
+import { JsonDepthError, parseJson, stringifyJson } from "./integer-json.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { accessFor, forbiddenHint, type RefusedCredential } from "./access.js";
 import { capacityCodeIn, capacityHint } from "./capacity.js";
@@ -395,12 +395,12 @@ export function parseResponseBody(
   if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
       return parseJson(text);
-    } catch {
+    } catch (error) {
       if (response.ok && announcedJson) {
         throw new CavelonError(ExitCode.server, {
           code: "invalid_json_response",
           status: response.status,
-          message: "The instance reported success but returned empty or invalid JSON." +
+          message: (error instanceof JsonDepthError ? error.message : "The instance reported success but returned empty or invalid JSON.") +
             (options.readOnly ? "" : " The change may already have taken effect."),
           hint: options.readOnly ? "Check the instance or any proxy in front of it." : "Read the current state before retrying.",
         });

@@ -22,7 +22,24 @@ export function numericArgument(raw: string): number | bigint {
 const hasSource = JSON.parse("1", (_key, _value, context?: { source?: string }) => context?.source) === "1";
 const { rawJSON } = JSON as JSON & { rawJSON?: (text: string) => unknown };
 
+export class JsonDepthError extends Error {
+  constructor() { super("JSON is nested too deeply. Reduce the number of nested objects or arrays."); }
+}
+
+function withDepthMessage<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    if (error instanceof RangeError && /stack|recursion/i.test(error.message)) throw new JsonDepthError();
+    throw error;
+  }
+}
+
 export function parseJson(text: string): unknown {
+  return withDepthMessage(() => parse(text));
+}
+
+function parse(text: string): unknown {
   // Avoid a reviver walk for the common case, including long IDs already quoted as strings.
   if (!/(?:^|[,:]|\[)\s*-?\d{16}/.test(text)) return JSON.parse(text);
   if (!hasSource) return parseWithOffsets(text);
@@ -65,6 +82,10 @@ type Replacer = (key: string, value: unknown) => unknown;
 
 /** JSON.stringify with numeric bigint tokens, including in pretty output and sorted comparisons. */
 export function stringifyJson(value: unknown, replace?: Replacer | null, space?: number): string {
+  return withDepthMessage(() => stringify(value, replace, space));
+}
+
+function stringify(value: unknown, replace?: Replacer | null, space?: number): string {
   if (rawJSON) {
     return JSON.stringify(value, (key, item: unknown) => {
       const v = replace ? replace(key, item) : item;

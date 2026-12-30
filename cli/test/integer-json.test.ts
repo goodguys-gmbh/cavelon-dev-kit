@@ -21,3 +21,9 @@ it("retains ordinary JSON behavior for safe numbers, decimals, duplicate keys an
 it.each(["[1234567890123456789,]", "/* hi */ 1234567890123456789", "01234567890123456789", "1234567890123456789."])(
   "keeps the JSON grammar strict for %s", raw => expect(() => parseJson(raw)).toThrow(SyntaxError),
 );
+
+it("explains excessive nesting without exposing runtime stack errors", () => {
+  const deep = "[".repeat(12000) + "1234567890123456789" + "]".repeat(12000);
+  expect(() => parseJson(deep)).toThrow(/nested too deeply/i);
+  expect(() => stringifyJson(JSON.parse(deep))).toThrow(/nested too deeply/i);
+});

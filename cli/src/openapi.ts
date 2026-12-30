@@ -1,7 +1,7 @@
 import { numericArgument, stringifyJson } from "./integer-json.js";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
-import { validationNumbers, validationRanks } from "./validation-numbers.js";
+import { isLargeNumber, validationNumbers, validationRanks } from "./validation-numbers.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, validationError } from "./errors.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -238,7 +238,7 @@ const addFormats = (addFormatsModule as unknown as { default?: typeof addFormats
 function ajvFor(doc: OpenApiDoc): Ajv2020 {
   let ajv = ajvCache.get(doc);
   if (!ajv) {
-    ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, validateFormats: true });
+    ajv = new Ajv2020({ strict: false, allErrors: true, verbose: true, validateSchema: false, validateFormats: true });
     (addFormats as unknown as (a: Ajv2020) => void)(ajv);
     ajv.addSchema({ $id: "cavelon:openapi", components: validationNumbers(doc.components ?? {}) });
     ajvCache.set(doc, ajv);
@@ -267,16 +267,28 @@ export function validatorFor(doc: OpenApiDoc, schema: Record<string, unknown>): 
 }
 
 export function schemaErrors(doc: OpenApiDoc, schema: Record<string, unknown>, value: unknown): string[] {
-  const ranks = validationRanks(value, schema, doc.components);
-  // A ranked schema belongs to this request only. Never reuse its compiled validator with other ranks.
-  const validate = ranks
-    ? validatorFor({ ...doc, components: validationNumbers(doc.components, ranks.convert) }, validationNumbers(schema, ranks.convert))
-    : validatorFor(doc, schema);
-  if (validate(ranks ? validationNumbers(value, ranks.convert) : value)) return [];
-  return (validate.errors ?? []).slice(0, 10).map((e) => {
+  let ranks = validationRanks(value, schema, doc.components);
+  let errors: ValidateFunction["errors"];
+  if (!ranks) {
+    const validate = validatorFor(doc, schema);
+    if (validate(value)) return [];
+    errors = validate.errors;
+    // An ordinary input can fail a large minimum. Recover the exact bound only on that error.
+    if (errors?.some(e => isLargeNumber(e.params.limit))) {
+      ranks = validationRanks(value, schema, doc.components, true);
+    }
+  }
+  if (ranks) {
+    // A ranked schema belongs to this request only. Never reuse it with other ranks.
+    const validate = validatorFor({ ...doc, components: validationNumbers(doc.components, ranks.convert) }, validationNumbers(schema, ranks.convert));
+    if (validate(validationNumbers(value, ranks.convert))) return [];
+    errors = validate.errors;
+  }
+  return (errors ?? []).slice(0, 10).map((e) => {
     const where = e.instancePath || "(body)";
     const extra = e.keyword === "additionalProperties" ? ` "${(e.params as { additionalProperty?: string }).additionalProperty}"` : "";
-    const message = e.message ?? "is invalid";
+    const input = ranks && typeof e.params.limit === "number" && typeof e.data === "number" ? ` (received ${e.data})` : "";
+    const message = (e.message ?? "is invalid") + input;
     return `${where} ${ranks ? ranks.message(message) : message}${extra}`;
   });
 }
