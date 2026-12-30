@@ -417,6 +417,16 @@ shows only what changed on the instance. Like `pull`, it keeps no comments: it
 names each file whose comments it drops, so keep notes you need (such as the
 explanations in the example files) elsewhere, or commit the files first.
 
+Whole decimal integers in JSON and YAML keep their digits through pull,
+formatting, validation and import, including in `tests/`. Fractions and
+exponents still use floating-point numbers. If an earlier kit rounded a
+large integer, the preview names the file and field where the local value
+matches the rounded form of a different target value. Check local edits
+before running `cavelon pull` to restore the original digits. You can also
+correct the field and preview again. If the change is intentional, a person
+can confirm the preview in their terminal or an MCP approval dialog.
+Unattended confirmation and `--yolo` stop with exit code 4.
+
 ## 6. Preview, then apply
 
 `apply` never changes anything on the instance without `--confirm`. First it

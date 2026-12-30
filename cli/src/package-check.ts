@@ -1,3 +1,4 @@
+import { validationNumbers } from "./validation-numbers.js";
 import { certificateReferences } from "./client-certificates.js";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { BRANCH_WIDTH_KEY, branchConcurrency, offText } from "./branches.js";
@@ -679,7 +680,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   }
 
   const validate = compile(options.schema);
-  if (!validate(disk.package)) {
+  if (!validate(validationNumbers(disk.package))) {
     const seen = new Set<string>();
     const errors = validate.errors ?? [];
     // A value of a union whose `type` names none of its shapes: one finding with the type it comes closest to, not one per shape.

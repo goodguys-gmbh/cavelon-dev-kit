@@ -207,6 +207,11 @@ it and where, as the output says.
 | `seeds/` | your seed scripts and data manifests |
 | `.cavelon/` | local state (inventory, previews); never committed, never edit |
 
+Keep large integer fields numeric. If an apply preview reports
+`possible_rounding`, show the file and field to the person. Check local
+edits before pulling or correct the field and preview again. Only a person
+can approve replacing the original digits.
+
 A file of a section the instance does not know is kept as it is; the preview
 lists it under "ignored". `package/manifest.yaml` names the package format
 version and the tenant the package is for; leave it as `pull` or `init`

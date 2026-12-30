@@ -57,6 +57,10 @@ message and what a good answer must contain or do). Copy the shape of an
 existing suite from `cavelon pull`, or read `cavelon docs search regression
 testing`.
 
+Keep numeric IDs in case metadata as integers when the test requires a
+number. A quoted ID is a string. Check the original digits in the test file
+if the preview reports possible rounding.
+
 Write cases for:
 
 - the questions the solution exists for, with the facts a good answer needs;

@@ -1,3 +1,6 @@
+import { mayBeRounded, possibleRounding, roundingMessage, ROUNDING_HINT, type RoundingLocation } from "../integer-rounding.js";
+import { canAsk } from "../prompt.js";
+import { stringifyJson } from "../integer-json.js";
 import { replayChange } from "../change-output.js";
 import { frameworkInvoices } from "../framework-project.js";
 import { CERTIFICATE_ADMIN, certificateReferences, listCertificates } from "../client-certificates.js";
@@ -1006,7 +1009,7 @@ async function saveImportWarnings(ctx: Context, root: string, warnings: string[]
   const stat = await lstat(dir);
   if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) return undefined;
   const file = path.join(dir, `${randomUUID()}.json`);
-  await writeFile(file, JSON.stringify(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  await writeFile(file, stringifyJson(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   return file;
 }
 
@@ -1070,7 +1073,7 @@ export function previewText(p: Preview, context: PreviewContext = {}, warnings =
     if (!ambiguous) reported.add(label);
     const id = budget.iteration_harness_id;
     const limits = Object.entries(budget.limits ?? {}).map(([k, v]) => `${k} ${v}`).join(", ");
-    const cost = budget.worst_case_cost != null ? `worst case ${JSON.stringify(budget.worst_case_cost)}` : "";
+    const cost = budget.worst_case_cost != null ? `worst case ${stringifyJson(budget.worst_case_cost)}` : "";
     lines.push([label, [ambiguous && "ambiguous solution", id && isUuid(id) ? `iteration ${id}` : "iteration ID not reported", limits, cost].filter(Boolean).join(", ")]);
   }
   for (const node of loops) {
@@ -1317,6 +1320,26 @@ function importRefusal(access: CredentialAccess | undefined, mark = operationAcc
   });
 }
 
+/** Share the target export between graph diagnostics and the check for old rounded values. */
+async function previewTarget(ctx: Context, request: ImportRequest) {
+  const scope = (request.package.manifest as { scope?: string } | undefined)?.scope ?? "agent_graph";
+  const harness = scope === "full_config" ? undefined : request.harness_id;
+  const shared = harness && request.include_tenant_wide && await takesTenantWide(ctx, "export");
+  return callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "checking the preview against the target", {
+    query: { scope, harness_id: harness, ...(shared ? { [INCLUDE_TENANT_WIDE]: true } : {}) },
+    timeoutMs: Math.min(Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 10_000, 10_000),
+  }).catch(() => undefined);
+}
+
+function roundingConflict(locations: RoundingLocation[]) {
+  return new CavelonError(ExitCode.conflict, {
+    code: "possible_integer_rounding",
+    message: roundingMessage(locations) + " Nothing was imported.",
+    hint: ROUNDING_HINT,
+    details: { possible_rounding: locations, sent: false },
+  });
+}
+
 async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: string, allowStale: boolean, automatic = false) {
   const stored = await loadPreview(project.root, previewId);
   const session = await ctx.session();
@@ -1392,17 +1415,25 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     const message = formatLevelProblem(content, formatLevel);
     if (message) throw new CavelonError(ExitCode.validation, { code: "package_schema_invalid", message });
   }
+  // Older previews lack this check. Compare their saved request, even with --allow-stale.
+  const rounding = stored.possible_rounding ?? (mayBeRounded(stored.request.package)
+    ? possibleRounding(disk, stored.request.package, await previewTarget(ctx, stored.request)) : []);
+  if (rounding.length) {
+    const personal = driven ? personRoute(ctx, driven) === "client" : canAsk(ctx) && !/^(1|true|yes)$/i.test(ctx.io.env.CI ?? "");
+    if (automatic || !personal) throw roundingConflict(rounding);
+    ctx.warn(roundingMessage(rounding));
+  }
   // Do not interrupt the person for a preview already known to be stale.
   // An older kit could record a routine decision without accounting for shared writes.
   const savedReason = stored.person_reason === null
     ? importWriteReason(stored.preview as Preview, stored.request.package, stored.request.mode) ?? null
     : stored.person_reason;
-  if (driven && (queries || savedReason !== null)) {
+  if (driven && (queries || savedReason !== null || rounding.length)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
     const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
     const replay = replayChange(ctx, { target: acting, token: stored.preview_id, terminal: true, options: { env: stored.env ?? undefined } });
     await personApproves(ctx, driven, {
-      tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.`,
+      tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.${rounding.length ? " " + roundingMessage(rounding) : ""}`,
       command: ctx.invocation ? replay.person_command : personApplyCommand(stored), instruction: replay.instruction, guarded,
     });
   } else if (!driven && !automatic) ctx.approved = { guarded };
@@ -1808,11 +1839,16 @@ export const apply: CommandSpec = {
     const data: Record<string, unknown> = { previewed: true, ...preview, env: envFile?.name ?? null, harness: target, target: acting };
     // Keep this advisory read out of the stored request and the instance's confirmation.
     const notices: Finding[] = [];
-    if (findings.some(f => f.code === OPEN_ENDPOINT)) {
-      const exported = await callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "checking graph endpoints", {
-        query: solutionImport ? { scope: "agent_graph", harness_id: harness!.id } : { scope },
-        timeoutMs: Math.min(Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 10_000, 10_000),
-      }).catch(() => undefined);
+    const openEdges = findings.some(f => f.code === OPEN_ENDPOINT);
+    const checkIntegers = mayBeRounded(sent.package);
+    const exported = openEdges || checkIntegers ? await previewTarget(ctx, request) : undefined;
+    const rounding = checkIntegers ? possibleRounding(disk, sent.package, exported) : [];
+    if (checkIntegers && !exported) ctx.warn("Could not compare large integers with the target export. Review their digits before confirming.");
+    if (rounding.length) {
+      data.possible_rounding = rounding;
+      ctx.warn(roundingMessage(rounding) + " " + ROUNDING_HINT);
+    }
+    if (openEdges) {
       notices.push(...checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported, replace: mode === "replace" }));
       data.notice_count = notices.length;
       data.notices = notices.slice(0, 50);
@@ -1948,7 +1984,9 @@ export const apply: CommandSpec = {
     if (!preview.preview_id) {
       ctx.warn("This instance's preview returns no preview id, so `apply --confirm` cannot import exactly it; update the instance.");
     }
-    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode));
+    if (rounding.length && ctx.globals.yolo) throw roundingConflict(rounding);
+    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode))
+      ?? (rounding.length ? "may overwrite exact integers with rounded values" : undefined);
     if (preview.preview_id) {
       const stored: StoredPreview = {
         preview_id: preview.preview_id,
@@ -1962,6 +2000,7 @@ export const apply: CommandSpec = {
         request,
         preview,
         person_reason: reason ?? null,
+        ...(!checkIntegers || exported ? { possible_rounding: rounding } : {}),
       };
       await savePreview(project.root, stored);
       // An expired preview can no longer be confirmed; it would only pile up for a later agent to find.
