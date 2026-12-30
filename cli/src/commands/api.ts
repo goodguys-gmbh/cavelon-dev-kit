@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
+import { checkNewFile, writeNewFile } from "../fsutil.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -480,8 +481,26 @@ export const api: CommandSpec = {
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
+    if (output && (!op.readOnly || op.method === "POST")) {
+      args.beforeSend = async () => {
+        try {
+          await checkNewFile(output);
+        } catch (error) {
+          if (error instanceof CavelonError) throw error;
+          const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
+          throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
+            code: exists ? "output_exists" : "output_write_failed",
+            message: "Cannot create the output file. Nothing was sent.",
+            hint: "Choose a new file in a writable directory.",
+            details: { sent: false },
+          });
+        }
+      };
+    }
+    // Re-encoding parsed JSON can round integer IDs in a saved response.
+    args.preserveBytes = Boolean(output);
     if (framework) {
-      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
+      const response = await callFramework(ctx, doc, op, args)
         .catch((error: unknown) => { throw missingHarnessIdHint(error, doc, op, args); });
       return render(response);
     }
@@ -500,14 +519,22 @@ export const api: CommandSpec = {
       if (output) {
         const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
         try {
-          await fs.writeFile(output, content, { flag: "wx", mode: 0o600 });
+          await writeNewFile(output, content, 0o600, (error, complete) => {
+            const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
+            const reason = error instanceof CavelonError ? error.message
+              : exists ? "The output file already exists." : "Could not publish the output file.";
+            return new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
+              code: exists ? "output_exists" : "output_write_failed",
+              message: `The request was sent. ${reason} The complete response is in ${complete}.`,
+              hint: "Use the saved response instead of sending the request again.",
+              details: { sent: true, response_status: result.status, response_file: complete },
+            });
+          });
         } catch (error) {
-          const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
-          throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
-            code: exists ? "output_exists" : "output_write_failed",
-            message: exists
-              ? "The request completed, but the output file already exists. The response was not saved."
-              : "The request completed, but the response could not be saved to the output file.",
+          if (error instanceof CavelonError) throw error;
+          throw new CavelonError(ExitCode.failure, {
+            code: "output_write_failed",
+            message: "The request completed, but the response could not be saved to the output file.",
             hint: op.readOnly ? "Check the output path or choose a new file." : "Check the instance's current state before repeating the request.",
             details: { sent: true, response_status: result.status },
           });

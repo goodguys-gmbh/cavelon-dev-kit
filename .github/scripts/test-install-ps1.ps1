@@ -42,6 +42,12 @@ $env:CAVELON_INSTALL_DIR = $dir
 $env:CAVELON_CONFIG_DIR = Join-Path $dir 'test-config'
 $env:CAVELON_NON_INTERACTIVE = '1'
 try {
+  $blocked = Join-Path $dir 'blocked'
+  $folder = Join-Path $blocked 'cavelon.exe'
+  New-Item -ItemType Directory -Force -Path $folder | Out-Null
+  Assert ((Install-File @('-InstallDir', $blocked, '-NoModifyPath')) -ne 0) 'rejects a directory at the executable path'
+  Assert ((Test-Path -LiteralPath $folder -PathType Container) -and @(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) 'left the directory empty'
+
   Write-Host "== irm | iex, in $shell $($PSVersionTable.PSVersion)"
   $out = Install-Piped
   Write-Host $out

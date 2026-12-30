@@ -188,6 +188,7 @@ new_version="$(printf '%s\n' "$ran" | head -n 1)"
 # --- install ------------------------------------------------------------------
 
 target="$dir/cavelon"
+[ ! -d "$target" ] || fail "$target is a directory. Choose another --dir."
 old_version=""
 if [ -x "$target" ]; then old_version="$({ "$target" --version 2>/dev/null || true; } | head -n 1)"; fi
 mkdir -p "$dir" || fail "could not create $dir."
@@ -198,6 +199,7 @@ mv -f "$dir/.cavelon.$$" "$target" || {
   rm -f "$dir/.cavelon.$$"
   fail "could not replace $target."
 }
+[ -f "$target" ] && [ -x "$target" ] || fail "No executable at $target. Check --dir."
 
 if [ -z "$old_version" ]; then
   say "Installed cavelon $new_version to $target."

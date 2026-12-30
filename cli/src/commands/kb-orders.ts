@@ -31,6 +31,24 @@ import { resolveKbId } from "./work.js";
 
 type J = Record<string, unknown>;
 
+// Split the lists into short groups with a common key. Preserve copyable order IDs.
+function listTable(rows: J[], columns: string[]): string {
+  if (columns[0] === "slug" || columns[0] === "external_ref") {
+    rows = rows.map((row, i) => ({ ...row, "#": i + 1 }));
+    columns = ["#", ...columns];
+  }
+  const available = 80 - 2 * (columns.length - 1);
+  const widths = columns.map(c => Math.max(c.length, ...rows.map(row => String(row[c] ?? "").length)));
+  const whole = ["order_id", "#"];
+  const used = (limit: number) => widths.reduce((sum, w, i) => {
+    const column = columns[i]!;
+    return sum + (whole.includes(column) ? w : Math.max(column.length, Math.min(w, limit)));
+  }, 0);
+  let width = 60;
+  while (width > 1 && used(width) > available) width--;
+  return table(rows, columns, width, whole);
+}
+
 export function collectionRef(input: Input): string {
   const ref = positional(input, "external-ref")!;
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(ref)) throw usageError("Use an external reference of 1 to 120 letters, digits, - or _.");
@@ -123,18 +141,24 @@ export const kbOrderProfiles: CommandSpec = {
     }));
     const columns = [
       "slug", "name", "usable", ...(!brief || entries.some((entry) => "access_mode" in entry) ? ["access"] : []),
-      ...(brief ? [] : ["version"]), ...(items.some((item) => item.collection_count !== undefined) ? ["collection_count"] : []),
+      ...(brief ? [] : ["version"]),
+    ];
+    const counts = [
+      ...(items.some((item) => item.collection_count !== undefined) ? ["collection_count"] : []),
       ...(items.some((item) => item.earlier_profile_collections !== undefined) ? ["earlier"] : []),
       ...(rows.some((row) => row.first_changed_steps) ? ["first_changed_steps"] : []),
       ...(items.some((item) => item.open_findings !== undefined) ? ["open_findings"] : []),
-      "answers", "extraction",
     ];
     const review = items.some((item) => item.earlier_profile_collections)
       ? `\n${reprepareHint(support)}` : "";
     const next = items.length ? `\nRead one: ${cavelonCommand("kb-order", "profile", fill("slug"))}` : "";
     return {
       data: { items, documents_read: documents !== undefined && documents.size > 0 },
-      text: (table(rows, columns) || "No KB order profiles in this tenant.") + next + review,
+      text: ([
+        listTable(rows, columns),
+        counts.length ? listTable(rows, ["slug", ...counts]) : "",
+        !brief ? listTable(rows, ["slug", "answers", "extraction"]) : "",
+      ].filter(Boolean).join("\n\n") || "No KB order profiles in this tenant.") + next + review,
     };
   },
 };
@@ -337,7 +361,9 @@ export const kbOrderProfile: CommandSpec = {
     "Check limits.list_sources for each list's source and reason, and limits.warnings for advice where published.\n" +
     "Needs settings.manage (an API key: the admin scope). " +
     PROFILE_SAVE_GUIDANCE,
-  readOnly: true,
+  readOnly: false,
+  destructive: true,
+  mcpEffect: "With output, writes or replaces a local snapshot. The instance is unchanged.",
   mcpTool: "kb_order_profile",
   operations: operationsOf("profile.read"),
   positionals: [{ name: "slug", description: "The profile's slug (kb-order profiles lists them).", required: true }],
@@ -415,10 +441,10 @@ export const kbOrderOrders: CommandSpec = {
       },
     });
     const rows = page.items.map((o) => ({ ...o, progress: progressOf(o.progress), chat_ready: o.chat_ready ? "yes" : "", profile: o.profile_slug ?? "" }));
-    const columns = ["created_at", "external_ref", "state", "progress", "failed_items", "chat_ready", "profile", "order_id"];
+    const columns = ["external_ref", "state", "progress", "failed_items", "chat_ready", "profile"];
     return {
       data: { items: page.items, has_more: page.has_more, next_cursor: page.next_cursor ?? null },
-      text: (table(rows, columns) || "No orders.") + moreHint(page.next_cursor, cavelonCommand("kb-order", "orders")),
+      text: (rows.length ? [listTable(rows, columns), listTable(rows, ["external_ref", "order_id", "created_at"])].join("\n\n") : "No orders.") + moreHint(page.next_cursor, cavelonCommand("kb-order", "orders")),
     };
   },
 };
@@ -467,9 +493,9 @@ export const kbOrderOrder: CommandSpec = {
         ["Created", order.created_at],
       ]),
       ...reportLines(report),
-      table(items.map((i) => ({ ...i, title: i.title ?? "", detail: i.detail ?? "" })), ["ordnungsnummer", "title", "outcome", "detail", "document_id"]) || "No items.",
+      listTable(items.map((i) => ({ ...i, title: i.title ?? "", detail: i.detail ?? "" })), ["ordnungsnummer", "title", "outcome", "detail", "document_id"]) || "No items.",
       ...(attempts.length ? [`Fetch attempts: ${attempts.length} item(s) retried or failed; --json lists them.`] : []),
-      ...(callbacks.length ? [table(callbacks, ["event", "target", "attempts", "last_status", "delivered_at"])] : []),
+      ...(callbacks.length ? [listTable(callbacks, ["event", "target", "attempts", "last_status", "delivered_at"])] : []),
       ...(safe ? [manifestLines(safe)] : []),
     ];
     return { data: { ...detail, ...(safe ? { manifest: safe } : {}) }, text: parts.join("\n\n") };
@@ -541,7 +567,7 @@ function reportLines(report: J): string[] {
       ],
     ]),
   ];
-  if (failed.length) out.push(table(failed, ["ordnungsnummer", "reason", "permanent", "document_id"]));
+  if (failed.length) out.push(listTable(failed, ["ordnungsnummer", "reason", "permanent", "document_id"]));
   return out;
 }
 

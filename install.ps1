@@ -199,6 +199,9 @@ function Install-Cavelon {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $target = Join-Path $InstallDir 'cavelon.exe'
+    if (Test-Path -LiteralPath $target -PathType Container) {
+      throw "$target is a directory. Choose another -InstallDir."
+    }
     $old = Join-Path $InstallDir 'cavelon.exe.old'
     Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
     $oldVersion = $null
@@ -217,6 +220,7 @@ function Install-Cavelon {
     if (-not $identical) {
       try {
         Move-CavelonFile $download $target
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "No executable at $target. Check -InstallDir." }
       } catch {
         if (Test-Path -LiteralPath $old) { Move-CavelonFile $old $target }
         throw "Could not write $target`: $($_.Exception.Message)"

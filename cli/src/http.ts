@@ -503,6 +503,72 @@ function preparationReason(value: unknown) {
   return { code, message, count, documents: examples };
 }
 
+const DISPATCH_UNKNOWN = new Set([
+  "playground_dispatch_unknown", "run_dispatch_unknown", "test_run_dispatch_unknown", "debug_run_dispatch_unknown",
+  "debug_continue_dispatch_unknown", "followup_dispatch_unknown", "resume_dispatch_unknown",
+]);
+
+const RUN_STATES = new Set([
+  "pending", "queued", "preparing", "running", "waiting", "completed", "failed", "cancelled", "blocked", "rejected",
+  "skipped_budget", "expired", "debug_paused", "debug_stopped", "unknown",
+]);
+
+const OAUTH_SETTINGS = new Map([
+  ["slack_oauth_not_ready", ["SLACK_OAUTH_CLIENT_ID", "SLACK_OAUTH_APP_ID", "SLACK_OAUTH_SIGNING_SECRET", "SLACK_OAUTH_CLIENT_SECRET"]],
+  ["meta_oauth_not_ready", ["META_OAUTH_APP_ID", "META_OAUTH_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN",
+    "META_WHATSAPP_EMBEDDED_SIGNUP_CONFIGURATION_ID", "META_MESSENGER_LOGIN_CONFIGURATION_ID", "META_OAUTH_ENABLED"]],
+  ["instagram_oauth_not_ready", ["INSTAGRAM_OAUTH_CLIENT_ID", "INSTAGRAM_OAUTH_CLIENT_SECRET", "INSTAGRAM_OAUTH_APP_ID",
+    "INSTAGRAM_OAUTH_APP_SECRET", "INSTAGRAM_WEBHOOK_VERIFY_TOKEN", "INSTAGRAM_OAUTH_ENABLED", "INSTAGRAM_OAUTH_APP_ID_MUST_MATCH_CLIENT_ID"]],
+]);
+
+// Custom channel definitions can supply arbitrary keys. Only explain known
+// built-in field/code pairs, without copying a server message or value.
+const REQUIRED_FIELDS = new Set([
+  "signing_secret", "webhook_secret", "github_token", "repo", "secret_token", "bot_token", "verify_token", "app_secret",
+  "access_token", "phone_number_id", "tenant_id", "app_id", "app_password", "page_access_token", "auth_token", "account_sid",
+  "from_number", "api_key_sid", "api_key_secret", "public_key", "application_id", "installation_type", "installation_owner_id",
+  "project_number", "service_account_json",
+]);
+const FORMAT_FIELDS = new Set([
+  "repo", "issue_number", "secret_token", "bot_token", "phone_number_id", "graph_version", "bot_user_id", "app_type", "tenant_id",
+  "app_id", "page_id", "instagram_account_id", "account_sid", "from_number", "api_key_sid", "webhook_url", "public_key",
+  "application_id", "command_name", "installation_type", "installation_owner_id", "project_number",
+]);
+
+function fieldMessage(field: string, code: string) {
+  if (code === "deployment" && field === "inbound_url") return "Configure PUBLIC_API_URL with an HTTPS base URL.";
+  if (code === "required" && REQUIRED_FIELDS.has(field)) return "Provide a non-blank value.";
+  if (code === "type" && (REQUIRED_FIELDS.has(field) || FORMAT_FIELDS.has(field) || field === "reply_url")) return "Provide a string.";
+  if (code === "invalid" && FORMAT_FIELDS.has(field)) return field === "webhook_url" ? "Use an HTTPS URL." : "Check the expected format.";
+}
+
+// A failed dispatch may already have created a run. Keep its handle, never
+// the request or the rest of the response object.
+function recoveryFields(status: number, code: string | undefined, detail: Record<string, unknown>) {
+  if ((status === 503 && DISPATCH_UNKNOWN.has(code ?? "")) ||
+    (status === 409 && (code === "playground_request_already_accepted" || code === "trigger_has_active_runs"))) {
+    const id = detail.run_id;
+    if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    const state = detail.status;
+    return { run_id: id, ...(typeof state === "string" && RUN_STATES.has(state) ? { status: state } : {}) };
+  }
+  if (status === 422 && Array.isArray(detail.configuration_errors)) {
+    const issues: Array<{ field?: string; code?: string; message: string }> = [];
+    for (const entry of detail.configuration_errors) {
+      if (typeof entry?.field !== "string" || typeof entry.code !== "string") continue;
+      const { field, code } = entry;
+      const message = fieldMessage(field, code);
+      issues.push(message ? { field, code, message } : { message: "Check the channel configuration." });
+    }
+    if (issues.length) return { configuration_errors: issues };
+  }
+  const settings = OAUTH_SETTINGS.get(code ?? "");
+  if (status === 503 && settings && Array.isArray(detail.missing_settings)) {
+    const names = detail.missing_settings.filter(name => name === "PUBLIC_API_URL_HTTPS" || settings.includes(name));
+    if (names.length) return { missing_settings: names };
+  }
+}
+
 export function errorFromResponse(status: number, body: unknown, what: string, headers?: Headers, sent: RefusalContext = {}): CavelonError {
   let code: string | undefined;
   let message: string | undefined;
@@ -566,20 +632,30 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
       // Many refusals send their code alone as the detail (`{"detail": "loop_control_invalid"}`).
       if (!code && BARE_CODE.test(detail)) code = detail;
     } else if (Array.isArray(detail)) {
-      details = detail;
-      message = detail
-        .slice(0, 5)
-        .map((item) => {
-          const entry = item as { loc?: unknown[]; msg?: string };
-          return `${(entry.loc ?? []).join(".")}: ${entry.msg ?? "invalid"}`;
-        })
-        .join("; ");
+      // Validation errors can also carry the original input and arbitrary context.
+      const validation = detail.flatMap(item => {
+        if (!item || typeof item !== "object" || typeof item.msg !== "string") return [];
+        const loc = Array.isArray(item.loc) ? item.loc.filter((part: unknown) => typeof part === "string" || typeof part === "number") : [];
+        return [{ loc, msg: item.msg, ...(typeof item.type === "string" ? { type: item.type } : {}) }];
+      });
+      if (validation.length) {
+        details = validation;
+        message = validation.slice(0, 5).map(entry => `${entry.loc.join(".")}: ${entry.msg}`).join("; ");
+      }
     } else if (detail && typeof detail === "object") {
       pick(detail as Record<string, unknown>);
+      const recovery = recoveryFields(status, code, detail as Record<string, unknown>);
+      details = recovery;
+      if (recovery?.configuration_errors) {
+        message = recovery.configuration_errors.slice(0, 5).map(issue => issue.field ? `${issue.field}: ${issue.message}` : issue.message).join("; ");
+      } else if (recovery?.missing_settings) {
+        hint ??= `Configure the missing settings: ${recovery.missing_settings.join(", ")}.`;
+      } else if (recovery?.run_id) {
+        hint ??= `Check run ${recovery.run_id} before retrying.`;
+      }
       if (!message && typeof (detail as Record<string, unknown>).detail === "string") {
         message = (detail as Record<string, string>).detail;
       }
-      if (message === undefined) details = detail;
       if (status === 422 && code === "package_schema_invalid" && "errors" in detail && Array.isArray(detail.errors)) {
         const first = detail.errors.find((entry: unknown) =>
           entry && typeof entry === "object" && "msg" in entry && typeof entry.msg === "string" && entry.msg.trim(),
@@ -587,8 +663,6 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
         if (first && first.msg !== message) message = message ? `${message} ${first.msg}` : first.msg;
       }
     }
-  } else if (typeof body === "string" && body.trim() && !/^\s*</.test(body)) {
-    message = body.trim().slice(0, 300);
   }
   if (orderDetails && Object.keys(orderDetails).length) {
     details = Array.isArray(details) ? { validation: details, ...orderDetails } : { ...(details as Record<string, unknown> | undefined), ...orderDetails };

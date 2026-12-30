@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { downloadFile } from "../fsutil.js";
 import { createReadStream, openAsBlob, promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -66,6 +67,8 @@ interface ExistingDocument {
   filename: string;
   status?: string;
   is_active?: boolean;
+  source_type?: string;
+  parent_document_id?: string | null;
   created_at?: string;
   /** SHA-256 of the uploaded bytes, the value the upload's deduplication compares; null for a document that was no file or is older, absent on an older instance. */
   file_sha256?: string | null;
@@ -126,7 +129,7 @@ function replaceSupport(doc: OpenApiDoc | undefined, op: Operation): ReplaceSupp
  * instance replaces it by name or by the id the kit sends, or the kit
  * deactivates it after the upload.
  */
-type ReplacePlan = "stays_active" | "replaced_by_name" | "replace_by_id" | "deactivate" | "identical";
+type ReplacePlan = "may_replace_by_name" | "stays_active" | "replaced_by_name" | "replace_by_id" | "deactivate" | "identical";
 type ReplaceOutcome = "stays_active" | "replaced" | "replace_requested" | "deactivated" | "not_uploaded" | "upload_unconfirmed" | "upload_rejected" | "identical";
 
 interface NameMatch {
@@ -251,6 +254,8 @@ function plannedLine(match: NameMatch): string {
   switch (match.plan) {
     case "stays_active":
       return `${head} and stays active`;
+    case "may_replace_by_name":
+      return `${head} and may be replaced by the upload (--keep-both keeps it)`;
     case "replaced_by_name":
       return `${head} and is replaced by the upload (--keep-both keeps it)`;
     case "replace_by_id":
@@ -649,9 +654,9 @@ export const kbUpload: CommandSpec = {
     "Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it.\n" +
     "Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands\n" +
     "archives, and only within its caps on file count, unpacked size and compression ratio.\n" +
-    "A file named like an active document of the knowledge base is listed, with what happens to that document. An\n" +
-    "instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays\n" +
-    "active. With --replace, the instance's own replacement retires the old document when the upload is accepted. If\n" +
+    "The dry run lists same-named documents. Name-based replacement depends on document origin. Where the list\n" +
+    "cannot establish eligibility, it reports a possible match. --keep-both keeps both. With --replace, the instance's\n" +
+    "own replacement retires the old document when the upload is accepted. If\n" +
     "the kit must deactivate it separately, the upload response must confirm the new file. --wait delays that step until\n" +
     "successful processing. Separate deactivation needs the exact\n" +
     "preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview.\n" +
@@ -728,6 +733,14 @@ export const kbUpload: CommandSpec = {
         match.deactivation_warning = `${cause} Separate deactivation requires a matching file hash in the upload response.`;
       }
     }
+    if (boolOption(input, "dry-run") && mode === "default" && support.byName) {
+      // The list does not expose every ownership key used by name matching.
+      const byId = new Map(existing?.map(d => [d.id, d]));
+      for (const match of matches) {
+        const d = byId.get(match.document_id);
+        match.plan = d?.parent_document_id || (d?.source_type && d.source_type !== "upload") ? "stays_active" : "may_replace_by_name";
+      }
+    }
     const planned = matches.map(({ outcome: _outcome, ...m }) => m);
     const previewLines = (match: NameMatch) => [plannedLine(match),
       ...(match.deactivation_warning ? [`Warning: ${match.file}: ${match.deactivation_warning}`] : [])];
@@ -737,7 +750,7 @@ export const kbUpload: CommandSpec = {
       // A same-named document the file is identical to is what the upload answers with: nothing of it is replaced or deactivated.
       const isIdentical = (m: NameMatch) => Boolean(identical?.some((i) => i.file === m.file && i.document_id === m.document_id));
       const differing = matches.filter((m) => !isIdentical(m));
-      const dryHint = staysActiveHint(differing, mode);
+      const dryHint = support.byName ? "" : staysActiveHint(differing, mode);
       const dryDeactivations = differing.filter((m) => m.plan === "deactivate");
       // A file identical to an active document creates nothing new, so the dry run does not count it as an upload.
       const same = new Set((identical ?? []).map((i) => i.file));
@@ -1327,7 +1340,7 @@ export const testRun = {
       const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
-      let failedCases: number | null = 0;
+      const counts = new Map<string, number | null>();
       for (const run of runs) {
         const result = waited.testResults.get(waitIdOf(run) ?? "");
         const batch = result?.batch;
@@ -1339,8 +1352,7 @@ export const testRun = {
         for (const [index, pass] of passes.entries()) {
           const summary = pass.summary ?? {};
           const { failed, errors } = caseCounts(summary);
-          if (failed === null) failedCases = null;
-          else if (failedCases !== null) failedCases += failed + errors;
+          counts.set(pass.id, failed === null ? null : failed + errors);
           const exp = batch ? result.experiences?.get(pass.id) : runExperience("config" in pass ? pass.config : undefined);
           results.push({
             run_id: pass.id,
@@ -1352,6 +1364,13 @@ export const testRun = {
           });
         }
       }
+      // A later batch can omit a pass or its verdict. The wait retains the
+      // last valid failure for each ID and drops it after a correction.
+      for (const failure of waited.data.failed_results ?? []) {
+        counts.set(failure.id, failure.failed_cases === null ? null : failure.failed_cases + failure.errored_cases);
+      }
+      const failedCases = [...counts.values()].reduce<number | null>((sum, count) =>
+        sum === null || count === null ? null : sum + count, 0);
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
       const traces = new Map(results.filter(r => "status" in r && ["completed", "failed", "degraded", "cancelled"].includes(r.status))
@@ -1728,29 +1747,16 @@ async function exportTrace(ctx: Context, conversation: string, traceId: string, 
   const { doc, op } = await workflowOperation(ctx, "GET", TRACE_EXPORT, "conversation trace exports");
   // This newer operation must be advertised; a missing contract is not evidence of support.
   if (!doc) throw new CavelonError(ExitCode.failure, { code: "operation_unavailable", message: "The instance does not publish an OpenAPI contract for conversation trace exports." });
-  let handle;
-  try { handle = await fs.open(output, "wx", 0o600); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw usageError(`The output file ${raw} already exists.`, "Choose a new output path.");
-    throw error;
-  }
-  let body: Uint8Array;
-  let manifest: Record<string, unknown>;
-  try {
+  let manifest: Record<string, unknown> | undefined;
+  const body = await downloadFile(output, raw, async () => {
     const response = await callOperation(ctx, await ctx.client(), doc, op, { params: { conversation_id: [conversation], trace_id: [traceId] }, preserveBytes: true });
     const data = response.data as { trace?: unknown; manifest?: unknown } | null;
     if (!data || typeof data !== "object" || !data.trace || typeof data.trace !== "object" || Array.isArray(data.trace) || !data.manifest || typeof data.manifest !== "object" || Array.isArray(data.manifest) || !response.bytes) {
       throw new CavelonError(ExitCode.failure, { code: "invalid_trace_export", message: "The instance did not return a JSON trace and manifest; no export was kept." });
     }
-    body = response.bytes;
     manifest = data.manifest as Record<string, unknown>;
-    await handle.writeFile(body);
-  } catch (error) {
-    await handle.close();
-    await fs.unlink(output);
-    throw error;
-  }
-  await handle.close();
+    return response.bytes;
+  });
   return {
     data: { conversation_id: conversation, trace_id: traceId, written: raw, bytes: body.length, file_sha256: createHash("sha256").update(body).digest("hex"), manifest, signature_verified: false },
     text: `Wrote ${body.length} original bytes to ${raw}. The instance's manifest is preserved; its signature has not been verified locally.`,
@@ -1768,8 +1774,8 @@ export const trace: CommandSpec = {
     "A visible reading pointer in a tool preview leads to the original. Check read_document before citing it.\n" +
     "Without --trace: one line per trace (or per test result). With --trace: its spans. With --span: one span in full.\n" +
     "With --kind conversation --trace <id> --export <file>: save the instance's original JSON export and integrity manifest inside the solution. Needs conversations.view and conversations.export. Signatures remain unverified locally.",
-  readOnly: true,
-  idempotent: true,
+  readOnly: false,
+  mcpEffect: "With export, writes a new local file. The instance is unchanged.",
   mcpTool: "trace",
   operationModes: {
     "test results": ["GET /api/v1/test-runs/{run_id}/results"],

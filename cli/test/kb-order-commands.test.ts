@@ -119,7 +119,12 @@ describe("kb-order profiles", () => {
     ]);
     expect(sent("GET", PROFILES).map((r) => [r.path, r.query?.get("include")])).toEqual([[PROFILES, "version"]]);
     const text = await cli(sb, ["kb-order", "profiles"]);
-    expect(text.stdout).toMatch(/^SLUG\s+NAME\s+USABLE\s+ACCESS\s+VERSION/m);
+    for (const output of [text, await cli(sb, ["kb-order", "profiles", "--brief"])]) {
+      for (const line of output.stdout.split("\n")) expect(line.length, line).toBeLessThanOrEqual(80);
+    }
+    expect(text.stdout).toMatch(/^#\s+SLUG\s+NAME\s+USABLE\s+ACCESS\s+VERSION/m);
+    expect(text.stdout.match(/^1\s+contracts\b/gm)).toHaveLength(3);
+    expect(text.stdout.match(/^2\s+legacy\b/gm)).toHaveLength(3);
     expect(text.stdout).toMatch(/legacy\s+Legacy\s+yes\s+tenant \(not chosen\)/);
     expect(text.stdout).toContain(chosen.version.slice(0, 12));
     expect(text.stdout).toContain("Read one: cavelon kb-order profile <slug>");
@@ -281,6 +286,8 @@ describe("orders", () => {
     expect(all.json<{ items: J[] }>().items.map((o) => o.external_ref)).toEqual(["AZ-3", "AZ-2", "AZ-1"]);
     const running = await cli(sb, ["kb-order", "orders", "--state", "in_progress"]);
     expect(running.stdout).toMatch(/AZ-2\s+in_progress\s+1\/3\s+0\s+court/);
+    for (const line of running.stdout.split("\n")) expect(line.length, line).toBeLessThanOrEqual(80);
+    expect(running.stdout.match(/^1\s+AZ-2\b/gm)).toHaveLength(2);
     expect(running.stdout).not.toContain("AZ-1");
     const page = await cli(sb, ["kb-order", "orders", "--limit", "1", "--json"]);
     const first = page.json<{ items: J[]; has_more: boolean; next_cursor: string }>();
@@ -916,11 +923,12 @@ describe("over MCP", () => {
         "kb_order_orders",
         "kb_order_preparation",
         "kb_order_preparations",
-        "kb_order_profile",
         "kb_order_profiles",
         "kb_order_settings",
         "kb_order_status",
       ]);
+      expect((await client.listTools()).tools.find(t => t.name === "kb_order_profile")?.annotations)
+        .toMatchObject({ readOnlyHint: false, destructiveHint: true });
       for (const tool of tools) expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
       const body = async (name: string, args: Record<string, unknown>) =>
         JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text) as J;

@@ -1,6 +1,6 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, promises as fs, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -466,6 +466,55 @@ it("keeps a non-voting report separate from a release verdict and preserves the 
   acceptance.run.id = a;
   expect((await cli(sb, [...report, "--output", "wrong.json"])).code).not.toBe(0);
   expect(existsSync(path.join(sb.home, "wrong.json"))).toBe(false);
+});
+
+it("leaves the destination available for retry after a partial report write", async () => {
+  const file = path.join(sb.home, "retry.json");
+  const args = [...report, "--output", file];
+  const open = fs.open, write = fs.writeFile;
+  const error = Object.assign(new Error("Disk full"), { code: "ENOSPC" });
+  const direct = vi.spyOn(fs, "writeFile").mockImplementation(async (name, data, options) => {
+    if (name !== file) return write(name, data, options);
+    await write(name, "partial", options);
+    throw error;
+  });
+  const staged = vi.spyOn(fs, "open").mockImplementation(async (name, flags, mode) => {
+    const handle = await open(name, flags, mode);
+    if (flags === "wx" && path.dirname(String(name)) === sb.home) {
+      handle.writeFile = async () => { await handle.write("partial"); throw error; };
+    }
+    return handle;
+  });
+  try {
+    expect((await cli(sb, args)).code).toBe(1);
+    expect(existsSync(file)).toBe(false);
+  } finally { direct.mockRestore(); staged.mockRestore(); }
+  expect((await cli(sb, args)).code).toBe(0);
+  expect(readFileSync(file, "utf8")).toEqual(JSON.stringify(acceptance));
+});
+
+it("warns about an incomplete report if exclusive writing fails without hard links", async () => {
+  const file = path.join(sb.home, "partial.json");
+  const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
+  const open = fs.open;
+  const fallback = vi.spyOn(fs, "open").mockImplementation(async (name, flags, mode) => {
+    const handle = await open(name, flags, mode);
+    if (name === file) handle.writeFile = async () => {
+      await handle.write("partial");
+      throw Object.assign(new Error(), { code: "ENOSPC" });
+    };
+    return handle;
+  });
+  try {
+    const result = await reader.callTool({ name: "test_report", arguments: { run: b, output: "partial.json" } });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({
+      error: { code: "output_write_failed", message: expect.stringContaining(file + " may be incomplete") },
+    });
+    expect(readFileSync(file, "utf8")).toBe("partial");
+    expect((await cli(sb, [...report, "--output", file])).code).toBe(4);
+    expect(readFileSync(file, "utf8")).toBe("partial");
+  } finally { fallback.mockRestore(); link.mockRestore(); }
 });
 
 it("refuses an unsafe destination, missing output or a response in another format", async () => {

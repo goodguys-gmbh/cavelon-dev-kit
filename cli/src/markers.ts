@@ -30,7 +30,7 @@ function lineEnding(text: string): string {
 }
 
 /** Where the block is: line indexes of the markers, or why it cannot be found safely. */
-function locate(lines: string[], style: CommentStyle): { begin: number; end: number } | { error: string } | undefined {
+export function locate(lines: string[], style: CommentStyle): { begin: number; end: number } | { error: string } | undefined {
   const { begin, end } = MARKERS[style];
   const begins = lines.flatMap((line, i) => (line.trim() === begin ? [i] : []));
   const ends = lines.flatMap((line, i) => (line.trim() === end ? [i] : []));
@@ -57,8 +57,10 @@ export function upsertBlock(
     if (options.onlyExisting) return { outcome: "skipped", reason: "the file does not exist" };
     return { outcome: "created", content: [begin, ...bodyLines, end].join("\n") + "\n" };
   }
-  const eol = lineEnding(existing);
-  const lines = existing.split(/\r?\n/);
+  // Shell code needs LF. Splitting only at LF keeps every original CR
+  // outside the block, including the interpreter line, exactly as written.
+  const eol = options.afterShebang ? "\n" : lineEnding(existing);
+  const lines = existing.split(options.afterShebang ? "\n" : /\r?\n/);
   const found = locate(lines, style);
   if (found && "error" in found) return { outcome: "skipped", reason: found.error };
   if (!found) {

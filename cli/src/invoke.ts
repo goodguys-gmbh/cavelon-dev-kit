@@ -33,6 +33,8 @@ export interface CallArguments {
   sendTenant?: boolean;
   /** False sends the request without asking for a confirmation id (sent again with the one the instance asked for). */
   confirmation?: false;
+  /** Recheck a local output after confirmation, including on a retry. */
+  beforeSend?: () => Promise<void>;
   /** A service client can restrict diagnostics to its own public error fields. */
   refusal?: (status: number, headers: Headers, data: unknown) => CavelonError;
 }
@@ -142,6 +144,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
   }
   // A change the person approved carries the instance's confirmation id (change-confirmation.ts).
   const { change, confirmed } = await client.confirmationBefore(op.method, target, { query, json, form, confirmation: args.confirmation });
+  if (args.beforeSend) await args.beforeSend();
   const signal = AbortSignal.timeout(args.timeoutMs ?? (Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 30_000));
   const response = await client.fetchRaw(op.method, target, { query, headers: { ...headers, ...confirmed }, json, form, sendTenant: args.sendTenant, signal });
   const contentType = response.headers.get("content-type") ?? "";

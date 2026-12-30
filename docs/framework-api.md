@@ -34,6 +34,10 @@ already in use before setup, choose a different folder or move it aside.
 To update an existing copy of `app.mjs`, generate a fresh example in an
 empty folder and review the changes against your copy.
 
+If setup stops partway through, rerun `cavelon init --framework` in the
+same folder to complete missing files. The example accepts LF and CRLF
+invoice text. Existing project files keep their contents.
+
 Validation checks the marker, application file presence and fixture structure. For a mixed project it
 also validates the Solution as usual. If the schema is missing, validate
 once online with the personal login. The test uses the built-in comparison

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildArchive } from "../src/tar.js";
 import { readTar, type FakeSandbox, type FakeTrigger, type LoopPlan } from "./fake-long-running.js";
 import { startFakeServer, traceFixture, type FakeServer } from "./fake-server.js";
@@ -383,6 +383,12 @@ describe("the orders loop (isolated container)", () => {
     const again = await cli(sb, ["artifacts", "export", "orders-test", "--job", data.job_id, "--out", "results.tar", "--json"]);
     expect(again.code).toBe(4);
     expect(again.json<{ error: { code: string } }>().error.code).toBe("file_exists");
+    const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "EOPNOTSUPP" }));
+    try {
+      const fallback = await cli(sb, ["artifacts", "export", "orders-test", "--job", data.job_id, "--out", "copy.tar", "--json"]);
+      expect(fallback.code, fallback.stdout).toBe(0);
+      expect(readFileSync(path.join(sb.home, "copy.tar")).equals(readFileSync(path.join(sb.home, "results.tar")))).toBe(true);
+    } finally { link.mockRestore(); }
     // Without --out the name comes from the job id.
     const fresh = await cli(sb, ["artifacts", "export", "orders-test", "--job", data.job_id, "--json"]);
     expect(fresh.json<{ file: string }>().file).toBe(`sandbox-${data.job_id}.tar`);

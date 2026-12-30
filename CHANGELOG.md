@@ -18,6 +18,25 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Keep separate pre-commit checks for solutions in one repository. Leave
+  non-shell hooks untouched. Refuse directories at installer destinations.
+  Resume interrupted Framework setup and accept CRLF invoice text.
+- Mark local exports as changing in MCP. Publish new downloads only after
+  writing all bytes where hard links are available. Otherwise create a new
+  file exclusively and leave a failed write for review. Check API output
+  with sibling files before sending and name any leftover probes.
+  Preserve Husky starters and mixed hook line endings.
+  Keep run IDs and known OAuth settings, and explain channel errors locally while
+  omitting raw bodies and echoed input from HTTP errors. Qualify name matches
+  in KB upload dry runs and number rows across split KB order tables.
+- `api --output` saves the response unchanged, including large integer IDs,
+  without automatically indenting JSON. Empty responses create empty files.
+  Recovery files use the same bytes. Client certificate reads still save
+  only public metadata.
+- Treat absent and empty agent solution names alike. Flag one-sided handoff
+  assignments for review. Count remembered test failures in direct waits.
+  Flag ambiguous loop names in apply previews that omit the solution.
+
 - Protect local package edits during `pull`, including ignored files,
   local comments and sections omitted by `apply`. Files recorded by 0.5.0
   or earlier may need a one-time review when their contents cannot be

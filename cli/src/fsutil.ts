@@ -2,6 +2,99 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { CavelonError, ExitCode, usageError } from "./errors.js";
+
+type NewContent = string | Uint8Array | (() => Promise<Uint8Array>);
+
+// The destination may change owners after open. File IDs cannot make a
+// subsequent unlink safe, so leave a failed exclusive write for review.
+async function exclusiveWrite(handle: fs.FileHandle, bytes: string | Uint8Array, destination?: string) {
+  try {
+    try { await handle.writeFile(bytes); }
+    finally { await handle.close(); }
+  } catch (error) {
+    if (!destination) throw error;
+    throw new CavelonError(ExitCode.failure, {
+      code: "output_write_failed", message: `${destination} may be incomplete. Check it before use.`,
+    });
+  }
+}
+
+async function removeProbes(files: string[]) {
+  const failed: string[] = [];
+  for (const file of files) {
+    try { await fs.unlink(file); }
+    catch { failed.push(file); }
+  }
+  if (failed.length) throw new CavelonError(ExitCode.failure, {
+    code: "output_write_failed", message: `Could not remove the probe file${failed.length > 1 ? "s" : ""} ${failed.join(", ")}. Nothing was sent.`,
+    hint: "Check the files and directory permissions before retrying.",
+    details: { sent: false, probe: failed[0], probes: failed },
+  });
+}
+
+/** Check publication on random siblings, then check the actual name just before sending. */
+export async function checkNewFile(file: string): Promise<void> {
+  await publishNewFile(file, "", 0o600, "probe");
+  const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (existing) throw Object.assign(new Error(), { code: "EEXIST" });
+}
+
+type Preserve = (error: unknown, complete: string) => Error;
+
+export async function writeNewFile(file: string, content: NewContent, mode = 0o600, preserve?: Preserve): Promise<void> {
+  await publishNewFile(file, content, mode, preserve);
+}
+
+async function publishNewFile(file: string, content: NewContent, mode: number, action?: "probe" | Preserve) {
+  const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
+  const handle = await fs.open(tmp, "wx", mode);
+  let keep = false;
+  let probe: string | undefined;
+  try {
+    let bytes: string | Uint8Array;
+    try {
+      bytes = typeof content === "function" ? await content() : content;
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
+    const target = action === "probe" ? tmp + ".probe" : file;
+    try {
+      const fallback = await fs.link(tmp, target).catch((error: NodeJS.ErrnoException) => {
+        // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR.
+        if (!["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(error.code ?? "") &&
+          !(process.platform === "win32" && error.code === "EISDIR")) throw error;
+        return fs.open(target, "wx", mode);
+      });
+      // Only a successful link or exclusive open gives us a probe to remove.
+      if (action === "probe") probe = target;
+      if (fallback) await exclusiveWrite(fallback, bytes, probe ? undefined : file);
+    } catch (error) {
+      if (typeof action !== "function") throw error;
+      keep = true;
+      throw action(error, tmp);
+    }
+  } finally {
+    if (action === "probe") await removeProbes(probe ? [probe, tmp] : [tmp]);
+    else if (!keep) await fs.unlink(tmp).catch(() => undefined);
+  }
+}
+
+export async function downloadFile(file: string, raw: string, read: () => Promise<Uint8Array>): Promise<Uint8Array> {
+  const exists = () => usageError(`The output file ${raw} already exists.`, "Choose a new output path.");
+  if (await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  })) throw exists();
+  let bytes: Uint8Array;
+  await writeNewFile(file, async () => (bytes = await read())).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST") throw exists();
+    throw error;
+  });
+  return bytes!;
+}
 
 export async function readJsonFile<T>(file: string): Promise<T | undefined> {
   try {

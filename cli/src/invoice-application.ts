@@ -60,7 +60,7 @@ export async function checkInvoice({ origin, reference, ordered, document, docum
     const converted = await post("/api/v1/framework/tools/" + tool + "?diagnostics=true", { "X-API-Key": key }, form);
     if (!hasRequiredCoverage(converted, documentType, expectedPages)) return manual;
     const { text } = converted;
-    if (text.trim().split("\n", 1)[0].replace(/^#{1,6} /, "") !== "Invoice " + reference ||
+    if (text.trim().split(/\r?\n/, 1)[0].replace(/^#{1,6} /, "") !== "Invoice " + reference ||
         text.match(/\bINV-[0-9]+\b/g)?.length !== 1) return manual;
     const [candidate, duplicate] = text.matchAll(${invoiceTotalCandidate});
     const amount = !duplicate && candidate?.[0].match(${invoiceTotalAmount});

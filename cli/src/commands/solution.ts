@@ -1060,18 +1060,20 @@ export function previewText(p: Preview, context: PreviewContext = {}, warnings =
   if (impact.sandbox_writers?.length) lines.push(["busy sandboxes", list(impact.sandbox_writers.map((w) => w.name ?? w.sandbox_id ?? "?"))]);
   // Only the instance can confirm the resolved ID. An older preview can omit the whole row.
   const loopLabel = (node?: string, harness?: string) => `loop ${node}${harness && harness !== context.harness ? ` (${harness})` : ""}`;
+  const nodes = (context.sent?.package.registry_entities as { orchestration_nodes?: unknown } | undefined)?.orchestration_nodes;
+  const loops = Array.isArray(nodes) ? nodes.filter(node => node?.node_type === "masterloop") : [];
   const reported = new Set<string>();
   for (const budget of p.loop_budgets ?? []) {
-    const label = loopLabel(budget.node_slug, budget.harness_slug);
-    reported.add(label);
+    const matches = budget.harness_slug ? [] : loops.filter(node => node.slug === budget.node_slug);
+    const ambiguous = matches.length > 1;
+    const label = loopLabel(budget.node_slug, budget.harness_slug || (matches.length === 1 ? matches[0].harness_slug : undefined));
+    if (!ambiguous) reported.add(label);
     const id = budget.iteration_harness_id;
     const limits = Object.entries(budget.limits ?? {}).map(([k, v]) => `${k} ${v}`).join(", ");
     const cost = budget.worst_case_cost != null ? `worst case ${JSON.stringify(budget.worst_case_cost)}` : "";
-    lines.push([label, [id && isUuid(id) ? `iteration ${id}` : "iteration ID not reported", limits, cost].filter(Boolean).join(", ")]);
+    lines.push([label, [ambiguous && "ambiguous solution", id && isUuid(id) ? `iteration ${id}` : "iteration ID not reported", limits, cost].filter(Boolean).join(", ")]);
   }
-  const nodes = (context.sent?.package.registry_entities as { orchestration_nodes?: unknown } | undefined)?.orchestration_nodes;
-  if (Array.isArray(nodes)) for (const node of nodes) {
-    if (node?.node_type !== "masterloop") continue;
+  for (const node of loops) {
     const label = loopLabel(node.slug, node.harness_slug);
     if (!reported.has(label)) lines.push([label, "iteration ID not reported"]);
   }

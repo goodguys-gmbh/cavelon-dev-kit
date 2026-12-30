@@ -119,7 +119,7 @@ Over MCP, `cavelon` limits it further:
 - By default, `apply` imports only with the id of a preview, and `tenant_create`,
   `variables_set` where it replaces another value, `loop_start`,
   `limits_set`, `models_set_limit`, `loop_cancel`, `sandbox_seed`,
-  `trigger_identity`, `harness_default`, the changing `kb_order_*` tools,
+  `trigger_identity`, `harness_default`, the `kb_order_*` tools that change the instance,
   `activate` of a solution a channel or an active trigger reaches, whose activation takes the default route or
   whose reach or route effect is unknown, or with `make_default`, `deactivate`,
   `kb_upload` where it would deactivate documents, and `api` (for any
@@ -143,7 +143,7 @@ Over MCP, `cavelon` limits it further:
   agent cannot answer. These are `tenant_create`, `variables_set` where it
   replaces a value, `loop_start` (except for a trigger of a draft solution),
   `limits_set`, `models_set_limit`, `trigger_identity`, `harness_default`,
-  the changing `kb_order_*` tools (KB order profiles, order settings and the
+  the `kb_order_*` tools that change the instance (KB order profiles, order settings and the
   sign-in gate), `activate` where it previews, `deactivate`, `api` outside its known routine
   operations, and `apply` where its preview needs a person (it changes the
   tenant-wide sections, reaches an active solution, changes shared rows on an
@@ -471,6 +471,8 @@ your requested work; critical previews are presented in the approval step.
 | `artifacts export` | `artifacts_export` | takes files out of an isolated container as a tar archive | at once; never writes over an existing file |
 | `api` | `api` | any operation of the instance | preview and agent confirmation for known routine mutations; your yes for critical or unknown mutations; eligible routine operations combine the steps under YOLO; operations kept for a person are refused |
 | `use` | `use_tenant` | the tenant your commands act in (over MCP: for the session only) | at once, on your machine |
+| `kb download`, `trace` | `kb_download`, `trace` | a local download or optional trace export | new file only |
+| `kb-order profile` | `kb_order_profile` | a local snapshot with `--output` | new file or a snapshot the kit wrote |
 | `init`, `pull`, `fmt` | `init`, `pull`, `fmt` | files in the solution folder; `init` may create a draft solution from a shell | at once; `pull` refuses to replace a file that changed and is not committed, unless `--force` |
 | `framework login`, `framework logout` | none | one local scope or signed proof per instance, tenant and user | person only, hidden prompt or pipe for login, never MCP |
 | `login`, `logout` | none | the stored token | a person only: the token is read from a terminal or stdin |
@@ -552,8 +554,28 @@ coding agents' user settings, as [Installation](installation.md#set-up-your-codi
 lists; it runs Claude Code's and Codex's own plugin commands, and never puts a
 token into any of those files.
 
-In a solution folder, only `init`, `pull` and `apply` write files, plus
-`artifacts export`, which writes the archive it downloads to a new file.
+In addition to project files and local state, the kit can write downloads
+and profile snapshots. `kb download`, `test report --output`, `trace --export`,
+`api --output` and `artifacts export` write a temporary file before linking
+the complete file at a new path. The Framework example uses the same method.
+On file systems without hard links, the kit creates the destination
+exclusively and writes the completed content there. A failed write or hard
+interruption can leave
+an incomplete destination on those file systems. The kit leaves that path
+alone because it may already belong to another writer. Check the file
+before using it. An existing destination is never replaced.
+
+The CLI saves the original response bytes with `api --output`, including
+large integer IDs in JSON. Client certificate reads are an exception.
+Only public metadata is saved, with the serial number kept as a string.
+
+Before sending a changing request, `api --output` tests publication with
+random files in the destination directory and rechecks the requested path.
+If cleanup fails, the command names all remaining probes and stops before sending.
+If the destination becomes occupied after sending, the error names the
+complete response file (`error.details.response_file` in JSON). Use that
+file to recover the result. Check the instance before sending another request.
+
 `.cavelon/` holds the inventory and the stored previews (the exact import
 request, which never contains a secret value); it is ignored by git. `init`
 never overwrites a file it did not create, and changes only the block between

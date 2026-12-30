@@ -42,13 +42,29 @@ describe("every command", () => {
     expect(result.stdout).toMatch(/--json/);
   });
 
+  it("documents local output flags and their command markings in the packaged README", async () => {
+    const readme = readFileSync(path.resolve("README.md"), "utf8");
+    const rows = readme.split("\n");
+    const items = (await cli(sb, ["commands", "--json"])).json<{ items: Array<{ command: string; read_only: boolean; destructive: boolean }> }>().items;
+    for (const [command, option] of [["kb download", "--output"], ["test report", "--output"], ["trace", "--export"], ["kb-order profile", "--output"], ["api", "--output"], ["artifacts export", "--out"]] as const) {
+      const item = items.find(i => i.command === command)!;
+      const row = rows.find(row => row.startsWith("| `" + command + " "));
+      expect(row, command).toContain(option);
+      expect(row, command).toContain("| " + (item.read_only ? "read-only" : item.destructive ? "changing (destructive)" : "changing") + " |");
+      expect(readme.slice(readme.indexOf("In the working directory,"))).toContain("`" + command + " " + option + "`");
+    }
+  });
+
   it("is listed with its read-only marking and MCP tool", async () => {
     const result = await cli(sb, ["commands", "--json"]);
     const items = result.json<{ items: Array<{ command: string; read_only: boolean; mcp_tool: string | null }> }>().items;
     expect(items.map((i) => i.command)).toEqual(COMMANDS.map((c) => c.name));
     for (const item of items) expect(typeof item.read_only).toBe("boolean");
+    for (const name of ["kb download", "trace", "kb-order profile"]) {
+      expect(items.find(i => i.command === name)!.read_only, name).toBe(false);
+    }
     // The plan's allowlist for agents: these never change anything.
-    for (const name of ["validate", "status", "docs search", "docs get", "explain", "whoami", "wait", "trace"]) {
+    for (const name of ["validate", "status", "docs search", "docs get", "explain", "whoami", "wait"]) {
       expect(items.find((i) => i.command === name)!.read_only, name).toBe(true);
     }
   });

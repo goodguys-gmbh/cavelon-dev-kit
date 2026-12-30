@@ -250,7 +250,7 @@ Framework API --framework alone writes only framework/ offline. Add --harness fo
 | `--harness <harness>` | The solution (harness) this folder holds, by name, slug or id; its slug goes into cavelon.yaml. With complete visibility, a missing name is created as a draft unless a similar solution is found. Use --new to ask for a new solution explicitly. Without --harness, init asks on a terminal. | yes |
 | `--new` | Create the solution --harness names as a new draft, even when an existing solution has a similar name (refused when one has that very name or slug). | yes |
 | `--agents <list>` | Write the fallback for these agents: claude, codex, cursor, copilot, gemini, kiro, omp, goose, kilo, opencode, pi, qwen, cline, other or all (comma-separated). Repeatable. | yes |
-| `--hook` | Add a git pre-commit hook that runs `cavelon validate`; never in a hooks folder outside the repository. | yes |
+| `--hook` | Register this solution for `cavelon validate` in a shell pre-commit hook inside the repository. Other interpreters require manual setup. | yes |
 | `--update` | Only bring the marked blocks and fallback files to this version. | yes |
 | `--from <file>` | Write this package file (a JSON or YAML export) into package/ and tests/. | yes |
 | `--force` | With --from: replace package files that hold something else. | yes |
@@ -675,7 +675,7 @@ Upload a folder's documents into a knowledge base; returns operation ids.
 cavelon kb upload <dir> [options]
 ```
 
-Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. A file named like an active document of the knowledge base is listed, with what happens to that document. An instance that replaces same-named documents on upload does so (--keep-both keeps both); elsewhere the old one stays active. With --replace, the instance's own replacement retires the old document when the upload is accepted. If the kit must deactivate it separately, the upload response must confirm the new file. --wait delays that step until successful processing. Separate deactivation needs the exact preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
+Hidden files are skipped. Ingestion runs on the instance; `cavelon wait` follows it. Files are checked against the instance's published upload limits first. A .zip goes only to a tenant that expands archives, and only within its caps on file count, unpacked size and compression ratio. The dry run lists same-named documents. Name-based replacement depends on document origin. Where the list cannot establish eligibility, it reports a possible match. --keep-both keeps both. With --replace, the instance's own replacement retires the old document when the upload is accepted. If the kit must deactivate it separately, the upload response must confirm the new file. --wait delays that step until successful processing. Separate deactivation needs the exact preview token with --confirm, even in your own terminal. If files or the wait policy change, get a fresh preview. --dry-run also names each file identical to an active document, which the upload would not create again, where the instance publishes its documents' file hashes.
 
 | Argument | Description |
 |---|---|
@@ -752,7 +752,7 @@ cavelon kb files <document-id> --kb Records --json
 
 Save the original response bytes of a document or readable conversion file to a new local file.
 
-**read-only** · MCP tool: `kb_download`
+**changing** · MCP tool: `kb_download`
 
 ```text
 cavelon kb download <document> [options]
@@ -917,7 +917,7 @@ Prints one line per change (one JSON object per line with --json). A needs_actio
 
 Summarise the traces of a run, with a command for each span's detail.
 
-**read-only** · MCP tool: `trace`
+**changing** · MCP tool: `trace`
 
 ```text
 cavelon trace <run> [options]
@@ -2695,7 +2695,7 @@ cavelon kb-order affected-documents court-files 12345678-1234-4123-8123-12345678
 
 Read a KB order profile: its nine steps and use, or save it as a snapshot file in the solution folder.
 
-**read-only** · MCP tool: `kb_order_profile`
+**changing (destructive)** · MCP tool: `kb_order_profile`
 
 ```text
 cavelon kb-order profile <slug> [options]
