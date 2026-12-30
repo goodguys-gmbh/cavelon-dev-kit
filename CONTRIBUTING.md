@@ -242,6 +242,12 @@ snapshots in `contracts/cavelon/` and answers the routes the commands use, and
 `contract.test.ts` checks that its answers match the snapshot's OpenAPI, so the
 other tests prove something.
 
+`example-round-trips.test.ts` follows the FAQ and expense examples through
+the simulated instance. It checks which solution, knowledge base, suite,
+test steps and published content are read back. Imported tests yield
+synthetic passes and unevaluated preparation steps. They provide no
+evidence of answer quality, readiness or live execution.
+
 - A command that calls a new operation adds it to
   `contracts/kit-operations.json`; `contracts/README.md` says how to refresh and
   trim the snapshot. The contract test fails when the snapshot and the list

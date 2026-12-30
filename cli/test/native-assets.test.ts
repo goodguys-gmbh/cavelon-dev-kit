@@ -50,7 +50,12 @@ it("ships deterministic self-contained native entry points with pinned dependenc
   const manifest = JSON.parse(readFileSync(path.join(assets, "manifest.json"), "utf8"));
   expect(manifest).toMatchObject({ format: 1, version: KIT_VERSION, entries: { opencode: ["opencode-server.mjs", "opencode-tui.mjs"], pi: ["pi-extension.mjs"] } });
   expect(readdirSync(assets).sort()).toEqual(readdirSync(other).sort());
-  for (const file of readdirSync(assets)) expect(readFileSync(path.join(assets, file))).toEqual(readFileSync(path.join(other, file)));
+  // A deep matcher walks millions of indexed properties. Compare every byte
+  // with the runtime's native buffer comparison within the same time budget.
+  for (const file of readdirSync(assets)) {
+    const first = readFileSync(path.join(assets, file));
+    expect(first.equals(readFileSync(path.join(other, file))), file).toBe(true);
+  }
   for (const file of manifest.files) {
     const bytes = readFileSync(path.join(assets, file.path));
     expect(bytes).toHaveLength(file.size);

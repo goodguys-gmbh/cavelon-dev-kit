@@ -270,6 +270,8 @@ export interface TokenInfo {
 }
 
 export interface TenantConfig {
+  harnessId?: string;
+  snapshots?: Map<string, Node>;
   pkg: Record<string, unknown>;
   /** Bumped on every change, as the instance's state digest changes. */
   version: number;
@@ -370,6 +372,7 @@ export interface FakeState {
     counts_for_readiness?: boolean;
     /** Its run profiles' keys; left out, the listing plays an instance older than run profiles. */
     profiles?: string[];
+    cases?: Node[];
     operationSteps?: OpStatus[];
   }>;
   clientCertificates: Map<string, Array<{ name: string; allowed_hosts: string[]; expires_at: string; subject: string; issuer: string; serial_number: string; sha256_fingerprint: string }>>;
@@ -381,6 +384,7 @@ export interface FakeState {
     id: string;
     tenant_id: string;
     suite_id: string;
+    results?: ReturnType<typeof resultView>[];
     summary: Record<string, unknown>;
     harness_id?: string | null;
     config?: Record<string, unknown>;
@@ -706,7 +710,7 @@ export interface FakeServer {
   addTenant(slug: string, name?: string): string;
   addOperation(kind: string, tenantId: string, steps: OpStatus[], extra?: Partial<FakeOperation>): FakeOperation;
   /** A person edits the tenant's configuration in the Admin. */
-  editConfig(tenantId: string, edit: (pkg: Record<string, unknown>) => void): void;
+  editConfig(tenantId: string, edit: (pkg: Record<string, unknown>) => void, harnessId?: string): void;
 }
 
 const now = () => new Date().toISOString();
@@ -1352,6 +1356,16 @@ export async function startFakeServer(
           return send(res, 409, { detail: { code: "solution_not_ready", message: "Resolve the required readiness actions before activating this solution.", readiness } });
         }
         h.status = "active";
+        if (!state.publications.has(h.id)) {
+          const publication = {
+            published_version: 1, draft_revision: 0, has_draft: false, draft_change_count: 0, changes: [],
+            readiness: { ...readiness, status: h.status, ready_to_activate: null },
+            waiting_runs_affected: 0, review_run_ids: [], waiting_runs: [], published_snapshots: [],
+            activation_override: null, can_rollback: false,
+          };
+          pin(configFor(tid, h.id), publication);
+          state.publications.set(h.id, publication);
+        }
         const effect = actualRoute();
         if (effect.takes_default_route) for (const other of state.harnesses) if (other.tenant_id === tid) other.is_default = other.id === h.id;
         return send(res, 200, {
@@ -1638,7 +1652,8 @@ export async function startFakeServer(
         ...(stamp ? { stamp: { experience: { ...stamp } } } : {}),
       });
       const batchId = passes ? randomUUID() : null;
-      const run = { id, tenant_id: tid, suite_id: suite.id, summary: { ...(passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config: configForPass(passes?.[0]?.experienceStamp) };
+      const sample = suite.cases && !passes && !state.runResults ? syntheticResults(id, suite.cases) : undefined;
+      const run = { id, tenant_id: tid, suite_id: suite.id, results: sample?.results, summary: { ...(sample?.summary ?? passes?.[0]?.summary ?? state.runSummary) }, status: passes?.[0]?.status, harness_id: harnessId, batch_id: batchId, config: configForPass(passes?.[0]?.experienceStamp) };
       state.runs.push(run);
       const steps = suite.operationSteps ?? state.defaultSteps;
       const op = addOperation("test_run", tid, [...steps], {
@@ -1701,6 +1716,7 @@ export async function startFakeServer(
       const run = state.runs.find((r) => r.tenant_id === tid && r.id === m![1]);
       // Like the instance: an unknown run's results are an empty list, not a 404.
       if (!run) return send(res, 200, []);
+      if (run.results) return send(res, 200, run.results);
       if (state.runResults) {
         return send(res, 200, state.runResults.map(({ name, status, ...fields }) => ({ ...resultView(run.id, name, status, null), ...fields })));
       }
@@ -1765,7 +1781,7 @@ export async function startFakeServer(
       if (requestedLevel !== null && ceiling !== undefined && Number(requestedLevel) > ceiling) {
         return send(res, 422, { detail: [{ loc: ["query", "format_level"], msg: `Input should be less than or equal to ${ceiling}`, type: "less_than_equal" }] });
       }
-      const config = configFor(tid);
+      const config = configFor(tid, url.searchParams.get("harness_id"));
       const pkg = state.exportFillsDefaults ? withSchemaDefaults(packageSchema(), config.pkg) : structuredClone(config.pkg);
       pkg.manifest = { ...(pkg.manifest as object), exported_at: now(), scope };
       // A query tool's definition comes from its saved query, not from the tool's derived fields.
@@ -1798,7 +1814,7 @@ export async function startFakeServer(
       if (typeof marker === "number" && ceiling !== undefined && marker > ceiling) {
         return send(res, 422, { detail: `This package needs package format level ${marker}; this instance reads up to level ${ceiling}.` });
       }
-      const config = configFor(tid);
+      const config = configFor(tid, b.harness_id);
       const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
       const request = {
         package: b.package,
@@ -1929,7 +1945,18 @@ export async function startFakeServer(
       } else {
         omitResponseRules(kept);
       }
-      state.configs.set(tid, { pkg: kept, version: config.version + 1 });
+      // Tenant-wide fields live on the tenant fixture and survive rollback.
+      const primary = state.configs.get(tid)!;
+      if (config !== primary && sharedApplied) copyShared(kept, primary.pkg);
+      config.pkg = kept;
+      config.version++;
+      indexImport(tid, request.harness_id, kept);
+      const publication = request.harness_id && state.publications.get(request.harness_id);
+      if (publication) {
+        publication.has_draft = true;
+        publication.draft_revision++;
+        publication.draft_change_count++;
+      }
       adminImport(state.db, tid, b.package);
       // Like the instance: an import adds the names a package declares, and never forgets one.
       const values = valuesFor(tid);
@@ -1948,7 +1975,7 @@ export async function startFakeServer(
               },
             }
           : {};
-      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: ["helper"], warnings: state.importWarnings, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
+      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: rows(kept.agents).map(a => a.slug).sort(), warnings: state.importWarnings, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
     }
 
     if (p === "/api/v1/operations" && state.serveOperations) {
@@ -1984,8 +2011,9 @@ export async function startFakeServer(
 
     m = /^\/api\/v1\/harnesses\/([^/]+)\/(publication|publish|discard-draft|rollback)$/.exec(p);
     if (m) {
-      const publication = state.publications.get(m[1]!);
-      if (!publication) return send(res, 404, { detail: "No publication" });
+      const harness = state.harnesses.find(h => h.id === m![1] && h.tenant_id === tid);
+      const publication = harness && state.publications.get(harness.id);
+      if (!harness || !publication) return send(res, 404, { detail: "No publication" });
       if (m[2] === "publication" && method === "GET") return send(res, 200, publication);
       if (method === "POST") {
         const request = body.json as Record<string, unknown>;
@@ -1994,12 +2022,29 @@ export async function startFakeServer(
         if (m[2] !== "discard-draft" && publication.waiting_runs_affected && request.confirm_affected_runs !== true) return send(res, 409, { detail: "Confirm affected waiting runs" });
         if (m[2] === "publish" && publication.readiness.blockers.length) return send(res, 409, { detail: "Readiness blocks publication" });
         if (m[2] === "rollback" && !publication.published_snapshots.some((snapshot: Record<string, unknown>) => snapshot.id === request.snapshot_id)) return send(res, 404, { detail: "Snapshot not found" });
-        if (m[2] !== "discard-draft") publication.published_version++;
+        const config = configFor(tid, harness.id);
+        const recoverDraft = m[2] === "rollback" && publication.has_draft;
+        const snapshotId = m[2] === "discard-draft"
+          ? publication.published_snapshots.find((s: { version: number }) => s.version === publication.published_version)?.id
+          : request.snapshot_id;
+        const snapshot = config.snapshots?.get(snapshotId);
+        if (m[2] === "rollback" && !snapshot) return send(res, 404, { detail: "No package for this snapshot" });
+        if (snapshot && m[2] !== "publish") {
+          const restored = structuredClone(snapshot);
+          copyShared(config.pkg, restored);
+          config.pkg = restored;
+          config.version++;
+          indexImport(tid, harness.id, config.pkg);
+        }
+        if (m[2] !== "discard-draft") {
+          publication.published_version++;
+          pin(config, publication);
+        }
         publication.has_draft = false;
         publication.draft_revision++;
         publication.changes = [];
         publication.draft_change_count = 0;
-        return send(res, 200, { ...publication, harness: state.harnesses.find(h => h.id === m![1]), warnings: m[2] === "rollback" ? ["Draft retained in pinned recovery snapshot recovery-1; rollback readiness findings are warnings."] : [] });
+        return send(res, 200, { ...publication, harness, warnings: recoverDraft ? ["Draft retained in pinned recovery snapshot recovery-1; rollback readiness findings are warnings."] : [] });
       }
     }
 
@@ -2816,13 +2861,61 @@ export async function startFakeServer(
     return schema;
   }
 
-  function configFor(tenantId: string): TenantConfig {
-    let config = state.configs.get(tenantId);
+  function configFor(tenantId: string, harnessId?: string | null): TenantConfig {
+    // Existing fixtures edit one package per tenant. Bind it to the first
+    // selected solution, and give every additional solution its own package.
+    const primary = state.configs.get(tenantId);
+    const key = harnessId && primary?.harnessId && primary.harnessId !== harnessId ? tenantId + "/" + harnessId : tenantId;
+    let config = state.configs.get(key);
     if (!config) {
-      config = { pkg: samplePackage(), version: 1 };
-      state.configs.set(tenantId, config);
+      const pkg = samplePackage();
+      const harness = state.harnesses.find(h => h.tenant_id === tenantId && h.id === harnessId);
+      if (harness) {
+        const sample = rows(pkg.harnesses)[0]!;
+        sample.slug = harness.slug;
+        sample.name = harness.name;
+        for (const section of ["agents", "test_suites"]) {
+          for (const entry of rows(pkg[section])) entry.harness_slug = harness.slug;
+        }
+      }
+      config = { pkg, version: 1 };
+      state.configs.set(key, config);
     }
+    if (harnessId) config.harnessId ??= harnessId;
+    if (primary && primary !== config) copyShared(primary.pkg, config.pkg);
     return config;
+  }
+
+  function copyShared(source: Node, target: Node) {
+    for (const key of tenantWideSections(packageSchema() as PackageSchema)) {
+      if (key in source) target[key] = structuredClone(source[key]);
+      else delete target[key];
+    }
+  }
+
+  function indexImport(tenant: string, harness: string | null, pkg: Node) {
+    for (const { name } of rows(pkg.knowledge_bases)) {
+      if (typeof name === "string" && !state.kbs.some(k => k.tenant_id === tenant && k.name === name)) {
+        state.kbs.push({ id: randomUUID(), tenant_id: tenant, name });
+      }
+    }
+    for (const { name, harness_slug, test_cases } of rows(pkg.test_suites)) {
+      if (typeof name !== "string") continue;
+      const owner = harness ?? state.harnesses.find(h => h.tenant_id === tenant && h.slug === harness_slug)?.id ?? null;
+      const suite = state.suites.find(s => s.tenant_id === tenant && s.harness_id === owner && s.name === name);
+      const cases = rows(test_cases);
+      if (suite) suite.cases = cases;
+      else state.suites.push({ id: randomUUID(), tenant_id: tenant, harness_id: owner, name, archived_at: null, cases });
+    }
+  }
+
+  function pin(config: TenantConfig, publication: Record<string, any>) {
+    const id = randomUUID();
+    const version = publication.published_version;
+    const snapshots = config.snapshots ??= new Map();
+    snapshots.set(id, structuredClone(config.pkg));
+    publication.published_snapshots.unshift({ id, version, label: "published v" + version, created_at: now() });
+    publication.can_rollback = snapshots.size > 1;
   }
 
   function addOperation(kind: string, tenantId: string, steps: OpStatus[], extra: Partial<FakeOperation> = {}): FakeOperation {
@@ -2871,8 +2964,8 @@ export async function startFakeServer(
       return id;
     },
     addOperation,
-    editConfig(tenantId, edit) {
-      const config = configFor(tenantId);
+    editConfig(tenantId, edit, harnessId) {
+      const config = configFor(tenantId, harnessId);
       edit(config.pkg);
       config.version++;
     },
@@ -3059,6 +3152,27 @@ function documentView(id: string, filename: string, size: number, operationId: s
   };
 }
 
+const rows = (items: unknown): Node[] => Array.isArray(items) ? items.filter(isNode) : [];
+
+// Keep the rows on the run so editing a suite cannot change an earlier trace.
+function syntheticResults(runId: string, cases: Node[]) {
+  const results = cases.flatMap(test => {
+    const caseId = randomUUID();
+    return rows(test.steps).map((step, index) => {
+      const evaluate = step.evaluate !== false;
+      return {
+        ...resultView(runId, String(test.name), evaluate ? "pass" : "not_evaluated", null),
+        test_case_id: caseId, step_order: index + 1, evaluate,
+      };
+    });
+  });
+  const passed = results.filter(r => r.evaluate).length;
+  return { results, summary: {
+    total: results.length, total_steps: results.length, behavior_evaluated: passed, unevaluated_steps: results.length - passed,
+    passed, failed: 0, errors: 0, ...(passed ? { pass_rate: 1 } : {}),
+  } };
+}
+
 function suiteView(s: FakeState["suites"][number]) {
   return {
     id: s.id,
@@ -3070,14 +3184,14 @@ function suiteView(s: FakeState["suites"][number]) {
     ...("purpose" in s ? { purpose: s.purpose } : {}),
     ...("counts_for_readiness" in s ? { counts_for_readiness: s.counts_for_readiness } : {}),
     ...("profiles" in s ? { profiles: s.profiles, gate_profile: null } : {}),
-    case_count: 2,
+    case_count: s.cases?.length ?? 2,
     created_at: now(),
     updated_at: now(),
   };
 }
 
 function runView(
-  run: { id: string; suite_id: string; summary: Record<string, unknown>; harness_id?: string | null; batch_id?: string | null; config?: Record<string, unknown> },
+  run: FakeState["runs"][number],
   suiteName: string | null,
   status: string,
   operationId: string | null,
@@ -3096,8 +3210,8 @@ function runView(
     triggered_by: "cavelon",
     notes: null,
     compare_run_id: null,
-    progress_current: status === "completed" ? 2 : 0,
-    progress_total: 2,
+    progress_current: status === "completed" ? run.results?.length ?? 2 : 0,
+    progress_total: run.results?.length ?? 2,
     created_at: now(),
     covers_suite: true,
     operation_id: operationId,

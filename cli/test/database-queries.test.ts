@@ -546,7 +546,9 @@ describe("the flow with a database query", () => {
 
     // Test: the suite runs; its case answered in a conversation whose query call needed a signed-in visitor.
     const harness = server.state.harnesses.find((h) => h.tenant_id === tenant && h.slug === "support")!;
-    server.state.suites.push({ id: randomUUID(), tenant_id: tenant, name: "Orders", harness_id: harness.id, archived_at: null });
+    expect(server.state.suites.filter(s => s.harness_id === harness.id && s.name === "Orders")).toMatchObject([
+      { tenant_id: tenant, cases: [{ name: "Order status" }] },
+    ]);
     const conversation = randomUUID();
     const trace = queryTrace(conversation);
     server.state.traces.set(`conversation:${conversation}`, [trace]);
