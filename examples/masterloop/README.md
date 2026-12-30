@@ -41,9 +41,19 @@ iteration, workers process both continuations or the result reaches the parent.
    confirmation command printed by the preview.
 4. Find the UUID of **countdown-step** with `cavelon harness list --json`.
    Replace the sample UUID under `runtime_bindings.harness-1` in
-   [parent/env/test.yaml](parent/env/test.yaml). In `parent/` repeat the
-   validation, preview and confirmation from step 3. Check that the preview
-   binds the iteration in the same tenant.
+   [parent/env/test.yaml](parent/env/test.yaml). In `parent/` run
+   `cavelon validate --strict`, then `cavelon apply --env test` without
+   `--yolo`. **Before confirming**, check the target tenant, the parent
+   solution `countdown` and the iteration ID on the `loop countdown` line.
+   It must match the UUID of **countdown-step** in that tenant.
+
+   For JSON or an older kit that omits the ID in text, preview with
+   `cavelon apply --env test --json`. Check `target.tenant`, `harness.slug`
+   and `iteration_harness_id` in the `loop_budgets` entry with
+   `node_slug: countdown`. Another compatible iteration can also give
+   `ready: true`. Stop if any target is missing or different. Only after
+   checking the changes and all three targets, run that preview's
+   confirmation command (`next_command` in JSON).
 5. In `parent/` run the suite, then inspect the test run and the trigger
    run it started. Substitute the test run UUID for `$TEST_RUN` and the
    trigger case's `results.items[0].run_id` from the trace for `$TRIGGER_RUN`.

@@ -57,7 +57,9 @@ In the parent's `package/registry_entities.yaml` set the Masterloop node's
 `{key: harness-1, kind: harness, label: Iteration}` under `items` in
 `package/runtime_requirements.yaml`. Put the **iteration** UUID from
 `cavelon harness list --json` under `runtime_bindings.harness-1` in the
-parent's `env/test.yaml`. Check each target separately.
+parent's `env/test.yaml`. Before confirming `apply`, verify the preview's
+tenant, parent and each loop's resolved iteration UUID. In JSON, check
+`loop_budgets[].iteration_harness_id`. Stop if it is missing or differs.
 
 - No Sandbox uses `sandbox_binding: null`, an agent-free deterministic
   iteration and `structured_contract` checks on its continuation.

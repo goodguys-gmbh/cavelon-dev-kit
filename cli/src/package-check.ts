@@ -1004,6 +1004,7 @@ function checkFilingAccess(disk: PackageOnDisk, schema: PackageSchema): Finding[
 function checkIterationBindings(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
   if (!schema.properties?.runtime_requirements || !nodeConfigFields(schema, "masterloop")?.iteration_harness_id) return [];
   const items = asObject(disk.package.runtime_requirements)?.items;
+  const portable = Array.isArray(items) && items.length > 0;
   const targets = new Set<string>();
   eachRow(items, item => {
     if (item.kind === "harness" && typeof item.key === "string") targets.add(`{{runtime:${item.key}}}`);
@@ -1014,15 +1015,15 @@ function checkIterationBindings(disk: PackageOnDisk, schema: PackageSchema): Fin
     const ref = asObject(node.config)?.iteration_harness_id;
     if (typeof ref !== "string" || targets.has(ref)) return;
     const raw = isUuid(ref.trim());
-    if (!raw && !ref.includes("{{runtime:")) return;
+    if (!portable && !raw && !ref.includes("{{runtime:")) return;
     // Local snapshots without portable requirements can legitimately carry the runtime UUID.
-    const local = raw && !(Array.isArray(items) && items.length);
+    const local = raw && !portable;
     findings.push({
       code: "masterloop_iteration_binding", severity: local ? "notice" : "error",
       ...locate(disk, `/registry_entities/orchestration_nodes/${i}/config/iteration_harness_id`),
       message: `Masterloop "${node.slug}" ` + (raw
         ? "uses an instance UUID. Portable packages need a harness placeholder declared in runtime_requirements.items."
-        : `uses "${ref}" without a matching harness in runtime_requirements.items.`),
+        : "needs an exact {{runtime:…}} token for a harness declared in runtime_requirements.items."),
     });
   });
   return findings;

@@ -854,7 +854,7 @@ interface Preview {
     }>;
     sandbox_writers?: Array<{ name?: string; sandbox_id?: string; writer_expires_at?: string }>;
   };
-  loop_budgets?: Array<{ node_slug?: string; harness_slug?: string; limits?: Record<string, unknown>; worst_case_cost?: unknown }>;
+  loop_budgets?: Array<{ node_slug?: string; harness_slug?: string; iteration_harness_id?: string | null; limits?: Record<string, unknown>; worst_case_cost?: unknown }>;
   target_needs?: {
     secrets?: Array<ValueNeed | string>;
     variables?: Array<ValueNeed | string>;
@@ -954,6 +954,7 @@ function needsLines(needs: NonNullable<Preview["target_needs"]>, access?: Creden
 /** What `apply` reads beside the preview: the package files, for the file and line of a blocker, and the solution. */
 interface PreviewContext {
   disk?: PackageOnDisk;
+  sent?: SentPackage;
   harness?: string;
   /** What the credential may do, where the instance says: hints suggest only that. */
   access?: CredentialAccess;
@@ -1057,9 +1058,22 @@ export function previewText(p: Preview, context: PreviewContext = {}, warnings =
   if (changed.length) lines.push(["changes shared", changed.map(([what, names]) => `${what} ${list(names, 5)}`).join("; ")]);
   if (active.length) lines.push(["reaches active", active.map((a) => `\n  - ${a}`).join("")]);
   if (impact.sandbox_writers?.length) lines.push(["busy sandboxes", list(impact.sandbox_writers.map((w) => w.name ?? w.sandbox_id ?? "?"))]);
+  // Only the instance can confirm the resolved ID. An older preview can omit the whole row.
+  const loopLabel = (node?: string, harness?: string) => `loop ${node}${harness && harness !== context.harness ? ` (${harness})` : ""}`;
+  const reported = new Set<string>();
   for (const budget of p.loop_budgets ?? []) {
+    const label = loopLabel(budget.node_slug, budget.harness_slug);
+    reported.add(label);
+    const id = budget.iteration_harness_id;
     const limits = Object.entries(budget.limits ?? {}).map(([k, v]) => `${k} ${v}`).join(", ");
-    lines.push([`loop ${budget.node_slug}`, `${limits}${budget.worst_case_cost != null ? `; worst case ${JSON.stringify(budget.worst_case_cost)}` : ""}`]);
+    const cost = budget.worst_case_cost != null ? `worst case ${JSON.stringify(budget.worst_case_cost)}` : "";
+    lines.push([label, [id && isUuid(id) ? `iteration ${id}` : "iteration ID not reported", limits, cost].filter(Boolean).join(", ")]);
+  }
+  const nodes = (context.sent?.package.registry_entities as { orchestration_nodes?: unknown } | undefined)?.orchestration_nodes;
+  if (Array.isArray(nodes)) for (const node of nodes) {
+    if (node?.node_type !== "masterloop") continue;
+    const label = loopLabel(node.slug, node.harness_slug);
+    if (!reported.has(label)) lines.push([label, "iteration ID not reported"]);
   }
   lines.push(...needsLines(p.target_needs ?? {}, context.access));
   return keyValues(lines);
@@ -1868,7 +1882,7 @@ export const apply: CommandSpec = {
     const refusalLines = refusal ? [...(mark.withheld ? [refusal.message] : []), refusal.hint] : [];
     const commands = setCommands(preview, undefined, secretsInAdminOnly(access?.principal) === true);
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
-    const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
+    const context: PreviewContext = { disk, sent, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => [
       previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings)),
       ...notices.slice(0, 20).map(findingLine),

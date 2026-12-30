@@ -57,10 +57,16 @@ file changes when the target UUID changes.
    ```
 
 `cavelon validate --strict` checks the declared key locally where the
-schema supports it. A raw UUID in a portable package is an error. Without
-portable requirements the kit reports a notice because an instance-local
-snapshot can legitimately hold a UUID. The `apply --env test` preview
-checks the target selections, permissions and compatibility on the instance.
+schema supports it. Portable packages must use the exact declared harness
+token. A local snapshot from an older instance can contain a raw UUID
+without portable requirements. The kit reports a notice for that case.
+Exit 0 from `validate` does not establish that the instance will accept
+the import. For a Masterloop, supply the portable requirements even for
+a full configuration.
+
+The `apply --env test` preview checks permissions and compatibility. Before
+confirming, verify the tenant, parent and resolved iteration UUID for each
+loop against the intended solutions. Stop if the ID is missing or differs.
 A binding grants no permissions.
 
 Apply the iteration first, then the parent. A draft parent can bind a draft

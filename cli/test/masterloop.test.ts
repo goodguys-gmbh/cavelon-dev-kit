@@ -22,8 +22,13 @@ beforeAll(async () => {
   server = await startFakeServer();
   const tenant = server.addTenant("acme");
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
+  for (const slug of ["countdown-step", "countdown", "other-step"]) {
+    const result = await cli(sb, ["harness", "new", slug]);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+  }
 });
 afterAll(async () => { sb.cleanup(); await server.close(); });
+const id = (slug: string) => server.state.harnesses.find(h => h.slug === slug)!.id;
 
 it("finds the node reference only where the instance lists it", async () => {
   const result = await cli(sb, ["docs", "search", "masterloop", "--json"]);
@@ -54,7 +59,7 @@ it("checks only the iteration binding and preserves local snapshots without port
   }
   loop.config.goal = `Count steps for task ${uuid}`;
   expect((await check("{{runtime:harness-1}}")).code).toBe(0);
-  for (const value of ["{{runtime:harness-2}}", uuid]) {
+  for (const value of ["{{runtime:harness-2}}", uuid, "bad-ref", uuid.replaceAll("-", ""), `{${uuid}}`, " {{runtime:harness-1}}"]) {
     const result = await check(value);
     expect(result.code, result.stdout).toBe(3);
     expect(result.json()).toMatchObject({ findings: [expect.objectContaining({
@@ -95,11 +100,6 @@ it("keeps a legacy snapshot valid when the schema predates portable requirements
 });
 
 it("sends the iteration ID only in the environment bindings of the parent's preview", async () => {
-  for (const slug of ["countdown-step", "countdown"]) {
-    const result = await cli(sb, ["harness", "new", slug]);
-    expect(result.code, result.stdout + result.stderr).toBe(0);
-  }
-  const id = (slug: string) => server.state.harnesses.find(h => h.slug === slug)!.id;
   const copy = path.join(sb.home, "preview");
   cpSync(example, copy, { recursive: true });
   const env = read("parent/env/test.yaml");
@@ -120,6 +120,39 @@ it("sends the iteration ID only in the environment bindings of the parent's prev
       expect(sent.package.test_suites[0].name).toBe("Countdown");
     }
   }
+});
+
+it("shows the instance's resolved iteration before confirmation even for a different compatible draft", async () => {
+  const cwd = path.join(sb.home, "resolved");
+  cpSync(path.join(example, "parent"), cwd, { recursive: true });
+  const intended = id("countdown-step");
+  const other = id("other-step");
+  const harness = "countdown";
+  writeFileSync(path.join(cwd, "env/test.yaml"), stringify({ harness, runtime_bindings: { "harness-1": intended } }));
+  const preview = (...args: string[]) => cli(sb, ["apply", "--env", "test", "--instance", server.url, ...args], { cwd });
+  const budget = { node_slug: "countdown", harness_slug: harness, limits: { max_iterations: 2 } };
+  try {
+    // Keep the requested binding fixed so echoing it cannot pass for server evidence.
+    for (const resolved of [intended, other]) {
+      server.state.previewExtras = { loop_budgets: [{ ...budget, iteration_harness_id: resolved }] };
+      expect((await preview("--json")).json()).toMatchObject({
+        ready: true, target: { tenant: { slug: "acme" } }, harness: { slug: harness },
+        loop_budgets: [{ node_slug: "countdown", iteration_harness_id: resolved }], next_command: expect.stringContaining("--confirm"),
+      });
+      const { stdout } = await preview();
+      expect(stdout).toContain(`solution ${harness}`);
+      expect(stdout).toContain("acme");
+      expect(stdout).toMatch(new RegExp(`loop countdown: +iteration ${resolved}.*max_iterations 2`));
+      expect(stdout.indexOf(resolved)).toBeLessThan(stdout.indexOf("--confirm"));
+      if (resolved === other) expect(stdout).not.toContain(intended);
+    }
+    for (const rows of [[budget], [{ ...budget, iteration_harness_id: null }], []]) {
+      server.state.previewExtras = { loop_budgets: rows };
+      const { stdout } = await preview();
+      expect(stdout).toMatch(/loop countdown: +iteration ID not reported/);
+      expect(stdout).not.toContain(intended);
+    }
+  } finally { server.state.previewExtras = {}; }
 });
 
 it("reports the undeclared key in the selected MCP solution and offers the same docs hit", async () => {
@@ -148,7 +181,13 @@ it("reports the undeclared key in the selected MCP solution and offers the same 
     expect(await call("docs_search", { solution_dir: "iteration", query: ["masterloop"] })).toMatchObject({
       items: [expect.objectContaining({ page: "reference/nodes-and-edges" })],
     });
-  } finally { await client.close(); }
+    cpSync(path.join(example, "parent", requirements), path.join(cwd, "parent", requirements));
+    const binding = { node_slug: "countdown", iteration_harness_id: id("other-step") };
+    server.state.previewExtras = { loop_budgets: [binding] };
+    expect(await call("apply", { solution_dir: "parent", env: "test" })).toMatchObject({
+      ready: true, harness: { slug: "countdown" }, loop_budgets: [binding],
+    });
+  } finally { server.state.previewExtras = {}; await client.close(); }
 });
 
 // The fake serves the package schema. It does not execute the graph, bind a real
