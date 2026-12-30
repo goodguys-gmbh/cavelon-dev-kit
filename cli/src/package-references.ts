@@ -204,9 +204,10 @@ export function checkReferences(disk: PackageOnDisk, inventory: TenantInventory 
     list(pkg[target.section]).forEach((entry, i) => {
       const key = text(entry?.[target.key]);
       if (!key) return;
-      const first = seen.get(key);
+      const identity = target === AGENT ? JSON.stringify([entry?.harness_slug, key]) : key;
+      const first = seen.get(identity);
       if (first === undefined) {
-        seen.set(key, i);
+        seen.set(identity, i);
         return;
       }
       const earlier = locate(disk, `/${target.section}/${first}/${target.key}`);

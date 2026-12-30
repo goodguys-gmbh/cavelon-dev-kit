@@ -5,6 +5,7 @@ import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, keyValues, table } from "../format.js";
 import { deref, schemaTypes } from "../openapi.js";
 import { DEFAULT_LAYOUT, type Layout } from "../package-files.js";
+import { nodeConfigs } from "../package-format.js";
 import { cavelonCommand, fill } from "../printed.js";
 import { requireInstance } from "../session.js";
 import { schemaFor, type SchemaUsed } from "./solution.js";
@@ -228,9 +229,20 @@ function descend(schema: PackageSchema, section: string, keys: string[]): { node
   return { node };
 }
 
+const NODE_PATH = "registry_entities.orchestration_nodes";
+
+function nodeTypes(schema: PackageSchema) {
+  return [...nodeConfigs(schema)].flatMap(({ type, config }) => {
+    const name = refName(config);
+    return name && config.$ref === `#/$defs/${name}` && Object.hasOwn(schema.$defs ?? {}, name)
+      ? [{ node_type: type, config: name }] : [];
+  });
+}
+
 /** The paths at which a named type of the schema is used, found from the sections down. */
 function usesOf(schema: PackageSchema, type: string): string[] {
   const found: string[] = [];
+  if (nodeTypes(schema).some(node => node.config === type)) found.push(`${NODE_PATH}.config`);
   const walk = (raw: Node, at: string, seen: Set<string>) => {
     for (const shape of objectShapes(schema, raw).shapes) {
       if (shape.name === type) found.push(at);
@@ -320,6 +332,7 @@ function targetData(schema: PackageSchema, target: Target, context: { used: Sche
   const fullDiffers = fullOne !== undefined && JSON.stringify(fullOne) !== JSON.stringify(minimalOne);
   const entry = one?.name ?? (list ? namedType(schema, nonNull(schema, node).items as Node) : namedType(schema, node));
   const unused = usedIn !== undefined && usedIn.length === 0;
+  const configs = target.name === NODE_PATH ? nodeTypes(schema) : [];
   return {
     schema: context.used,
     section: unused ? null : top,
@@ -334,6 +347,7 @@ function targetData(schema: PackageSchema, target: Target, context: { used: Sche
     example: minimalOne === undefined ? null : wrap(minimalOne),
     ...(fullDiffers ? { nested_example: wrap(fullOne) } : {}),
     nested: one ? nestedOf(schema, one.node, target.at) : [],
+    ...(configs.length ? { node_types: configs } : {}),
     ...(shapes.length > 1
       ? { shapes: shapes.map((s) => ({ type: s.name ?? null, fields: fieldsOf(schema, s.node), example: minimal(schema, s.node) })), other_shapes: others }
       : {}),
@@ -383,6 +397,10 @@ function fieldLines(data: TargetData): string[] {
     yamlOf(data.example),
   ];
   if (data.local_settings) lines.push("", "Local settings stay on the destination and are excluded from the package.", yamlOf(data.local_settings));
+  if (data.node_types) {
+    const rows = data.node_types.map(({ node_type, config }) => ({ node_type, command: cavelonCommand("schema", config) }));
+    lines.push("", "Config by node type", table(rows, ["node_type", "command"], 60, ["command"]));
+  }
   if (data.nested_example) lines.push("", "With one entry of each nested list:", yamlOf(data.nested_example));
   if (data.nested.length) {
     const rows = data.nested.map((n) => ({ command: cavelonCommand("schema", n.path), type: n.type }));

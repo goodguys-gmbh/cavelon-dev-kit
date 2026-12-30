@@ -361,6 +361,38 @@ settings) in an import into one solution, also not with
 import without a target solution applies it: `apply` in a folder without a
 solution, or of a full-configuration package.
 
+### Graph references
+
+`cavelon schema registry_entities.orchestration_nodes` lists the node types
+and aliases the instance publishes with a config schema. Follow the command
+beside a type, for example `cavelon schema NodeConfig_trigger_start`. In JSON
+and the MCP `package_schema` tool, each `node_types` entry pairs `node_type`
+with its `config` type.
+
+`cavelon validate` checks both ends of each active `graph_edges` row.
+It looks up the slug within its kind (`agent` or `orchestration`), preferring
+the edge's `harness_slug`. A unique match or an unscoped node can also
+resolve the reference. If several solutions use the same slug, set
+`harness_slug` explicitly. Each active Trigger Start needs a `config.trigger_slug`.
+Use one active start per trigger in a solution. A missing trigger list leaves
+the binding unchecked. A channel's trigger stays on the instance, and a copy
+to another solution may need a new binding.
+
+A native solution pull records a digest of its orchestration node names in
+`.cavelon/pull.json`. While that list still matches, an unknown orchestration
+endpoint is a warning that fails `--strict`. Agent references, ambiguous
+matches and incomplete lists get notices. These appear in `findings` with
+`severity: notice` and have their own `notice_count`. They never fail validation.
+
+Review the `cavelon apply` preview even after a successful strict check.
+Only when an endpoint is unresolved does the kit read a target export to
+check it. The import can silently skip the edge if the endpoint cannot be
+resolved there either. A solution export omits inactive agents. If the
+export is unavailable or omits the relevant list, check the endpoint in
+the target solution before confirming. The preview reports `notices` and
+`notice_count` separately from the instance's blockers and warnings. These
+checks leave the preview ID and confirmation unchanged.
+
 ### Research guides in the package schema
 
 For an answering agent that needs to choose between an overview, index

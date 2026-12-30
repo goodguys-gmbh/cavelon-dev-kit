@@ -47,6 +47,13 @@ package shape, trigger demo defaults and Masterloop iteration exceptions.
 Preserve an existing solution's entry design unless the requested work needs
 it changed; do not add live triggers just to provide a demo.
 
+Use `cavelon schema registry_entities.orchestration_nodes` to find each
+node type's config schema. Check both ends of active edges and use one active
+Trigger Start per trigger in each solution. Read `validate`'s graph notices
+even when `--strict` passes. Review unresolved endpoints in the `apply`
+preview before confirming. The import may skip an edge, and the solution
+export hides inactive agents. Check channel trigger bindings on the target.
+
 ## Before you plan: the instance's limits
 
 Read `cavelon limits` (or the `limits` MCP tool) before you design or change a

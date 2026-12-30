@@ -69,6 +69,26 @@ async function session(person: PersonAtClient = "approves", cwd = root) {
   };
 }
 
+it("reports graph notices and node config types for the selected solution", async () => {
+  const solution_dir = "graph";
+  const dir = path.join(root, solution_dir);
+  cpSync(path.join(root, directories[0]!), dir, { recursive: true });
+  writeFileSync(path.join(dir, "package", "registry_entities.yaml"), stringify({ graph_edges: [{
+    edge_type: "pipeline", harness_slug: "review", from_node_ref: { kind: "agent", slug: "helper" },
+    to_node_ref: { kind: "orchestration", slug: "unknown" },
+  }] }));
+  const s = await session();
+  try {
+    const schema = await s.call("package_schema", { solution_dir, section: "registry_entities.orchestration_nodes" });
+    expect(schema.body.node_types).toContainEqual({ node_type: "router", config: "NodeConfig_router" });
+    const result = await s.call("validate", { solution_dir, offline: true });
+    expect(result.body.notice_count).toBe(1);
+    expect(result.body.findings).toContainEqual(expect.objectContaining({ severity: "notice", code: "graph_endpoint_unresolved" }));
+    const preview = await s.call("apply", { solution_dir });
+    expect(preview.body).toMatchObject({ previewed: true, notice_count: 1, notices: [{ message: expect.stringMatching(/unknown.*review/) }] });
+  } finally { await s.client.close(); }
+});
+
 it("root MCP confirms the exact deleting preview made in a child solution, with that solution's env", async () => {
   const cwd = path.join(root, directories[0]!);
   const preview = await cli(sb, ["apply", "--mode", "replace", "--env", "test", "--json"], { cwd, env: { CLAUDECODE: "1" } });

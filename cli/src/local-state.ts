@@ -14,6 +14,8 @@ import { solutionPath, solutionPaths } from "./file-boundary.js";
 export const STATE_DIR = ".cavelon";
 
 export interface PullRecord {
+  /** Present only for a complete solution node list at the native format level. */
+  node_inventory_digest?: string;
   at: string;
   instance: string;
   tenant_id: string | null;

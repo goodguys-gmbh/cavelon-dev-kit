@@ -108,7 +108,7 @@ export function targetSolutionSkips(schema: PackageSchema | null, useFallback = 
 
 export interface Finding {
   code: string;
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "notice";
   message: string;
   /** The file, relative to the solution root, with forward slashes. */
   file?: string;
