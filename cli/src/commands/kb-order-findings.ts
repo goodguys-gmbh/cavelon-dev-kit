@@ -100,8 +100,8 @@ const SELECTION = {
   cursor: { ...CURSOR_OPTION, description: "Start selection at this cursor from kb-order findings --state all." },
   confirm: START_OPTIONS.confirm,
 } as const;
-const REVIEW = "The preview reads up to ten pages of 500 findings. A person confirms the selected IDs and updated_at values.\n" +
-  "If any finding changes, review again. Reading requires knowledge_bases.view (API key scope knowledge_bases.order).\n" +
+const REVIEW = "The preview reads up to ten pages of 500 findings. A person confirms the selected IDs, updated_at values and any unchecked_since timestamp.\n" +
+  "Review again if a finding changes or the warning appears, changes or clears. Reading requires knowledge_bases.view (API key scope knowledge_bases.order).\n" +
   ACCESS + "\n" + PERSON_CONFIRMS_HELP;
 const EXAMPLE_ID = "12345678-1234-4123-8123-123456789abc";
 
@@ -280,7 +280,8 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   const expected_updated_at = selectedVersions(current, ids.length, list);
   const slug = prepare ? await statusProfile(ctx, ref) : undefined;
   const body = { action, finding_ids: ids, expected_updated_at, ...(note && { note }) };
-  const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body };
+  // The first failed check can change without any finding version changing. It belongs to approval only.
+  const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body, unchecked_since: current.unchecked_since ?? undefined };
   const effect = findingEffect(action, note);
   const warning = findingsWarning(current.unchecked_since);
   const what = [warning, `${ref} (${kb}). ${effect}`].filter(Boolean).join(" ");

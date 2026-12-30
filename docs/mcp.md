@@ -602,7 +602,10 @@ approve, including in YOLO mode.
   the collection, IDs, timestamps and effect. The preparation preview
   includes the selected summaries and reason codes where reported. Both require read access and
   `settings.manage` or key scope `admin`. Follow `needs_person` even in YOLO
-  mode. The confirmation covers the exact `expected_updated_at` per selected ID.
+  mode. The confirmation covers the exact `expected_updated_at` per selected ID
+  and any `unchecked_since` timestamp. If the warning appears, changes or
+  clears, the tool returns a fresh preview with `exit_code: 4` before sending
+  any change. Show it to the person for approval.
   After `finding_changed` or `finding_closed`, review the refreshed selection
   and request a new approval. Never retry automatically. Without the judgement
   route, use the available reads only.

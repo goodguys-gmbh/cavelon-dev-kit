@@ -19,6 +19,7 @@ CLI, the skills and the plugin.
 ### Fixed
 
 - Warn when KB order findings or previews use a possibly incomplete list.
+  Require fresh approval if the warning appears, changes or clears.
   Explain how to retry a failed findings check and follow a preparation
   interrupted by a source order on both newer and older instances.
   Document file retries, corrected source details, model output limits and

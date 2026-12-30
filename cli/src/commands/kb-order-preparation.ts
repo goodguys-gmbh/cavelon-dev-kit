@@ -165,7 +165,7 @@ export function statusLine(label: "Batch" | "Run" | "Previous run", run: Status)
   if (label === "Batch" && interruptedByOrder(run)) return `Batch ${id} ${status} — ${reason?.code}. Check current collection progress.`;
   const affected = reason?.count ? ` (${reason.count} affected documents)` : "";
   const note = preparationNote(run);
-  const message = reason ? ` — ${reason.code}${affected} ${reason.message}` : "";
+  const message = reason ? ` — ${reason.code}${affected}${reason.message ? " " + reason.message : ""}` : "";
   const line = `${label} ${id} ${status}${message}`;
   if (status !== "stopped" || interruptedByOrder(run)) return note ? `${line} ${note}` : line;
   // Current stop messages already include the catalog hint.

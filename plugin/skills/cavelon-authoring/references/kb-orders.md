@@ -288,6 +288,7 @@ summary and reason where the preparation preview supplies them. Follow
 `needs_person` even in YOLO mode. The preview scans ten pages at most.
 Use `--cursor` from `findings --state all` for later selections. If a finding
 changes or closes, review the refreshed findings and obtain a fresh approval.
+Do the same when the `unchecked_since` warning appears, changes or clears.
 
 ## Access and existing collections
 

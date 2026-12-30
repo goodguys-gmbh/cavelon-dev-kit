@@ -444,7 +444,7 @@ export function kbOrderRefusal(operation: KbOrderOperation, error: unknown, para
   // The delivery-only preparation report can return a generic 503 on the same route.
   if (error.status === 503 && error.code === "service_unavailable" &&
       (byReference || operation === "findings.judge" || operation === "profiles.list" || operation === "profile.collections") &&
-      error.message.endsWith("Findings could not be checked. Completeness is uncertain.")) {
+      error.message.replace(/^(?:GET|POST) \/\S+: /, "") === "Findings could not be checked. Completeness is uncertain.") {
     const effect = operation === "findings.judge" ? "No judgement was applied and no preparation was accepted. " : "";
     return new CavelonError(error.exitCode, {
       code: error.code, message: error.message, status: error.status, details: error.details, docs: error.docs,
