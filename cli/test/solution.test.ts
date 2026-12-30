@@ -624,6 +624,48 @@ describe("init --from", () => {
 });
 
 describe("pull", () => {
+  it("points to the full JSON list only when pull abbreviates the conflicting paths", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const files: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const file = "tests/local-" + i + ".yaml";
+      files.push(file);
+      writeFileSync(path.join(cwd, file), stringify({ name: "Local " + i, test_cases: [] }));
+      if (i === 5) expect((await cli(sb, ["pull"], { cwd })).stderr).not.toContain("error.details.files");
+    }
+    const result = await cli(sb, ["pull"], { cwd });
+    expect(result.code).toBe(4);
+    expect(result.stderr).toMatch(/and 1 more[\s\S]*--json.*error\.details\.files/);
+    expect((await cli(sb, ["pull", "--json"], { cwd })).json()).toMatchObject({ error: { details: { files } } });
+  });
+
+  it("keeps all six concurrent edits when following the abbreviated forced pull's advice", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const files = Array.from({ length: 6 }, (_, index) => "tests/local-" + index + ".yaml");
+    const edit = (file: string) => Buffer.from("name: " + file + "\r\ntest_cases: []\r\n");
+    for (const file of files) writeFileSync(path.join(cwd, file), "name: Draft\n");
+    const fetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const response = await fetch(url, init);
+      if (response.url.includes("/agent-graph/export")) {
+        for (const file of files) writeFileSync(path.join(cwd, file), edit(file));
+      }
+      return response;
+    });
+    const args = ["pull", "--include-tenant-wide", "--force"];
+    const stopped = await cli(sb, args, { cwd }).finally(() => spy.mockRestore());
+    expect(stopped.code).toBe(4);
+    expect(stopped.stderr).toMatch(/same scope without --force.*--json.*error\.details\.files/);
+    const listed = await cli(sb, [...args.filter(arg => arg !== "--force"), "--json"], { cwd });
+    expect(listed.code).toBe(4);
+    expect(listed.json()).toMatchObject({ error: {
+      hint: expect.stringMatching(/error\.details\.files in this response/), details: { files },
+    } });
+    for (const file of files) expect(readFileSync(path.join(cwd, file))).toEqual(edit(file));
+  });
+
   /** Older kits stored bare digests, including files an import left out. */
   async function legacyState(cwd: string) {
     const state = path.join(cwd, ".cavelon", "pulled-files.json");
@@ -645,6 +687,17 @@ describe("pull", () => {
       expect(result.code, result.stdout).toBe(4);
       expect(result.json()).toMatchObject({ error: { code: "uncommitted_changes", details: { files: ["package/tenant_settings.yaml"] } } });
       expect(read(settings)).toBe("inject_current_datetime: false\n");
+      if (!git) {
+        const advice = /move.*backup.*same scope without --force.*compare/i;
+        expect(result.json()).toMatchObject({ error: { hint: expect.stringMatching(advice) } });
+        expect((await cli(sb, ["explain", "uncommitted_changes"], { cwd })).stdout).toMatch(advice);
+        const backup = path.join(cwd, "saved.yaml");
+        copyFileSync(settings, backup);
+        expect((await all()).code).toBe(4);
+        rmSync(settings);
+        expect((await all()).code).toBe(0);
+        expect(read(settings)).not.toBe(read(backup));
+      }
     });
   }
 

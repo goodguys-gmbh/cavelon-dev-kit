@@ -86,7 +86,7 @@ const examplesZip = ["framework-examples.zip", "77283b8c445642484ef85335ee1bfdbc
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
   for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md",
-    "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
+    "docs/document-processing.md", "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -99,6 +99,20 @@ describe("the offline bundle", () => {
   const entries = readTar(bundle.tarball);
   const top = `cavelon-bundle-${VERSION}`;
   const file = (relative: string) => entries.find((e) => e.name === `${top}/${relative}`);
+
+  it("names the source and stale plugin guide when CI asks for a local rebuild", () => {
+    const root = sourceTree("stale-guide");
+    const copy = "plugin/skills/cavelon-authoring/references/document-processing.md";
+    const script = "cli/scripts/copy-skills.mjs";
+    cpSync(path.join(ROOT, script), path.join(root, script));
+    writeFileSync(path.join(root, copy), "old");
+    const result = spawnSync(process.execPath, [script], { cwd: root, env: { ...process.env, CI: "true" }, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(copy);
+    expect(result.stderr).toContain("docs/document-processing.md");
+    expect(result.stderr).toContain("locally");
+    expect(readFileSync(path.join(root, copy), "utf8")).toBe("old");
+  });
 
   it("is the same bytes for the same inputs, and differs when an input does", () => {
     expect(buildBundle(options).tarball.equals(bundle.tarball)).toBe(true);
@@ -126,6 +140,33 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("resolves both guide anchors inside each skill, including every separately unpacked archive", () => {
+    const source = "cavelon-authoring/references/kb-orders.md";
+    const canonical = readFileSync(path.join(ROOT, "docs/document-processing.md"), "utf8");
+    expect(file("docs/document-processing.md")?.content.toString()).toBe(canonical);
+    const check = (label: string, read: (name: string) => string | undefined) => {
+      const links = [...read(source)!.matchAll(/\]\(([^)#]*document-processing\.md)#([^)]+)\)/g)];
+      expect(links.map(link => link[2]), label).toEqual(["a-kb-order-document-has-a-missing-stored-part", "reader-access-on-kb-routes"]);
+      for (const [, target, anchor] of links) {
+        const name = path.posix.join(path.posix.dirname(source), target!);
+        expect(name, label).toBe("cavelon-authoring/references/document-processing.md");
+        const guide = read(name)!;
+        expect(guide, label).toContain(canonical.replace("../plugin/skills/cavelon-authoring/references/kb-orders.md", "kb-orders.md"));
+        const headings = [...guide.matchAll(/^#{1,6} (.+)$/gm)].map(m => m[1]!.toLowerCase().replaceAll(" ", "-"));
+        expect(headings, label).toContain(anchor);
+      }
+    };
+    for (const dir of ["plugin/skills", "cli/dist/skills"]) check(dir, name => readFileSync(path.join(ROOT, dir, name), "utf8"));
+    for (const dir of ["plugin/skills", "skills"]) check(dir, name => file(dir + "/" + name)?.content.toString());
+    const archives = entries.filter(e => e.name.endsWith(".tar.gz"));
+    expect(archives).toHaveLength(6);
+    for (const archive of archives) {
+      const unpacked = readTar(archive.content);
+      const dir = archive.name.endsWith("marketplace.tar.gz") ? "plugin/skills/" : "skills/";
+      check(archive.name, name => unpacked.find(e => e.name === dir + name)?.content.toString());
+    }
   });
 
   it("links to a self-contained Framework API guide inside the offline bundle", () => {

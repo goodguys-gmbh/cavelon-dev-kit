@@ -2,6 +2,7 @@ import path from "node:path";
 import { CavelonError, ExitCode } from "./errors.js";
 import { realPath, solutionPath } from "./file-boundary.js";
 import { git, uncommitted } from "./git.js";
+import { PULL_RECOVERY } from "./kit-codes.js";
 import { contentDigest, fileDigest, readFileRecords, verifiedDigests, writePulledFiles } from "./local-state.js";
 import { contentPath, listFiles, type ItemFiles, type Layout, type WriteReport } from "./package-files.js";
 
@@ -11,7 +12,7 @@ interface FileState {
 }
 
 /** Capture the files and the destinations of as yet missing files before asking for the export. */
-export async function pullGuard(root: string, layout: Layout, force: boolean) {
+export async function pullGuard(root: string, layout: Layout, force: boolean, json: boolean) {
   const digests = await readFileRecords(root);
   const known = verifiedDigests(digests);
   const folders = [layout.package, ...Object.values(layout.items)];
@@ -50,11 +51,13 @@ export async function pullGuard(root: string, layout: Layout, force: boolean) {
     const removed = completed?.removed ?? [];
     const progress = written.length || removed.length
       ? ` Already wrote ${written.length} and removed ${removed.length} files. Review these changes before retrying.` : "";
+    const list = json ? "See error.details.files in this response for the full list. "
+      : files.length > 5 ? "Repeat pull with the same scope without --force and add --json for the full list in error.details.files. " : "";
     throw new CavelonError(ExitCode.conflict, {
       code: "uncommitted_changes",
       message: `${what}: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}.${progress}`,
       hint: (files.some(file => typeof digests[file] === "string") ? "An older kit could not verify these files. " : "") +
-        "Commit or back up your changes before retrying pull. Use --force to discard local changes.",
+        list + PULL_RECOVERY,
       details: { files, written, removed },
     });
   }
@@ -123,8 +126,8 @@ export async function pullGuard(root: string, layout: Layout, force: boolean) {
         if (!was?.digest || !await matches(file)) conflicts.add(file);
       }
       if (conflicts.size) conflict([...conflicts], dirty === undefined && !force
-        ? "This folder is not in a git repository, and pull would overwrite or remove local changes"
-        : "Pull found local changes");
+        ? "This folder is not in a git repository, and pull cannot verify the files it would overwrite or remove"
+        : "Pull cannot verify these files");
     },
     async check(file: string, target: string | undefined, completed: WriteReport) {
       if ((target && target !== expected(file).target) || !await matches(file)) {

@@ -41,6 +41,10 @@ own to try it: `claude mcp add cavelon-dev -- cavelon mcp`.
 CI runs the same steps on Linux (Node.js 20, 22 and 24), macOS and Windows, and
 checks that the packed package carries the skills and the license.
 
+Edit the document processing guide in `docs/document-processing.md`.
+Commit the copy that `npm run build` generates beside `kb-orders.md` so clients
+that install `plugin/` directly can follow the same links offline.
+
 A test that compares a printed command with a string pins the shell, since
 `cavelon` quotes words for the shell it runs in (`'…'` for POSIX, `"…"` on
 Windows): set `SHELL=/bin/sh` in the test sandbox's environment, or call

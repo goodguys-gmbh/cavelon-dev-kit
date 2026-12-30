@@ -403,7 +403,7 @@ export const pull: CommandSpec = {
     const project = requireSolution(session, explicitHarness);
     const url = requireInstance(session);
     const force = boolOption(input, "force");
-    const guard = await pullGuard(project.root, project.layout, force);
+    const guard = await pullGuard(project.root, project.layout, force, ctx.json);
     const { ref } = harnessRef(session, input);
     let harness: Harness | undefined;
     if (ref) {
@@ -416,7 +416,7 @@ export const pull: CommandSpec = {
     const askTenantWide = Boolean(harness) && tenantWide && (await takesTenantWide(ctx, "export"));
     const retry = (level?: number) => cavelonCommand(
       "pull", ...(explicitHarness ? ["--harness", explicitHarness] : []),
-      ...(tenantWide ? ["--include-tenant-wide"] : []), ...(force ? ["--force"] : []),
+      ...(tenantWide ? ["--include-tenant-wide"] : []),
       ...(level === undefined ? [] : ["--format-level", String(level)]),
     );
     let publishedMax: number | undefined;

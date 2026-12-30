@@ -249,7 +249,7 @@ A failed, active part with stored Markdown can be reprocessed by its own
 ID. An unchanged delivery can reuse the existing root. On a current
 profile, targeted reading repair refuses this finding with
 `collection_profile_current`. See
-[document recovery](../../../../docs/document-processing.md#a-kb-order-document-has-a-missing-stored-part).
+[document recovery](document-processing.md#a-kb-order-document-has-a-missing-stored-part).
 
 Use `kb-order reprepare` to preview resuming saved work. From findings, a
 stopped reading repair is replanned for the selected remaining gaps on its
@@ -378,7 +378,7 @@ queued collections. Running steps continue.
   key-only access within the key's scopes when no reader credential is sent.
   Use HTTP 401 and the response's `detail` in the host app to distinguish a
   reader credential refusal from an invalid key.
-  [Reader access on KB routes](../../../../docs/document-processing.md#reader-access-on-kb-routes)
+  [Reader access on KB routes](document-processing.md#reader-access-on-kb-routes)
 - A person sets the write-only callback signing secret in **Settings ›
   Memory & documents › KB Order** and supplies `retrieval.token` in the
   source integration. Keep both out of kit files, arguments and tool calls.

@@ -135,7 +135,15 @@ verified file contents before replacing or removing a file. Even a successful
 `apply` can leave a file unverified if the target export was unavailable or
 the import omitted a setting. Local comments also stay protected. After
 upgrading from 0.5.0 or earlier, you may need to review old files once.
-Commit or back them up before retrying. See [how pull protects your
+This can happen even if only the instance changed. The JSON or MCP error
+lists all paths in `error.details.files`. If the text output abbreviates
+the list, repeat `pull` with the same scope **without `--force`** and
+add `--json` to see all conflicts. In Git, review and
+commit the listed files. Without Git, move each listed file to a backup
+outside the solution. Copying alone leaves the conflict in place. Retry
+`pull` without `--force` with the same scope (including `--include-tenant-wide` if used),
+then compare with the backup and reapply any edits you need.
+See [how pull protects your
 files](concepts.md#the-solution-folder).
 
 ### Can `apply` delete things?
