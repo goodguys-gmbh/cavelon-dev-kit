@@ -35,7 +35,7 @@ import { canonical } from "../package-format.js";
 import { confinedPath, realPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
-import { preparationNote, preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
+import { interruptedByOrder, preparationNote, preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
 import { collectionRef, findingCountHelp, findingCounts, operationsOf, PROFILE_SAVE_GUIDANCE, profileListLines, profileSaveGuidance, writeSnapshot, type OrderSummary } from "./kb-orders.js";
 
 /**
@@ -488,6 +488,7 @@ function staleFile(slug: string, raw: string, version: string, current: string):
 function preparationAdvice(collection: J, support: KbOrderSupport): string {
   if (Array.isArray(collection.changed_steps)) {
     const pinned = "Pinned. Saving leaves running and pending preparation unchanged.";
+    if (interruptedByOrder(collection.preparation as PreparationProgress | undefined)) return pinned;
     switch (collection.profile_comparison) {
       case "older": return `${pinned} The pin differs from the current profile. ${reprepareHint(support)}`;
       case "preparing": return `${pinned} Follow the run in ${support.operations["preparations.list"] ? "kb-order preparations" : "Admin"}.`;

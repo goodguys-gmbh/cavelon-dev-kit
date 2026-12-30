@@ -343,6 +343,46 @@ index evidence and, where fingerprints are available, compares the
 collection's preparation with the current profile. Continue with
 `--cursor` when the response gives a next cursor. Use the order report for
 fetch attempts and `cavelon kb documents --kb <kb>` for document status.
+Use `permanent` to tell whether a file has failed for good. On newer
+instances `attempts` includes platform waits and can exceed six.
+
+Where supported, a source correction to a title, number or document type
+can reach citations, document fields and summaries after the delivery
+response. This happens without another order or callback. Rewriting
+affected summaries spends model budget.
+
+### Check findings and interrupted preparations
+
+Even after `completed`, check `completeness.items[].reading` in
+`kb-order status <external-ref> --json` and the current findings.
+Newer instances detect more answers cut off at the model's output limit.
+Existing preparations stay unchanged. Preparing again can mark a previously
+complete document as incomplete or failed. The instance retries cut-off
+summaries as failed calls (`condense_failed`). If metadata extraction
+stops with `output_cut_off` even after splitting the input, check the
+extractor and model endpoint output limits before retrying.
+
+`kb-order findings <external-ref>` and the `judge` and `reprepare-findings`
+previews warn when `unchecked_since` gives the time of the first failed
+check. The last known list may be incomplete, even if the page is empty.
+The instance retries automatically. A reader who cannot access the
+collection or any of its documents always sees `null` on instances that
+publish this field. That value alone cannot establish completeness.
+
+A findings check can also fail with HTTP 503 `service_unavailable` on
+the findings, judgement, preparation report, profile list or profile
+collections request. Completeness is unknown. Keep previous results, wait
+briefly and retry the same request. The instance applied no judgement and
+accepted no preparation.
+
+For `superseded_by_source_order`, check the latest run with
+`cavelon kb-order preparation <external-ref>`. Where the instance reports
+automatic continuation, preparation continues after the order ends under
+a new run ID. Remove the old `--operation-id` filter from `kb-order preparations`.
+If preparation stays stopped, check the new reason. An upgrade can restart
+previously interrupted preparations and spend model budget. On older
+instances, preview and approve a manual resume after the order ends.
+If the message is unclear, check `cavelon explain superseded_by_source_order`.
 
 If status reports `preparation_hold` with `ingestion_budget_exceeded`,
 orders and uploads continue while metadata, reading or summaries may

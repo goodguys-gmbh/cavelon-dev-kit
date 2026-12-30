@@ -489,6 +489,9 @@ the agent receives after binding additions or replacements). Both maps
 cover prepared collection and document tool keys. Hosted web search has
 no entry. An older response with only standard text cannot verify edits.
 For an unmarked POST, follow the [approval guidance](security.md).
+The preview omits a warning that can appear during a run if the instance
+cannot check a collection's lists. Repeat the run before drawing conclusions
+about missing lists. A replacement guide skips that check.
 Use `cavelon kb-order collections manuals --card-for REF` to check size
 and coverage. The card's `not_read_completely` entries can include a model
 timeout or a recorded ingestion-budget stop. Only wholly readable

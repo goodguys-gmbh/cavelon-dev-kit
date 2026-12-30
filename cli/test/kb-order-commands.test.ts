@@ -612,7 +612,7 @@ describe("profile collections and preparations", () => {
       expect(result.stdout).toContain("stopped");
       expect(result.stdout).toContain("superseded_by_source_order");
       expect(result.stdout).toContain("convert 2/2, reading 1/2");
-      expect(result.stdout).toContain("kb-order reprepare");
+      expect(result.stdout).toMatch(/automatically.*older instances.*manual resume/i);
     }
     expect(one.stdout).toMatch(/Changed steps:\s+none/);
     expect(one.stdout).toContain("Pinned.");

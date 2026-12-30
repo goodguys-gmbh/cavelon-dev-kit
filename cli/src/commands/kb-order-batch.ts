@@ -9,7 +9,7 @@ import { cavelonCommand } from "../printed.js";
 import { isUuid } from "../session.js";
 import {
   ACCESS, LIST_OPTIONS, PREPARATION_WAIT_LIMIT, SLUG, START_OPTIONS, acceptPreparation, cancelHint, listInput, pollPreparations,
-  preparationNote, previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
+  interruptedByOrder, preparationNote, previewPreparation, profileSlug, startOptions, statusLine, type Plan, type Preparation,
 } from "./kb-order-preparation.js";
 import { operationsOf } from "./kb-orders.js";
 
@@ -41,7 +41,7 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
     return plans.map(({ knowledge_base_id, external_ref, refusal }) => {
       const member = byId.get(knowledge_base_id);
       const batch = member?.batch;
-      const preparation_note = preparationNote(batch?.status === "running" ? member?.progress : batch);
+      const preparation_note = preparationNote(batch?.status === "running" || interruptedByOrder(batch) ? member?.progress : batch);
       return { knowledge_base_id, external_ref, preparation_note, batch: batch ?? null, refusal: batch?.status === "refused" ? batch.reason ?? refusal : refusal };
     });
   }
@@ -55,7 +55,8 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
   const cancelled = results.filter(row => row.batch?.status === "cancelled").length;
   const next = [
     `Check batch ${id} with ${cavelonCommand("kb-order", "preparations", slug, "--batch-id", id)}.`,
-    stopped && "Review the stopped step in Admin before previewing a single resume.",
+    results.some(row => interruptedByOrder(row.batch)) && `Check the latest collection runs with ${cavelonCommand("kb-order", "preparations", slug)}.`,
+    results.some(row => row.batch?.status === "stopped" && !interruptedByOrder(row.batch)) && "Review the stopped step in Admin before previewing a single resume.",
     canCancel && results.some(row => row.batch?.status === "queued") && cancelHint(slug, id),
   ].filter(Boolean).join(" ");
   const outcome = stopped || unavailable || missing || refused + cancelled === results.length ? ExitCode.needsAction : ExitCode.ok;
@@ -65,7 +66,7 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
       ...page.items.map(row => {
         const fallback = row.refusal ? `Blocked: ${row.refusal.code} — ${row.refusal.message}` : "Status unavailable.";
         const status = row.batch ? statusLine("Batch", row.batch) : fallback;
-        const note = row.batch?.status === "running" && row.preparation_note;
+        const note = (row.batch?.status === "running" || interruptedByOrder(row.batch)) && row.preparation_note;
         return [`${row.external_ref} (${row.knowledge_base_id}): ${status}`, note].filter(Boolean).join(" ");
       }),
       `${refused} of ${page.total} refused. ${cancelled} cancelled.`, timedOut && PREPARATION_WAIT_LIMIT, next,

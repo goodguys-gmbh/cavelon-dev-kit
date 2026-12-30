@@ -18,6 +18,13 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Warn when KB order findings or previews use a possibly incomplete list.
+  Require fresh approval if the warning appears, changes or clears.
+  Explain how to retry a failed findings check and follow a preparation
+  interrupted by a source order on both newer and older instances.
+  Document file retries, corrected source details, model output limits and
+  incomplete list checks during a run.
+- Report missing limits as unpublished. The instance may still enforce them.
 - Keep separate pre-commit checks for solutions in one repository. Leave
   non-shell hooks untouched. Refuse directories at installer destinations.
   Resume interrupted Framework setup and accept CRLF invoice text.

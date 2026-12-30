@@ -435,6 +435,11 @@ entry. Verify additions and replacements in the latter. Hosted web search
 has no entry. If effective text is missing, report that limitation.
 An unmarked preview POST requires personal approval through `api`.
 
+If the assistant says lists could not be checked, the access check did
+not finish. The collection may still contain lists. Repeat the run and
+check the answer again. The guide preview cannot show this warning.
+A replacement guide skips the check.
+
 For prepared tools, check `collection_note` in chat when a result is visible
 and in the trace tool span. Read the overview's `card` first. Compare page
 counts, unknown pages, size and incomplete readings against

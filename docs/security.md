@@ -398,8 +398,10 @@ This can spend tenant model budget.
 This route has no retry key.
 
 Both commands also require `settings.manage` or API key scope `admin`.
-The preview binds the collection, action, selected IDs, timestamps and any
-note. Preparation previews display summaries and reason codes when supplied.
+The preview binds the collection, action, selected IDs, their `updated_at`
+values, any `unchecked_since` timestamp and any note. If the warning appears,
+changes or clears, the kit requires a new approval before sending the change.
+Preparation previews display summaries and reason codes when supplied.
 If a finding changes or closes, review the current findings and approve
 a new preview. The generic `api` command requires a person for every
 `findings/judge` POST. Without that route, use the available reads only.

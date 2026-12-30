@@ -23,6 +23,8 @@ import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 type J = Record<string, any>;
 
 let server: FakeServer;
+let unavailablePath: string | undefined;
+const unavailableMessage = "Findings could not be checked. Completeness is uncertain.";
 let acceptFindingPreparation: (() => J) | undefined;
 let beforePreparationRead: (() => void) | undefined;
 let refuseNewStep = false;
@@ -40,6 +42,11 @@ const AGENT_QUOTA_MESSAGE = "This tenant has reached its agent quota (1 of 1 in 
 
 beforeAll(async () => {
   server = await startFakeServer(request => {
+    if (request.path === unavailablePath) {
+      const code = "service_unavailable";
+      const message = unavailableMessage;
+      return { status: 503, body: { code, message, detail: message, error: { code, message, reason_code: code } } };
+    }
     if (request.method === "PUT" && request.path === `${PROFILES}/court/document`) duringSave?.();
     if (request.method === "GET" && request.path === PROFILES + "/court/preparations") beforePreparationRead?.();
     if (acceptFindingPreparation && request.method === "POST" && request.path === findingsPath + "/judge") {
@@ -56,6 +63,7 @@ beforeAll(async () => {
 afterAll(() => server.close());
 
 beforeEach(async () => {
+  unavailablePath = undefined;
   acceptFindingPreparation = undefined;
   beforePreparationRead = undefined;
   refuseNewStep = false;
@@ -923,6 +931,67 @@ const reprepareFindingsEffect =
   "This can spend tenant model budget.";
 
 describe("kb-order judge and reprepare-findings", () => {
+  it("warns about unchecked findings even on an empty page and keeps older responses unchanged", async () => {
+    const collection = await staleCollection();
+    const args = ["kb-order", "findings", "AZ-1"];
+    for (const unchecked of [undefined, null]) {
+      collection.uncheckedSince = unchecked;
+      expect((await cli(sb, args)).stdout).toContain("No matching findings on this page.");
+      expect((await run(args)).json()).not.toHaveProperty("warnings");
+    }
+    collection.uncheckedSince = "2026-12-29T11:00:00Z";
+    const result = await cli(sb, args);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/last known.*incomplete.*2026-12-29T11:00:00Z.*automatically/i);
+    expect(result.stdout).not.toContain("No matching findings on this page.");
+  });
+
+  it("explains a findings check refusal on every affected read", async () => {
+    await staleCollection();
+    for (const [path, ...args] of [
+      [findingsPath, "findings", "AZ-1"], [findingsPath.replace("findings", "preparation"), "preparation", "AZ-1"],
+      [PROFILES, "profiles"], [PROFILES + "/court/collections", "collections", "court"],
+    ]) {
+      unavailablePath = path;
+      const reply = await cli(sb, ["kb-order", ...args]);
+      expect(reply.code).toBe(8);
+      expect(reply.stderr).toContain(unavailableMessage);
+      expect(reply.stderr).toMatch(/completeness is unknown.*keep.*results.*wait briefly.*same request/i);
+    }
+  });
+
+  it("reports a refused judgement without retrying or claiming success", async () => {
+    const { judge } = await selectedFindings();
+    const preview = (await run(judge)).json<J>();
+    unavailablePath = findingsPath + "/judge";
+    const refused = await run([...judge, "--confirm", preview.confirm_token]);
+    expect(refused.code).toBe(8);
+    expect(refused.json()).toMatchObject({ error: {
+      code: "service_unavailable", status: 503, message: expect.stringContaining(unavailableMessage), details: { reason_code: "service_unavailable" },
+      hint: expect.stringMatching(/no judgement.*no preparation.*same request/i),
+    } });
+    expect(judgements()).toHaveLength(1);
+  });
+
+  it("keeps a generic preparation 503 separate from a findings refusal", async () => {
+    await staleCollection();
+    server.state.failures = [{ method: "GET", path: /\/preparation$/, status: 503, code: "service_unavailable", remaining: 1 }];
+    const result = await run(["kb-order", "preparation", "AZ-1"]);
+    expect(result.code).toBe(8);
+    expect(result.stdout).not.toContain("Completeness is unknown");
+  });
+
+  it("does not infer a refused judgement from a longer 503 message", async () => {
+    const { judge } = await selectedFindings();
+    const preview = (await run(judge)).json<J>();
+    server.state.failures = [{ method: "POST", path: /\/findings\/judge$/, status: 503,
+      code: "service_unavailable", detail: `Earlier error. ${unavailableMessage}`, remaining: 1 }];
+    const result = await run([...judge, "--confirm", preview.confirm_token]);
+    expect(result.code).toBe(8);
+    expect(result.json<J>().error.message).toContain("Earlier error.");
+    expect(result.stdout).not.toContain("No judgement was applied");
+  });
+
   it("shows budget evidence without binding it into approval, and follows a stopped 202", async () => {
     const { collection, prepare, ids, versions } = await selectedFindings();
     collection.changedSteps = [];
@@ -1083,6 +1152,43 @@ describe("kb-order judge and reprepare-findings", () => {
 describe("kb-order reprepare", () => {
   const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
 
+  it.each([
+    ["The preparation continues by itself after the order ends.", /automatically.*new run ID/i],
+    ["Resume after it finishes.", /preview a manual resume/i],
+    ["", /automatically.*older instances.*manual resume/i],
+  ] as const)("follows a source interruption using the published advice '%s'", async (hint, advice) => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    beforePreparationRead = () => Object.assign(c.progress!, {
+      status: "stopped", reason: { code: "superseded_by_source_order", ...(hint && { message: "A source order took priority. " + hint }), count: 0 },
+    });
+    const accepted = await run([...args, "--confirm", preview.confirm_token, "--wait"]);
+    expect(accepted.code).toBe(5);
+    expect(accepted.json()).toMatchObject({ preparation_note: expect.stringMatching(advice), next: expect.stringContaining("kb-order preparation AZ-1") });
+    for (const command of [["preparations", "court"], ["preparation", "AZ-1"]]) {
+      const output = (await cli(sb, ["kb-order", ...command])).stdout;
+      expect(output).toMatch(advice);
+      expect(output).not.toContain("superseded_by_source_order undefined");
+      if (hint.startsWith("The preparation")) expect(output).not.toMatch(/resume|kb-order reprepare|--operation-id/i);
+      if (hint.startsWith("Resume")) expect(output).not.toMatch(/automatically|new run ID/);
+    }
+  });
+
+  it("points to the collection if a later run is already visible at the first poll", async () => {
+    const c = await staleCollection();
+    const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
+    const preview = (await run(args)).json<J>();
+    const newer = crypto.randomUUID();
+    beforePreparationRead = () => Object.assign(c.progress!, { id: newer, status: "completed" });
+    const accepted = await run([...args, "--confirm", preview.confirm_token, "--wait", "--timeout", "1s"]);
+    expect(accepted.code).toBe(5);
+    expect(accepted.json()).toMatchObject({
+      operation_id: expect.not.stringMatching(newer), progress: null, timed_out: false,
+      next: expect.stringContaining("kb-order preparation AZ-1"),
+    });
+  });
+
   it("accepts the token shown in a person's terminal and in an agent's handoff", async () => {
     const c = await staleCollection();
     const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId, "--tenant", `kb-order-write-${tenants}`];
@@ -1134,7 +1240,7 @@ describe("kb-order reprepare", () => {
     expect((await run([...args, "--confirm", resume.confirm_token])).json()).toMatchObject({ resume: true, progress: { status: "running" } });
     expect(c.progress!.id).not.toBe(first);
     const status = ["kb-order", "preparations", "court", "--operation-id"];
-    expect((await run([...status, first])).json()).toMatchObject({ items: [] });
+    expect((await run([...status, first])).json()).toMatchObject({ items: [], next: expect.stringContaining("kb-order preparations court") });
     expect((await run([...status, c.progress!.id])).json()).toMatchObject({ items: [{ progress: { id: c.progress!.id } }] });
     expect(starts()).toHaveLength(2);
   });
@@ -1225,6 +1331,23 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
   const status = ["kb-order", "preparations", "court", "--batch-id"];
   const cancel = ["kb-order", "cancel-batch", "court"];
   const writes = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J)?.confirmation || r.path.endsWith("/cancel"));
+
+  it("uses the current run instead of a stored batch hint from before automatic continuation", async () => {
+    const c = await staleCollection();
+    const preview = (await run(all)).json<J>();
+    const code = "superseded_by_source_order";
+    beforePreparationRead = () => {
+      Object.assign(c.batch!, { status: "stopped", reason: { code, message: "A source order took priority. Resume after it finishes." } });
+      c.progress = { id: crypto.randomUUID(), status: "stopped",
+        reason: { code, message: "A source order took priority. The preparation continues by itself after the order ends." } };
+    };
+    const result = await run([...all, "--confirm", preview.confirm_token, "--wait"]);
+    expect(result.code).toBe(5);
+    expect(result.json()).toMatchObject({ items: [{ preparation_note: expect.stringMatching(/automatically.*new run ID/) }] });
+    const list = await cli(sb, [...status, c.batch!.id]);
+    expect(list.stdout).toContain("new run ID");
+    expect(list.stdout).not.toMatch(/resume/i);
+  });
 
   it.each([0, 1, 2])("counts cancelled members when %i of two completed", async completed => {
     const members = [await staleCollection(), anotherCollection()];
@@ -1364,6 +1487,67 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
 });
 
 describe("over MCP", () => {
+  it.each(["acknowledged", "prepare_again"])("binds %s approval to the findings check across CLI and MCP", async action => {
+    const { collection, ids, versions, judge, prepare } = await selectedFindings();
+    const preparing = action === "prepare_again";
+    const command = preparing ? prepare : judge;
+    const tool = preparing ? "kb_order_reprepare_findings" : "kb_order_judge";
+    const args = { external_ref: "AZ-1", finding_id: ids, ...(!preparing && { action }) };
+    const { client, body } = await connect();
+    try {
+      const original = (await run(command)).json<J>().confirm_token;
+      collection.uncheckedSince = null;
+      expect((await body(tool, args)).confirm_token).toBe(original);
+      const since = "2026-12-29T11:00:00Z";
+      let token = original;
+      for (const current of [since, null, since, "2026-12-29T12:00:00Z"]) {
+        collection.uncheckedSince = current;
+        const confirm = [...command, "--confirm", token];
+        const text = await cli(sb, confirm);
+        const json = await run(confirm);
+        const mcp = await body(tool, { ...args, confirm: token });
+        expect(text.code).toBe(4);
+        expect(json.code).toBe(4);
+        const fresh = json.json<J>();
+        expect(fresh).toMatchObject({ token_mismatch: true, sent: false, unchecked_since: current });
+        expect(mcp).toMatchObject({ exit_code: 4, token_mismatch: true, sent: false, confirm_token: fresh.confirm_token, unchecked_since: current });
+        expect(text.stdout).toContain(`--confirm ${fresh.confirm_token}`);
+        if (current) expect(text.stdout).toContain(current);
+        else expect(text.stdout).not.toContain(since);
+        expect(client.asked).toHaveLength(0);
+        expect(judgements()).toHaveLength(0);
+        token = fresh.confirm_token;
+      }
+      expect(await body(tool, { ...args, confirm: token })).toMatchObject({ sent: true });
+      expect(client.asked[0]).toContain(collection.uncheckedSince);
+      expect(judgements().map(request => request.body)).toEqual([{ action, finding_ids: ids, expected_updated_at: versions }]);
+    } finally { await client.close(); }
+  });
+
+  it("shows unchecked findings on the list and both previews without changing the selected versions", async () => {
+    const { collection, ids, versions, judge, prepare } = await selectedFindings();
+    const since = "2026-12-29T11:00:00Z";
+    collection.uncheckedSince = since;
+    const { client, body } = await connect();
+    try {
+      for (const [tool, options, args] of [
+        ["kb_order_findings", {}, ["kb-order", "findings", "AZ-1"]],
+        ["kb_order_judge", { action: "acknowledged", finding_id: ids }, judge],
+        ["kb_order_reprepare_findings", { finding_id: ids }, prepare],
+      ] as const) {
+        expect((await cli(sb, [...args])).stdout).toContain(since);
+        const reply = await body(tool, { external_ref: "AZ-1", ...options });
+        expect(reply).toMatchObject({ unchecked_since: since, warnings: [expect.stringContaining(since)] });
+        if (tool !== "kb_order_findings") expect(reply.expected_updated_at).toEqual(versions);
+      }
+      unavailablePath = findingsPath;
+      expect(await body("kb_order_findings", { external_ref: "AZ-1" })).toMatchObject({
+        error: { status: 503, hint: expect.stringContaining("same request") },
+      });
+      expect(judgements()).toHaveLength(0);
+    } finally { await client.close(); }
+  });
+
   it("reports a saved profile and a concurrent snapshot conflict together", async () => {
     await profile("court");
     const file = await snapshot("court", doc => { doc.profile.fetch.max_file_mb = 11; });

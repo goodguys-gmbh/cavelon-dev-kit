@@ -102,7 +102,7 @@ export const limits: CommandSpec = {
     "The tenant quotas include the monthly Processing Step cap with this billing month's use, where the instance publishes it.\n" +
     "Database connection/query limits include current counts from the connector where published, including counts above a lowered cap.\n" +
     "Masterloop instance caps and defaults appear separately. Use schema Limits for package bounds.\n" +
-    "A missing limit is unknown here. The instance may still enforce it.",
+    "The instance may still enforce limits it does not publish here.",
   readOnly: true,
   idempotent: true,
   mcpTool: "limits",
@@ -128,7 +128,7 @@ export const limits: CommandSpec = {
     const values = published.values.filter((v) => (!keys.length || keys.includes(v.key)) && (!source || v.source === source));
     const masterloop = masterloopLimits(capsView?.masterloop, keys, source);
     const unknown = keys.filter((k) => !published.byKey.has(k) && !masterloopLimits(capsView?.masterloop, [k]));
-    for (const key of unknown) ctx.warn(`Limit ${key} is unknown here. Check the instance documentation or ask the operator.`);
+    for (const key of unknown) ctx.warn(`Limit ${key} is not published here. Check the instance documentation or ask the operator.`);
     const groups = groupBySource(values);
     const databaseLimits = await readDatabaseLimits(ctx, values.map(value => value.key));
 
@@ -177,7 +177,7 @@ export const limits: CommandSpec = {
         `For package schema bounds, see ${cavelonCommand("schema", "Limits")}.`,
       ].filter(Boolean).join("\n\n");
     }
-    if (!text) text = "No matching limit is known here. The instance may still enforce limits.";
+    if (!text) text = "No matching limit is published here. The instance may still enforce limits.";
     if (values.some(solutionLicenceExpired)) text += `\n\n${EXPIRED_SOLUTION_LICENCE.message} ${EXPIRED_SOLUTION_LICENCE.hint}`;
     if (databaseLimits.length) text += `\n\n${databaseLimitsText(databaseLimits)}`;
     if (quotas || quotaValues.length) {

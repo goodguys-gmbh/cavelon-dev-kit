@@ -59,6 +59,7 @@ export interface FakeCollection {
   notReadCompletely?: string[];
   preparationHold?: { code: string; affected_documents: number };
   findings?: J[];
+  uncheckedSince?: string | null;
   progress?: J;
   batch?: J;
   blocker?: { code: string; documents: Array<{ id: string; name: string }> };
@@ -2310,7 +2311,7 @@ function listFindings(rc: KbOrderRoute, c: FakeCollection) {
   const rest = after ? matches.filter((f) => compareKeys(cursorKey(f), after) > 0) : matches;
   const page = rest.slice(0, limit);
   const next = rest.length > limit ? Buffer.from(JSON.stringify(cursorKey(page.at(-1)!))).toString("base64url") : null;
-  return { ...findingResult(c, page, visible), total: matches.length, next_cursor: next };
+  return { ...findingResult(c, page, visible), total: matches.length, next_cursor: next, unchecked_since: c.uncheckedSince };
 }
 
 function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {
