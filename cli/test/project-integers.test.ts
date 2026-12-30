@@ -1,12 +1,18 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { COMMANDS } from "../src/commands/index.js";
+import type { InStream } from "../src/io.js";
+import { createMcpServer } from "../src/mcp.js";
+import { checkPackage, formatLevelProblem } from "../src/package-check.js";
 import { queryProblems } from "../src/database-queries.js";
 import { parseJson, stringifyJson } from "../src/integer-json.js";
 import { possibleRounding } from "../src/integer-rounding.js";
 import { fileDigest, rememberFiles } from "../src/local-state.js";
-import { cli, login, sandbox, type Sandbox } from "./helpers.js";
-import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { CONTRACTS, FIXTURES, startFakeServer, type FakeServer } from "./fake-server.js";
 
 const exact = "1234567890123456789";
 const rounded = "1234567890123456800";
@@ -14,6 +20,9 @@ const marker = "71717171";
 let sb: Sandbox;
 let server: FakeServer;
 let requests: string[];
+let tenant: string;
+let exportFailure: number | undefined;
+const schema = JSON.parse(readFileSync(path.join(CONTRACTS, "meta-package-schema-v3.json"), "utf8"));
 const file = (name: string) => path.join(sb.home, name);
 const read = (name: string) => readFileSync(file(name), "utf8");
 const run = (...args: string[]) => cli(sb, [...args, "--json"]);
@@ -21,7 +30,8 @@ const run = (...args: string[]) => cli(sb, [...args, "--json"]);
 beforeEach(async () => {
   sb = sandbox();
   server = await startFakeServer();
-  const tenant = server.addTenant("example");
+  exportFailure = undefined;
+  tenant = server.addTenant("example");
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
   await cli(sb, ["harness", "new", "support", "--name", "Support"]);
   expect((await run("init", "--instance", server.url, "--tenant", tenant, "--harness", "support")).code).toBe(0);
@@ -36,6 +46,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], options?: RequestInit) => {
     const route = new URL(String(input)).pathname;
     if (route === "/api/v1/agent-graph/export") {
+      if (exportFailure) return new Response('{"detail":"unavailable"}', { status: exportFailure });
       const response = await original(input, options);
       return new Response((await response.text()).replaceAll(marker, exact), { headers: { "content-type": "application/json" } });
     }
@@ -156,8 +167,231 @@ it("checks the saved request of an older preview and never treats --allow-stale 
 });
 
 it("matches reordered entries by name and ignores equal and unrelated values", () => {
-  const local = parseJson(`{"items":[{"name":"b","id":-${rounded}},{"name":"a","id":1e21,"other":${rounded}}]}`);
-  const exported = parseJson(`{"items":[{"name":"a","id":1000000000000000000000,"other":9007199254740993},{"name":"b","id":-${exact}}]}`);
-  const disk = { package: {}, findings: [], empty: false, sources: { items: [{ file: "b.json" }, { file: "a.json" }] } };
-  expect(possibleRounding(disk, local, exported)).toEqual([{ file: "b.json", path: "items[0].id" }]);
+  const local = parseJson(`{"test_suites":[{"name":"b","id":-${rounded}},{"name":"a","id":1e21,"other":${rounded}}]}`);
+  const exported = parseJson(`{"test_suites":[{"name":"a","id":1000000000000000000000,"other":9007199254740993},{"name":"b","id":-${exact}}]}`);
+  const disk = { package: {}, findings: [], empty: false, sources: { test_suites: [{ file: "b.json" }, { file: "a.json" }] } };
+  expect(possibleRounding(disk, local, exported, schema)).toMatchObject([{ file: "b.json", path: "test_suites[0].id" }]);
+});
+
+it("checks duplicate names in free test metadata by position before a CI import", async () => {
+  server.editConfig(tenant, pkg => {
+    (pkg.test_suites as any[])[0].test_cases[0].metadata = {
+      rows: [{ name: "line", id: 71717171 }, { name: "line", id: -71717171 }],
+    };
+  });
+  expect((await run("pull")).code).toBe(0);
+  writeFileSync(file(suite), read(suite).replaceAll(exact, rounded));
+  const preview = await run("apply");
+  const { preview_id, possible_rounding } = preview.json<any>();
+  expect.soft(possible_rounding).toMatchObject([0, 1].map(i => ({ file: suite, path: "test_suites[1].test_cases[0].metadata.rows[" + i + "].id" })));
+  const result = await cli(sb, ["apply", "--confirm", preview_id, "--json"], { env: { CI: "true" } });
+  expect(result.code, result.stdout).toBe(4);
+  expect(requests).toHaveLength(1);
+});
+
+it("checks repeated names in a named collection, positional free lists and protected fields", () => {
+  const local = { test_suites: ["a", "a"].map(name => ({ name, count: BigInt(rounded) })),
+    config: { demo_payload: [{ name: "first", id: BigInt(rounded) }, { name: "second", id: -9007199254740992n }] }, password: BigInt(rounded) };
+  const remote = parseJson('{"test_suites":[{"name":"a","count":1234567890123456789},{"name":"a","count":1234567890123456789}],"config":{"demo_payload":[{"name":"second","id":1234567890123456789},{"name":"first","id":-9007199254740993}]},"password":1234567890123456789}');
+  const disk = { package: {}, findings: [], empty: false, sources: {} };
+  const findings = possibleRounding(disk, local, remote, schema);
+  expect(findings.map(f => f.path)).toEqual(["test_suites[0].count", "test_suites[1].count", "config.demo_payload[0].id", "config.demo_payload[1].id", "password"]);
+  expect(stringifyJson(findings[4])).not.toContain(exact);
+});
+
+async function mcpConfirm(id: string, env: string | undefined, approve: boolean) {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const mcp = createMcpServer({
+    cwd: sb.home, env: sb.env, stdin: Readable.from([]) as unknown as InStream, stdout: { write: () => true }, stderr: { write: () => true },
+    now: () => new Date(), sleep: async () => {},
+  }, COMMANDS);
+  await mcp.connect(b);
+  const client = askingClient({ person: approve ? "approves" : "cannot ask" });
+  await client.connect(a);
+  try {
+    const result = await client.callTool({ name: "apply", arguments: { confirm: id, ...(env && { env }) } });
+    return { text: (result.content as Array<{ text: string }>)[0]!.text, asked: client.asked, failed: result.isError };
+  } finally { await client.close(); await mcp.close(); }
+}
+
+for (const target of ["existing", "unavailable", "new", "other tenant"]) {
+  it.each(["terminal", "yolo", "CI", "MCP"])("protects " + target + " imports via %s", async via => {
+    const env = target === "other tenant" ? "prod" : undefined;
+    const args = env ? ["--env", env] : [];
+    if (env) {
+      const other = server.addTenant("other");
+      await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant, other], defaultTenant: tenant }));
+      writeFileSync(file("env/prod.yaml"), "tenant: " + other + "\n");
+      expect((await cli(sb, ["harness", "new", "support", "--tenant", other])).code).toBe(0);
+      server.editConfig(other, pkg => { (pkg.agents as any[])[0].max_output_tokens = 71717171; });
+    }
+    if (target === "new") server.editConfig(tenant, pkg => { pkg.agents = []; });
+    if (target === "unavailable") exportFailure = via === "CI" ? 403 : 503;
+    writeFileSync(file(agents), read(agents).replace(exact, rounded));
+    const guarded = target !== "new";
+    const preview = await run("apply", ...args, ...(via === "yolo" ? ["--yolo"] : []));
+    if (env) {
+      expect.soft(preview.stdout).not.toContain("cavelon pull");
+      expect.soft(preview.stdout).toContain(exact);
+      expect.soft(preview.stdout).toContain("agents[0].max_output_tokens");
+    }
+    if (target === "unavailable") expect.soft(preview.stdout).toMatch(/could not compare/i);
+    if (via === "yolo") {
+      expect(preview.code, preview.stdout).toBe(guarded ? 4 : 0);
+    } else {
+      expect(preview.code, preview.stdout).toBe(0);
+      const id = preview.json<{ preview_id: string }>().preview_id;
+      if (via === "MCP") {
+        if (guarded) {
+          expect((await mcpConfirm(id, env, false)).text).toContain('"exit_code":4');
+          expect(requests).toHaveLength(1);
+        }
+        const done = await mcpConfirm(id, env, true);
+        expect(done.failed, done.text).toBeFalsy();
+        if (guarded) expect(done.asked.join()).toMatch(target === "unavailable" ? /could not compare/i : /max_output_tokens/);
+      } else {
+        const personal = via === "terminal";
+        const done = await cli(sb, ["apply", ...args, "--confirm", id], personal ? { tty: true } : { env: { CI: "true" } });
+        expect(done.code, done.stderr).toBe(!personal && guarded ? 4 : 0);
+        if (env) expect(done.stderr).not.toContain("cavelon pull");
+      }
+    }
+    expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(guarded && ["CI", "yolo"].includes(via) ? 0 : 1);
+  });
+}
+
+it.each([undefined, 403])("requires a fresh preview if the old one omitted the warning (export %s)", async status => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  const { preview_id } = (await run("apply")).json<any>();
+  const name = ".cavelon/previews/" + preview_id + ".json";
+  const stored = parseJson(read(name)) as Record<string, unknown>;
+  delete stored.possible_rounding;
+  stored.person_reason = null;
+  writeFileSync(file(name), stringifyJson(stored));
+  exportFailure = status;
+  const result = await cli(sb, ["apply", "--confirm", preview_id], { tty: true });
+  expect(result.code, result.stderr).toBe(4);
+  expect(result.stderr).toMatch(/preview again|new preview/i);
+  expect(requests).toHaveLength(1);
+});
+
+it("refuses a new field found on confirmation even if the previous comparison succeeded", async () => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  server.editConfig(tenant, pkg => { (pkg.agents as any[])[0].max_output_tokens = 1; });
+  const { preview_id } = (await run("apply")).json<any>();
+  server.editConfig(tenant, pkg => { (pkg.agents as any[])[0].max_output_tokens = 71717171; });
+  const result = await cli(sb, ["apply", "--confirm", preview_id], { tty: true });
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("max_output_tokens");
+  expect(requests).toHaveLength(1);
+});
+
+it("allows automatic imports without rounding candidates when the export is down", async () => {
+  exportFailure = 503;
+  const result = await run("apply", "--yolo");
+  expect(result.code, result.stdout).toBe(0);
+  expect(requests).toHaveLength(2);
+});
+
+it("refuses duplicate converted YAML keys before fmt and keeps adjacent large keys", async () => {
+  const source = "name: Smoke\ntest_cases:\n  - name: Example\n    metadata:\n      versions: {1: FIRST_VALUE, 1.0: SECOND_VALUE}\n";
+  writeFileSync(file(suite), source);
+  const bad = await run("fmt");
+  expect.soft(bad.code, bad.stdout).toBe(3);
+  expect.soft(read(suite)).toBe(source);
+  writeFileSync(file(suite), source.replace("{1:", "{9007199254740992:").replace("1.0:", "9007199254740993:"));
+  expect((await run("fmt")).code).toBe(0);
+  expect(read(suite)).toMatch(/9007199254740992.*FIRST_VALUE/s);
+  expect(read(suite)).toMatch(/9007199254740993.*SECOND_VALUE/s);
+});
+
+it("reports the exact wait time and clamps it in validation and preview", async () => {
+  const seconds = "9223372036854775807";
+  writeFileSync(file("package/harnesses.yaml"), "- slug: support\n  name: Support\n  settings:\n    attached_documents:\n      wait_seconds: " + seconds + "\n");
+  for (const command of [["validate", "--offline"], ["apply"]]) {
+    const result = await run(...command);
+    expect.soft(result.code, result.stdout).toBe(0);
+    expect.soft(result.stdout).toContain(seconds);
+    expect.soft(result.stdout).toContain("120 seconds");
+  }
+});
+
+it("compares numeric settings and preserves digits in format and environment errors", async () => {
+  const pkg = { agents: [{ research_guide: { small_pages: BigInt(exact), medium_pages: 100 } }],
+    registry_entities: { orchestration_nodes: [{ config: { max_concurrency: BigInt(exact) } }] } };
+  const findings = checkPackage({ package: pkg, sources: {}, findings: [], empty: false }, { schema,
+    limits: { published: true, byKey: new Map(), values: [{ key: "orchestration_max_branch_concurrency", value: 8 } as any] } });
+  expect.soft(findings.map(f => f.message).join()).toContain("max_concurrency " + exact);
+  expect.soft(findings.map(f => f.message).join()).toContain("medium_pages must exceed");
+  expect.soft(formatLevelProblem({ manifest: { format_level: BigInt(exact) } }, 12)).toContain(exact);
+  writeFileSync(file("env/test.yaml"), "runtime_bindings:\n  input: " + exact + "\n");
+  expect.soft((await run("apply", "--env", "test")).stdout).toContain(exact);
+});
+
+it("protects a rounded file with a matching unverified 0.5.0 digest outside git", async () => {
+  const source = "- slug: helper\n  max_output_tokens: " + rounded + "\n";
+  writeFileSync(file(agents), source);
+  const state = readFileSync(path.join(FIXTURES, "pulled-files-0.5.0.json"), "utf8");
+  expect(state).toContain(await fileDigest(file(agents)));
+  writeFileSync(file(".cavelon/pulled-files.json"), state);
+  const result = await run("pull");
+  expect(result.code, result.stdout).toBe(4);
+  expect(read(agents)).toBe(source);
+});
+
+it.each(["json", "yaml"])("keeps integer digits in init --from %s", async extension => {
+  const name = "export." + extension;
+  const raw = readFileSync(path.join(FIXTURES, "support-package.json"), "utf8").replace('"temperature": 0.2', '"max_output_tokens": ' + exact);
+  writeFileSync(file(name), raw);
+  const init = await run("init", "--from", name, "--force");
+  expect(init.code, init.stdout).toBe(0);
+  expect(read(agents)).toContain("max_output_tokens: " + exact);
+});
+
+it("warns about large negative pointer overrides on schemas without a minimum", () => {
+  const older = structuredClone(schema);
+  delete older.$defs.PackageToolBinding.properties.config_overrides.properties.max_pointer_results.minimum;
+  const pkg = { tool_bindings: [{ tool_slug: "search_documents", config_overrides: { max_pointer_results: -BigInt(exact) } }] };
+  const findings = checkPackage({ package: pkg, sources: {}, findings: [], empty: false }, { schema: older });
+  expect(findings.map(f => f.message).join()).toContain("negative max_pointer_results");
+});
+
+it("also refuses an aliased key that would overwrite a converted numeric key", async () => {
+  const source = "name: Smoke\ntest_cases:\n  - name: Example\n    metadata:\n      id: &k 1\n      versions: {1.0: FIRST_VALUE, *k : SECOND_VALUE}\n";
+  writeFileSync(file(suite), source);
+  const result = await run("fmt");
+  expect(result.code, result.stdout).toBe(3);
+  expect(read(suite)).toBe(source);
+});
+
+it("requires a fresh preview when a comparison becomes possible and reveals a match", async () => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  exportFailure = 503;
+  const preview = await run("apply");
+  const { preview_id } = preview.json<{ preview_id: string }>();
+  exportFailure = undefined;
+  const result = await cli(sb, ["apply", "--confirm", preview_id], { tty: true });
+  expect(result.code, result.stderr).toBe(4);
+  expect(result.stderr).toContain(agents);
+  expect(result.stderr).toContain(exact);
+  expect(requests).toHaveLength(1);
+});
+
+it("never recommends a plain pull for another solution or a tenant-wide section", async () => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  expect((await cli(sb, ["harness", "new", "another"])).code).toBe(0);
+  const target = server.state.harnesses.find(h => h.slug === "another")!;
+  server.editConfig(tenant, pkg => { (pkg.agents as any[])[0].max_output_tokens = 71717171; }, target.id);
+  const other = await run("apply", "--harness", "another");
+  expect(other.stdout).toContain("possible_rounding");
+  expect(other.stdout).not.toContain("cavelon pull");
+  const shared = await run("apply", "--include-tenant-wide");
+  expect(shared.stdout).toContain("cavelon pull --include-tenant-wide");
+});
+
+it("reports only the path for a protected field on a union schema", () => {
+  const shape = { properties: { value: { writeOnly: true, anyOf: [{ type: "integer" }, { type: "null" }] } } };
+  const disk = { package: {}, findings: [], empty: false, sources: {} };
+  const found = possibleRounding(disk, { value: BigInt(rounded) }, { value: BigInt(exact) }, shape);
+  expect(found).toEqual([{ path: "value" }]);
 });

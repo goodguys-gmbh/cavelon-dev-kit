@@ -1,7 +1,8 @@
+import { parseJson, safeInteger } from "../integer-json.js";
+import { integerDocument } from "../integer-yaml.js";
 import { planFramework } from "../framework-project.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { parseDocument } from "yaml";
 import { boolOption, listOption, stringOption, type CommandSpec, type Context } from "../command.js";
 import { AGENTS, bundledSkills, generatedCopy, parseAgents, KNOWN_SKILL_ROOTS, skillRootsFor, type AgentTarget, type McpTarget } from "../agents.js";
 import { nativeClient, resolveNativeMcp, hasNativeApprovalAdapter } from "../native-clients.js";
@@ -618,14 +619,14 @@ async function readImportFile(ctx: Context, from: string): Promise<Record<string
   let value: unknown;
   if (/\.json$/i.test(file)) {
     try {
-      value = JSON.parse(text);
+      value = parseJson(text);
     } catch (error) {
       throw importFileError(from, `not valid JSON (${(error as Error).message})`);
     }
   } else {
-    const doc = parseDocument(text, { uniqueKeys: true, prettyErrors: false });
+    const doc = integerDocument(text, { prettyErrors: false });
     if (doc.errors.length) throw importFileError(from, `not valid YAML (${doc.errors[0]!.message.split("\n")[0]})`);
-    value = doc.toJS({ maxAliasCount: 1000 });
+    value = doc.toJS({ maxAliasCount: 1000, reviver: safeInteger });
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw importFileError(from, "its top level is not a mapping of sections");
   return value as Record<string, unknown>;

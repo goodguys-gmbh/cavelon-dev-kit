@@ -208,9 +208,11 @@ it and where, as the output says.
 | `.cavelon/` | local state (inventory, previews); never committed, never edit |
 
 Keep large integer fields numeric. If an apply preview reports
-`possible_rounding`, show the file and field to the person. Check local
-edits before pulling or correct the field and preview again. Only a person
-can approve replacing the original digits.
+`possible_rounding`, show the file and field to the person. Compare against
+the intended instance, tenant and solution. Correct only the digits and
+preview again. Pull only if the targets match and local edits are safe.
+If the comparison failed, restore export access. Only a person can approve
+the risk. A new warning requires a fresh preview.
 
 A file of a section the instance does not know is kept as it is; the preview
 lists it under "ignored". `package/manifest.yaml` names the package format

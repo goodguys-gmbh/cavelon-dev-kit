@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import type { CatalogEntry, PackageSchema } from "./contracts.js";
 import { locate, type Finding, type PackageOnDisk } from "./package-files.js";
 import { branches } from "./package-references.js";
@@ -75,7 +76,8 @@ export function inAttachedDocuments(schema: PackageSchema, pointer: string): boo
 }
 
 /** The number the instance reads from wait_seconds, or undefined where it falls back to the platform default. */
-function secondsOf(value: unknown): number | undefined {
+function secondsOf(value: unknown): number | bigint | undefined {
+  if (typeof value === "bigint") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
   if (typeof value !== "string") return undefined;
   const text = value.trim();
@@ -102,7 +104,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, at),
-        message: `The solution${name} sets ${SETTING} to ${JSON.stringify(settings[SETTING])}, not an object: the instance ignores it, and a chat turn waits for its files as long as the platform default.`,
+        message: `The solution${name} sets ${SETTING} to ${stringifyJson(settings[SETTING])}, not an object: the instance ignores it, and a chat turn waits for its files as long as the platform default.`,
       });
       return;
     }
@@ -112,7 +114,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, `${at}/${UNTIL_READABLE}`),
-        message: `${UNTIL_READABLE} is ${JSON.stringify(until)}, not true or false: only false turns the wait off, so a chat turn of the solution${name} still waits for its files.`,
+        message: `${UNTIL_READABLE} is ${stringifyJson(until)}, not true or false: only false turns the wait off, so a chat turn of the solution${name} still waits for its files.`,
       });
     }
     const given = setting[SECONDS];
@@ -123,7 +125,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, `${at}/${SECONDS}`),
-        message: `${SECONDS} is ${JSON.stringify(given)}, not a number of seconds: the instance ignores it, and a chat turn of the solution${name} waits as long as the platform default.`,
+        message: `${SECONDS} is ${stringifyJson(given)}, not a number of seconds: the instance ignores it, and a chat turn of the solution${name} waits as long as the platform default.`,
       });
       return;
     }
@@ -134,7 +136,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
       code: ATTACHED_CLAMPED_CODE,
       severity: "warning",
       ...locate(disk, `${at}/${SECONDS}`),
-      message: `${SECONDS} is ${JSON.stringify(given)}, outside ${range}: a chat turn of the solution${name} waits ${bound} seconds instead.`,
+      message: `${SECONDS} is ${stringifyJson(given)}, outside ${range}: a chat turn of the solution${name} waits ${bound} seconds instead.`,
     });
   });
   return findings;

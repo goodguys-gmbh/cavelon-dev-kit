@@ -1,3 +1,4 @@
+import { isJsonNumber } from "./integer-json.js";
 import { validationNumbers } from "./validation-numbers.js";
 import { certificateReferences } from "./client-certificates.js";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
@@ -580,8 +581,9 @@ export function hasReasoningMarker(pkg: Record<string, unknown>): boolean {
 }
 
 /** Hand-authored packages and older exports can omit the marker required by their content. */
-export function requiredPackageLevel(pkg: Record<string, unknown>): number {
+export function requiredPackageLevel(pkg: Record<string, unknown>): number | bigint {
   const marker = (pkg.manifest as { format_level?: unknown } | null)?.format_level;
+  if (typeof marker === "bigint" && marker > 0) return marker;
   const declared = typeof marker === "number" && Number.isInteger(marker) && marker > 0 ? marker : 0;
   if (declared >= PLAIN_NUMBER_LEVEL) return declared;
   if (hasPlainNumbersWithoutPrefix(pkg)) return PLAIN_NUMBER_LEVEL;
@@ -680,6 +682,8 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   }
 
   const validate = compile(options.schema);
+  // Current numeric bounds are small and uniqueItems applies to strings. Revisit
+  // this projection for large enum values or bounds and exact multipleOf checks.
   if (!validate(validationNumbers(disk.package))) {
     const seen = new Set<string>();
     const errors = validate.errors ?? [];
@@ -814,7 +818,7 @@ const asObject = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v
  */
 function branchingConfigs(pkg: Record<string, unknown>): BranchingConfig[] {
   const found: BranchingConfig[] = [];
-  const runsBranches = (c: Record<string, unknown>) => typeof c.max_concurrency === "number" || c.mode === "map" || c.fanout === true || c.execution === "parallel";
+  const runsBranches = (c: Record<string, unknown>) => isJsonNumber(c.max_concurrency) || c.mode === "map" || c.fanout === true || c.execution === "parallel";
   const registry = asObject(pkg.registry_entities);
   const nodes = Array.isArray(registry?.orchestration_nodes) ? registry.orchestration_nodes : [];
   nodes.forEach((raw: unknown, i) => {
@@ -858,7 +862,7 @@ function checkBranchConcurrency(disk: PackageOnDisk, limits: PublishedLimits | u
   if (width !== null) {
     for (const c of configs) {
       const requested = c.config.max_concurrency;
-      if (typeof requested !== "number" || requested <= width) continue;
+      if (!isJsonNumber(requested) || requested <= width) continue;
       findings.push({
         code: BRANCH_WIDTH_CODE,
         severity: "warning",
@@ -1085,7 +1089,7 @@ function checkResearchGuidance(disk: PackageOnDisk, schema: PackageSchema): Find
     if (!guide) return;
     const small = guide.small_pages ?? asObject(defaults?.small_pages)?.default;
     const medium = guide.medium_pages ?? asObject(defaults?.medium_pages)?.default;
-    if (typeof small === "number" && typeof medium === "number" && small >= medium) {
+    if (isJsonNumber(small) && isJsonNumber(medium) && small >= medium) {
       findings.push({ ...locate(disk, `/agents/${i}/research_guide`), code: SCHEMA_CODE, severity: "error",
         message: "research_guide.medium_pages must exceed small_pages." });
     }
@@ -1191,7 +1195,7 @@ function checkReadingPointers(disk: PackageOnDisk, schema: PackageSchema): Findi
         findings.push({ ...at, code: SCHEMA_CODE, severity: "error",
           message: "This instance does not publish max_pointer_results on this tool binding.",
           hint: "Use an instance that supports reading pointers or remove the override for passage-only search." });
-      } else if (typeof value === "number" && value < 0 && asObject(published)?.minimum === undefined) {
+      } else if (isJsonNumber(value) && value < 0 && asObject(published)?.minimum === undefined) {
         findings.push({ ...at, code: SCHEMA_CODE, severity: "warning",
           message: "A negative max_pointer_results disables reading pointers. Use zero to disable them or a positive integer to show them." });
       }

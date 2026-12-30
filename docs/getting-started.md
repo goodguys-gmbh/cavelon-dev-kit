@@ -417,15 +417,32 @@ shows only what changed on the instance. Like `pull`, it keeps no comments: it
 names each file whose comments it drops, so keep notes you need (such as the
 explanations in the example files) elsewhere, or commit the files first.
 
-Whole decimal integers in JSON and YAML keep their digits through pull,
-formatting, validation and import, including in `tests/`. Fractions and
-exponents still use floating-point numbers. If an earlier kit rounded a
-large integer, the preview names the file and field where the local value
-matches the rounded form of a different target value. Check local edits
-before running `cavelon pull` to restore the original digits. You can also
-correct the field and preview again. If the change is intentional, a person
-can confirm the preview in their terminal or an MCP approval dialog.
-Unattended confirmation and `--yolo` stop with exit code 4.
+Whole decimal integers in JSON and YAML keep their digits through
+`init --from`, pull, formatting, validation and import, including files
+under `tests/`. Fractions and exponents still use floating-point numbers.
+A client reading JSON with ordinary JavaScript `JSON.parse` can round
+large integers again.
+
+If an earlier kit may have rounded a number, `apply` shows the file,
+field and target digits where available. Protected fields show only their
+location. Check the instance, tenant and solution on the preview before
+making a correction. For the same target, review local edits before using
+the suggested pull command. A plain `cavelon pull` can read a different
+tenant from `apply --env prod`.
+
+A pull from 0.5.0 recorded checksums without their origin. Outside Git,
+a matching old checksum alone cannot prove a file is safe to overwrite.
+If pull stops with exit 4, keep the local file. Compare it with the export
+from the intended target, replace just the affected digits in the named
+field without adding quotes, then validate and preview again. Leave
+`.cavelon/` untouched.
+
+If the target export is unavailable, the preview warns when local integers
+could have been rounded. Restore access and preview again. An intentional
+replacement or an import without that comparison requires a person to
+confirm the warned preview in a terminal or MCP approval dialog. Unattended
+confirmation and automatic imports with `--yolo` stop with exit 4. A new
+or changed warning at confirmation requires a fresh preview.
 
 ## 6. Preview, then apply
 

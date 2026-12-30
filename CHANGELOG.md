@@ -18,10 +18,11 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
-- Keep integer digits through pull, fmt, validation, saved previews and
-  imports in YAML and JSON, including test suites. Flag possible rounding
-  from older kits by file and field. Unattended imports stop with exit 4
-  until the value is corrected or a person confirms it.
+- Keep integer digits through init, pull, fmt, validation, saved previews
+  and imports in YAML and JSON, including test suites. Reject colliding
+  YAML keys. Flag possible rounding from older kits by file and field.
+  Unattended imports stop with exit 4 on a match or a failed comparison.
+  A new warning requires a fresh preview.
 - Preserve large integer literals as numbers in API requests, database
   tests (saved and draft), CLI and MCP output, quotas, traces, event streams,
   profile snapshots and cached contracts. Clients using ordinary JavaScript

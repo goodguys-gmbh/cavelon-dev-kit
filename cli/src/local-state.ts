@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { RoundingLocation } from "./integer-rounding.js";
+import type { RoundingCheck } from "./integer-rounding.js";
 import { parseJson, stringifyJson } from "./integer-json.js";
 import { readJsonFile, readTextFile, writeFileAtomic } from "./fsutil.js";
 import { solutionPath, solutionPaths } from "./file-boundary.js";
@@ -57,7 +57,7 @@ export interface StoredPreview {
    */
   person_reason?: string | null;
   /** Absent in older previews which did not check the target's integer literals. */
-  possible_rounding?: RoundingLocation[];
+  possible_rounding?: RoundingCheck;
 }
 
 export function stateDir(root: string): string {

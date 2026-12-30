@@ -325,7 +325,7 @@ force a write. Other filesystem errors are reported without retrying.
 | `preview_superseded` | 4 | Another preview was imported after this one, so what it showed is no longer what an import would do (`details.superseded_by` names that preview). Nothing was imported. Run `cavelon apply` again and confirm the new preview. |
 | `preview_applied` | 4 | The preview was imported already; nothing was imported again. `cavelon apply` previews the files as they are now. |
 | `preview_discarded` | 4 | The preview was forgotten with `apply --discard`. Nothing was imported. Preview again. |
-| `possible_integer_rounding` | 4 | An older kit may have rounded the indicated integer. Review local edits and run `cavelon pull`, or correct the field and preview again. Only a person can confirm an intentional change. |
+| `possible_integer_rounding` | 4 | Check the target export and correct the indicated digits, or restore export access and preview again. Only pull if the instance, tenant and solution match. A new warning requires a fresh preview. Only a person can approve the risk. |
 | `preview_files_changed` | 4 | The package files changed in what they hold since the preview; the error names them. Nothing was imported. Run `cavelon apply` again and confirm the new preview, or add `--allow-stale` to the confirm to import what the old preview showed. |
 | `preview_expired` | 4 | The preview is more than a day old (or a newer preview removed it as expired). Nothing was imported, and the stored preview is removed. Run `cavelon apply` again and confirm the new preview. |
 | `preview_other_tenant`, `preview_other_instance` | 4 | The preview was made for another tenant or instance than the one this command uses. Preview again here. |

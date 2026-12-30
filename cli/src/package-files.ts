@@ -1,6 +1,7 @@
+import { integerDocument, parseIntegerYaml } from "./integer-yaml.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { CST, LineCounter, Parser, parseDocument, type Document, type YAMLError } from "yaml";
+import { CST, LineCounter, Parser, type Document, type YAMLError } from "yaml";
 import { parseJson, safeInteger } from "./integer-json.js";
 import type { PackageSchema } from "./contracts.js";
 import { CavelonError, ExitCode } from "./errors.js";
@@ -243,7 +244,7 @@ function parseFile(root: string, file: string, { text, json }: { text: string; j
     }
   }
   const lines = new LineCounter();
-  const doc = parseDocument(text, { lineCounter: lines, intAsBigInt: true, uniqueKeys: true, prettyErrors: false });
+  const doc = integerDocument(text, { lineCounter: lines, prettyErrors: false });
   if (doc.errors.length) {
     const first = doc.errors[0]!;
     return {
@@ -414,7 +415,7 @@ async function readValue(root: string, file: string): Promise<{ value?: unknown;
   if (text === undefined) return { ok: false, json };
   try {
     const plain = withoutBom(text);
-    const value = json ? parseJson(plain) : parseDocument(plain, { intAsBigInt: true, uniqueKeys: true }).toJS({ maxAliasCount: 1000, reviver: safeInteger });
+    const value = json ? parseJson(plain) : parseIntegerYaml(plain);
     return { value, ok: true, json };
   } catch {
     return { ok: false, json };
