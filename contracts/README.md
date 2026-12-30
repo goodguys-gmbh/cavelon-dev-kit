@@ -10,9 +10,9 @@ The kit snapshots and Framework API 1.0.0-beta.1 downloads come from the
 ChatFlow 2026.12.10 source at
 [`78498ad556c2e01fa2285d0e4f23e8cd34bda668`](https://github.com/goodguys-gmbh/ChatFlow/tree/78498ad556c2e01fa2285d0e4f23e8cd34bda668).
 The full catalog has 1,348 operations and 1,681 schemas. The Framework catalog
-has 10 operations and 42 schemas. The kit trim contains 188 operations and
-448 schemas. To reproduce the trim, export that revision to `CHATFLOW` and
-run from the kit root:
+has 10 operations and 42 schemas. The kit trim contains 190 operations and
+452 schemas. To reproduce the trim, export that revision to a folder and
+set the variable below to its path. Run from the kit root:
 
 ```sh
 mkdir -p cli/build

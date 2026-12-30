@@ -1319,6 +1319,32 @@ it; `cavelon explain <value>` says what each one means. The agent records
 or `retrieval_fault`, by what the search returned. The package schema also allows cases
 that start a trigger and check how its run ends.
 
+After changing the solution, compare two run UUIDs from the same suite.
+Use the earlier run as A and the new one as B.
+
+```bash
+cavelon test compare "$A" "$B"
+cavelon test report "$B" --json
+cavelon test report "$B" --output acceptance.json
+cavelon test report "$B" --format pdf --output acceptance.pdf
+```
+
+The comparison counts step attempts, so a case can appear more than once.
+`still_failing` is the subset of `unchanged` that failed both times.
+Check `comparable` and `non_comparable_reasons` before interpreting changes.
+`a_is_b_reference` says whether B counts regressions against A.
+`a_is_b_baseline` says whether A belonged to the approved baseline used
+for B, which may have been a batch. A named reference alone proves no
+approval. Unknown values stay `null`.
+
+Both commands exit 0 on a successful read. Neither approves a run or
+decides readiness. A measurement can meet the gate with `gate.applies`
+false. Use `test run --wait` to check outcomes. The summaries omit answer
+text and reasoning. `--output` saves the original report with the content
+the instance lets you read, including any omissions or shortened text.
+Use a new file inside the solution, with the matching `.json`, `.html`,
+`.pdf` or `.csv` extension. Keep it private and out of version control.
+
 To keep the instance's original conversation trace export, including its
 integrity manifest, save it to a new file inside the solution:
 

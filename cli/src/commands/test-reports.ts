@@ -1,0 +1,219 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { CURSOR_OPTION, intOption, pageOf, positional, stringOption, type CommandSpec } from "../command.js";
+import { CavelonError, ExitCode, usageError } from "../errors.js";
+import { clip, moreHint, table } from "../format.js";
+import { callOperation, callStable, workflowOperation } from "../invoke.js";
+import { confinedPath } from "../paths.js";
+import { cavelonCommand } from "../printed.js";
+import { measuredText, runExperience } from "../results.js";
+import { isUuid } from "../session.js";
+
+const COMPARE = "/api/v1/test-runs/{run_id}/compare/{other_id}";
+const REPORT = "/api/v1/test-runs/{run_id}/report";
+const RUN = { name: "run", required: true, description: "Test run UUID." };
+const NOTICE = "No release verdict. Exit 0 means the read succeeded.";
+const FORMATS = new Map([["json", "application/json"], ["html", "text/html"], ["pdf", "application/pdf"], ["csv", "text/csv"]]);
+
+function runId(id: string) {
+  if (!isUuid(id)) throw usageError("Give the test run UUID.");
+  return id.toLowerCase();
+}
+
+function invalid(what: string): never {
+  throw new CavelonError(ExitCode.server, { code: "invalid_test_response", message: `Unexpected ${what}. Check the run IDs and the instance version.` });
+}
+
+function label(value: unknown) {
+  return typeof value === "string" ? clip(value.replace(/\s+/g, " "), 120) : null;
+}
+
+function reasons(values: unknown) {
+  if (!Array.isArray(values)) return null;
+  const items = values.slice(0, 10).map(label);
+  if (values.length > items.length) items.push(`… ${values.length - items.length} more`);
+  return items;
+}
+
+function flag(value: unknown) {
+  return typeof value === "boolean" ? value : null;
+}
+
+function count(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+interface Run {
+  id: string;
+  status: string;
+  config?: unknown;
+  summary?: { regressions?: { against_baseline?: boolean } };
+}
+
+interface Pair {
+  case_id?: string;
+  test_case_name?: string;
+  step_order?: number;
+  attempt?: number;
+  a?: { status: string };
+  b?: { status: string };
+  change?: string;
+}
+
+interface Comparison {
+  suite_id?: string;
+  comparable: boolean;
+  non_comparable_reasons?: string[];
+  a_is_b_reference?: boolean;
+  run_a: Run;
+  run_b: Run;
+  pairs: Pair[];
+}
+
+function runView(run: Run) {
+  const measured = runExperience(run.config)?.measured ?? null;
+  return { id: run.id, status: label(run.status), experience_measurement: measured, release_vote: measured ? false : null };
+}
+
+function runLine(side: string, run: ReturnType<typeof runView>) {
+  return `${side} ${run.id} (${run.status ?? "unknown"})` + (run.experience_measurement ? ` — ${measuredText(run.experience_measurement)}.` : "");
+}
+
+export const testCompare: CommandSpec = {
+  name: "test compare",
+  summary: "Compare two runs of the same suite, earlier run first.",
+  description: "Shows the instance's comparability, reasons and change counts by case, step and attempt.\n" +
+    "A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown.\n" +
+    "Unchanged failures are listed as still_failing. Answers and prompts are omitted. " + NOTICE,
+  readOnly: true,
+  idempotent: true,
+  mcpTool: "test_compare",
+  operations: [`GET ${COMPARE}`],
+  positionals: [RUN, { name: "other-run", required: true, description: "Later test run UUID." }],
+  options: {
+    limit: { type: "string", value: "<n>", description: "Changes per page (1–100, default 20)." },
+    cursor: CURSOR_OPTION,
+  },
+  examples: ["cavelon test compare <run> <other-run> --json"],
+  async run(ctx, input) {
+    const a = runId(positional(input, "run")!);
+    const b = runId(positional(input, "other-run")!);
+    const limit = intOption(input, "limit", { min: 1, max: 100, fallback: 20 })!;
+    const result = await callStable<Comparison & Record<string, unknown>>(ctx, "GET", COMPARE, "test comparisons", {
+      params: { run_id: [a], other_id: [b] },
+    }).catch(error => {
+      if (!(error instanceof CavelonError) || error.status !== 404) throw error;
+      throw new CavelonError(error.exitCode, { code: error.code, status: 404, message: error.message, details: error.details,
+        hint: "Check that both runs exist in this tenant and belong to the same suite." });
+    });
+    if (result?.run_a?.id !== a || result.run_b?.id !== b || !Array.isArray(result.pairs)) invalid("test comparison");
+    const run_a = runView(result.run_a), run_b = runView(result.run_b);
+    const reference = flag(result.a_is_b_reference);
+    // A named comparison can supply the regression reference when no baseline was approved.
+    const baseline = reference === true ? flag(result.run_b.summary?.regressions?.against_baseline) : reference;
+    const comparable = flag(result.comparable);
+    const why = reasons(result.non_comparable_reasons);
+    const keys = ["regressed", "improved", "newly_erroring", "case_changed", "new", "missing", "unchanged", "score_up", "score_down"];
+    const counts = Object.fromEntries(keys.map(key => [key, count(result[key])]));
+    let still = 0;
+    let classified = true;
+    const rows = result.pairs.flatMap(pair => {
+      const before = label(pair.a?.status), after = label(pair.b?.status);
+      let change = label(pair.change);
+      if (!change) classified = false;
+      if (change === "unchanged") {
+        if (before !== "fail" || after !== "fail") return [];
+        change = "still_failing";
+        still++;
+      }
+      return [{ change, case: label(pair.test_case_name), case_id: label(pair.case_id), step: count(pair.step_order), attempt: count(pair.attempt), before, after }];
+    });
+    counts.still_failing = classified ? still : null;
+    const changes = pageOf(rows, limit, stringOption(input, "cursor"));
+    const data = { notice: NOTICE, suite_id: label(result.suite_id), run_a, run_b, comparable, non_comparable_reasons: why,
+      a_is_b_reference: reference, a_is_b_baseline: baseline, counts, changes };
+    const text = [
+      NOTICE, runLine("A", run_a), runLine("B", run_b),
+      (comparable === null ? "Comparability unknown" : comparable ? "Comparable" : "Not comparable") + (why?.length ? ` — ${why.join(", ")}` : ""),
+      `A is B's regression reference: ${reference ?? "unknown"}. In B's approved baseline: ${baseline ?? "unknown"}.`,
+      "Step attempts: " + Object.entries(counts).map(([key, n]) => `${key} ${n ?? "?"}`).join(", "),
+      table(changes.items, ["change", "case", "case_id", "step", "attempt", "before", "after"]),
+    ].join("\n").trimEnd() + moreHint(changes.next_cursor, cavelonCommand("test", "compare", a, b));
+    return { data, text };
+  },
+};
+
+interface Report {
+  kind: string;
+  run: Run & { suite_id: string };
+  content_included?: boolean;
+  gate?: { applies?: boolean; met?: boolean };
+  results?: { steps?: Record<string, unknown> };
+  stamp?: unknown;
+}
+
+function reportView(value: unknown, id: string) {
+  const report = value as Report;
+  if (report?.kind !== "run" || report.run?.id !== id) invalid("test report");
+  const steps = report.results?.steps;
+  const gate = { applies: flag(report.gate?.applies), met: flag(report.gate?.met) };
+  const measured = runExperience({ stamp: report.stamp })?.measured ?? null;
+  const counts = Object.fromEntries(["passed", "failed", "errors", "not_run"].map(key => [key, count(steps?.[key])]));
+  return { status: label(report.run.status), suite_id: label(report.run.suite_id), content_included: flag(report.content_included),
+    gate, experience_measurement: measured, counts, comparable: flag(steps?.comparable), non_comparable_reasons: reasons(steps?.non_comparable_reasons) };
+}
+
+export const testReport: CommandSpec = {
+  name: "test report",
+  summary: "Read a run's acceptance report or save the instance's original file.",
+  description: "Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows.\n" +
+    "The gate can be met even when the run has no release vote. " + NOTICE,
+  readOnly: true,
+  mcpEffect: "Read-only on the instance. With output, creates a new local file.",
+  mcpTool: "test_report",
+  operations: [`GET ${REPORT}`],
+  positionals: [RUN],
+  options: {
+    format: { type: "string", value: "<format>", description: "json (default), html, pdf or csv where offered. Non-JSON formats require --output." },
+    output: { type: "string", value: "<file>", description: "New file inside the solution with the matching extension. Existing files are refused." },
+  },
+  examples: ["cavelon test report <run> --json", "cavelon test report <run> --format pdf --output acceptance.pdf"],
+  async run(ctx, input) {
+    const id = runId(positional(input, "run")!);
+    const raw = stringOption(input, "output");
+    const format = stringOption(input, "format") ?? "json";
+    const media = FORMATS.get(format);
+    if (!media) throw usageError("Choose json, html, pdf or csv.");
+    if (!raw && format !== "json") throw usageError(`Save this format with --output report.${format}.`);
+    if (raw !== undefined && path.extname(raw).toLowerCase() !== `.${format}`) throw usageError(`Choose a new .${format} file inside the solution.`);
+    const { doc, op } = await workflowOperation(ctx, "GET", REPORT, "test reports");
+    if (!doc || !op.responses["200"]?.content?.[media]) {
+      throw new CavelonError(ExitCode.failure, { code: "operation_unavailable", message: `This instance does not advertise ${format} test reports. Check api describe get_run_report.` });
+    }
+    const response = await callOperation(ctx, await ctx.client(), doc, op, {
+      params: { run_id: [id], format: [format] }, preserveBytes: true, rawDownload: format !== "json",
+    });
+    if (response.status !== 200 || response.contentType.split(";")[0]!.trim().toLowerCase() !== media || !response.bytes?.length) invalid("test report format");
+    const view = format === "json" ? reportView(response.data, id) : undefined;
+    const lines = [NOTICE, `Run ${id}`];
+    if (view) {
+      const { gate, counts } = view;
+      lines.push(`Status: ${view.status ?? "unknown"}. Comparable: ${view.comparable ?? "unknown"} ${view.non_comparable_reasons?.join(", ") ?? ""}`.trimEnd(),
+        "Steps: " + Object.entries(counts).map(([key, n]) => `${key} ${n ?? "?"}`).join(", "),
+        gate.applies === false || view.experience_measurement ? "Measurement only — no release vote." :
+          gate.applies === true ? `Gate applies. Met: ${gate.met ?? "unknown"}.` : "Release vote unknown.",
+        `Answer content: ${view.content_included === null ? "unknown" : view.content_included ? "included in the original report" : "omitted"}.`);
+    }
+    if (raw) {
+      const output = await confinedPath(ctx, raw, "The report", true);
+      try {
+        await fs.writeFile(output, response.bytes, { flag: "wx", mode: 0o600 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file." });
+        throw new CavelonError(ExitCode.failure, { code: "output_write_failed", message: "Could not save the report. Choose a new file in a writable directory." });
+      }
+      lines.push(`Wrote ${response.bytes.length} bytes to ${raw}.`);
+    }
+    return { data: { notice: NOTICE, run_id: id, format, ...view, ...(raw ? { written: raw, bytes: response.bytes.length } : {}) }, text: lines.join("\n") };
+  },
+};

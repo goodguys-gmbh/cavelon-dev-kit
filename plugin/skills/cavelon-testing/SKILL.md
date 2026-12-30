@@ -487,6 +487,21 @@ only the case that failed: a prompt change that fixes one case can break
 another. In one solution, a line "just answer directly" made the agent answer
 an off-topic question its persona forbade.
 
+Use the previous and new **run UUIDs** from the same suite as A and B.
+Run `cavelon test compare "$A" "$B"` (`test_compare`), then
+`cavelon test report "$B" --json` (`test_report`). Check comparability and
+its reasons, new and continuing failures, improvements and changed cases.
+Follow the cursor. A named regression reference can lack approval. Check
+`a_is_b_baseline` separately. Exit 0 means the read succeeded. A measurement
+with `gate.applies` false has no release vote, even if the gate was met.
+Neither command approves a run. Save the original with `--output report.json`
+only in a new private file. The instance may omit or shorten content.
+
+With an older kit or instance, check `cavelon api describe compare_runs` and
+`cavelon api describe get_run_report`. Where published, use
+`cavelon api compare_runs -p run_id="$A" -p other_id="$B"` and
+`cavelon api get_run_report -p run_id="$B" -p format=json`.
+
 - **Wrong or missing facts:** check retrieval first. Under a case that did not
   pass, `cavelon trace <run>` shows a `Knowledge:` line with the outcomes of
   its knowledge searches (`knowledge_outcomes` per case in `--json`; `null`

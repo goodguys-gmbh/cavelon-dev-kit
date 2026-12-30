@@ -9902,6 +9902,110 @@
         }
       }
     },
+    "/api/v1/test-runs/{run_id}/compare/{other_id}": {
+      "get": {
+        "tags": [
+          "testing"
+        ],
+        "summary": "Compare Runs",
+        "operationId": "compare_runs_api_v1_test_runs__run_id__compare__other_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "other_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Other Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestRunComparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/test-runs/{run_id}/report": {
+      "get": {
+        "tags": [
+          "testing"
+        ],
+        "summary": "Get Run Report",
+        "operationId": "get_run_report_api_v1_test_runs__run_id__report_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(json|html|pdf|csv)$",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/html": {},
+              "application/pdf": {},
+              "text/csv": {}
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/test-runs/{run_id}/results": {
       "get": {
         "tags": [
@@ -41388,6 +41492,387 @@
         "additionalProperties": true,
         "type": "object",
         "title": "TestRunCaseCounts"
+      },
+      "TestRunComparison": {
+        "properties": {
+          "suite_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Id"
+          },
+          "comparable": {
+            "type": "boolean",
+            "title": "Comparable"
+          },
+          "non_comparable_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Non Comparable Reasons"
+          },
+          "changed_parts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Parts"
+          },
+          "run_a": {
+            "$ref": "#/components/schemas/TestRunComparisonRun"
+          },
+          "run_b": {
+            "$ref": "#/components/schemas/TestRunComparisonRun"
+          },
+          "overall_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Delta"
+          },
+          "improved": {
+            "type": "integer",
+            "title": "Improved"
+          },
+          "regressed": {
+            "type": "integer",
+            "title": "Regressed"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "newly_erroring": {
+            "type": "integer",
+            "title": "Newly Erroring",
+            "default": 0
+          },
+          "case_changed": {
+            "type": "integer",
+            "title": "Case Changed",
+            "default": 0
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing",
+            "default": 0
+          },
+          "new": {
+            "type": "integer",
+            "title": "New",
+            "default": 0
+          },
+          "score_up": {
+            "type": "integer",
+            "title": "Score Up",
+            "default": 0
+          },
+          "score_down": {
+            "type": "integer",
+            "title": "Score Down",
+            "default": 0
+          },
+          "score_delta": {
+            "type": "number",
+            "title": "Score Delta",
+            "default": 0.05
+          },
+          "per_tag": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Per Tag"
+          },
+          "a_is_b_reference": {
+            "type": "boolean",
+            "title": "A Is B Reference",
+            "default": false
+          },
+          "regression_decisions": {
+            "items": {
+              "$ref": "#/components/schemas/TestRunRegressionDecisionResponse"
+            },
+            "type": "array",
+            "title": "Regression Decisions"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/TestRunComparisonPair"
+            },
+            "type": "array",
+            "title": "Pairs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "comparable",
+          "non_comparable_reasons",
+          "run_a",
+          "run_b",
+          "overall_delta",
+          "improved",
+          "regressed",
+          "unchanged",
+          "pairs"
+        ],
+        "title": "TestRunComparison"
+      },
+      "TestRunComparisonPair": {
+        "properties": {
+          "test_case_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Case Name"
+          },
+          "step_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Order"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt",
+            "default": 1
+          },
+          "user_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Message"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestRunComparisonSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestRunComparisonSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "regressed",
+              "newly_erroring",
+              "improved",
+              "case_changed",
+              "missing",
+              "new",
+              "unchanged"
+            ],
+            "title": "Change"
+          },
+          "score_change": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Change"
+          },
+          "flips": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Flips"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "test_case_name",
+          "step_order",
+          "user_message",
+          "a",
+          "b",
+          "delta",
+          "change"
+        ],
+        "title": "TestRunComparisonPair"
+      },
+      "TestRunComparisonRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TestRunSummary",
+            "title": "Summary"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "status",
+          "summary",
+          "config"
+        ],
+        "title": "TestRunComparisonRun"
+      },
+      "TestRunComparisonSide": {
+        "properties": {
+          "generated_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Answer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_answer",
+          "score",
+          "status",
+          "latency_ms"
+        ],
+        "title": "TestRunComparisonSide"
       },
       "TestRunCreate": {
         "properties": {

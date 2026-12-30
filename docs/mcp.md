@@ -194,6 +194,8 @@ only reads it).
 | `kb_order_gate_set` | `cavelon kb-order gate set` | changing |
 | `kb_order_gate_off` | `cavelon kb-order gate off` | changing |
 | `test_run` | `cavelon test run` | changing |
+| `test_compare` | `cavelon test compare` | read-only |
+| `test_report` | `cavelon test report` | read-only, optional new local file |
 | `trace` | `cavelon trace` | read-only |
 | `db_instance` | `cavelon db instance` | read-only |
 | `db_connections` | `cavelon db connections` | read-only |

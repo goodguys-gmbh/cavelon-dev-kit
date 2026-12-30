@@ -20,6 +20,7 @@ import { engagementPreview } from "./engagement.js";
 import { publication, publish, discardDraft, rollback } from "./publication.js";
 import { harnessClone, harnessDefault, harnessList, harnessNew, tenantCreate, tenantList } from "./tenants.js";
 import { kbUpload, testRun, trace } from "./work.js";
+import { testCompare, testReport } from "./test-reports.js";
 import { kbDocuments, kbFiles, kbDownload } from "./documents.js";
 import {
   kbOrderGateOff,
@@ -184,6 +185,8 @@ export const COMMANDS: CommandSpec[] = [
   kbOrderGateSet,
   kbOrderGateOff,
   testRun,
+  testCompare,
+  testReport,
   trace,
   dbInstance,
   dbConnections,
