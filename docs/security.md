@@ -564,9 +564,13 @@ an incomplete destination on those file systems. The kit leaves that path
 alone because it may already belong to another writer. Check the file
 before using it. An existing destination is never replaced.
 
+The CLI saves the original response bytes with `api --output`, including
+large integer IDs in JSON. Client certificate reads are an exception.
+Only public metadata is saved, with the serial number kept as a string.
+
 Before sending a changing request, `api --output` tests publication with
 random files in the destination directory and rechecks the requested path.
-If a probe cannot be removed, the command names it and stops before sending.
+If cleanup fails, the command names all remaining probes and stops before sending.
 If the destination becomes occupied after sending, the error names the
 complete response file (`error.details.response_file` in JSON). Use that
 file to recover the result. Check the instance before sending another request.

@@ -24,7 +24,8 @@ CLI, the skills and the plugin.
 - Mark local exports as changing in MCP. Publish new downloads only after
   writing all bytes where hard links are available. Otherwise create a new
   file exclusively and leave a failed write for review. Check API output
-  with sibling files before sending and keep the response on a late collision.
+  with sibling files before sending and name any leftover probes. Preserve
+  large integer IDs in API output files and on recovery after a collision.
   Preserve Husky starters and mixed hook line endings.
   Keep run IDs and known OAuth settings, and explain channel errors locally while
   omitting raw bodies and echoed input from HTTP errors. Qualify name matches

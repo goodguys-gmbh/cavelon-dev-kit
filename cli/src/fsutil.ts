@@ -20,14 +20,17 @@ async function exclusiveWrite(file: string, bytes: string | Uint8Array, mode: nu
   }
 }
 
-async function removeProbe(file: string) {
-  try { await fs.unlink(file); }
-  catch {
-    throw new CavelonError(ExitCode.failure, {
-      code: "output_write_failed", message: `Could not remove the probe ${file}. Nothing was sent.`,
-      hint: "Check the file and directory permissions before retrying.", details: { sent: false, probe: file },
-    });
+async function removeProbes(files: string[]) {
+  const failed: string[] = [];
+  for (const file of files) {
+    try { await fs.unlink(file); }
+    catch { failed.push(file); }
   }
+  if (failed.length) throw new CavelonError(ExitCode.failure, {
+    code: "output_write_failed", message: `Could not remove the probe file${failed.length > 1 ? "s" : ""} ${failed.join(", ")}. Nothing was sent.`,
+    hint: "Check the files and directory permissions before retrying.",
+    details: { sent: false, probe: failed[0], probes: failed },
+  });
 }
 
 /** Check publication on random siblings, then check the actual name just before sending. */
@@ -49,6 +52,7 @@ async function publishNewFile(file: string, content: NewContent, mode: number, a
   const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
   const handle = await fs.open(tmp, "wx", mode);
   let keep = false;
+  let probe: string | undefined;
   try {
     let bytes: string | Uint8Array;
     try {
@@ -70,9 +74,9 @@ async function publishNewFile(file: string, content: NewContent, mode: number, a
       keep = true;
       throw action(error, tmp);
     }
-    if (action === "probe") await removeProbe(target);
+    if (action === "probe") probe = target;
   } finally {
-    if (action === "probe") await removeProbe(tmp);
+    if (action === "probe") await removeProbes(probe ? [probe, tmp] : [tmp]);
     else if (!keep) await fs.unlink(tmp).catch(() => undefined);
   }
 }

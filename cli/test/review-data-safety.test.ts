@@ -74,6 +74,75 @@ it.each(["ENOSPC", "EACCES", "EOPNOTSUPP"])("checks publication before sending a
   }
 });
 
+it.each([true, false])("keeps the original JSON bytes in API output and recovery files (hard links: %s)", async links => {
+  if (!links) vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
+  const query = randomUUID();
+  const file = path.join(sb.home, "rows.json");
+  const args = ["api", "test_run_database_query", "query_id=" + query, "--body", "{}", "--output", file, "--json"];
+  const json = '{"outcome":"ok","model_text":"one row","duration_ms":1,"params_json_schema":{},' +
+    '"columns":["id","label"],"rows":[[1234567890123456789,"1234567890123456789"]]}\r\n';
+  let collide = false;
+  intercept("/api/v1/database-connectors/queries/" + query + "/test-run", async () => {
+    if (collide) await fs.writeFile(file, "other writer");
+    return new Response(json, { headers: { "content-type": "application/json" } });
+  });
+  const result = await cli(sb, args);
+  expect(result.code, result.stdout).toBe(0);
+  expect.soft(await fs.readFile(file, "utf8")).toBe(json);
+  expect.soft(result.json()).toMatchObject({ bytes: Buffer.byteLength(json) });
+  await fs.unlink(file);
+  collide = true;
+  const late = await cli(sb, args);
+  expect(late.code, late.stdout).toBe(4);
+  const { error } = late.json<{ error: { details: { response_file: string } } }>();
+  expect(await fs.readFile(file, "utf8")).toBe("other writer");
+  expect(await fs.readFile(error.details.response_file, "utf8")).toBe(json);
+});
+
+it("keeps long public certificate serials as strings and filters other fields in CLI files and MCP", async () => {
+  const file = path.join(sb.home, "cert.json");
+  const serial = "1234567890123456789";
+  const detail = { name: "partner", allowed_hosts: ["partner.example"], expires_at: "2099-01-01T00:00:00Z",
+    subject: "Example", issuer: "Example CA", serial_number: serial, sha256_fingerprint: "01".repeat(32) };
+  let body = JSON.stringify({ ...detail, extra: "unpublished" });
+  intercept("/api/v1/client-certificates/partner", () => new Response(body, { headers: { "content-type": "application/json" } }));
+  const args = ["api", "client_certificates.get", "name=partner", "--output", file, "--json"];
+  const tool = { operation: "client_certificates.get", params: ["name=partner"] };
+  const mcp = await connect();
+  try {
+    expect((await cli(sb, args)).code).toBe(0);
+    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual(detail);
+    await fs.unlink(file);
+    expect((await mcp.call("api", tool)).data).toEqual(detail);
+    expect((await mcp.call("api", { ...tool, output: file })).data.error.code).toBe("unknown_argument");
+    body = body.replace(JSON.stringify(serial), serial);
+    expect((await cli(sb, args)).json().error).toMatchObject({ code: "certificate_metadata_invalid" });
+    expect((await mcp.call("api", tool)).data.error.code).toBe("certificate_metadata_invalid");
+    await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally { await mcp.close(); }
+});
+
+it.each([true, false])("names both remaining probes without sending the request (hard links: %s)", async links => {
+  if (!links) vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
+  const unlink = fs.unlink;
+  const leftovers: string[] = [];
+  vi.spyOn(fs, "unlink").mockImplementation(async name => {
+    if (path.basename(String(name)).startsWith(".cavelon-")) {
+      leftovers.push(String(name));
+      throw Object.assign(new Error(), { code: "EACCES" });
+    }
+    await unlink(name);
+  });
+  const result = await cli(sb, ["api", "create_harness", "--body", '{"name":"Example","slug":"example"}', "--output", "result.json", "--json"]);
+  expect(result.code, result.stdout).toBe(1);
+  expect(leftovers).toHaveLength(2);
+  const { error } = result.json<{ error: { message: string; details: { probes: string[] } } }>();
+  for (const file of leftovers) expect(error.message).toContain(file);
+  expect(error.details.probes).toEqual(leftovers);
+  expect(await fs.readdir(sb.home)).not.toContain("result.json");
+  expect(server.state.requests.some(r => r.method === "POST" && r.path === "/api/v1/harnesses")).toBe(false);
+});
+
 it.each([true, false])("probes only a sibling and checks again before sending (hard links: %s)", async links => {
   if (!links) vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
   const file = path.join(sb.home, "result.json");

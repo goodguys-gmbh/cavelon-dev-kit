@@ -497,8 +497,10 @@ export const api: CommandSpec = {
         }
       };
     }
+    // Re-encoding parsed JSON can round integer IDs in a saved response.
+    args.preserveBytes = Boolean(output);
     if (framework) {
-      const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
+      const response = await callFramework(ctx, doc, op, args)
         .catch((error: unknown) => { throw missingHarnessIdHint(error, doc, op, args); });
       return render(response);
     }
