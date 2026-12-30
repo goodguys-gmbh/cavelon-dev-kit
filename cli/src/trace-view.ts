@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "./integer-json.js";
 import { QUERY_TOOL_TYPE } from "./database-queries.js";
 import { clip } from "./format.js";
 
@@ -86,7 +87,7 @@ export function assertionLine(a: StepAssertion): string {
   const mark = a.passed === true ? "pass" : a.passed === false ? "FAIL" : a.score !== null && a.score !== undefined ? `score ${a.score}` : "judged";
   const values =
     a.passed === false && ("expected" in a || "observed" in a)
-      ? ` (expected ${JSON.stringify(a.expected ?? null)}, observed ${JSON.stringify(a.observed ?? null)})`
+      ? ` (expected ${stringifyJson(a.expected ?? null)}, observed ${stringifyJson(a.observed ?? null)})`
       : "";
   return `${mark}  ${assertionName(a)}${values}${a.reasoning ? `: ${a.reasoning}` : ""}`;
 }
@@ -113,7 +114,7 @@ export function spanAttributes(value: unknown): Record<string, unknown> | undefi
     const trimmed = current.trim();
     if (!trimmed.startsWith("{") && !trimmed.startsWith('"')) return undefined;
     try {
-      current = JSON.parse(trimmed);
+      current = parseJson(trimmed);
     } catch {
       return undefined;
     }
@@ -172,7 +173,7 @@ export function collectionNote(value: unknown): string | undefined {
     }
     const unknown = item?.unknown_documents;
     if (Array.isArray(unknown) && unknown.length) {
-      notes.push(`Unknown document references (unknown_documents): ${clip(JSON.stringify(unknown), 160)}. Check the references. Known documents can still have results.`);
+      notes.push(`Unknown document references (unknown_documents): ${clip(stringifyJson(unknown), 160)}. Check the references. Known documents can still have results.`);
     }
     const cursor = item?.next_cursor ?? record(item?.derived_summary)?.next_cursor;
     if (typeof cursor === "string" && /^pc_[a-zA-Z0-9_-]{1,48}$/.test(cursor)) {

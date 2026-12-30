@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { GLOBAL_OPTIONS, optionDescription, optionFlag, renameFormerOptions, type CommandResult, type CommandSpec, type Context, type Input, type OptionSpec } from "./command.js";
 import { agentVariable } from "./agent-env.js";
@@ -112,7 +113,7 @@ export async function run(argv: string[], io: Io, commands: CommandSpec[] = COMM
 /** The version on the first line, alone, for scripts that compare it; then how it was installed. */
 function versionText(install: Install, json: boolean): string {
   if (json) {
-    return `${JSON.stringify({ version: KIT_VERSION, install: { method: install.method, path: install.path, update: install.update ?? null } })}\n`;
+    return `${stringifyJson({ version: KIT_VERSION, install: { method: install.method, path: install.path, update: install.update ?? null } })}\n`;
   }
   const lines = [KIT_VERSION, `installed with: ${installLabel(install.method)} (${install.path})`];
   if (install.update) lines.push(`update with: ${install.update}`);
@@ -259,17 +260,17 @@ function printResult(ctx: Context, result: CommandResult): void {
     if (ctx.warnings.length && data && typeof data === "object" && !Array.isArray(data)) {
       data = withWarnings(data as Record<string, unknown>, ctx.warnings);
     }
-    if (data !== undefined) io.stdout.write(`${JSON.stringify(data)}\n`);
+    if (data !== undefined) io.stdout.write(`${stringifyJson(data)}\n`);
     return;
   }
-  const text = result.text ?? (result.data === undefined ? "" : JSON.stringify(result.data, null, 2));
+  const text = result.text ?? (result.data === undefined ? "" : stringifyJson(result.data, null, 2));
   if (text) io.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
 }
 
 function printError(io: Io, json: boolean, err: CavelonError, warnings: string[]): void {
   for (const warning of warnings) io.stderr.write(`warning: ${warning}\n`);
   if (json) {
-    io.stdout.write(`${JSON.stringify({ error: err.toJSON() })}\n`);
+    io.stdout.write(`${stringifyJson({ error: err.toJSON() })}\n`);
     return;
   }
   const lines = [`error: ${err.message}`];

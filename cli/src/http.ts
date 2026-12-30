@@ -1,3 +1,4 @@
+import { JsonDepthError, parseJson, stringifyJson } from "./integer-json.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { accessFor, forbiddenHint, type RefusedCredential } from "./access.js";
 import { capacityCodeIn, capacityHint } from "./capacity.js";
@@ -45,7 +46,7 @@ export interface Target {
   tenantId?: string;
 }
 
-export type QueryValue = string | number | boolean | null | undefined | Array<string | number | boolean>;
+export type QueryValue = string | number | bigint | boolean | null | undefined | Array<string | number | bigint | boolean>;
 
 export interface RequestOptions {
   query?: Record<string, QueryValue>;
@@ -67,6 +68,8 @@ export interface RequestOptions {
   allowEmptyJson?: boolean;
   /** The endpoint publishes text. Ignore a mismatched media type on success. */
   readText?: boolean;
+  /** A contract reader can defer exact parsing until a large number needs validation. */
+  jsonReader?: (text: string) => unknown;
   /** False sends the request as it is, without asking for a confirmation id (the request for one, and the request sent again with it). */
   confirmation?: false;
 }
@@ -171,7 +174,7 @@ export class ApiClient {
       try {
         return new URL(input, against);
       } catch {
-        throw foreign(JSON.stringify(input), "it is not a URL on the instance");
+        throw foreign(stringifyJson(input), "it is not a URL on the instance");
       }
     };
     const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(pathOrUrl.slice(leading(pathOrUrl, false)));
@@ -212,7 +215,7 @@ export class ApiClient {
     else if (options.bytes) body = options.bytes;
     else if (options.json !== undefined) {
       headers["Content-Type"] = "application/json";
-      body = JSON.stringify(options.json);
+      body = stringifyJson(options.json);
     }
     const wait = requestDeadline.getStore();
     let signal = options.signal;
@@ -244,6 +247,7 @@ export class ApiClient {
       readOnly: ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()),
       allowEmpty: method.toUpperCase() === "HEAD" || options.allowEmptyJson,
       sniffJson: true,
+      jsonReader: response.ok ? options.jsonReader : undefined,
     });
     if (response.status >= 300 && response.status < 400 && !options.allow?.includes(response.status)) {
       throw new CavelonError(ExitCode.server, {
@@ -386,20 +390,20 @@ export function isJsonMediaType(mediaType: string): boolean {
 export function parseResponseBody(
   text: string,
   response: Response,
-  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean },
+  options: { readOnly: boolean; allowEmpty?: boolean; sniffJson?: boolean; jsonReader?: (text: string) => unknown },
 ): unknown {
   const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   const announcedJson = isJsonMediaType(mediaType);
   if (!text && (options.allowEmpty || response.status === 204 || response.status === 205)) return null;
   if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
-      return JSON.parse(text);
-    } catch {
+      return (options.jsonReader ?? parseJson)(text);
+    } catch (error) {
       if (response.ok && announcedJson) {
         throw new CavelonError(ExitCode.server, {
           code: "invalid_json_response",
           status: response.status,
-          message: "The instance reported success but returned empty or invalid JSON." +
+          message: (error instanceof JsonDepthError ? error.message : "The instance reported success but returned empty or invalid JSON.") +
             (options.readOnly ? "" : " The change may already have taken effect."),
           hint: options.readOnly ? "Check the instance or any proxy in front of it." : "Read the current state before retrying.",
         });

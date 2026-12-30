@@ -900,6 +900,13 @@ error whose text is `{"error": {"code", "message", "hint", "exit_code", …}}`,
 the same shape as the CLI's `--json` errors; the codes are explained in
 [Troubleshooting](troubleshooting.md).
 
+Read the JSON from `content[0].text`. Tools return text only and declare no
+`outputSchema`. Large integer literals remain JSON numbers with all digits.
+Ordinary JavaScript `JSON.parse` can round them in your client. Use an
+integer-preserving reader. Send the API `body` as JSON text and parameters
+as `name=value` strings. An unsafe number already parsed by the MCP transport
+is refused because its original digits are unavailable.
+
 An unusable JSON success response returns `invalid_json_response` with
 `isError` and exit code 8. For a changing operation, read the current state
 before deciding whether to repeat it.

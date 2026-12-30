@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "./integer-json.js";
 import type { PackageSchema } from "./contracts.js";
 import { readJsonFile } from "./fsutil.js";
 import { statePath, writeState } from "./local-state.js";
@@ -216,7 +217,7 @@ function parameterProblems(p: Json, index: number, defaults: { source: unknown; 
           ? Number.isInteger(v)
           : isNumber(v);
     if (!p.enum.every(fits)) problems.push(problem("parameter_enum_invalid", said(`every enum value must be a ${type} within its limits`), `${at}/enum`));
-    else if (new Set(p.enum.map((v) => JSON.stringify(v))).size !== p.enum.length) problems.push(problem("parameter_enum_repeats", said("enum values repeat"), `${at}/enum`));
+    else if (new Set(p.enum.map((v) => stringifyJson(v))).size !== p.enum.length) problems.push(problem("parameter_enum_repeats", said("enum values repeat"), `${at}/enum`));
   }
   return problems;
 }
@@ -677,7 +678,7 @@ function baselineOf(schema: PackageSchema, tool: Json): BaselineTool {
 }
 
 export async function readQueryBaseline(root: string): Promise<QueryBaseline | undefined> {
-  const stored = await readJsonFile<QueryBaseline>(await statePath(root, BASELINE_FILE));
+  const stored = await readJsonFile<QueryBaseline>(await statePath(root, BASELINE_FILE), parseJson);
   return stored && isObject(stored.tools) ? stored : undefined;
 }
 
@@ -697,7 +698,7 @@ export async function rememberQueries(root: string, pkg: Json, schema: PackageSc
     tools[slug] = !isObject(tool[QUERY_FIELD]) && kept ? { ...baselineOf(schema, tool), ...pick(kept, QUERY_FIELDS) } : baselineOf(schema, tool);
   }
   const baseline: QueryBaseline = { written_at: now.toISOString(), by, tools };
-  await writeState(root, BASELINE_FILE, `${JSON.stringify(baseline, null, 2)}\n`);
+  await writeState(root, BASELINE_FILE, `${stringifyJson(baseline, null, 2)}\n`);
 }
 
 function pick(tool: BaselineTool, keys: readonly (keyof BaselineTool)[]): BaselineTool {

@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CERTIFICATE } from "./client-certificate-routes.js";
@@ -131,7 +132,7 @@ export async function callOperation(ctx: Context, client: ApiClient, doc: OpenAp
     if (args.body && typeof args.body === "object") {
       for (const [key, value] of Object.entries(args.body as Record<string, unknown>)) {
         if (value === undefined || value === null) continue;
-        form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+        form.append(key, typeof value === "string" ? value : stringifyJson(value));
       }
     }
     for (const file of args.files ?? []) {

@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ownsTenant, propertyName, type CommandSpec, type OptionSpec } from "./command.js";
 import { CavelonError } from "./errors.js";
@@ -222,7 +223,7 @@ function toolCall(target: PrintTarget, spec: CommandSpec, args: readonly Word[],
   if (target.tenant && takesTenant(tool) && out.tenant === undefined) out.tenant = target.tenant;
   if (env && tool.options?.env && out.env === undefined) out.env = env;
   if (target.solutionDir !== undefined) out.solution_dir = target.solutionDir;
-  return `${tool.mcpTool} ${JSON.stringify(out)}`;
+  return `${tool.mcpTool} ${stringifyJson(out)}`;
 }
 
 /** A `cavelon …` in backticks inside a fixed text; a placeholder may hold spaces. */
@@ -275,7 +276,7 @@ export function spokenError(error: unknown): unknown {
   const textHint = error.textHint === undefined ? undefined : spoken(error.textHint);
   const details = spokenHints(error.details);
   const blockerDetails = spokenHints(error.blockerDetails);
-  if (hint === error.hint && textHint === error.textHint && JSON.stringify(details) === JSON.stringify(error.details) && JSON.stringify(blockerDetails) === JSON.stringify(error.blockerDetails)) return error;
+  if (hint === error.hint && textHint === error.textHint && stringifyJson(details) === stringifyJson(error.details) && stringifyJson(blockerDetails) === stringifyJson(error.blockerDetails)) return error;
   const { exitCode, code, message, docs, status, blockers } = error;
   return new CavelonError(exitCode, { code, message, hint, textHint, docs, status, details, blockers, blockerDetails });
 }

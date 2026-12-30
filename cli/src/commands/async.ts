@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "../integer-json.js";
 import { capacityNotes, type CapacityNote } from "../capacity.js";
 import { stringOption, parseDuration, type CommandSpec, type Context } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
@@ -163,7 +164,7 @@ export const watch: CommandSpec = {
     const note = capacityNotes(ctx, client);
     const emit = async (op: Operation) => {
       const extra: CapacityNote | undefined = await note(op);
-      if (ctx.json) ctx.io.stdout.write(`${JSON.stringify({ type: "operation", operation: op, ...extra })}\n`);
+      if (ctx.json) ctx.io.stdout.write(`${stringifyJson({ type: "operation", operation: op, ...extra })}\n`);
       else ctx.io.stdout.write(`${describe(op, extra)}\n`);
     };
     let last: Operation | undefined;
@@ -214,7 +215,7 @@ export const watch: CommandSpec = {
         for await (const event of readEvents(response.body)) {
           let frame: OperationFrame | EndFrame;
           try {
-            frame = JSON.parse(event.data) as OperationFrame | EndFrame;
+            frame = parseJson(event.data) as OperationFrame | EndFrame;
           } catch {
             continue;
           }
@@ -256,11 +257,11 @@ export const watch: CommandSpec = {
     if (result) await readResultDetails(ctx, result);
     if (!streamed && result?.unknown) await emit(last);
     for (const failure of result?.failures ?? []) {
-      if (ctx.json) ctx.io.stdout.write(`${JSON.stringify({ type: "result", operation_id: id, result_failure: failure })}\n`);
+      if (ctx.json) ctx.io.stdout.write(`${stringifyJson({ type: "result", operation_id: id, result_failure: failure })}\n`);
       else ctx.io.stdout.write(`${failureLines(failure)}\n`);
     }
     if (result?.unknown) {
-      const line = ctx.json ? JSON.stringify({ type: "result", operation_id: id, ...result.unknown }) : unknownLine(result.unknown);
+      const line = ctx.json ? stringifyJson({ type: "result", operation_id: id, ...result.unknown }) : unknownLine(result.unknown);
       ctx.io.stdout.write(`${line}\n`);
     }
     if (!settled) {

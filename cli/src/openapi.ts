@@ -1,5 +1,8 @@
+import { exactOpenApiNode, nativeNumbers } from "./openapi-source.js";
+import { numericArgument, stringifyJson } from "./integer-json.js";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
+import { hasLargeInteger, isLargeNumber, validationNumbers, validationRanks } from "./validation-numbers.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, validationError } from "./errors.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -233,18 +236,24 @@ const ajvCache = new WeakMap<OpenApiDoc, Ajv2020>();
 const validatorCache = new WeakMap<object, ValidateFunction>();
 const addFormats = (addFormatsModule as unknown as { default?: typeof addFormatsModule }).default ?? addFormatsModule;
 
+function createAjv(components: unknown, verbose = false): Ajv2020 {
+  const ajv = new Ajv2020({ strict: false, allErrors: true, verbose, validateSchema: false, validateFormats: true });
+  (addFormats as unknown as (a: Ajv2020) => void)(ajv);
+  ajv.addSchema({ $id: "cavelon:openapi", components: components ?? {} });
+  return ajv;
+}
+
 function ajvFor(doc: OpenApiDoc): Ajv2020 {
   let ajv = ajvCache.get(doc);
   if (!ajv) {
-    ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, validateFormats: true });
-    (addFormats as unknown as (a: Ajv2020) => void)(ajv);
-    ajv.addSchema({ $id: "cavelon:openapi", components: doc.components ?? {} });
+    ajv = createAjv(nativeNumbers(doc) ? doc.components : validationNumbers(doc.components));
     ajvCache.set(doc, ajv);
   }
   return ajv;
 }
 
 function rebase(schema: unknown): unknown {
+  if (typeof schema === "bigint") return validationNumbers(schema);
   if (Array.isArray(schema)) return schema.map(rebase);
   if (schema && typeof schema === "object") {
     return Object.fromEntries(
@@ -264,12 +273,33 @@ export function validatorFor(doc: OpenApiDoc, schema: Record<string, unknown>): 
 }
 
 export function schemaErrors(doc: OpenApiDoc, schema: Record<string, unknown>, value: unknown): string[] {
-  const validate = validatorFor(doc, schema);
-  if (validate(value)) return [];
-  return (validate.errors ?? []).slice(0, 10).map((e) => {
+  let ranks: ReturnType<typeof validationRanks> | undefined;
+  let errors: ValidateFunction["errors"];
+  if (!hasLargeInteger(value)) {
+    const validate = validatorFor(doc, schema);
+    if (validate(value)) return [];
+    errors = validate.errors;
+    validate.errors = null;
+  }
+  // An ordinary input can fail a large minimum. Recover the exact bound only on that error.
+  if (!errors || errors.some(e => isLargeNumber(e.params.limit))) {
+    schema = exactOpenApiNode(doc, schema);
+    const components = exactOpenApiNode(doc, doc).components;
+    ranks = validationRanks(value, schema, components);
+    // Ajv retains compiled functions even after removeSchema. Keep request-specific
+    // schemas and verbose errors (which include input data) out of the shared instance.
+    const ajv = createAjv(ranks.components, true);
+    const inline = rebase(validationNumbers(schema, ranks.convert)) as Record<string, unknown>;
+    const validate = ajv.compile(inline);
+    if (validate(validationNumbers(value, ranks.convert))) return [];
+    errors = validate.errors;
+  }
+  return (errors ?? []).slice(0, 10).map((e) => {
     const where = e.instancePath || "(body)";
     const extra = e.keyword === "additionalProperties" ? ` "${(e.params as { additionalProperty?: string }).additionalProperty}"` : "";
-    return `${where} ${e.message ?? "is invalid"}${extra}`;
+    const input = ranks && typeof e.params.limit === "number" && typeof e.data === "number" ? ` (received ${e.data})` : "";
+    const message = (e.message ?? "is invalid") + input;
+    return `${where} ${ranks ? ranks.message(message) : message}${extra}`;
   });
 }
 
@@ -363,8 +393,8 @@ function matches(pattern: string, key: string): boolean {
 /** Convert a text argument to the parameter's schema type. */
 export function coerceParameter(param: Parameter, raw: string): unknown {
   const types = schemaTypes(param.schema);
-  if (types.includes("integer") && /^-?\d+$/.test(raw)) return Number(raw);
-  if (types.includes("number") && raw.trim() !== "" && !Number.isNaN(Number(raw))) return Number(raw);
+  if (types.includes("integer") && /^-?\d+$/.test(raw)) return numericArgument(raw);
+  if (types.includes("number") && raw.trim() !== "" && !Number.isNaN(Number(raw))) return numericArgument(raw);
   if (types.includes("boolean") && (raw === "true" || raw === "false")) return raw === "true";
   return raw;
 }
@@ -455,7 +485,7 @@ export function describeSchema(
     if (mode === "response" && types.includes("null") && fieldType !== "null") parts.push("nullable");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);
     if (mode === "response") parts.push(...responseLowerBounds(doc, sub));
-    if (sub.default !== undefined) parts.push(`default ${JSON.stringify(sub.default)}`);
+    if (sub.default !== undefined) parts.push(`default ${stringifyJson(sub.default)}`);
     if (secretPaths(doc, p).includes("(body)")) parts.push("secret value (x-cavelon-secret): a person enters it");
     fields[name] = parts.join(", ");
     // Bound the walk for schemas that refer to themselves.

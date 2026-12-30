@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { accessOf, operationAccess } from "./access.js";
 import { refuseForAgent } from "./agent-env.js";
 import { boolOption, positional, type CommandSpec, type Context, type Input } from "./command.js";
@@ -55,7 +56,7 @@ async function account(ctx: Context, operation?: string) {
       message: "This operation is restricted for the current person and tenant. Nothing was sent.",
       hint: "Check cavelon whoami and ask the tenant administrator to review access." });
   }
-  return { url: client.url, prefix: "framework:" + JSON.stringify([client.url, person.tenant_id, person.user.id]) + ":" };
+  return { url: client.url, prefix: "framework:" + stringifyJson([client.url, person.tenant_id, person.user.id]) + ":" };
 }
 
 function keyringUnavailable() {
@@ -343,7 +344,7 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
         (result.status !== 202 || typeof (result.data as { document_id?: unknown } | null)?.document_id !== "string")) {
       throw new Error("Missing upload acceptance");
     }
-    const text = JSON.stringify(result.data) ?? "";
+    const text = stringifyJson(result.data) ?? "";
     if (Object.values(headers).some(v => text.includes(v) || (result.bytes && Buffer.from(result.bytes).includes(v)))) {
       throw new Error("Credential reflected");
     }

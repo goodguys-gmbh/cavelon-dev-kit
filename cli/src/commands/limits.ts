@@ -1,3 +1,4 @@
+import { isJsonNumber } from "../integer-json.js";
 import { capText, RUN_CAP_KEYS } from "../capacity.js";
 import { listOption, stringOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode } from "../errors.js";
@@ -82,9 +83,9 @@ function periodText(quota: QuotaValue): string {
 function quotaUse(quota: Quota): string {
   if (quota.current !== null || quota.limit !== null || quota.applied_limit !== undefined) return formatQuota(quota);
   const isLimit = (k: string) => k.startsWith("limit");
-  const shown = Object.entries(quota.details).filter(([k, v]) => typeof v === "number" || (v === null && isLimit(k)));
+  const shown = Object.entries(quota.details).filter(([k, v]) => isJsonNumber(v) || (v === null && isLimit(k)));
   const text = (k: string, v: unknown) => {
-    if (!isLimit(k) || (typeof v === "number" && !(v === 0 && quota.none_allowed_at_zero))) return String(v);
+    if (!isLimit(k) || (isJsonNumber(v) && !(v === 0 && quota.none_allowed_at_zero))) return String(v);
     return quotaLimitText(v, quota.none_allowed_at_zero);
   };
   return shown.length ? shown.map(([k, v]) => `${k} ${text(k, v)}`).join(", ") : "-";

@@ -96,9 +96,9 @@ export async function downloadFile(file: string, raw: string, read: () => Promis
   return bytes!;
 }
 
-export async function readJsonFile<T>(file: string): Promise<T | undefined> {
+export async function readJsonFile<T>(file: string, parse: (text: string) => unknown = JSON.parse): Promise<T | undefined> {
   try {
-    return JSON.parse(await fs.readFile(file, "utf8")) as T;
+    return parse(await fs.readFile(file, "utf8")) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     if (error instanceof SyntaxError) return undefined;

@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import path from "node:path";
 import { boolOption, CURSOR_OPTION, intOption, positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
@@ -207,8 +208,8 @@ export const PROFILE_STEPS: ReadonlyArray<{ step: number; title: string; parts: 
 const NOT_SETTINGS = new Set(["enabled", "skipped_reason", "harness_id", "model", "instruction", "custom", "other", "columns", "column_order", "lists", "lists_read", "search_pointers"]);
 
 function value(v: unknown): string {
-  if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",");
-  return typeof v === "object" ? JSON.stringify(v) : String(v);
+  if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? stringifyJson(x) : String(x))).join(",");
+  return typeof v === "object" ? stringifyJson(v) : String(v);
 }
 
 /** `key=value` for what is set; null and empty values leave the platform's default. */
@@ -224,7 +225,7 @@ function settings(part: J): string[] {
   return out;
 }
 
-const names = (items: unknown): string[] => list(items).map((item) => text(obj(item).name) ?? clip(JSON.stringify(item), 40));
+const names = (items: unknown): string[] => list(items).map((item) => text(obj(item).name) ?? clip(stringifyJson(item), 40));
 
 /** A step a harness runs: on or off, its model, who owns the harness and the first line of its instruction. */
 function harnessStep(part: J, owned: boolean | undefined): string[] {
@@ -347,7 +348,7 @@ export async function writeSnapshot(ctx: Context, target: { file: string; json: 
   const readAt = ctx.io.now().toISOString();
   const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${guidance}`;
   const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };
-  const content = target.json ? `${JSON.stringify({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
+  const content = target.json ? `${stringifyJson({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
   await writeFileAtomic(target.file, content, undefined, undefined, beforeReplace);
 }
 

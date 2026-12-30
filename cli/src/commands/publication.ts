@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { accessFor, operationAccess, whoInstead } from "../access.js";
 import { positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
 import { confirmation, confirmTokenRequired, PERSON_CONFIRMS_HELP, type Confirmation } from "../confirm-token.js";
@@ -58,10 +59,10 @@ function findingsText(label: string, findings: unknown[] | undefined): string {
     if (finding && typeof finding === "object") {
       const f = finding as Record<string, unknown>;
       if (typeof f.label === "string" && typeof f.state === "string" && typeof f.detail === "string") {
-        return clip(`${f.label} (${f.state}): ${f.detail}${Array.isArray(f.items) && f.items.length ? ` ${JSON.stringify(f.items)}` : ""}`, 500);
+        return clip(`${f.label} (${f.state}): ${f.detail}${Array.isArray(f.items) && f.items.length ? ` ${stringifyJson(f.items)}` : ""}`, 500);
       }
     }
-    return clip(JSON.stringify(finding), 500);
+    return clip(stringifyJson(finding), 500);
   });
   if (findings.length > 20) lines.push(`${findings.length - 20} more findings; read --json for the full review before approving.`);
   return `\n\n${label}:\n${lines.join("\n")}`;

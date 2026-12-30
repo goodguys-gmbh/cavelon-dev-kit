@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "../integer-json.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -81,7 +82,7 @@ async function* chatFrames(text: unknown) {
   for await (const event of readEvents(new Response(text).body!)) {
     let frame: Record<string, unknown> | null;
     try {
-      frame = JSON.parse(event.data) as Record<string, unknown> | null;
+      frame = parseJson(event.data) as Record<string, unknown> | null;
     } catch {
       continue;
     }
@@ -469,7 +470,7 @@ export const chat: CommandSpec = {
     };
     const who = harness ? named(harness) : "The default route";
     const directives = answer.ui_directives?.length ? `\n(${answer.ui_directives.length} UI directive${answer.ui_directives.length === 1 ? "" : "s"}, such as a form; --json shows them)` : "";
-    const limit = answer.limit_error ? `\nlimit: ${clip(JSON.stringify(answer.limit_error), 300)}` : "";
+    const limit = answer.limit_error ? `\nlimit: ${clip(stringifyJson(answer.limit_error), 300)}` : "";
     const ended = statusLine(answer, who);
     const collection = collectionNote(answer.response) ?? collectionNote(answer.retrieval_warning);
     const pointers = readingPointerNote(answer.response) ?? readingPointerNote(answer.retrieval_warning);

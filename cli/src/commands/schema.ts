@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { stringify } from "yaml";
 import { boolOption, positional, type CommandSpec } from "../command.js";
 import type { PackageSchema } from "../contracts.js";
@@ -265,8 +266,8 @@ function fieldRows(fields: FieldRow[]) {
       f.minimum !== undefined ? `minimum ${f.minimum}` : "",
       f.maximum !== undefined ? `maximum ${f.maximum}` : "",
       f.enum ? `one of ${f.enum.map(String).join(", ")}` : "",
-      f.const !== undefined ? `always ${JSON.stringify(f.const)}` : "",
-      f.default !== undefined ? `default ${JSON.stringify(f.default)}` : "",
+      f.const !== undefined ? `always ${stringifyJson(f.const)}` : "",
+      f.default !== undefined ? `default ${stringifyJson(f.default)}` : "",
       f.description ?? "",
     ]
       .filter(Boolean)
@@ -329,7 +330,7 @@ function targetData(schema: PackageSchema, target: Target, context: { used: Sche
   const wrap = (value: unknown) => (list ? [value] : value);
   const minimalOne = one ? minimal(schema, one.node) : undefined;
   const fullOne = one ? fuller(schema, one.node) : undefined;
-  const fullDiffers = fullOne !== undefined && JSON.stringify(fullOne) !== JSON.stringify(minimalOne);
+  const fullDiffers = fullOne !== undefined && stringifyJson(fullOne) !== stringifyJson(minimalOne);
   const entry = one?.name ?? (list ? namedType(schema, nonNull(schema, node).items as Node) : namedType(schema, node));
   const unused = usedIn !== undefined && usedIn.length === 0;
   const configs = target.name === NODE_PATH ? nodeTypes(schema) : [];

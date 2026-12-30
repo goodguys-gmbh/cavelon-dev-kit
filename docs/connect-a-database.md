@@ -218,6 +218,14 @@ it. It needs `database_connectors.manage` with the Owner's personal access
 token or the Admin; an API key cannot run it. The MCP `db_test_run` tool
 takes `draft: true`. List values and output use the same shapes as saved tests.
 
+For an integer parameter, pass all digits, as in
+`--value order_id=1234567890123456789`. For an integer list, keep each number
+unquoted inside the JSON array. Both test modes preserve large integer cells
+as numbers. Use `--json` for full cells when the text table shortens a value.
+A client using ordinary JavaScript `JSON.parse` can round the result. Read it
+with an integer-preserving parser. Decimal values returned as strings stay
+strings. Fractions and exponent notation use floating-point numbers.
+
 Check **What the model sees**, then repeat with a different visitor's email
 and confirm it returns no rows. A test run returns rows once; run evidence
 keeps counts and codes. Enable the saved query after its connection test,
