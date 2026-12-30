@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { accessFor, forbiddenHint, type RefusedCredential } from "./access.js";
 import { capacityCodeIn, capacityHint } from "./capacity.js";
 import { certificateRefusalBody, isCertificateMetadataPath } from "./client-certificate-routes.js";
@@ -12,6 +13,21 @@ import { KIT_VERSION } from "./version.js";
 
 // The standalone executable runs on Bun, the npm package on Node.js.
 const RUNTIME = process.versions.bun ? "bun/" + process.versions.bun : "node/" + process.versions.node;
+
+// Include nested reads (contracts, retries and result links) without sharing a
+// wait's deadline with another MCP call or the command's subsequent work.
+const requestDeadline = new AsyncLocalStorage<{ deadline: number; signal: AbortSignal }>();
+
+export function withRequestDeadline<T>(deadline: number, read: () => Promise<T>): Promise<T> {
+  const remaining = Math.max(0, deadline - Date.now());
+  // Node timers overflow beyond 2^31-1 ms. Longer waits retain the per-request bound.
+  if (remaining > 2_147_483_647) return read();
+  return requestDeadline.run({ deadline, signal: AbortSignal.timeout(remaining) }, read);
+}
+
+function waitTimeout(): CavelonError {
+  return new CavelonError(ExitCode.timeout, { code: "request_timeout", message: "The wait deadline passed." });
+}
 
 /**
  * The one way the kit talks to an instance. It adds the credential and the
@@ -198,10 +214,16 @@ export class ApiClient {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(options.json);
     }
+    const wait = requestDeadline.getStore();
+    let signal = options.signal;
+    if (wait) {
+      if (Date.now() >= wait.deadline || wait.signal.aborted) throw waitTimeout();
+      signal = signal ? AbortSignal.any([signal, wait.signal]) : wait.signal;
+    }
     try {
-      return await fetch(url, { method, headers, body, signal: options.signal, redirect: "manual" });
+      return await fetch(url, { method, headers, body, signal, redirect: "manual" });
     } catch (error) {
-      throw networkError(error, url, options.signal);
+      throw networkError(error, url, signal);
     }
   }
 
@@ -400,6 +422,7 @@ export async function bodyBytes(response: Response, url: URL, signal?: AbortSign
 }
 
 function networkError(error: unknown, url: URL, signal?: AbortSignal): CavelonError {
+  if (requestDeadline.getStore()?.signal.aborted) return waitTimeout();
   const reason = signal?.reason as { name?: string } | undefined;
   if (reason?.name === "TimeoutError" || (error as { name?: string })?.name === "TimeoutError") {
     return new CavelonError(ExitCode.server, {

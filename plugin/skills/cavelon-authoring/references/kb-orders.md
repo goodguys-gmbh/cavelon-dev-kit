@@ -116,7 +116,9 @@ guides published by the connected instance. Pass these page IDs to
    all uploads for the order, including items with `received: false`.
    Only explicit `received: false` identifies missing bytes. If unknown,
    reconcile the fingerprint and upload records.
-   For HTTP 409, read `error.details.order_code`. On
+   For HTTP 409, read `error.details.order_code`. On `item_not_in_manifest`,
+   check the target with `get_order_by_ref` and compare the document ID,
+   version, checksum and media type with the accepted manifest. On
    `restored_work_review_required`, pause submissions and contact the
    installation operator with the request ID. Wait for confirmation that
    new work is admitted, then reconcile the order and its receipts.
@@ -323,7 +325,8 @@ explicit selection with `--all` or repeat `--knowledge-base-id` for the
 complete set (MCP `all: true` or `knowledge_base_id` array). Use single
 previews for subsets. Follow `needs_person`, reuse the key on retry and
 repeat the review on any change. Follow `batch_id` with
-`kb-order preparations <slug> --batch-id <uuid>`. Check each refusal.
+`kb-order preparations <slug> --batch-id <uuid>`. Check each refusal and
+cancellation. A batch with every member cancelled or refused exits 5.
 Older instances can report a generic `preparation_failed`. Investigate the
 step before previewing a single resume.
 For single and batch previews, the server rejects changed preparation inputs,

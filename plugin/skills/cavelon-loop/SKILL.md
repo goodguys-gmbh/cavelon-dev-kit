@@ -126,11 +126,11 @@ has resolved the tenant's capacity. Include the request ID.
   commands that update them. Tell the person, with those commands, before you
   go on; they run them (an update takes effect in a new session), you do not.
 - **Read the limits before you plan a solution:** `cavelon limits` (the
-  `limits` tool over MCP). It lists what this instance allows the tenant
+  `limits` tool over MCP). It shows published limits for the tenant
   (upload size and file types, agent turns, tool calls, timeouts, rate limits,
   the licence's solution cap, how many branches of a fan-out run at once and
   whether they run concurrently) and the tenant's quotas with their use, the
-  monthly Processing Step cap among them. Plan within them: split a document
+  monthly Processing Step cap among them. Other limits may apply. Split a document
   that is too large, keep a webhook under its timeout. Each limit names who can
   change it (a tenant admin, a Tenant Owner, or the operator) and the setting;
   when the plan needs more, propose `cavelon limits set` (without `--confirm`)
@@ -626,13 +626,12 @@ step and repeats the order (`cavelon explain <code>` too). Do not work around it
 ## Long-running work
 
 `kb upload`, `test run`, `loop start`, `sandbox seed` and `artifacts export`
-return operation ids at once. `cavelon wait <ids> --timeout 90s` returns the
-state when the time is up (exit 6 means still running; the same `wait` again
-resumes). Keep each wait under your shell's command time limit, and run longer
-waits in the background if your client can. Over MCP, the `operation_status`
-tool returns the state at once, or, given a `timeout`, waits up to it (at most
-50 seconds) and reports `waited_ms`; `timed_out` is true only when it waited
-the whole timeout. Exit 5 means a person must act (an approval, a paused
+return operation ids at once. `cavelon wait <ids> --timeout 90s` polls for
+up to 90 seconds. Over MCP, `operation_status` checks once by default and
+caps a requested timeout at 50 seconds. After a positive timeout, both
+allow up to five extra seconds for a final check shared by all open IDs.
+Include that time in your shell limit. `waited_ms` includes the final
+check. Use `resume` for pending work or checks (exit 6). Exit 5 means a person must act (an approval, a paused
 loop): tell them, with the link `wait` prints.
 
 **Never approve anything.** An approval is decided by a person, or by an API

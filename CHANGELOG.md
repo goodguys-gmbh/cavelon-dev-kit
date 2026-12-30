@@ -31,8 +31,22 @@ CLI, the skills and the plugin.
   the instance's explanation when an API key's solution restriction applies.
 - After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
   where the published contract accepts it. Persona operations still use the
-  folder's solution when called there without an explicit ID. Limits absent
-  from capabilities are reported as unpublished.
+  folder's solution when called there without an explicit ID.
+- Report unknown test verdicts in `wait`, `watch` and MCP, including
+  incomplete batches and contradictory evidence of success. Prefer reported
+  or inferred failure counts over rounded pass rates. Use the latest valid
+  verdict for each pass, keeping earlier failures when a later read times
+  out or omits the verdict.
+- Check up to five operations at once. After a positive wait timeout,
+  all open IDs share one final round of up to five seconds. Include it
+  in `waited_ms` and keep unchecked IDs in `resume`. Optional details
+  use only time left after verdict checks. `test run --wait` labels a
+  verdict still missing at the deadline as unknown.
+- Count cancellations in KB preparation batches and report when every member
+  was refused or cancelled. Explain known Framework delivery errors without
+  copying server messages.
+- Show Masterloop caps and defaults separately in `limits`. Missing limits
+  remain unknown and may still apply.
 
 ## [0.5.0] - 2026-12-29
 

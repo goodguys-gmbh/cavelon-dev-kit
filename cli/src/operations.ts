@@ -1,8 +1,8 @@
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
-import type { ApiClient } from "./http.js";
+import { type ApiClient, withRequestDeadline } from "./http.js";
 import { cavelonCommand } from "./printed.js";
-import { failureLines, type OperationTestResult } from "./results.js";
+import { failureLines, unknownLine, type OperationTestResult } from "./results.js";
 
 /**
  * The instance's one resource for asynchronous work. Every kind reads as the
@@ -43,8 +43,9 @@ const OPERATION_EXIT_CODES: Record<OperationStatus, ExitCodeValue> = {
 };
 
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
+  const unknown = note?.test_result?.unknown;
   const passCodes = note?.test_result?.failures.map((failure) => failure.exit_code) ?? [];
-  return worstExitCode([OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
+  return worstExitCode([unknown?.exit_code ?? OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
 }
 
 /** The worst exit code of several operations, in the order an agent must act on them. */
@@ -53,7 +54,8 @@ export function combinedExitCode(ops: Operation[], notes: Array<OperationNote | 
 }
 
 function worstExitCode(codes: ExitCodeValue[]): ExitCodeValue {
-  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
+  for (const code of [ExitCode.failure, ExitCode.unauthorized, ExitCode.server, ExitCode.validation, ExitCode.conflict,
+    ExitCode.usage, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
   return ExitCode.ok;
 }
 
@@ -79,7 +81,7 @@ export async function getOperation(client: ApiClient, id: string, signal?: Abort
         });
       }
       // Either the id is unknown, or the route is missing altogether.
-      const probe = await client.get("/api/v1/operations", { query: { limit: 1 }, allow: [404] });
+      const probe = await client.get("/api/v1/operations", { query: { limit: 1 }, allow: [404], signal });
       if (probe.status === 404) throw operationsUnavailable();
       throw new CavelonError(ExitCode.failure, {
         code: "operation_not_found",
@@ -96,44 +98,102 @@ export interface WaitOptions {
   timeoutMs: number;
   intervalMs: number;
   onChange?(op: Operation): void;
+  inspect(op: Operation): Promise<OperationNote>;
+  details(op: Operation, report: OperationNote, deadline: number): Promise<void>;
 }
 
-/**
- * Poll until every operation is settled or the time is up. Returns the last
- * state of each; an unsettled one is simply still running, and the next
- * `wait` picks it up where this one stopped.
- */
-/**
- * Read operations until all settle or the timeout passes. `timedOut` is true
- * only when it waited and the time ran out, never for a timeout of 0, which
- * reads the state once and returns it.
- */
-export async function waitFor(
-  ctx: Context,
-  client: ApiClient,
-  ids: string[],
-  options: WaitOptions,
-): Promise<{ operations: Operation[]; timedOut: boolean; waitedMs: number }> {
+const FINAL_ROUND_MS = 5000;
+const MAX_IN_FLIGHT = 5;
+
+interface Check {
+  id: string;
+  op?: Operation;
+  note?: OperationNote;
+  changed?: boolean;
+  done?: boolean;
+}
+
+/** Keep the input order even when requests complete out of order. */
+export async function waitFor(ctx: Context, client: ApiClient, ids: string[], options: WaitOptions) {
   const started = Date.now();
-  const deadline = started + options.timeoutMs;
-  const latest = new Map<string, Operation>();
-  let interval = options.intervalMs;
-  for (;;) {
-    for (const id of ids) {
-      const previous = latest.get(id);
-      if (previous && isSettled(previous)) continue;
-      const remaining = Math.max(1000, deadline - Date.now());
-      const op = await getOperation(client, id, AbortSignal.timeout(Math.min(remaining, 30_000)));
-      if (!previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current) options.onChange?.(op);
-      latest.set(id, op);
+  const until = started + options.timeoutMs;
+  const checks: Check[] = ids.map(id => ({ id }));
+  let open = checks;
+
+  async function read(check: Check, final: boolean) {
+    const previous = check.op;
+    const op = await getOperation(client, check.id, options.timeoutMs ? undefined : AbortSignal.timeout(1000));
+    check.op = op;
+    check.changed = !previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current
+      || previous.progress?.fraction !== op.progress?.fraction || previous.progress?.phase !== op.progress?.phase;
+    const batch = op.kind === "test_run_batch" || op.result_ref?.type === "test_run_batch";
+    if (!final && !isSettled(op) && !(batch && check.changed)) return;
+
+    const note = await options.inspect(op);
+    const result = note.test_result;
+    // A reviewer can correct a finished pass while the next one is running.
+    if (result) {
+      for (const prior of check.note?.test_result?.failures ?? []) {
+        if (prior.exit_code === ExitCode.failure && !result.verdictIds?.has(prior.id)) result.failures.push(prior);
+      }
     }
-    const ops = ids.map((id) => latest.get(id)!);
-    if (ops.every(isSettled)) return { operations: ops, timedOut: false, waitedMs: Date.now() - started };
-    const left = deadline - Date.now();
-    if (left <= 0) return { operations: ops, timedOut: options.timeoutMs > 0, waitedMs: Date.now() - started };
-    await ctx.io.sleep(Math.min(interval, left));
-    interval = Math.min(Math.round(interval * 1.5), 5000);
+    check.note = note;
+    check.done = isSettled(op) && result?.unknown?.exit_code !== ExitCode.timeout;
   }
+
+  async function round(final: boolean, deadline: number) {
+    const queue = open.values();
+    let stopped = false;
+    async function readNext() {
+      for (const check of queue) {
+        if (stopped || Date.now() >= deadline) return;
+        try {
+          await read(check, final);
+        } catch (error) {
+          if (error instanceof CavelonError && error.exitCode === ExitCode.timeout) return;
+          if (error instanceof CavelonError && error.exitCode === ExitCode.server && check.note?.test_result?.failures.length) {
+            ctx.warn(`Could not refresh ${check.id} (${error.code}). Keeping the earlier test results.`);
+            continue;
+          }
+          stopped = true;
+          throw error;
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, open.length) }, readNext));
+    for (const check of open) {
+      if (check.changed && check.op) options.onChange?.(check.op);
+      check.changed = false;
+    }
+    open = open.filter(check => !check.done);
+  }
+
+  if (options.timeoutMs) {
+    await withRequestDeadline(until, async () => {
+      let interval = options.intervalMs;
+      while (open.length && Date.now() < until) {
+        await round(false, until);
+        const left = until - Date.now();
+        if (!open.length || left <= 0) break;
+        await ctx.io.sleep(Math.min(interval, left));
+        interval = Math.min(Math.round(interval * 1.5), 5000);
+      }
+    });
+  }
+
+  // The final round shares one deadline across all IDs. Zero means a single snapshot.
+  const deadline = options.timeoutMs ? until + (open.length ? FINAL_ROUND_MS : 0) : Infinity;
+  await withRequestDeadline(deadline, async () => {
+    if (open.length) await round(true, deadline);
+    for (const { op, note } of checks) {
+      if (Date.now() >= deadline) break;
+      if (op && note) await options.details(op, note, deadline);
+    }
+  });
+  const operations = checks.flatMap(check => check.op ?? []);
+  const notes = checks.filter(check => check.op).map(check => check.note ?? {});
+  const pending = open.map(check => check.id);
+  return { operations, notes, pending, timedOut: options.timeoutMs > 0 && pending.length > 0, waitedMs: Date.now() - started };
 }
 
 /** What the kit adds to an operation: a capacity wait, the hint for a capacity refusal, or a result that failed. */
@@ -153,6 +213,7 @@ export function describe(op: Operation, note?: OperationNote, includeTrace = tru
   if (op.error) line += `\n  error ${op.error.code}: ${op.error.message}`;
   if (note?.capacity_refusal) line += `\n  ${note.capacity_refusal.code}: ${note.capacity_refusal.hint}`;
   for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure, includeTrace)}`;
+  if (note?.test_result?.unknown) line += `\n${unknownLine(note.test_result.unknown)}`;
   if (op.action) line += `\n  needs a person: ${op.action.reason}\n  ${op.action.admin_url}`;
   return line;
 }

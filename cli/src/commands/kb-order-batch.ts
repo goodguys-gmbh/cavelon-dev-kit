@@ -52,14 +52,15 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
   const stopped = results.some(row => row.batch?.status === "stopped");
   const missing = results.some(row => !row.batch && !row.refusal);
   const refused = results.filter(row => row.batch?.status === "refused" || (!row.batch && row.refusal)).length;
+  const cancelled = results.filter(row => row.batch?.status === "cancelled").length;
   const next = [
     `Check batch ${id} with ${cavelonCommand("kb-order", "preparations", slug, "--batch-id", id)}.`,
     stopped && "Review the stopped step in Admin before previewing a single resume.",
     canCancel && results.some(row => row.batch?.status === "queued") && cancelHint(slug, id),
   ].filter(Boolean).join(" ");
-  const outcome = stopped || unavailable || missing || refused === results.length ? ExitCode.needsAction : ExitCode.ok;
+  const outcome = stopped || unavailable || missing || refused + cancelled === results.length ? ExitCode.needsAction : ExitCode.ok;
   return {
-    data: { batch_id: id, ...page, refused, timed_out: timedOut, next },
+    data: { batch_id: id, ...page, refused, cancelled, timed_out: timedOut, next },
     text: [
       ...page.items.map(row => {
         const fallback = row.refusal ? `Blocked: ${row.refusal.code} — ${row.refusal.message}` : "Status unavailable.";
@@ -67,7 +68,7 @@ async function followBatch(ctx: Context, slug: string, id: string, plans: Plan[]
         const note = row.batch?.status === "running" && row.preparation_note;
         return [`${row.external_ref} (${row.knowledge_base_id}): ${status}`, note].filter(Boolean).join(" ");
       }),
-      `${refused} of ${page.total} refused.`, timedOut && PREPARATION_WAIT_LIMIT, next,
+      `${refused} of ${page.total} refused. ${cancelled} cancelled.`, timedOut && PREPARATION_WAIT_LIMIT, next,
     ].filter(Boolean).join("\n"),
     exitCode: timedOut ? ExitCode.timeout : outcome,
   };
@@ -95,6 +96,7 @@ export const kbOrderReprepareBatch: CommandSpec = {
   description:
     "Without selection this only previews. Review every page. Select --all or repeat --knowledge-base-id for the complete set.\n" +
     "For a subset, use kb-order reprepare separately. Blocked members can be refused while other members proceed.\n" +
+    "Exit 5 if all members were cancelled or refused. Counts cover every page.\n" +
     "Approval covers the whole batch, including other pages. It can spend tenant model budget. Reuse the key on retry.\n" +
     "Check the accepted batch with kb-order preparations --batch-id. " + ACCESS + "\n" + PERSON_CONFIRMS_HELP,
   readOnly: false,

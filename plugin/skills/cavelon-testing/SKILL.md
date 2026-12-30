@@ -176,11 +176,29 @@ cavelon test run --suite <suite>    # returns operation ids at once
 cavelon wait <operation-id> --timeout 90s
 ```
 
-`wait` exits 6 when the run is still going; run the same `wait` again (keep
-each call under your shell's time limit). `test run --wait --timeout 5m` does
+`wait` checks up to five IDs at once. After a positive timeout, open IDs
+share one final round of up to five extra seconds. Leave room for it in
+your shell timeout. `waited_ms` includes that round. Optional details use
+only time left after verdict checks. `--timeout 0` checks once. Use
+`resume` for pending IDs, including any it could not check. A running
+batch is checked on the first poll and on progress. Use the latest valid
+verdict for each pass ID. A correction replaces an earlier failure. A
+timeout or missing verdict preserves it.
+Even when the operation succeeded, `unknown_results` means the linked
+test verdict could not be established. Missing verdicts and contradictory
+evidence of success give exit 1. A positive `failed` count takes priority.
+When absent, use `behavior_evaluated` minus `passed` if available. With
+only a rate, 1 passes and lower values fail. A failure reported with
+`failed_cases: null` has no exact count. A completed batch needs a
+verdict for each planned pass. Without a plan it still needs at least
+one run and a verdict for each listed run. Keep any known failures. Retry the indicated `wait` or MCP
+`operation_status` before accepting the result.
+
+`test run --wait --timeout 5m` does
 both in one call where your client allows long commands; when its wait ends
-first, its last line is the command that resumes, with the same timeout. Exit 1 after a run
-means a case failed, even though the run itself finished; the output names the
+first, its last line is the command that resumes, with the same timeout.
+If the operation succeeded but its verdict timed out, `start_status` is
+the earlier run state. Exit 1 can also mean a case failed. When available, the output names the
 cases that did not pass and why, and `cavelon trace <run>` shows each one.
 This case-result exit code is separate from the instance's readiness verdict,
 which can use a configured pass threshold, tag minimums and gate profile. Exit

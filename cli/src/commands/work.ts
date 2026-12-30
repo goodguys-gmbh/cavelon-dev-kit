@@ -25,7 +25,7 @@ import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, type Operation } from "../openapi.js";
 import { bindsNow, changedBy, limitError, limitsOrWarn, readLimits, type Limit, type PublishedLimits } from "../limits.js";
 import { getOperation } from "../operations.js";
-import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, runExperience, runVerdict, type TestResultState, type TestRunState as TestRun } from "../results.js";
+import { caseCounts, caseLabel, countsText, experienceLines, failedCase, caseKnowledgeOutcomes, measuredText, NOT_PASSED, readLinkedBatch, runExperience, runVerdict, testRunExperience, type TestResultState, type TestRunState as TestRun } from "../results.js";
 import { isUuid } from "../session.js";
 import { cavelonCommand } from "../printed.js";
 import { readZipSummary, ZipError, type ZipSummary } from "../zip.js";
@@ -1237,7 +1237,12 @@ export const testRun = {
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
     "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
     "starts a batch: --wait judges each finished pass. A known failure exits 1 even if the timeout leaves a later pass\n" +
-    "running. Resume with the batch operation id.\n" +
+    "running. Resume with the batch operation id. A corrected verdict replaces an earlier failure for that pass.\n" +
+    "Failure counts take priority over rounded pass rates. A rate below 1 alone means failure with no exact count.\n" +
+    "Missing verdicts and contradictory evidence of success give an unknown verdict (exit 1).\n" +
+    "After a positive timeout, allow up to 5 s extra for one final check across all open IDs.\n" +
+    "If the wait expires reading a succeeded operation's verdict, unknown_results records exit 6 and\n" +
+    "start_status shows the earlier state. Optional case and Experience reads use only time left after verdict checks.\n" +
     "--as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries;\n" +
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +
@@ -1322,17 +1327,21 @@ export const testRun = {
       const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
-      let failedCases = 0;
+      let failedCases: number | null = 0;
       for (const run of runs) {
         const result = waited.testResults.get(waitIdOf(run) ?? "");
         const batch = result?.batch;
+        if (result?.unknown && !batch && !result.run) {
+          results.push({ run_id: run.id, suite: run.suite_name ?? run.suite_id, start_status: run.status });
+          continue;
+        }
         const passes = batch?.runs ?? [result?.run ?? run];
         for (const [index, pass] of passes.entries()) {
           const summary = pass.summary ?? {};
           const { failed, errors } = caseCounts(summary);
-          failedCases += failed + errors;
-          // The batch response carries the status and counts. Only the individual run carries its Experience stamp.
-          const exp = batch ? await testRunExperience(ctx, pass.id) : runExperience("config" in pass ? pass.config : undefined);
+          if (failed === null) failedCases = null;
+          else if (failedCases !== null) failedCases += failed + errors;
+          const exp = batch ? result.experiences?.get(pass.id) : runExperience("config" in pass ? pass.config : undefined);
           results.push({
             run_id: pass.id,
             suite: batch?.suite_name ?? result?.run?.suite_name ?? run.suite_name ?? run.suite_id,
@@ -1345,21 +1354,25 @@ export const testRun = {
       }
       // The bounded wait ended first: the last line is the one command that picks the runs up again.
       const resume = waited.pending.length ? resumeCommand(waited.pending, rawTimeout) : undefined;
-      const traces = new Map(results.filter(r => ["completed", "failed", "degraded", "cancelled"].includes(r.status))
+      const traces = new Map(results.filter(r => "status" in r && ["completed", "failed", "degraded", "cancelled"].includes(r.status))
         .map(r => [r.run_id, cavelonCommand("trace", r.run_id)]));
       const text = [
         waited.body,
         "",
-        ...results.flatMap((r) => [
-          `${r.suite}${r.pass ? ` (pass ${r.pass} of ${r.planned_passes})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
-          // The measurement line is said once for all runs below; each run's own lines say what its agents held.
-          ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
-        ]),
+        ...results.flatMap((r) => {
+          if (!("status" in r)) return [`${r.suite}: ${r.start_status} at start`];
+          const planned = r.planned_passes ? ` of ${r.planned_passes}` : "";
+          return [
+            `${r.suite}${r.pass ? ` (pass ${r.pass}${planned})` : ""}: ${r.status}  ${summaryText(r.summary)}`,
+            // The measurement line is said once for all runs below; each run's own lines say what its agents held.
+            ...experienceLines(r.experience ? { ...r.experience, measured: null } : undefined).map((line) => `  ${line}`),
+          ];
+        }),
         ...traces.values(),
         ...(measuring ? ["", measurementText(measuring)] : []),
         ...(skipped.length ? ["", skippedText(skipped)] : []),
         ...(withoutProfile.length ? ["", withoutProfileText(withoutProfile, profile!)] : []),
-        ...(resume ? ["", `${waited.why} after the timeout; the runs go on. Resume: ${resume}`] : []),
+        ...(resume ? ["", `${waited.why} after the timeout${waited.checksPending ? "" : "; the runs go on"}. Resume: ${resume}`] : []),
       ].join("\n");
       return {
         data: {
@@ -1658,21 +1671,6 @@ function judgedLines(r: TestResultState, max: number, full: boolean): string[] {
   ];
 }
 
-/**
- * The run's Experience (what its agents held and handed, and whether it was a
- * measurement). A run that cannot be read only goes without these lines: its
- * results are what the trace is for.
- */
-async function testRunExperience(ctx: Context, id: string) {
-  try {
-    const run = await callStable<TestRun>(ctx, "GET", "/api/v1/test-runs/{run_id}", "test runs", { params: { run_id: [id] } });
-    return runExperience(run.config);
-  } catch (error) {
-    if (error instanceof CavelonError) return undefined;
-    throw error;
-  }
-}
-
 /** A test run's results: one line per case, then each case that did not pass with the reasons the instance recorded. */
 async function testRunView(ctx: Context, id: string, results: TestResultState[], options: { limit: number; cursor?: string; full: boolean }) {
   const max = options.full ? Number.MAX_SAFE_INTEGER : 1000;
@@ -1817,7 +1815,7 @@ export const trace: CommandSpec = {
         const passes = pageOf(batch.runs.map((r, i) => ({ pass: i + 1, run_id: r.id, status: r.status, trace_command: cavelonCommand("trace", r.id) })), limit, cursor);
         return {
           data: { kind: "test_run_batch", batch_id: batch.id, planned_passes: batch.repetitions, passes },
-          text: `Batch ${batch.id} (${batch.repetitions} planned passes)\n` +
+          text: `Batch ${batch.id}${batch.repetitions ? ` (${batch.repetitions} planned passes)` : ""}\n` +
             table(passes.items, ["pass", "status", "trace_command"], 60, ["trace_command"]) + moreHint(passes.next_cursor, cavelonCommand("trace", id)),
         };
       }

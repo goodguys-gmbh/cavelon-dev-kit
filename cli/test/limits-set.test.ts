@@ -863,7 +863,7 @@ describe("limits set refuses before sending", () => {
     server.state.capsPatch = { limits: undefined };
     const none = await cli(sb, ["limits", "set", "agent_max_turns", "40", "--json"]);
     expect(none.code).toBe(1);
-    expect(errorOf(none)).toMatchObject({ code: "operation_unavailable", message: "This instance does not publish its limits, so it does not say how to change agent_max_turns; nothing was sent." });
+    expect(errorOf(none)).toMatchObject({ code: "operation_unavailable", message: "How to change agent_max_turns is unknown here. Nothing was sent." });
     expect(patches()).toEqual([]);
   });
 
@@ -872,6 +872,8 @@ describe("limits set refuses before sending", () => {
     expect(result.code).toBe(1);
     const error = errorOf(result);
     expect(error.code).toBe("limit_not_found");
+    expect(error.message).toContain("unknown here");
+    expect(error.hint).not.toContain("every limit");
     expect(error.hint).toMatch(
       /^A tenant admin or owner changes these: kb_upload_max_file_size_mb, kb_upload_allowed_extensions, kb_upload_archive_enabled, .*rate_limit_widget_rpm, rate_limit_chat_visitor_rpm, rate_limit_widget_visitor_rpm, rate_limit_channel_sender_rpm, rate_limit_channel_binding_rpm, rate_limit_kb_orders_rpm, monthly_inference_token_budget, monthly_processing_step_cap\. An operator changes these in Platform mode: max_concurrent_agent_runs_per_tenant, max_concurrent_agent_runs_global, agent_run_slot_wait_seconds, orchestration_parallel_branches, max_knowledge_bases, max_documents_per_kb, max_storage_bytes, max_agents, max_tools\./,
     );

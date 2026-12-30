@@ -1215,8 +1215,28 @@ it.each<{ label: string } & RefusalProbe>([
     hint: "Check parameters, file type and size against cavelon api describe and the instance limits." },
   { label: "capacity code with HTTP 503 and Retry-After", call: "upload", body: capacityBody, status: 503,
     hint: "Check service availability with the operator. Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again." },
-  { label: "item outside the manifest", call: "upload", body: orderError("item_not_in_manifest"), hint: ordinaryOrderHint },
-  { label: "unexpected predecessor", call: "order", body: orderError("unexpected_predecessor"), hint: ordinaryOrderHint },
+  { label: "item outside the manifest", call: "upload", body: orderError("item_not_in_manifest"), requestId: serverId,
+    details: { order_code: "item_not_in_manifest" },
+    hint: "Read the accepted target with get_order_by_ref. Compare the document ID, version, checksum and media type with the accepted manifest." },
+  { label: "unexpected predecessor", call: "order", body: orderError("unexpected_predecessor"),
+    details: { order_code: "unexpected_predecessor" },
+    hint: "Check the external reference. For a first order, omit expected_fingerprint and removed." },
+  { label: "missing predecessor", call: "order", body: orderError("expected_fingerprint_required"),
+    details: { order_code: "expected_fingerprint_required" },
+    hint: "Read the accepted target with get_order_by_ref. Review the changes and set expected_fingerprint to the current fingerprint." },
+  { label: "missing manifest", call: "order", body: orderError("missing_manifest"),
+    details: { order_code: "missing_manifest" }, hint: "Stop and ask the operator to recover the accepted manifest." },
+  { label: "removal refused", call: "order", body: orderError("removal_forbidden"), status: 403,
+    details: { order_code: "removal_forbidden" }, hint: "Keep the documents or request removal permission for this source." },
+  { label: "oversized item", call: "upload", body: orderError("payload_too_large"), status: 413,
+    details: { order_code: "payload_too_large" }, hint: "Check the file size against the tenant and collection limits." },
+  { label: "checksum mismatch", call: "upload", body: orderError("checksum_mismatch"), status: 422,
+    details: { order_code: "checksum_mismatch" },
+    hint: "Recompute the checksum of the file bytes and compare it with the accepted manifest." },
+  { label: "item code on the order route", call: "order", body: orderError("item_not_in_manifest"), hint: ordinaryOrderHint },
+  { label: "item code with extra text", call: "upload", body: orderError("item_not_in_manifest " + privateText), hint: ordinaryOrderHint },
+  { label: "item code at the wrong status", call: "upload", body: orderError("item_not_in_manifest"), status: 422,
+    hint: "Check parameters, file type and size against cavelon api describe and the instance limits." },
   { label: "unknown error code", call: "upload", body: orderError("future_order_code"), hint: ordinaryOrderHint },
   { label: "bodyless conflict", call: "upload", hint: ordinaryOrderHint },
   { label: "object where the tool detail should be a string", call: "doc2md", body: { detail: { code: workReview } },
@@ -1235,7 +1255,7 @@ it.each<{ label: string } & RefusalProbe>([
   { label: "storage unavailable", call: "upload", body: orderError("storage_unavailable"), status: 503,
     details: { order_code: "storage_unavailable", retry_after_seconds: 10 },
     hint: "Wait at least 10 seconds before retrying. Check the target with get_order_by_ref and the receipt with get_order_preparation before sending again." },
-])("reports Framework 409 holds safely in CLI and MCP ($label)", async ({
+])("reports Framework refusals safely in CLI and MCP ($label)", async ({
   call, body, requestId, status = 409, details, hint, message,
 }) => {
   const binding = frameworkCalls[call];
@@ -1252,7 +1272,7 @@ it.each<{ label: string } & RefusalProbe>([
     ...(requestId && { "X-Request-ID": requestId }), ...(status === 503 && { "Retry-After": "10" }),
   } });
 
-  const exitCode = status === 409 ? 4 : status === 422 ? 3 : 8;
+  const exitCode = status === 409 ? 4 : status === 422 ? 3 : status === 403 ? 7 : status === 413 ? 1 : 8;
   const expectedDetails = { ...details, ...(requestId === serverId && { request_id: serverId }) };
   const reason = details?.reason_code ?? details?.order_code;
   const expectedMessage = message && message + (requestId === serverId ? ` Request ID ${serverId}.` : "");
@@ -1277,7 +1297,7 @@ it.each<{ label: string } & RefusalProbe>([
   count(2);
   expect(json.code).toBe(exitCode);
   const error = json.json<{ error: Record<string, unknown> }>().error;
-  expect.soft(error).toMatchObject({ status, exit_code: exitCode, code: "framework_request_failed", hint });
+  expect.soft(error).toMatchObject({ status, exit_code: exitCode, code: status === 403 ? "framework_access_denied" : "framework_request_failed", hint });
   if (expectedMessage) expect.soft(error.message).toBe(expectedMessage);
   expect.soft(error.details).toEqual(Object.keys(expectedDetails).length ? expectedDetails : undefined);
   assertPrivate(json.stdout + json.stderr);

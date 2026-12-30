@@ -287,8 +287,9 @@ Two commands check them before they send anything:
   (exit 7, `license_limit_reached`, as the instance answers). The licence counts
   every tenant's solutions, so below the cap the instance decides.
 
-A limit the instance does not publish is never assumed: on an instance older
-than the published limits, `limits` says so and the commands send as before.
+A missing limit is unknown here and may still apply. `limits` shows Masterloop
+instance caps and defaults separately. Use `cavelon schema Limits` to check
+the package schema bounds.
 
 **Limits that bind only while another is on**.
 The archive caps are published whether archive uploads are on or off, with
@@ -570,9 +571,14 @@ or run `wait`:
 cavelon wait op_test_run_… --timeout 5m
 ```
 
-`wait` returns when every operation has finished or needs a person, or when the
-timeout passes. It prints the state in every case; when time ran out, the work
-goes on, and the same `wait` again resumes it. `watch` streams each change.
+`wait` polls up to five IDs at once and prints them in input order. It stops
+polling when every operation has finished or needs a person, or when the
+timeout passes. After a positive timeout, one final round checks the status
+and test verdict of each open ID. All IDs share up to five extra seconds
+for that round. `waited_ms` includes the whole wait. Optional case details
+and Experience reads use only time left after the verdict checks.
+Use `resume` to check pending IDs, including any without an observed state.
+`--timeout 0` reads each state once. `watch` streams each change.
 An operation only says that the work finished: for a test run, `wait`,
 `watch` and `test run --wait` also read the run's summary. A run whose cases
 failed or errored, or that measured nothing comparable (steps not run,
@@ -584,6 +590,27 @@ its error, the judge's reasoning and the command that opens its traces (by its
 conversation id, or for a trigger case by the run it started), and the judge's
 reasoning for each scored pass the instance sent it for. `test run --wait` ends,
 when its wait ran out, with the one `wait` command that resumes.
+
+If a succeeded operation's linked test verdict cannot be read, `wait`
+preserves the operation and reports `unknown_results` alongside any
+`failed_results`. `watch` prints a final result with `verdict: "unknown"`.
+Both exit nonzero (8 for HTTP 503). Retry the indicated check before
+accepting the run. Missing case details leave a known verdict intact.
+A positive `failed` count always means failure. If it is absent, subtract
+`passed` from `behavior_evaluated` when both counts are available. A
+rounded `pass_rate` cannot erase those failures. With only a rate, 1
+passes and a lower rate fails with `failed_cases: null` because the
+exact count is unknown. A missing verdict or contradictory evidence of
+success gives an unknown verdict and exit 1. A completed batch needs distinct
+finished runs with verdicts for all planned passes. Without a plan it
+needs at least one run and a verdict for each run listed. A running
+batch is checked on the first poll and on progress. The latest valid
+verdict for each run ID replaces any earlier verdict. A failed pass still
+exits 1 if a later check times out or omits its verdict. Use `resume` for
+any pending IDs.
+If `test run --wait` reaches its deadline reading a succeeded operation's
+verdict, it reports `unknown_results` with exit 6 and labels the earlier
+run state as `start_status`.
 
 A trigger or channel run that meets a full run cap stays `queued` and the
 instance retries it every 5–20 s. The run says so itself
@@ -888,8 +915,8 @@ destructive annotations. The repository tools (`init`, `pull`, `validate`,
 `init` and `pull` change nothing on the instance. Tools that start work never
 block: `kb_upload`, `test_run`, `loop_start`, `sandbox_seed` and
 `artifacts_export` return operation ids, `operation_status` reads them (at
-once, or waiting up to its `timeout`, at most 50 seconds, with `waited_ms` in
-the answer), and `loop_iterations` follows a loop
+once, or polling for up to 50 seconds plus a final round of up to five
+seconds, with total time in `waited_ms`), and `loop_iterations` follows a loop
 (`loop watch` and `watch` stream, so they are no tools). `loop_cancel`,
 `sandbox_seed` and `trigger_identity` are marked destructive and change nothing
 without `confirm: true`. `limits` is read-only; the server's instructions tell

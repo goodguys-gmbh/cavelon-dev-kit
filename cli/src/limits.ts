@@ -6,9 +6,8 @@ import { cavelonCommand } from "./printed.js";
 
 /**
  * The limits an instance publishes in `/api/v1/meta/capabilities` (`limits`)
- * and the tenant quotas it links to. Every check
- * here reads what the instance says; a limit it does not publish does not
- * bind there, so nothing is assumed and the command just sends.
+ * and the tenant quotas it links to. Other limits can still apply when
+ * the instance handles the request.
  */
 
 export interface Limit {
@@ -117,7 +116,7 @@ export interface QuotaChange extends LimitChange {
 }
 
 export interface PublishedLimits {
-  /** False on an instance older than the limits: then no limit is known. */
+  /** Whether capabilities includes the general limits section. */
   published: boolean;
   values: Limit[];
   byKey: Map<string, Limit>;

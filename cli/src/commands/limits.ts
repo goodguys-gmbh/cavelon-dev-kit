@@ -17,7 +17,7 @@ import {
   quotaContractText,
   quotaLimitText,
   quotaSummary,
-  readLimits,
+  parseLimits,
   readQuotas,
   solutionLicenceExpired,
   type Limit,
@@ -49,6 +49,19 @@ function groupBySource(values: Limit[]): Array<{ source: string; limits: Limit[]
     return rank(a) - rank(b) || a.localeCompare(b);
   });
   return sources.map((source) => ({ source, limits: values.filter((v) => v.source === source) }));
+}
+
+/** Masterloop publishes numeric caps and defaults separately from the changeable settings. */
+function masterloopLimits(raw: unknown, keys: string[], source?: string) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const entries = (obj: object) => Object.entries(obj).filter(([key, value]) =>
+    Number.isFinite(value) && (!keys.length || keys.includes(key) || keys.includes(`masterloop_${key}`)));
+  const caps = entries(raw).filter(([key]) => key.startsWith("max_"));
+  const defaults = "default_limits" in raw && raw.default_limits;
+  const settings = defaults && typeof defaults === "object" && !Array.isArray(defaults) ? entries(defaults) : [];
+  if (!caps.length && !settings.length) return null;
+  if (source && source !== "platform") return null;
+  return { ...Object.fromEntries(caps), ...(settings.length && { default_limits: Object.fromEntries(settings) }) };
 }
 
 /** A published quota's state in words: "cap reached", "close to the cap". */
@@ -88,7 +101,8 @@ export const limits: CommandSpec = {
     "Branch concurrency: the width per node, the ceiling per process, and whether branches run concurrently (and which switch is off).\n" +
     "The tenant quotas include the monthly Processing Step cap with this billing month's use, where the instance publishes it.\n" +
     "Database connection/query limits include current counts from the connector where published, including counts above a lowered cap.\n" +
-    "Shows the limits published in this instance's capabilities. An older instance may publish none.",
+    "Masterloop instance caps and defaults appear separately. Use schema Limits for package bounds.\n" +
+    "A missing limit is unknown here. The instance may still enforce it.",
   readOnly: true,
   idempotent: true,
   mcpTool: "limits",
@@ -99,7 +113,8 @@ export const limits: CommandSpec = {
   examples: ["cavelon limits", "cavelon limits --key kb_upload_max_file_size_mb --json", "cavelon limits --source tenant"],
   async run(ctx, input) {
     const contracts = await ctx.contracts();
-    const published = await readLimits(ctx);
+    const capsView = await contracts.liveCapabilities();
+    const published = parseLimits(capsView);
     if (contracts.needsTenant) {
       throw new CavelonError(ExitCode.usage, {
         code: "tenant_required",
@@ -107,18 +122,13 @@ export const limits: CommandSpec = {
         hint: `Choose one with \`${cavelonCommand("use")}\` (it lists your tenants) or pass --tenant <name or slug>.`,
       });
     }
-    if (!published.published) {
-      ctx.warn("This instance does not publish its limits (it is older than the limits in /api/v1/meta/capabilities); none is assumed.");
-      return {
-        data: { published: false, groups: [], tenant_quotas: null, quota_values: [], near: [], branch_concurrency: null },
-        text: "This instance does not publish its limits. Commands send as they are, and the instance answers for itself.",
-      };
-    }
+    if (!published.published) ctx.warn("The general limits section is unavailable. The instance may still enforce limits.");
     const keys = listOption(input, "key").flatMap((k) => k.split(",")).map((k) => k.trim()).filter(Boolean);
     const source = stringOption(input, "source");
     const values = published.values.filter((v) => (!keys.length || keys.includes(v.key)) && (!source || v.source === source));
-    const unknown = keys.filter((k) => !published.byKey.has(k));
-    for (const key of unknown) ctx.warn(`Limit ${key} is not published by this instance.`);
+    const masterloop = masterloopLimits(capsView?.masterloop, keys, source);
+    const unknown = keys.filter((k) => !published.byKey.has(k) && !masterloopLimits(capsView?.masterloop, [k]));
+    for (const key of unknown) ctx.warn(`Limit ${key} is unknown here. Check the instance documentation or ask the operator.`);
     const groups = groupBySource(values);
     const databaseLimits = await readDatabaseLimits(ctx, values.map(value => value.key));
 
@@ -157,7 +167,17 @@ export const limits: CommandSpec = {
       text += `\n\nOnly while another limit is on:\n${lines.join("\n")}`;
     }
     if (branches) text += `\n\nBranch concurrency (fan-outs and Map loops):\n${branchConcurrencyText(branches)}`;
-    if (!groups.length) text = keys.length || source ? "No published limit matches." : "This instance publishes no limits in its capabilities.";
+    if (masterloop) {
+      const { default_limits, ...ceilings } = masterloop;
+      const rows = (items: Record<string, number>) => Object.entries(items).map(([key, value]) => `  ${key}  ${value}`).join("\n");
+      text = [
+        text,
+        Object.keys(ceilings).length && "Masterloop instance caps:\n" + rows(ceilings),
+        default_limits && "Masterloop defaults:\n" + rows(default_limits),
+        `For package schema bounds, see ${cavelonCommand("schema", "Limits")}.`,
+      ].filter(Boolean).join("\n\n");
+    }
+    if (!text) text = "No matching limit is known here. The instance may still enforce limits.";
     if (values.some(solutionLicenceExpired)) text += `\n\n${EXPIRED_SOLUTION_LICENCE.message} ${EXPIRED_SOLUTION_LICENCE.hint}`;
     if (databaseLimits.length) text += `\n\n${databaseLimitsText(databaseLimits)}`;
     if (quotas || quotaValues.length) {
@@ -198,7 +218,8 @@ export const limits: CommandSpec = {
 
     return {
       data: {
-        published: true,
+        published: published.published,
+        masterloop,
         groups: groups.map(({ source: s, limits: list }) => ({
           source: s,
           limits: list.map((l) => (l.binds_when ? { ...l, binds_now: bindsNow(l, published) } : l)),

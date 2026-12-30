@@ -36,6 +36,195 @@ beforeEach(() => {
 type WaitOutput = { operations: Array<{ id: string; status: string }>; settled: boolean; timed_out: boolean; resume?: string };
 
 describe("wait", () => {
+  it("preserves the direct test run read error and accepts older operations without links", async () => {
+    server.state.failures = [{ method: "GET", path: /\/test-runs\/[^/]+$/, status: 503 }];
+    try {
+      const direct = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      expect(direct.code).toBe(8);
+      expect(direct.json()).toMatchObject({ error: { code: "server_error", status: 503 } });
+      const older = server.addOperation("test_run", tenant, ["succeeded"]);
+      expect((await cli(sb, ["wait", older.id])).code).toBe(0);
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it("keeps a known failure without case details alongside an unknown verdict", async () => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary: { failed: 1, pass_rate: 0 } });
+    const failed = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const missing = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id: crypto.randomUUID() } });
+    server.state.failures = [{ method: "GET", path: /\/results$/, status: 503 }];
+    try {
+      const result = await cli(sb, ["wait", missing.id, failed.id, "--json"]);
+      expect(result.code).toBe(1);
+      expect(result.json()).toMatchObject({
+        failed_results: [{ operation_id: failed.id, failed_cases: 1, cases: [] }],
+        unknown_results: [{ operation_id: missing.id, verdict: "unknown", status: 404 }],
+      });
+      expect((await cli(sb, ["wait", missing.id])).stdout).toContain("verdict unknown");
+      expect((await cli(sb, ["watch", missing.id])).stdout).toContain("verdict unknown");
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it.each([
+    { status: "running", summary: { passed: 1 } },
+    { status: "completed", summary: {} },
+    { status: "completed", summary: { total: 1 } },
+    { status: "completed", summary: { passed: 0 } },
+    { status: "completed", summary: { passed: 1, failed: 0, pass_rate: 0.5 } },
+    { status: "completed", summary: { passed: 1, behavior_evaluated: 0 } },
+    { status: "completed", summary: { passed: 3, behavior_evaluated: 2 } },
+    { status: "completed", summary: { passed: 2, behavior_evaluated: 2, pass_rate: 0.5 } },
+    { status: "completed", summary: { passed: 1, behavior_evaluated: 2, failed: 0 } },
+    { status: "completed", summary: { passed: 0, pass_rate: 1 } },
+  ])("rejects a $status run without a final verdict for a succeeded operation", async ({ status, summary }) => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), status, summary });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const result = await cli(sb, ["wait", op.id, "--json"]);
+    expect(result.code).toBe(1);
+    expect(result.json()).toMatchObject({ unknown_results: [{ id, verdict: "unknown" }] });
+  });
+
+  it.each([
+    { summary: { passed: 3, failed: 1, behavior_evaluated: 3, pass_rate: 1 }, failed: 1 },
+    { summary: { passed: 1, behavior_evaluated: 2, pass_rate: 1 }, failed: 1 },
+    { summary: { pass_rate: 0.5 }, failed: null },
+    { summary: { pass_rate: 0 }, failed: null },
+    { summary: { pass_rate: 1 }, failed: 0 },
+  ])("prioritizes failed steps over rates and uses a rate alone when needed ($summary)", async ({ summary, failed }) => {
+    const previous = server.state.runSummary;
+    server.state.runSummary = summary;
+    server.state.defaultSteps = ["succeeded"];
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      expect(result.code).toBe(failed === 0 ? 0 : 1);
+      expect(result.json()).not.toHaveProperty("unknown_results");
+      expect(result.json()).toMatchObject({ failed_cases: failed });
+      if (failed !== 0) expect(result.json()).toMatchObject({ failed_results: [{ failed_cases: failed }] });
+    } finally {
+      server.state.runSummary = previous;
+    }
+  });
+
+  it.each([["running", 6], ["needs_action", 5]] as const)("preserves %s with an unreadable test link", async (status, code) => {
+    const op = server.addOperation("test_run", tenant, [status], { resultRef: { type: "test_run", id: crypto.randomUUID() } });
+    const result = await cli(sb, ["wait", op.id, "--timeout", "0", "--json"]);
+    expect(result.code).toBe(code);
+    expect(result.json()).not.toHaveProperty("unknown_results");
+  });
+
+  it("shares the wait deadline across IDs and leaves unobserved IDs pending", async () => {
+    const ids = Array.from({ length: 6 }, () => server.addOperation("scrape", tenant, ["running"]).id);
+    server.state.interruptions = ids.slice(0, 5).map(id => ({ method: "GET", path: new RegExp(id + "$"), mode: "stall" }));
+    try {
+      const result = await cli(sb, ["wait", ...ids, "--timeout", "100ms", "--json"]);
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({ timed_out: true, settled: false, operations: [], pending: ids, resume: "cavelon wait " + ids.join(" ") });
+      expect(server.state.operations.get(ids[5]!)!.reads).toBe(0);
+    } finally {
+      server.state.interruptions = [];
+    }
+    const once = await cli(sb, ["wait", ...ids, "--timeout", "0", "--json"]);
+    expect(once.json()).toMatchObject({ timed_out: false, operations: ids.map(id => ({ id, status: "running" })) });
+  });
+
+  it("bounds linked test reads and keeps the operation status and a resume command", async () => {
+    const id = crypto.randomUUID();
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    server.state.interruptions = [{ method: "GET", path: new RegExp(id + "$"), mode: "stall" }];
+    try {
+      const result = await cli(sb, ["wait", op.id, "--timeout", "200ms", "--json"]);
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({
+        operations: [{ id: op.id, status: "succeeded" }], timed_out: true, resume: "cavelon wait " + op.id,
+        unknown_results: [{ id, verdict: "unknown", exit_code: 6 }],
+      });
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
+  it("allows future passes in a running batch and accepts older batches without a plan", async () => {
+    server.state.defaultSteps = ["running"];
+    server.state.batchPasses = [{ summary: { passed: 1 }, status: "completed" }, { summary: { passed: 1 } }];
+    try {
+      const start = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
+      const id = start.json<{ operation_ids: string[] }>().operation_ids[0]!;
+      const batch = server.state.batches.at(-1)!;
+      batch.runs.pop();
+      const running = await cli(sb, ["wait", id, "--timeout", "0", "--json"]);
+      expect(running.code).toBe(6);
+      expect(running.json()).not.toHaveProperty("unknown_results");
+      server.state.operations.get(id)!.steps = ["succeeded"];
+      delete batch.repetitions;
+      const older = await cli(sb, ["wait", id, "--json"]);
+      expect(older.code).toBe(0);
+      expect(older.json()).not.toHaveProperty("unknown_results");
+      const pass = server.state.runs.find(r => r.id === batch.runs[0])!;
+      pass.summary = { total: 2 };
+      const incomplete = await cli(sb, ["wait", id, "--json"]);
+      expect(incomplete.code).toBe(1);
+      expect(incomplete.json()).toMatchObject({ unknown_results: [{ id: batch.id }] });
+      pass.summary = { passed: 1, behavior_evaluated: 2 };
+      const failed = await cli(sb, ["wait", id, "--json"]);
+      expect(failed.json()).toMatchObject({ failed_results: [{ id: pass.id, failed_cases: 1 }] });
+      pass.summary = { passed: 1 };
+      batch.planned = 2;
+      const withPlan = await cli(sb, ["wait", id, "--json"]);
+      expect(withPlan.code).toBe(1);
+      expect(withPlan.json()).toMatchObject({ unknown_results: [{ id: batch.id, verdict: "unknown" }] });
+    } finally {
+      server.state.batchPasses = null;
+    }
+  });
+
+  it("labels the start status when a direct wait runs out of time reading a verdict", async () => {
+    server.state.defaultSteps = ["succeeded"];
+    server.state.interruptions = [{ method: "GET", path: /\/test-runs\/[^/]+$/, mode: "stall" }];
+    try {
+      const args = ["test", "run", "--suite", "smoke", "--wait", "--timeout", "300ms"];
+      const result = await cli(sb, [...args, "--json"]);
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({
+        operations: [{ status: "succeeded" }], timed_out: true, runs: [{ start_status: "pending" }],
+        unknown_results: [{ verdict: "unknown", exit_code: 6 }],
+      });
+      expect(result.json<{ runs: unknown[] }>().runs[0]).not.toHaveProperty("status");
+      const text = await cli(sb, args);
+      expect(text.stdout).toContain("Test verdict unknown");
+      expect(text.stdout).toContain("pending at start");
+      expect(text.stdout).not.toContain("the runs go on");
+      expect(text.stdout.match(/cavelon wait /g)).toHaveLength(1);
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
+  it("bounds optional Experience reads by the direct wait deadline without losing a verdict", async () => {
+    server.state.defaultSteps = ["succeeded"];
+    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 1 } }];
+    const path = /\/test-runs\/[^/]+$/;
+    server.state.interruptions = [{ method: "GET", path, mode: "stall" }];
+    const before = server.state.requests.length;
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--timeout", "300ms", "--json"],
+        { env: { CAVELON_HTTP_TIMEOUT_MS: "1000" } });
+      expect(result.code).toBe(0);
+      expect(result.json()).toMatchObject({ settled: true, timed_out: false, runs: [{ status: "completed" }, { status: "completed" }] });
+      expect(server.state.requests.slice(before).filter(r => path.test(r.path))).toHaveLength(1);
+      const { waited_ms } = result.json<{ waited_ms: number }>();
+      expect(waited_ms).toBeGreaterThanOrEqual(250);
+      expect(waited_ms).toBeLessThan(950);
+    } finally {
+      server.state.interruptions = [];
+      server.state.batchPasses = null;
+    }
+  });
+
   it("returns when the operation succeeds (exit 0)", async () => {
     const op = server.addOperation("document_ingestion", tenant, ["queued", "running", "succeeded"]);
     const result = await cli(sb, ["wait", op.id, "--json"]);

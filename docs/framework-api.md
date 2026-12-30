@@ -166,6 +166,11 @@ new work is admitted.
 
 ### Deliver a collection
 
+For known delivery refusals, CLI and MCP expose `error.details.order_code`
+and a correction matched to the operation, HTTP status and code. Diagnostic
+messages come from the kit. Unknown codes leave the generic HTTP guidance
+in place.
+
 Use the exact `external_ref` and profile assigned to your Framework delivery
 key. Supply a full or increment manifest with the assigned `profile`. Send
 items directly. Omit retrieval, callbacks, references, privacy transfer and
@@ -360,7 +365,13 @@ CLI exit codes, also exposed as `error.exit_code` in MCP. Missing resources
 | 409 with `restored_work_held` on upload | Leave the receipt open and pause uploads for the order. Ask the installation operator how to proceed with this work. Include the request ID, order reference and item ID. The kit reports `error.details.order_code`. |
 | 409 with `tenant_capacity_exhausted` on upload | The upload would exceed the tenant's storage limit. Pause uploads and ask the installation operator to resolve the quota. Include the request ID. Once capacity is available, check the order with `get_order_by_ref` and the receipt with `get_order_preparation` before deciding whether to resend. The kit reports `error.details.order_code`. |
 | 409 with `tenant_capacity_exhausted` on `place_order` | The order request would exceed the tenant's capacity. Do not resend until the installation operator has resolved the tenant's capacity. Include the request ID. The kit reports `error.details.order_code`. |
+| 409 with `item_not_in_manifest` | Check the target with `get_order_by_ref`. Compare the document ID, version, checksum and media type with the accepted manifest. |
+| 409 with `unexpected_predecessor` | Check the reference. Omit the predecessor and removals for an initial full order. |
+| 409 with `missing_manifest` | Stop and ask the operator to recover the accepted manifest. |
+| 409 with `expected_fingerprint_required` or `expected_fingerprint_mismatch` | Read the accepted target and review the changes before setting `expected_fingerprint`. |
 | Other 409 | Read the accepted order or current resource again before deciding on a new request. |
+| 422 with `checksum_mismatch` | Compare the checksum of the exact file bytes with the accepted manifest. |
+| 422 with `invalid_delivery` | Check the assigned profile and remove unsupported fields. Use direct uploads. |
 | 429 | Wait at least the number of seconds in `error.details.retry_after_seconds` when supplied. Check the existing order before resubmitting a delivery. |
 | HTTP 422 (exit 3) on doc2md | The converter could not read the document. Check that the input opens and meets the converter's limits. |
 | HTTP 503 (exit 8) on PDF doc2md | The conversion service is unavailable. Ask the operator to check conversion capacity and the API's offline PDF models, including any `DOCLING_ARTIFACTS_PATH` override. The same status applies with or without page diagnostics. |

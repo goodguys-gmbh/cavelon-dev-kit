@@ -390,7 +390,7 @@ export interface FakeState {
   runBatchContract: boolean;
   /** A new run starts a batch with these passes, as a profile that repeats as separate runs; null starts one run. */
   batchPasses: Array<{ summary: Record<string, unknown>; status?: string; experienceStamp?: Record<string, unknown> }> | null;
-  batches: Array<{ id: string; tenant_id: string; suite_id: string; profile: string | null; runs: string[] }>;
+  batches: Array<{ id: string; tenant_id: string; suite_id: string; profile: string | null; repetitions?: number; planned?: number; runs: string[] }>;
   operations: Map<string, FakeOperation>;
   /** By "trigger:<run id>" or "conversation:<conversation id>". */
   traces: Map<string, Array<Record<string, unknown>>>;
@@ -1649,7 +1649,8 @@ export async function startFakeServer(
         // Like the instance: the later passes start one after another; here they are there when the batch ends.
         const later = passes.slice(1).map((pass) => ({ ...run, id: randomUUID(), summary: { ...pass.summary }, status: pass.status, config: configForPass(pass.experienceStamp) }));
         state.runs.push(...later);
-        state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null, runs: [id, ...later.map((pass) => pass.id)] });
+        state.batches.push({ id: batchId, tenant_id: tid, suite_id: suite.id, profile: (body.json as { profile?: string })?.profile ?? null,
+          repetitions: passes.length, runs: [id, ...later.map((pass) => pass.id)] });
         addOperation("test_run_batch", tid, [...steps], {
           id: opId("test_run_batch", batchId),
           resultRef: { type: "test_run_batch", id: batchId, href: `/api/v1/test-suites/${suite.id}/batches/${batchId}` },
@@ -1669,7 +1670,7 @@ export async function startFakeServer(
       return send(res, 200, {
         id: batch.id,
         suite_id: batch.suite_id,
-        repetitions: batch.runs.length,
+        repetitions: batch.repetitions,
         status,
         profile: batch.profile,
         suite_name: state.suites.find((suite) => suite.id === batch.suite_id)?.name ?? null,
@@ -1685,7 +1686,7 @@ export async function startFakeServer(
             completed_at: finished ? now() : null, progress_current: finished ? 2 : 0, progress_total: 2, summary: run.summary,
           };
         }),
-        summary: {},
+        summary: batch.planned == null ? {} : { passes: { planned: batch.planned, started: batch.runs.length } },
       });
     }
     m = /^\/api\/v1\/test-runs\/([^/]+)$/.exec(p);

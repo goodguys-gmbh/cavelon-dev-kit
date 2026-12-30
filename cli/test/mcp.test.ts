@@ -587,6 +587,195 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it.each([
+    { status: 404, remaining: 2, code: 1 },
+    { status: 503, remaining: 1, code: 8 },
+    { status: 404, remaining: 1, code: 0 },
+  ])("distinguishes test verdicts from operation success after $remaining HTTP $status responses", async ({ status, remaining, code }) => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary: { passed: 1, pass_rate: 1 } });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const unknown = { operation_id: op.id, id, verdict: "unknown", status, exit_code: code };
+    const fail = () => { server.state.failures = [{ method: "GET", path: new RegExp(id + "$"), status, remaining }]; };
+    try {
+      fail();
+      const waited = await cli(sb, ["wait", op.id, "--json"]);
+      expect.soft(waited.code).toBe(code);
+      expect(waited.json()).toMatchObject({ settled: true, operations: [{ id: op.id, status: "succeeded" }] });
+      fail();
+      const watched = await cli(sb, ["watch", op.id, "--json"]);
+      expect.soft(watched.code).toBe(code);
+      const frames = watched.stdout.trim().split("\n").map(line => JSON.parse(line));
+      expect(frames[0]).toMatchObject({ operation: { id: op.id, status: "succeeded" } });
+      fail();
+      const mcp = await client.callTool({ name: "operation_status", arguments: { operation: [op.id] } });
+      expect.soft(!!mcp.isError).toBe(code !== 0);
+      if (code) {
+        expect.soft(waited.json()).toMatchObject({ unknown_results: [unknown] });
+        expect.soft(frames.at(-1)).toMatchObject({ type: "result", ...unknown });
+        expect(payload(mcp)).toMatchObject({ exit_code: code, operations: [{ status: "succeeded" }], unknown_results: [unknown] });
+      } else {
+        expect(frames).toHaveLength(1);
+        expect(payload(mcp)).not.toHaveProperty("unknown_results");
+        expect(server.state.requests.filter(r => r.path.endsWith(id))).toHaveLength(6);
+      }
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it.each([
+    { after: 90, timeout: "560ms", failed: 0 },
+    { after: 1250, timeout: "2s", failed: 1 },
+  ])("reads the verdict that becomes available after $after ms during the last default interval", async ({ after, timeout, failed }) => {
+    const interval = sb.env.CAVELON_POLL_INTERVAL_MS!;
+    delete sb.env.CAVELON_POLL_INTERVAL_MS;
+    try {
+      for (const mode of ["cli", "mcp"]) {
+        const id = crypto.randomUUID();
+        const run = { id, tenant_id: tenant, suite_id: crypto.randomUUID(), status: "running", summary: {} };
+        server.state.runs.push(run);
+        let started: number | undefined;
+        const op = server.addOperation("test_run", tenant, ["running"], {
+          live() {
+            started ??= Date.now();
+            const done = Date.now() - started >= after;
+            if (done) Object.assign(run, { status: "completed", summary: { passed: 1 - failed, failed } });
+            return { status: done ? "succeeded" : "running", phase: run.status, result_ref: { type: "test_run", id, href: `/api/v1/test-runs/${id}` } };
+          },
+        });
+        const result = mode === "cli" ? await cli(sb, ["wait", op.id, "--timeout", timeout, "--json"]) : undefined;
+        const data = result ? result.json() : payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id], timeout } }));
+        expect.soft(result?.code ?? data.exit_code ?? 0, mode).toBe(failed);
+        expect.soft(data, mode).toMatchObject({ timed_out: false, operations: [{ status: "succeeded" }],
+          ...(failed ? { failed_results: [{ id, failed_cases: 1 }] } : {}) });
+      }
+    } finally {
+      sb.env.CAVELON_POLL_INTERVAL_MS = interval;
+    }
+  });
+
+  it("collects every verdict before waiting for optional case details", async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    const operation = ids.map(id => {
+      server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary: { failed: 1 } });
+      return server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } }).id;
+    });
+    server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "/results$"), mode: "stall" }];
+    try {
+      const expected = { settled: true, failed_results: ids.map(id => ({ id, failed_cases: 1 })) };
+      const result = await cli(sb, ["wait", ...operation, "--timeout", "500ms", "--json"]);
+      expect.soft(result.json()).toMatchObject(expected);
+      const mcp = payload(await client.callTool({ name: "operation_status", arguments: { operation, timeout: "500ms" } }));
+      expect(mcp).toMatchObject({ ...expected, exit_code: 1 });
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
+  it.each(["missing", "empty", "duplicate", "running", "no verdict", "no plan", "failure and missing"])(
+    "reports an unknown verdict for a succeeded batch with a pass problem (%s)", async problem => {
+      const suite = { tenant_id: tenant, harness_id: null, archived_at: null, name: "Repeated", id: crypto.randomUUID() };
+      server.state.suites.push({ ...suite, operationSteps: ["succeeded"] });
+      server.state.batchPasses = [
+        { summary: problem === "failure and missing" ? { failed: 1 } : { passed: 1 } },
+        { summary: problem === "no verdict" ? {} : { passed: 1 }, status: problem === "running" ? "running" : "completed" },
+      ];
+      try {
+        const start = await cli(sb, ["test", "run", "--suite", suite.id, "--json"]);
+        const operation = start.json<{ operation_ids: string[] }>().operation_ids;
+        const batch = server.state.batches.at(-1)!;
+        if (problem.endsWith("missing")) batch.runs.pop();
+        if (problem === "no plan") delete batch.repetitions;
+        if (problem === "empty" || problem === "no plan") batch.runs.length = 0;
+        if (problem === "duplicate") batch.runs[1] = batch.runs[0]!;
+        const unknown = { id: batch.id, verdict: "unknown", exit_code: 1 };
+        const expected = { unknown_results: [unknown], ...(problem === "failure and missing" ? { failed_results: [{ id: batch.runs[0] }] } : {}) };
+        const waited = await cli(sb, ["wait", ...operation, "--json"]);
+        expect.soft(waited.code).toBe(1);
+        expect.soft(waited.json()).toMatchObject(expected);
+        const watched = await cli(sb, ["watch", ...operation, "--json"]);
+        expect.soft(watched.code).toBe(1);
+        const frames = watched.stdout.trim().split("\n").map(line => JSON.parse(line));
+        expect.soft(frames).toContainEqual(expect.objectContaining({ type: "result", ...unknown }));
+        const mcp = await client.callTool({ name: "operation_status", arguments: { operation } });
+        expect.soft(mcp.isError).toBe(true);
+        expect(payload(mcp)).toMatchObject({ ...expected, exit_code: 1 });
+      } finally {
+        server.state.batchPasses = null;
+        server.state.suites.pop();
+      }
+    });
+
+  it.each([0, 1, 2])("judges %i of two evaluated steps without a failed count", async passed => {
+    const id = crypto.randomUUID();
+    const summary = { passed, behavior_evaluated: 2, comparable: true, pass_rate: passed / 2 };
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const waited = await cli(sb, ["wait", op.id, "--json"]);
+    const watched = await cli(sb, ["watch", op.id, "--json"]);
+    const status = payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id] } }));
+    const code = passed === 2 ? 0 : 1;
+    expect([waited.code, watched.code, status.exit_code ?? 0]).toEqual([code, code, code]);
+    if (code) {
+      const expected = { failed_results: [{ id, failed_cases: 2 - passed, counts: { failed: 2 - passed } }] };
+      expect(waited.json()).toMatchObject(expected);
+      expect(status).toMatchObject(expected);
+      expect(watched.stdout).toContain('"failed_cases":' + (2 - passed));
+    }
+  });
+
+  it.each(([[1, 3], [2, 3], [1, 7]] as const).flatMap(([passed, total]) =>
+    [true, false].map(explicit => ({ passed, total, explicit })),
+  ))("uses counts with a rounded rate for $passed/$total (explicit failures: $explicit)", async ({ passed, total, explicit }) => {
+    const failed = total - passed;
+    const summary = { passed, behavior_evaluated: total, pass_rate: Number((passed / total).toFixed(4)), comparable: true,
+      ...(explicit ? { failed } : {}) };
+    const previous = server.state.runSummary;
+    const suite = { tenant_id: tenant, harness_id: null, archived_at: null, name: "Rounded", id: crypto.randomUUID() };
+    server.state.suites.push(suite);
+    try {
+      server.state.runSummary = summary;
+      for (const kind of ["single", "running batch", "completed batch"]) {
+        const running = kind === "running batch";
+        server.state.suites.at(-1)!.operationSteps = [running ? "running" : "succeeded"];
+        server.state.batchPasses = kind === "single" ? null : [
+          { summary, status: "completed" }, { summary: { passed: 1 }, status: running ? "running" : "completed" },
+        ];
+        const direct = await cli(sb, ["test", "run", "--suite", suite.id, "--wait", "--timeout", "0", "--json"]);
+        const data = direct.json<{ operations: Array<{ id: string }> }>();
+        const operation = data.operations[0]!.id;
+        const waited = await cli(sb, ["wait", operation, "--timeout", "0", "--json"]);
+        const watched = await cli(sb, ["watch", operation, "--timeout", "0", "--json"]);
+        const status = payload(await client.callTool({ name: "operation_status", arguments: { operation: [operation] } }));
+        const expected = { failed_results: [{ failed_cases: failed, counts: { failed } }], settled: !running };
+        expect.soft([direct.code, waited.code, watched.code, status.exit_code], kind).toEqual([1, 1, 1, 1]);
+        expect.soft(data, kind).toMatchObject({ ...expected, failed_cases: failed });
+        expect.soft(waited.json(), kind).toMatchObject(expected);
+        expect.soft(status, kind).toMatchObject(expected);
+        expect.soft(watched.stdout, kind).toContain('"failed_cases":' + failed);
+        expect.soft(watched.stdout, kind).not.toContain('"verdict":"unknown"');
+      }
+    } finally {
+      server.state.runSummary = previous;
+      server.state.batchPasses = null;
+      server.state.suites.pop();
+    }
+  });
+
+  it("operation_status resumes every unchecked ID after a stalled response", async () => {
+    const ids = ["scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
+    server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];
+    try {
+      const result = payload(await client.callTool({ name: "operation_status", arguments: { operation: ids, timeout: "100ms" } }));
+      expect(result).toMatchObject({ pending: ids, settled: false, timed_out: true, exit_code: 6 });
+      for (const id of ids) expect(result.resume).toContain(id);
+      expect(result.operations).toMatchObject([{ id: ids[1], status: "running" }]);
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
   it("operation_status waits up to its timeout, reports waited_ms, and caps a long timeout", async () => {
     const op = server.addOperation("document_ingestion", tenant, ["queued", "running", "running", "running", "succeeded"]);
     const waited = payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id], timeout: "20s" } }));

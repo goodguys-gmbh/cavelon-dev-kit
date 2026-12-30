@@ -20,7 +20,7 @@ import { KIT_VERSION } from "./version.js";
  * one tool per API operation. Each tool runs the command's own code, carries
  * its read-only or destructive annotation, and never blocks for long: work
  * that takes time returns an operation id, and `operation_status` reads it,
- * waiting only when asked to and never past MCP_MAX_WAIT_MS. The first
+ * waiting only when asked to, plus a bounded final check. The first
  * result of a session may carry one warning that cavelon, the plugin or the
  * folder's skills are behind the latest release (startSessionUpdateCheck).
  */
@@ -29,8 +29,9 @@ const INSTRUCTIONS =
   "Tools for one Cavelon instance, acting with the token a person stored with `cavelon login` " +
   "(or CAVELON_TOKEN). You never see or pass the token. Tools that start work (kb_upload, test_run, " +
   "loop_start, sandbox_seed, artifacts_export) return operation ids at once; read them with operation_status, which returns " +
-  `the state at once, or waits up to its timeout (at most ${MCP_MAX_WAIT_MS / 1000} s) when given one, and reports waited_ms, ` +
-  "and follow a loop with loop_iterations. Routine work within the user's request needs no additional chat approval. " +
+  `the state at once, or waits up to its timeout (at most ${MCP_MAX_WAIT_MS / 1000} s) plus one final round of up to 5 s, and reports total waited_ms, ` +
+  "and follow a loop with loop_iterations. Retry pending IDs and check unknown_results before accepting a test run. " +
+  "Routine work within the user's request needs no additional chat approval. " +
   "In standard mode, review previews and confirm the exact token or apply preview id when no needs_person is present. " +
   "A token binds one change, not a person's answer; confirm: true is refused, and changed input needs a new preview. " +
   "If YOLO was enabled at startup by --yolo or the person's Cavelon setup preference, eligible routine draft imports, selected draft loop starts and known " +
@@ -61,8 +62,8 @@ const INSTRUCTIONS =
   "directories. In a repository with several solutions, pass solution_dir to select a folder inside the server's startup workspace. " +
   "Use the same solution_dir for preview, confirmation and follow-up tools; harness selects an instance solution, not its local folder. Never infer a folder from a harness name. " +
   "Tools cannot select a folder outside the original workspace or in cavelon's " +
-  "config or cache directory. Read limits before planning a solution: it lists what the " +
-  "instance allows this tenant (upload sizes and types, run and tool limits, timeouts, quotas) and who changes each. " +
+  "config or cache directory. Read limits before planning a solution. It shows published limits " +
+  "(upload sizes and types, run and tool limits, timeouts, quotas). Other limits may still apply. " +
   "Never change a limit on your own: propose the old and new value (limits_set for a limit a tenant admin changes, " +
   "models_set_limit for an endpoint's max_concurrent_requests) and let the person decide; an operator's limit goes to the operator. " +
   "db_connections, db_queries and db_runs read database connections, saved queries and their runs. Connection commands " +

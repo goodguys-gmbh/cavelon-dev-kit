@@ -637,8 +637,22 @@ repeat them:
   once; the agent reads them with `operation_status` and follows a loop with
   `loop_iterations`. `operation_status` returns the state at once, or, given a
   `timeout`, waits until the operations settle or the timeout passes, at most
-  50 seconds (a longer timeout is cut there, with a warning). Its answer says
-  `waited_ms`, and `timed_out` is true only when it waited the whole timeout.
+  50 seconds (a longer timeout is cut there, with a warning). After a
+  positive timeout, one final round checks open IDs and their verdicts
+  for up to five extra seconds in total. Allow about 55 seconds at most.
+  Each round checks up to five IDs at once. Results stay in input order.
+  Optional details use time left after verdict checks. `waited_ms` includes
+  the final round. `timed_out` is true when a positive timeout expires and
+  checks or work remain pending after that round. The `pending` list and
+  `resume` call include IDs the tool could not check. A succeeded test
+  operation can have an unreadable verdict. In that case the tool sets
+  `isError` and returns `exit_code` and `unknown_results` alongside the
+  operations and any `failed_results`. Missing verdicts and contradictory
+  evidence of success give exit 1. Reported or inferred failure counts
+  take priority over rounded rates. With only a rate, a value below 1
+  fails with `failed_cases: null`. A corrected verdict replaces a failure
+  for the same run ID. A timeout or missing verdict preserves that failure.
+  Retry pending IDs and follow each unknown result's hint.
 - **What needs `confirm`.** `solution_publish`, `harness_discard_draft` and `harness_rollback` always preview and need the person's fresh approval. By default, `apply` returns a preview and imports
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
