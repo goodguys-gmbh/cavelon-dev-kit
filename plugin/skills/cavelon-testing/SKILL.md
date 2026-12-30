@@ -487,6 +487,29 @@ only the case that failed: a prompt change that fixes one case can break
 another. In one solution, a line "just answer directly" made the agent answer
 an off-topic question its persona forbade.
 
+Use the previous and new **run UUIDs** from the same suite as A and B.
+Run `cavelon test compare "$A" "$B"` (`test_compare`), then
+`cavelon test report "$B" --json` (`test_report`). If `provisional` is true,
+compare again after both runs finish. Then check the kit's `comparable`
+and its reasons. `server_comparable` is the raw instance flag and can be
+true for cancelled runs. Check each run's `has_evaluated_results` and any
+`evaluation_note` about conflicting counts. Returned steps take precedence.
+The kit uses counts only when that run has no returned steps. Review new
+and continuing failures, improvements, score changes and changed cases.
+In the report, check `reference.compared_run_id`, `reference.comparable`
+and its reasons separately from `run_evaluable` and the gate. Follow
+`reference.next_command` to check both runs when comparability is unknown.
+Follow the cursor. A named regression reference can lack approval. Check
+`a_is_b_baseline` separately. Exit 0 means the read succeeded. A run with
+`gate.applies` false has no release vote, even if the gate was met.
+Neither command approves a run. Save the original with `--output report.json`
+only in a new private file. The instance may omit or shorten content.
+
+With an older kit or instance, check `cavelon api describe compare_runs` and
+`cavelon api describe get_run_report`. Where published, use
+`cavelon api compare_runs -p run_id="$A" -p other_id="$B"` and
+`cavelon api get_run_report -p run_id="$B" -p format=json`.
+
 - **Wrong or missing facts:** check retrieval first. Under a case that did not
   pass, `cavelon trace <run>` shows a `Knowledge:` line with the outcomes of
   its knowledge searches (`knowledge_outcomes` per case in `--json`; `null`

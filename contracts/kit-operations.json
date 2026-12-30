@@ -115,6 +115,8 @@
     "GET /api/v1/tenants/{tenant_id}/chat-users",
     "PATCH /api/v1/tenants/{tenant_id}/limits",
     "GET /api/v1/test-runs/{run_id}",
+    "GET /api/v1/test-runs/{run_id}/compare/{other_id}",
+    "GET /api/v1/test-runs/{run_id}/report",
     "GET /api/v1/test-runs/{run_id}/results",
     "GET /api/v1/test-suites",
     "POST /api/v1/test-suites/{suite_id}/runs",

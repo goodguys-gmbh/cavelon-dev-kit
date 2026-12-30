@@ -7,6 +7,15 @@ CLI, the skills and the plugin.
 
 ## [Unreleased]
 
+### Added
+
+- Compare test runs and save acceptance reports with `test compare` and
+  `test report` or the MCP tools `test_compare` and `test_report`. Both read
+  the instance. `test_report` can create a new local file. Only two
+  completed runs with evaluated results can be marked comparable. The
+  comparison uses returned steps first and flags conflicting stored counts.
+  A successful read gives no release verdict.
+
 ### Fixed
 
 - Protect local package edits during `pull`, including ignored files,

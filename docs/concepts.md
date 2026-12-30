@@ -1319,6 +1319,61 @@ it; `cavelon explain <value>` says what each one means. The agent records
 or `retrieval_fault`, by what the search returned. The package schema also allows cases
 that start a trigger and check how its run ends.
 
+After changing the solution, compare two run UUIDs from the same suite.
+Use the earlier run as A and the new one as B.
+
+```bash
+cavelon test compare "$A" "$B"
+cavelon test report "$B" --json
+cavelon test report "$B" --output acceptance.json
+cavelon test report "$B" --format pdf --output acceptance.pdf
+```
+
+The comparison counts step attempts, so a case can appear more than once.
+`still_failing` is the subset of `unchanged` that failed both times.
+The list includes `score_change` and `delta` even when only the score moved
+enough to count. Read `provisional` first. If true, wait for both runs to
+finish and compare again. Then check the kit's `comparable`. It is true
+only for two completed runs with evaluated results and no reported blocker.
+A blocker gives false, even during a provisional comparison. Otherwise
+missing evidence gives `null` with a short `comparison_reason`. Check
+`non_comparable_reasons` for blockers. The kit copies the instance's raw
+`comparable` field to `server_comparable`, which can be true even for
+two cancelled runs. Without results or matched attempts, `counts` and
+`changes` are `null`.
+
+The kit checks all returned steps for each run before paging the changes.
+If the instance returns steps for that run, `has_evaluated_results` is true
+when at least one passed or failed, and false otherwise. A running or
+cancelled run may have returned only preparation steps. `evaluation_note`
+flags a conflict with stored counts. Only when the instance returns no
+steps for a run does the kit use its summary counts, for example after
+case deletion. `evaluation_source` identifies `steps` or `summary`. With
+neither source, both fields are `null`.
+
+`a_is_b_reference` says whether B counts regressions against A.
+`a_is_b_baseline` says whether A belonged to the approved baseline used
+for B, which may have been a batch. A named reference alone proves no
+approval. Unknown values stay `null`.
+
+In the report, `run_evaluable` describes the run on its own. Check
+`reference.compared_run_id`, `reference.comparable` and
+`reference.non_comparable_reasons` separately. A report can show blockers
+but cannot establish that the reference finished. With no blockers,
+`reference.comparable` stays `null`. Use `reference.next_command` to compare
+the reference and the reported run when the reference ID is known.
+A run can meet its gate even when the judge changed or the run has no
+release vote (`gate.applies` is false). Both commands exit 0 on a successful
+read. Neither approves a run or decides readiness. Use `test run --wait` to
+check outcomes.
+
+The summaries omit answer text and reasoning. `content_included` describes
+access to result details such as failure reasons. It does not guarantee
+answer text. `--output` saves the original report with any omissions or
+shortened text.
+Use a new file inside the solution, with the matching `.json`, `.html`,
+`.pdf` or `.csv` extension. Keep it private and out of version control.
+
 To keep the instance's original conversation trace export, including its
 integrity manifest, save it to a new file inside the solution:
 

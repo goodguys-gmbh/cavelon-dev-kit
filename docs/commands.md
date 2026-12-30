@@ -34,7 +34,7 @@ the environment over the files. The exit codes are listed in [Troubleshooting](t
 - **Framework API:** [`framework login`](#cavelon-framework-login), [`framework logout`](#cavelon-framework-logout), [`framework test`](#cavelon-framework-test)
 - **Solution as code:** [`init`](#cavelon-init), [`pull`](#cavelon-pull), [`validate`](#cavelon-validate), [`fmt`](#cavelon-fmt), [`schema`](#cavelon-schema), [`apply`](#cavelon-apply), [`activate`](#cavelon-activate), [`publish`](#cavelon-publish), [`explain`](#cavelon-explain)
 - **Tenants and solutions:** [`tenant create`](#cavelon-tenant-create), [`tenant list`](#cavelon-tenant-list), [`harness list`](#cavelon-harness-list), [`harness new`](#cavelon-harness-new), [`harness clone`](#cavelon-harness-clone), [`harness default`](#cavelon-harness-default), [`harness publication`](#cavelon-harness-publication), [`harness discard-draft`](#cavelon-harness-discard-draft), [`harness rollback`](#cavelon-harness-rollback)
-- **Knowledge, tests and traces:** [`kb upload`](#cavelon-kb-upload), [`kb documents`](#cavelon-kb-documents), [`kb files`](#cavelon-kb-files), [`kb download`](#cavelon-kb-download), [`test run`](#cavelon-test-run), [`wait`](#cavelon-wait), [`watch`](#cavelon-watch), [`trace`](#cavelon-trace)
+- **Knowledge, tests and traces:** [`kb upload`](#cavelon-kb-upload), [`kb documents`](#cavelon-kb-documents), [`kb files`](#cavelon-kb-files), [`kb download`](#cavelon-kb-download), [`test run`](#cavelon-test-run), [`test compare`](#cavelon-test-compare), [`test report`](#cavelon-test-report), [`wait`](#cavelon-wait), [`watch`](#cavelon-watch), [`trace`](#cavelon-trace)
 - **Database connections and queries:** [`db instance`](#cavelon-db-instance), [`db connections`](#cavelon-db-connections), [`db connections create`](#cavelon-db-connections-create), [`db connections update`](#cavelon-db-connections-update), [`db connections delete`](#cavelon-db-connections-delete), [`db connections ca`](#cavelon-db-connections-ca), [`db login-script`](#cavelon-db-login-script), [`db schema`](#cavelon-db-schema), [`db queries`](#cavelon-db-queries), [`db queries delete`](#cavelon-db-queries-delete), [`db queries enable`](#cavelon-db-queries-enable), [`db queries disable`](#cavelon-db-queries-disable), [`db queries rename`](#cavelon-db-queries-rename), [`db runs`](#cavelon-db-runs), [`db test`](#cavelon-db-test), [`db test-run`](#cavelon-db-test-run)
 - **Variables and secrets:** [`variables list`](#cavelon-variables-list), [`variables get`](#cavelon-variables-get), [`variables set`](#cavelon-variables-set), [`variables delete`](#cavelon-variables-delete), [`secrets list`](#cavelon-secrets-list), [`secrets set`](#cavelon-secrets-set), [`secrets delete`](#cavelon-secrets-delete)
 - **Limits and capacity:** [`limits`](#cavelon-limits), [`limits set`](#cavelon-limits-set), [`models list`](#cavelon-models-list), [`models set-limit`](#cavelon-models-set-limit)
@@ -808,6 +808,62 @@ cavelon test run --suite smoke --wait --timeout 10m
 cavelon test run --harness support --json
 cavelon test run --profile s0 --wait
 cavelon test run --profile s2 --experience off --wait
+```
+
+### cavelon test compare
+
+Compare two runs of the same suite, earlier run first.
+
+**read-only** · MCP tool: `test_compare`
+
+```text
+cavelon test compare <run> <other-run> [options]
+```
+
+Check provisional first, then the kit's comparable. Only two completed runs with evaluated results can be comparable. server_comparable is the instance's raw comparable field. Missing results can leave counts and changes unknown. A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown. Wait for both runs to finish before interpreting a provisional comparison. Score changes can occur without a status change. Unchanged failures are listed as still_failing. Answers and prompts are omitted. No release verdict. Exit 0 means the read succeeded.
+
+| Argument | Description |
+|---|---|
+| `run` | Test run UUID. Required. |
+| `other-run` | Later test run UUID. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--limit <n>` | Changes per page (1–100, default 20). | yes |
+| `--cursor <cursor>` | Continue after the previous page (its next_cursor). | yes |
+
+Examples:
+
+```bash
+cavelon test compare <run> <other-run> --json
+```
+
+### cavelon test report
+
+Read a run's acceptance report or save the instance's original file.
+
+**changing** · MCP tool: `test_report`
+
+```text
+cavelon test report <run> [options]
+```
+
+Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows. The report cannot verify the reference run's status. Use test compare with the reference first to check both runs. Run evaluation, comparison with the reference and the gate are separate. A run can meet the gate without a release vote. No release verdict. Exit 0 means the read succeeded.
+
+| Argument | Description |
+|---|---|
+| `run` | Test run UUID. Required. |
+
+| Option | Description | MCP |
+|---|---|---|
+| `--format <format>` | json (default), html, pdf or csv where offered. Non-JSON formats require --output. | yes |
+| `--output <file>` | New file inside the solution with the matching extension. Existing files are refused. | yes |
+
+Examples:
+
+```bash
+cavelon test report <run> --json
+cavelon test report <run> --format pdf --output acceptance.pdf
 ```
 
 ### cavelon wait

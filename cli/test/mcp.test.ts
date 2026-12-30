@@ -303,6 +303,8 @@ describe("cavelon mcp", () => {
         "status",
         "tenant_create",
         "tenant_list",
+        "test_compare",
+        "test_report",
         "test_run",
         "trace",
         "use_tenant",

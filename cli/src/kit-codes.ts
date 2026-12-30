@@ -11,6 +11,7 @@ export const PULL_RECOVERY = "Commit the listed files in Git. Without Git, move 
  * same code. A test keeps this list in step with the codes in the source.
  */
 export const KIT_ERROR_CODES: CatalogEntry[] = [
+  { code: "invalid_test_response", area: "cli", message: "The test comparison or report did not match the request.", hint: "Check the run IDs, format and instance version." },
   { code: "init_target_conflict", area: "cli", message: "The selected target differs from the folder's existing binding.", hint: "Use a different folder for the selected target, or rerun with the binding in cavelon.yaml." },
   { code: "invalid_trace_export", area: "cli", message: "The instance did not return a JSON trace and integrity manifest; no export was kept.", hint: "Retry the export; if it repeats, report the command and instance version without sharing sensitive trace contents." },
   { code: "publication_state_unknown", area: "cli", message: "The instance did not describe complete version, draft, readiness or affected-run state; nothing was changed.", hint: "Review publication in the Admin or update the instance before publishing from the kit." },

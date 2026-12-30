@@ -30,6 +30,11 @@ Two commands help with any code:
 
 ## Exit codes
 
+Like `trace`, `test compare` and `test report` exit 0 for a successful read,
+including failed cases and non-comparable runs. Use `test run --wait` to
+check test outcomes. An existing report file gives exit 4. A comparison
+404 can mean a missing run or two runs from different suites.
+
 When a success response announces JSON but its body is invalid or unexpectedly
 empty, the CLI returns `invalid_json_response` with exit 8. Check the current
 state before retrying a change. The instance may have accepted the request.
