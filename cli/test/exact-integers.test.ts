@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { promisify } from "node:util";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
@@ -285,4 +287,11 @@ it("reuses identical OpenAPI bytes, restores exact inline limits only on demand 
     expect(next).not.toBe(doc);
     expect(schemaErrors(next, next.components!.threshold as Record<string, unknown>, 1).join()).toContain("9223372036854775806");
   } finally { parser.mockRestore(); }
+});
+
+it("bounds validators and releases rejected inputs across 100 MCP previews", async () => {
+  // A single child process permits deterministic garbage collection while the MCP session stays open.
+  await promisify(execFile)(process.execPath, ["--expose-gc", "test/fixtures/mcp-integer-memory.mjs"], {
+    env: { ...sb.env, CAVELON_NO_UPDATE_CHECK: "1" },
+  });
 });

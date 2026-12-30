@@ -232,20 +232,22 @@ export function boundPathParameters(template: string, path: string): Record<stri
 // Validation
 // ---------------------------------------------------------------------------
 
-const rankedCache = new WeakMap<OpenApiDoc, Ajv2020>();
 const ajvCache = new WeakMap<OpenApiDoc, Ajv2020>();
 const validatorCache = new WeakMap<object, ValidateFunction>();
 const addFormats = (addFormatsModule as unknown as { default?: typeof addFormatsModule }).default ?? addFormatsModule;
 
-function ajvFor(doc: OpenApiDoc, ranked?: Record<string, unknown>): Ajv2020 {
-  const cache = ranked ? rankedCache : ajvCache;
-  let ajv = cache.get(doc);
+function createAjv(components: unknown, verbose = false): Ajv2020 {
+  const ajv = new Ajv2020({ strict: false, allErrors: true, verbose, validateSchema: false, validateFormats: true });
+  (addFormats as unknown as (a: Ajv2020) => void)(ajv);
+  ajv.addSchema({ $id: "cavelon:openapi", components: components ?? {} });
+  return ajv;
+}
+
+function ajvFor(doc: OpenApiDoc): Ajv2020 {
+  let ajv = ajvCache.get(doc);
   if (!ajv) {
-    ajv = new Ajv2020({ strict: false, allErrors: true, verbose: Boolean(ranked), validateSchema: false, validateFormats: true });
-    (addFormats as unknown as (a: Ajv2020) => void)(ajv);
-    const components = ranked ?? (nativeNumbers(doc) ? doc.components : validationNumbers(doc.components));
-    ajv.addSchema({ $id: "cavelon:openapi", components: components ?? {} });
-    cache.set(doc, ajv);
+    ajv = createAjv(nativeNumbers(doc) ? doc.components : validationNumbers(doc.components));
+    ajvCache.set(doc, ajv);
   }
   return ajv;
 }
@@ -277,18 +279,18 @@ export function schemaErrors(doc: OpenApiDoc, schema: Record<string, unknown>, v
     const validate = validatorFor(doc, schema);
     if (validate(value)) return [];
     errors = validate.errors;
+    validate.errors = null;
   }
   // An ordinary input can fail a large minimum. Recover the exact bound only on that error.
   if (!errors || errors.some(e => isLargeNumber(e.params.limit))) {
     schema = exactOpenApiNode(doc, schema);
     const components = exactOpenApiNode(doc, doc).components;
     ranks = validationRanks(value, schema, components);
-    // Component positions are fixed for this contract. Only the inline
-    // schema and input can change positions with the next request.
-    const ajv = ajvFor(doc, ranks.components);
+    // Ajv retains compiled functions even after removeSchema. Keep request-specific
+    // schemas and verbose errors (which include input data) out of the shared instance.
+    const ajv = createAjv(ranks.components, true);
     const inline = rebase(validationNumbers(schema, ranks.convert)) as Record<string, unknown>;
     const validate = ajv.compile(inline);
-    ajv.removeSchema(inline);
     if (validate(validationNumbers(value, ranks.convert))) return [];
     errors = validate.errors;
   }
