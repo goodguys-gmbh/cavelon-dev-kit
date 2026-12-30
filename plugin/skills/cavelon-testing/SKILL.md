@@ -60,7 +60,10 @@ testing`.
 Keep numeric IDs in case metadata as integers when the test requires a
 number. A quoted ID is a string. Check the original digits in the test file
 against the intended target if the preview reports possible rounding.
-Correct just the affected digits and preview again. If comparison failed,
+The check counts occurrences across the import, even after a case is
+renamed, reordered or given another type. For another target, pull it
+into a separate empty folder to check the digits. Correct just the
+affected digits and preview again. If comparison failed,
 restore export access before retrying an unattended import.
 
 Write cases for:

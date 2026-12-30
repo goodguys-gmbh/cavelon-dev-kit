@@ -75,6 +75,11 @@ export function inAttachedDocuments(schema: PackageSchema, pointer: string): boo
   return parts[1] === "harnesses" && parts[3] === "settings" && parts[4] === SETTING && described(schema) !== undefined;
 }
 
+function describeValue(value: unknown): string {
+  if (value && typeof value === "object") return Array.isArray(value) ? "an array" : "an object";
+  return stringifyJson(value);
+}
+
 /** The number the instance reads from wait_seconds, or undefined where it falls back to the platform default. */
 function secondsOf(value: unknown): number | bigint | undefined {
   if (typeof value === "bigint") return value;
@@ -104,7 +109,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, at),
-        message: `The solution${name} sets ${SETTING} to ${stringifyJson(settings[SETTING])}, not an object: the instance ignores it, and a chat turn waits for its files as long as the platform default.`,
+        message: `The solution${name} sets ${SETTING} to ${describeValue(settings[SETTING])}, not an object: the instance ignores it, and a chat turn waits for its files as long as the platform default.`,
       });
       return;
     }
@@ -114,7 +119,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, `${at}/${UNTIL_READABLE}`),
-        message: `${UNTIL_READABLE} is ${stringifyJson(until)}, not true or false: only false turns the wait off, so a chat turn of the solution${name} still waits for its files.`,
+        message: `${UNTIL_READABLE} is ${describeValue(until)}, not true or false: only false turns the wait off, so a chat turn of the solution${name} still waits for its files.`,
       });
     }
     const given = setting[SECONDS];
@@ -125,7 +130,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
         code: ATTACHED_IGNORED_CODE,
         severity: "warning",
         ...locate(disk, `${at}/${SECONDS}`),
-        message: `${SECONDS} is ${stringifyJson(given)}, not a number of seconds: the instance ignores it, and a chat turn of the solution${name} waits as long as the platform default.`,
+        message: `${SECONDS} is ${describeValue(given)}, not a number of seconds: the instance ignores it, and a chat turn of the solution${name} waits as long as the platform default.`,
       });
       return;
     }
@@ -136,7 +141,7 @@ export function checkAttachedDocuments(disk: PackageOnDisk, schema: PackageSchem
       code: ATTACHED_CLAMPED_CODE,
       severity: "warning",
       ...locate(disk, `${at}/${SECONDS}`),
-      message: `${SECONDS} is ${stringifyJson(given)}, outside ${range}: a chat turn of the solution${name} waits ${bound} seconds instead.`,
+      message: `${SECONDS} is ${describeValue(given)}, outside ${range}: a chat turn of the solution${name} waits ${bound} seconds instead.`,
     });
   });
   return findings;

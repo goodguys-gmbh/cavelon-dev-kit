@@ -11,7 +11,7 @@ import { queryProblems } from "../src/database-queries.js";
 import { parseJson, stringifyJson } from "../src/integer-json.js";
 import { possibleRounding } from "../src/integer-rounding.js";
 import { fileDigest, rememberFiles } from "../src/local-state.js";
-import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { askingClient, cli, login, printedArgs, sandbox, type Sandbox } from "./helpers.js";
 import { CONTRACTS, FIXTURES, startFakeServer, type FakeServer } from "./fake-server.js";
 
 const exact = "1234567890123456789";
@@ -48,7 +48,7 @@ beforeEach(async () => {
     if (route === "/api/v1/agent-graph/export") {
       if (exportFailure) return new Response('{"detail":"unavailable"}', { status: exportFailure });
       const response = await original(input, options);
-      return new Response((await response.text()).replaceAll(marker, exact), { headers: { "content-type": "application/json" } });
+      return new Response((await response.text()).replaceAll(marker, exact).replaceAll("71717172", "1234567890123456790"), { headers: { "content-type": "application/json" } });
     }
     if (route.startsWith("/api/v1/agent-graph/import")) {
       const body = String(options?.body);
@@ -166,14 +166,14 @@ it("checks the saved request of an older preview and never treats --allow-stale 
   expect(requests).toHaveLength(1);
 });
 
-it("matches reordered entries by name and ignores equal and unrelated values", () => {
+it("finds moved values and ignores equal and unrelated integers", () => {
   const local = parseJson(`{"test_suites":[{"name":"b","id":-${rounded}},{"name":"a","id":1e21,"other":${rounded}}]}`);
   const exported = parseJson(`{"test_suites":[{"name":"a","id":1000000000000000000000,"other":9007199254740993},{"name":"b","id":-${exact}}]}`);
   const disk = { package: {}, findings: [], empty: false, sources: { test_suites: [{ file: "b.json" }, { file: "a.json" }] } };
-  expect(possibleRounding(disk, local, exported, schema)).toMatchObject([{ file: "b.json", path: "test_suites[0].id" }]);
+  expect(possibleRounding(disk, local, exported)).toMatchObject([{ file: "b.json", path: "test_suites[0].id" }]);
 });
 
-it("checks duplicate names in free test metadata by position before a CI import", async () => {
+it("checks duplicate names in free test metadata before a CI import", async () => {
   server.editConfig(tenant, pkg => {
     (pkg.test_suites as any[])[0].test_cases[0].metadata = {
       rows: [{ name: "line", id: 71717171 }, { name: "line", id: -71717171 }],
@@ -189,17 +189,17 @@ it("checks duplicate names in free test metadata by position before a CI import"
   expect(requests).toHaveLength(1);
 });
 
-it("checks repeated names in a named collection, positional free lists and protected fields", () => {
+it("checks repeated numbers across collections, free lists and protected fields", () => {
   const local = { test_suites: ["a", "a"].map(name => ({ name, count: BigInt(rounded) })),
     config: { demo_payload: [{ name: "first", id: BigInt(rounded) }, { name: "second", id: -9007199254740992n }] }, password: BigInt(rounded) };
   const remote = parseJson('{"test_suites":[{"name":"a","count":1234567890123456789},{"name":"a","count":1234567890123456789}],"config":{"demo_payload":[{"name":"second","id":1234567890123456789},{"name":"first","id":-9007199254740993}]},"password":1234567890123456789}');
   const disk = { package: {}, findings: [], empty: false, sources: {} };
-  const findings = possibleRounding(disk, local, remote, schema);
-  expect(findings.map(f => f.path)).toEqual(["test_suites[0].count", "test_suites[1].count", "config.demo_payload[0].id", "config.demo_payload[1].id", "password"]);
-  expect(stringifyJson(findings[4])).not.toContain(exact);
+  const findings = possibleRounding(disk, local, remote);
+  expect(findings.map(f => f.path).sort()).toEqual(["config.demo_payload[0].id", "config.demo_payload[1].id", "password", "test_suites[0].count", "test_suites[1].count"]);
+  expect(stringifyJson(findings)).not.toContain(exact);
 });
 
-async function mcpConfirm(id: string, env: string | undefined, approve: boolean) {
+async function mcpApply(id: string | undefined, env: string | undefined, approve: boolean) {
   const [a, b] = InMemoryTransport.createLinkedPair();
   const mcp = createMcpServer({
     cwd: sb.home, env: sb.env, stdin: Readable.from([]) as unknown as InStream, stdout: { write: () => true }, stderr: { write: () => true },
@@ -209,7 +209,7 @@ async function mcpConfirm(id: string, env: string | undefined, approve: boolean)
   const client = askingClient({ person: approve ? "approves" : "cannot ask" });
   await client.connect(a);
   try {
-    const result = await client.callTool({ name: "apply", arguments: { confirm: id, ...(env && { env }) } });
+    const result = await client.callTool({ name: "apply", arguments: { ...(id && { confirm: id }), ...(env && { env }) } });
     return { text: (result.content as Array<{ text: string }>)[0]!.text, asked: client.asked, failed: result.isError };
   } finally { await client.close(); await mcp.close(); }
 }
@@ -232,7 +232,8 @@ for (const target of ["existing", "unavailable", "new", "other tenant"]) {
     const preview = await run("apply", ...args, ...(via === "yolo" ? ["--yolo"] : []));
     if (env) {
       expect.soft(preview.stdout).not.toContain("cavelon pull");
-      expect.soft(preview.stdout).toContain(exact);
+      expect.soft(preview.stdout).not.toContain(exact);
+      expect.soft(preview.stdout).toMatch(/separate empty folder/i);
       expect.soft(preview.stdout).toContain("agents[0].max_output_tokens");
     }
     if (target === "unavailable") expect.soft(preview.stdout).toMatch(/could not compare/i);
@@ -243,10 +244,10 @@ for (const target of ["existing", "unavailable", "new", "other tenant"]) {
       const id = preview.json<{ preview_id: string }>().preview_id;
       if (via === "MCP") {
         if (guarded) {
-          expect((await mcpConfirm(id, env, false)).text).toContain('"exit_code":4');
+          expect((await mcpApply(id, env, false)).text).toContain('"exit_code":4');
           expect(requests).toHaveLength(1);
         }
-        const done = await mcpConfirm(id, env, true);
+        const done = await mcpApply(id, env, true);
         expect(done.failed, done.text).toBeFalsy();
         if (guarded) expect(done.asked.join()).toMatch(target === "unavailable" ? /could not compare/i : /max_output_tokens/);
       } else {
@@ -373,7 +374,7 @@ it("requires a fresh preview when a comparison becomes possible and reveals a ma
   const result = await cli(sb, ["apply", "--confirm", preview_id], { tty: true });
   expect(result.code, result.stderr).toBe(4);
   expect(result.stderr).toContain(agents);
-  expect(result.stderr).toContain(exact);
+  expect(result.stderr).not.toContain(exact);
   expect(requests).toHaveLength(1);
 });
 
@@ -389,9 +390,109 @@ it("never recommends a plain pull for another solution or a tenant-wide section"
   expect(shared.stdout).toContain("cavelon pull --include-tenant-wide");
 });
 
-it("reports only the path for a protected field on a union schema", () => {
-  const shape = { properties: { value: { writeOnly: true, anyOf: [{ type: "integer" }, { type: "null" }] } } };
+it.each(["renamed", "reordered", "type changed"])("guards a %s test case without disclosing any target value", async change => {
+  server.editConfig(tenant, pkg => {
+    const cases = (pkg.test_suites as any[])[0].test_cases;
+    cases[0].metadata = { accessToken: 71717171, clientSecret: 71717171, "auth.id": 71717171 };
+    cases.push({ ...cases[0], name: "Other", metadata: {} });
+  });
+  expect((await run("pull")).code).toBe(0);
+  const local = read(suite).replaceAll(exact, rounded);
+  const changed = change === "renamed" ? local.replace("Opening hours", "Weekdays")
+    : change === "type changed" ? local.replace("name: Opening hours", "name: Opening hours\n    type: dialog")
+    : local.replace(/( {2}- name: Opening hours[\s\S]*?)( {2}- name: Other[\s\S]*)/, "$2$1");
+  expect(changed).not.toBe(local);
+  writeFileSync(file(suite), changed);
+  const preview = await run("apply");
+  const { preview_id, possible_rounding } = preview.json<any>();
+  expect.soft(possible_rounding).toHaveLength(3);
+  expect.soft(preview.stdout + preview.stderr).not.toContain(exact);
+  expect.soft(preview.stdout).toContain("metadata.accessToken");
+  const conflict = await cli(sb, ["apply", "--confirm", preview_id, "--json"], { env: { CI: "true" } });
+  expect.soft(conflict.code).toBe(4);
+  expect.soft(conflict.stdout + conflict.stderr).not.toContain(exact);
+  const automatic = await run("apply", "--yolo");
+  expect.soft(automatic.code).toBe(4);
+  expect.soft(automatic.stdout + automatic.stderr).not.toContain(exact);
+  expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(0);
+  const confirmed = await mcpApply(preview_id, undefined, true);
+  expect(confirmed.failed, confirmed.text).toBeFalsy();
+  expect(confirmed.asked.join()).toContain("metadata.clientSecret");
+  expect(confirmed.asked.join() + confirmed.text).not.toContain(exact);
+});
+
+it("flags extra rounded occurrences even when the target also contains that exact number", () => {
+  const values = [BigInt(rounded), BigInt(exact)];
   const disk = { package: {}, findings: [], empty: false, sources: {} };
-  const found = possibleRounding(disk, { value: BigInt(rounded) }, { value: BigInt(exact) }, shape);
-  expect(found).toEqual([{ path: "value" }]);
+  expect(possibleRounding(disk, { a: BigInt(rounded) }, values)).toEqual([]);
+  const hits = possibleRounding(disk, { a: BigInt(rounded), b: BigInt(rounded) }, values);
+  expect(hits).toEqual([{ path: "a" }, { path: "b" }]);
+});
+
+it.each(["terminal", "agent", "outage", "MCP"])("runs the printed %s confirmation as given in a personal terminal", async origin => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  if (origin === "outage") exportFailure = 503;
+  const preview = origin === "MCP" ? JSON.parse((await mcpApply(undefined, undefined, false)).text)
+    : (await cli(sb, ["apply", "--json"], { env: origin === "agent" ? { CAVELON_AGENT: "1" } : {} })).json<any>();
+  const command = origin === "MCP" || origin === "agent" ? preview.person_command : preview.next_command;
+  expect(command).toContain("cavelon apply");
+  expect.soft(command).not.toContain("--json");
+  const refused = await run("apply", "--confirm", preview.preview_id);
+  expect(refused.code).toBe(4);
+  expect.soft(refused.json<any>().error.hint).toContain(command);
+  expect.soft(refused.stdout).not.toContain(exact);
+  const done = await cli(sb, printedArgs(command), { tty: true });
+  expect(done.code, done.stderr).toBe(0);
+  expect(requests).toHaveLength(2);
+});
+
+it.each([undefined, "prod"])("drops only the rounding prompt when the target recovers (env %s)", async env => {
+  writeFileSync(file(agents), read(agents).replace(exact, "9007199254740992"));
+  exportFailure = 503;
+  const { preview_id } = (await run("apply", ...(env ? ["--env", env] : []))).json<any>();
+  exportFailure = undefined;
+  const done = await mcpApply(preview_id, env, true);
+  expect(done.failed, done.text).toBeFalsy();
+  expect(done.asked).toHaveLength(env ? 1 : 0);
+  expect(done.asked.join()).not.toContain("rounded");
+  expect(requests).toHaveLength(2);
+});
+
+it("lets the server reject a real target change with the same visible warning", async () => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  const { preview_id } = (await run("apply")).json<any>();
+  // A different integer rounds to the same local digits. The warning still names the same field.
+  server.editConfig(tenant, pkg => { (pkg.agents as any[])[0].max_output_tokens = 71717172; });
+  const result = await cli(sb, ["apply", "--confirm", preview_id], { tty: true });
+  expect(result.code, result.stderr).toBe(4);
+  expect(result.stderr).toContain("target changed");
+  expect(result.stderr).not.toContain("1234567890123456790");
+  expect(requests).toHaveLength(2);
+});
+
+it("reveals only the path and type of an invalid wait object", async () => {
+  writeFileSync(file("package/harnesses.yaml"), "- slug: support\n  name: Support\n  settings:\n    attached_documents:\n      wait_seconds:\n        headers:\n          Authorization: private-test-value\n");
+  for (const command of [["validate", "--offline"], ["apply"]]) {
+    const result = await run(...command);
+    expect(result.code, result.stdout).toBe(0);
+    expect.soft(result.stdout).toContain("wait_seconds");
+    expect.soft(result.stdout).toContain("object");
+    expect.soft(result.stdout + result.stderr).not.toMatch(/Authorization|private-test-value/);
+  }
+});
+
+
+it("counts only tenant-wide sections that will be imported", async () => {
+  writeFileSync(file(agents), read(agents).replace(exact, rounded));
+  server.editConfig(tenant, pkg => {
+    (pkg.agents as any[])[0].max_output_tokens = 1;
+    pkg.tenant_settings = { test_id: 71717171 };
+  });
+  writeFileSync(file("package/tenant_settings.yaml"), "{}\n");
+  expect((await run("apply")).stdout).not.toContain("possible_rounding");
+  const shared = await run("apply", "--include-tenant-wide");
+  expect(shared.stdout).toContain("possible_rounding");
+  server.state.tenantWideLists = true;
+  server.state.tenantWideKept = ["tenant_settings"];
+  expect((await run("apply", "--include-tenant-wide")).stdout).not.toContain("possible_rounding");
 });

@@ -209,10 +209,12 @@ it and where, as the output says.
 
 Keep large integer fields numeric. If an apply preview reports
 `possible_rounding`, show the file and field to the person. Compare against
-the intended instance, tenant and solution. Correct only the digits and
-preview again. Pull only if the targets match and local edits are safe.
-If the comparison failed, restore export access. Only a person can approve
-the risk. A new warning requires a fresh preview.
+the intended instance, tenant and solution. The warning omits target values.
+Review local edits before pulling. For another target, pull it into a
+separate empty folder. Correct only the digits and preview again. If the
+comparison failed, restore export access. Only a person can approve the
+risk using the printed command or MCP dialog. A new warning requires
+a fresh preview.
 
 A file of a section the instance does not know is kept as it is; the preview
 lists it under "ignored". `package/manifest.yaml` names the package format

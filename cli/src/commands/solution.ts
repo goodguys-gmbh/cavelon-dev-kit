@@ -1332,22 +1332,31 @@ async function previewTarget(ctx: Context, request: ImportRequest) {
   }).catch(() => undefined);
 }
 
-function compareIntegers(disk: PackageOnDisk, request: ImportRequest, exported: Record<string, unknown> | undefined, schema: PackageSchema | null): RoundingCheck {
+function compareIntegers(
+  disk: PackageOnDisk, request: ImportRequest, exported: Record<string, unknown> | undefined, schema: PackageSchema | null, preview: Preview,
+): RoundingCheck {
+  const scope = (request.package.manifest as { scope?: string })?.scope ?? "agent_graph";
+  const shared = request.harness_id && scope !== "full_config" ? tenantWideSections(schema) : new Set<string>();
+  const included = tenantWideReport(preview.tenant_wide)?.imports;
+  const content = (pkg: Record<string, unknown>) => Object.fromEntries(Object.entries(pkg).filter(([key]) =>
+    !shared.has(key) || (Object.hasOwn(request.package, key) && (!included || included.includes(key)))));
+  const sent = content(request.package);
+  if (!mayBeRounded(sent)) return [];
   if (!exported || !schema) return null;
   try {
-    checkExport(exported, (request.package.manifest as { scope?: string })?.scope ?? "agent_graph", schema);
+    checkExport(exported, scope, schema);
   } catch {
     return null;
   }
-  return possibleRounding(disk, request.package, exported, schema);
+  return possibleRounding(disk, sent, content(exported));
 }
 
-function roundingConflict(locations: RoundingCheck, hint: string) {
+function roundingConflict(locations: RoundingCheck, hint: string, command?: string) {
   return new CavelonError(ExitCode.conflict, {
     code: "possible_integer_rounding",
     message: roundingMessage(locations) + " Nothing was imported.",
-    hint,
-    details: { possible_rounding: locations, sent: false },
+    hint: command ? hint + " To accept the risk in your own terminal, run " + command : hint,
+    details: { possible_rounding: locations, sent: false, ...(command && { person_command: command }) },
   });
 }
 
@@ -1433,16 +1442,19 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   let rounding: RoundingCheck = [];
   if (mayBeRounded(stored.request.package)) {
     checkedSchema ??= (await schemaFor(ctx, packageVersionOf(stored.request.package), false)).schema;
-    rounding = compareIntegers(disk, stored.request, await previewTarget(ctx, stored.request), checkedSchema);
+    rounding = compareIntegers(disk, stored.request, await previewTarget(ctx, stored.request), checkedSchema, stored.preview as Preview);
   }
   const warning = roundingMessage(rounding);
+  const personalReplay = () => replayChange(ctx, {
+    target: acting, token: previewId, terminal: true, options: { env: stored.env ?? undefined, ...(warning && { json: false }) },
+  });
   if (warning) {
     const hint = roundingHint(project, stored, acting, rounding);
     if (stringifyJson(rounding) !== stringifyJson(stored.possible_rounding)) {
       throw roundingConflict(rounding, "This warning was absent or different. Run a new preview before confirming. " + hint);
     }
     const personal = driven ? personRoute(ctx, driven) === "client" : canAsk(ctx) && !/^(1|true|yes)$/i.test(ctx.io.env.CI ?? "");
-    if (automatic || !personal) throw roundingConflict(rounding, hint);
+    if (automatic || !personal) throw roundingConflict(rounding, hint, personalReplay().person_command);
     ctx.warn(warning);
   }
   // Do not interrupt the person for a preview already known to be stale.
@@ -1452,8 +1464,8 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     : stored.person_reason;
   if (driven && (queries || savedReason !== null || warning)) {
     const into = stored.harness ? `solution ${stored.harness.slug}` : "the tenant";
-    const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : "was stored by an older cavelon, which did not record whether it needs a person");
-    const replay = replayChange(ctx, { target: acting, token: stored.preview_id, terminal: true, options: { env: stored.env ?? undefined } });
+    const reason = savedReason ?? (queries ? QUERY_IMPORT_REASON : warning ? "may overwrite exact integers" : "was stored by an older cavelon, which did not record whether it needs a person");
+    const replay = personalReplay();
     await personApproves(ctx, driven, {
       tool: "apply", what: `Import preview ${stored.preview_id} into ${into}: it ${reason}.${warning ? " " + warning : ""}`,
       command: ctx.invocation ? replay.person_command : personApplyCommand(stored), instruction: replay.instruction, guarded,
@@ -1867,7 +1879,7 @@ export const apply: CommandSpec = {
     const openEdges = findings.some(f => f.code === OPEN_ENDPOINT);
     const checkIntegers = mayBeRounded(sent.package);
     const exported = openEdges || checkIntegers ? await previewTarget(ctx, request) : undefined;
-    const rounding = checkIntegers ? compareIntegers(disk, request, exported, schema) : [];
+    const rounding = checkIntegers ? compareIntegers(disk, request, exported, schema, preview) : [];
     const warning = roundingMessage(rounding);
     const destination = { instance: url, tenant_id: client.target.tenantId ?? acting.tenant?.id ?? null, harness: target, request };
     if (warning) {
@@ -2010,9 +2022,9 @@ export const apply: CommandSpec = {
     if (!preview.preview_id) {
       ctx.warn("This instance's preview returns no preview id, so `apply --confirm` cannot import exactly it; update the instance.");
     }
-    if (warning && ctx.globals.yolo) throw roundingConflict(rounding, roundingHint(project, destination, acting, rounding));
-    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode))
-      ?? (warning ? "may overwrite exact integers with rounded values" : undefined);
+    // A later successful comparison can clear this warning without clearing other approval requirements.
+    const reason = personReason(preview, harness, envFile?.name, sharedImported, reaches, livePointers, importWriteReason(preview, sent.package, mode));
+    const needsPerson = reason ?? (warning ? "may overwrite exact integers with rounded values" : undefined);
     if (preview.preview_id) {
       const stored: StoredPreview = {
         preview_id: preview.preview_id,
@@ -2031,11 +2043,15 @@ export const apply: CommandSpec = {
       const expired = (await listPreviews(project.root, ctx.io.now())).filter((old) => old.expired);
       await retirePreviews(project.root, expired.map((old) => ({ preview_id: old.preview_id, reason: "expired" as const, at })));
     }
+    if (warning && ctx.globals.yolo) {
+      const replay = preview.preview_id && !refusal ? replayChange(ctx, { target: acting, token: preview.preview_id, terminal: true, options: { json: false } }) : undefined;
+      throw roundingConflict(rounding, roundingHint(project, destination, acting, rounding), replay?.person_command);
+    }
     // The preview must positively describe the scope. Older/partial previews
     // remain a review step even when they have no known person-only reason.
     const queryEffectsKnown = !queryTools(disk.package).length ||
       Array.isArray((preview.database_queries as { would_write?: unknown } | undefined)?.would_write);
-    if (preview.preview_id && !reason && !refusal && (harness?.status === "draft" || graphDraftTarget(preview, harness)) &&
+    if (preview.preview_id && !needsPerson && !refusal && (harness?.status === "draft" || graphDraftTarget(preview, harness)) &&
         scope === "agent_graph" && queryEffectsKnown && preview.summary && Array.isArray(preview.impact?.active_harnesses) &&
         await yoloAllows(ctx, harness)) {
       const applied = await confirmPreview(ctx, project, preview.preview_id, false, true);
@@ -2046,14 +2062,14 @@ export const apply: CommandSpec = {
         text: [...notices.slice(0, 20).map(findingLine), applied.text, "YOLO: validated and previewed the routine draft change."].join("\n"),
       };
     }
-    data.show_to_person = Boolean(reason || refusal);
+    data.show_to_person = Boolean(needsPerson || refusal);
     // An agent may not confirm what the person has to see: the client asks them, or they confirm in their own terminal.
     const driven = drivenByAgent(ctx);
-    const route = !refusal && driven && reason && preview.preview_id ? personRoute(ctx, driven) : undefined;
+    const route = !refusal && driven && needsPerson && preview.preview_id ? personRoute(ctx, driven) : undefined;
     if (route) data.needs_person = route;
     const approvedId = refusal ? undefined : preview.preview_id;
     ctx.changePreview = {
-      ...(approvedId ? replayChange(ctx, { target: acting, token: approvedId, terminal: route === "terminal" }) : {}),
+      ...(approvedId ? replayChange(ctx, { target: acting, token: approvedId, terminal: route === "terminal", options: warning ? { json: false } : undefined }) : {}),
       status: preview.preview_id ? "Preview — nothing was imported. The preview was saved locally." : "Preview — nothing was imported.",
     };
     const { person_command, next_command } = ctx.changePreview;
@@ -2066,7 +2082,7 @@ export const apply: CommandSpec = {
       "",
       targetLine(acting),
       ...(preview.preview_id ? [`preview id: ${preview.preview_id}`] : []),
-      ...(reason && !mark.withheld ? [`This ${reason}: show this preview to a person before confirming.`] : []),
+      ...(needsPerson && !mark.withheld ? [`This ${needsPerson}: show this preview to a person before confirming.`] : []),
       ...(confirmLine ? [`Import exactly this: ${confirmLine}`] : []),
       ...refusalLines,
     ].join("\n");
