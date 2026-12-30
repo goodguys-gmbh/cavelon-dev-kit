@@ -645,6 +645,17 @@ describe("pull", () => {
       expect(result.code, result.stdout).toBe(4);
       expect(result.json()).toMatchObject({ error: { code: "uncommitted_changes", details: { files: ["package/tenant_settings.yaml"] } } });
       expect(read(settings)).toBe("inject_current_datetime: false\n");
+      if (!git) {
+        const advice = /move.*backup.*same scope.*compare/i;
+        expect(result.json()).toMatchObject({ error: { hint: expect.stringMatching(advice) } });
+        expect((await cli(sb, ["explain", "uncommitted_changes"], { cwd })).stdout).toMatch(advice);
+        const backup = path.join(cwd, "saved.yaml");
+        copyFileSync(settings, backup);
+        expect((await all()).code).toBe(4);
+        rmSync(settings);
+        expect((await all()).code).toBe(0);
+        expect(read(settings)).not.toBe(read(backup));
+      }
     });
   }
 

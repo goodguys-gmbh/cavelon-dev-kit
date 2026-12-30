@@ -245,7 +245,10 @@ Report the confirmed result and its warnings.
 1. **Pull** the instance's editable package with `cavelon pull`. It protects
    local edits, including ignored tests and sections omitted by `apply`.
    Digests from 0.5.0 and earlier can include omitted edits. On upgrade,
-   review any conflict and commit or back up the files the kit cannot verify.
+   update the CLI and MCP server together and restart old processes. If
+   0.5.0 writes to this folder again, the new protection does not apply.
+   Review conflicts and commit the listed files. Without Git, move them
+   outside the solution as a backup, pull with the same scope and compare.
    If a concurrent edit or write error stops a pull, review completed writes
    and removals before retrying.
    `git diff` then shows what someone changed in the Admin. A test

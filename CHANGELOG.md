@@ -12,10 +12,14 @@ CLI, the skills and the plugin.
 - Protect local package edits during `pull`, including ignored files,
   local comments and sections omitted by `apply`. Files recorded by 0.5.0
   or earlier may need a one-time review when their contents cannot be
-  verified. Check export headers and file name collisions
+  verified. Upgrade the CLI and MCP server together and restart old processes.
+  If 0.5.0 writes to the same folder again, the new protection does not apply.
+  Check export headers and file name collisions
   before writing. Keep JSON test files and existing single-file suite lists.
   A successful KB order profile save now preserves concurrent snapshot edits
   and uses a link target's format.
+- Include the document processing guide linked from the KB order skill in
+  the offline bundle.
 - Check active graph edges, Trigger Start bindings and handoff solutions in
   `validate`. Verify node lists against the selected instance, tenant and
   solution. Prioritize errors in truncated output. The `apply` preview flags

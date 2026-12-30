@@ -86,7 +86,7 @@ const examplesZip = ["framework-examples.zip", "77283b8c445642484ef85335ee1bfdbc
 function sourceTree(name: string): string {
   const dir = path.join(temp, name);
   for (const p of ["plugin", ".claude-plugin", ".agents", "install.sh", "install.ps1", "LICENSE", "packaging/bundle/README.md",
-    "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
+    "docs/document-processing.md", "docs/framework-api.md", "docs/framework-examples.zip", "docs/SHA256SUMS", ...guides.map(([name]) => `docs/${name}`)]) {
     cpSync(path.join(ROOT, p), path.join(dir, p), { recursive: true });
   }
   return dir;
@@ -126,6 +126,17 @@ describe("the offline bundle", () => {
     expect(file("bin/install.sh")?.mode).toBe(0o755);
     expect(file("README.md")?.mode).toBe(0o644);
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
+  });
+
+  it("resolves both KB order references to the bundled document guide", () => {
+    const source = "plugin/skills/cavelon-authoring/references/kb-orders.md";
+    const links = [...file(source)!.content.toString().matchAll(/\]\(([^)#]+document-processing\.md)#([^)]+)\)/g)];
+    expect(links).toHaveLength(2);
+    for (const [, target, anchor] of links) {
+      const guide = path.posix.join(path.posix.dirname(source), target!);
+      expect(file(guide)?.content.toString()).toBe(readFileSync(path.join(ROOT, guide), "utf8"));
+      expect(file(guide)!.content.toString().toLowerCase().replaceAll(" ", "-")).toContain("#-" + anchor);
+    }
   });
 
   it("links to a self-contained Framework API guide inside the offline bundle", () => {
