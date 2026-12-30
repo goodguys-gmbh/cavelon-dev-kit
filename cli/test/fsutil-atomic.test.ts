@@ -2,7 +2,7 @@ import { promises as fs, mkdtempSync, readFileSync, readdirSync, rmSync, writeFi
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { writeNewFile, writeFileAtomic } from "../src/fsutil.js";
+import { checkNewFile, writeNewFile, writeFileAtomic } from "../src/fsutil.js";
 
 const nativeProcess = process;
 const rename = fs.rename.bind(fs);
@@ -36,6 +36,21 @@ it.each(["EACCES", "ENOSPC", "EISDIR"])("does not bypass unrelated link errors o
   vi.spyOn(fs, "link").mockRejectedValue(error);
   await expect(writeNewFile(path.join(directory, "new"), "content")).rejects.toBe(error);
   expect(readdirSync(directory)).toEqual([path.basename(file)]);
+});
+
+it("does not clean up a probe name taken by another writer before exclusive open", async () => {
+  vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
+  const open = fs.open;
+  let probe = "";
+  vi.spyOn(fs, "open").mockImplementation(async (name, flags, mode) => {
+    if (String(name).endsWith(".probe")) {
+      probe = String(name);
+      writeFileSync(probe, "other writer");
+    }
+    return open(name, flags, mode);
+  });
+  await expect(checkNewFile(path.join(directory, "new"))).rejects.toMatchObject({ code: "EEXIST" });
+  expect(readFileSync(probe, "utf8")).toBe("other writer");
 });
 
 it.each(["original", "same", "missing", "changed"])("never unlinks a failed fallback destination with %s file IDs", async ids => {

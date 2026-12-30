@@ -143,6 +143,42 @@ it.each([true, false])("names both remaining probes without sending the request 
   expect(server.state.requests.some(r => r.method === "POST" && r.path === "/api/v1/harnesses")).toBe(false);
 });
 
+it.each([true, false])("cleans up both probes after a close error and names any leftovers (cleanup denied: %s)", async denied => {
+  vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
+  const open = fs.open;
+  const probes: string[] = [];
+  vi.spyOn(fs, "open").mockImplementation(async (name, flags, mode) => {
+    const handle = await open(name, flags, mode);
+    if (path.basename(String(name)).startsWith(".cavelon-")) probes.push(String(name));
+    if (String(name).endsWith(".probe")) {
+      const close = handle.close.bind(handle);
+      vi.spyOn(handle, "close").mockImplementation(async () => {
+        await close();
+        throw Object.assign(new Error(), { code: "EIO" });
+      });
+    }
+    return handle;
+  });
+  const unlink = fs.unlink;
+  if (denied) vi.spyOn(fs, "unlink").mockImplementation(async name => {
+    if (probes.includes(String(name))) throw Object.assign(new Error(), { code: "EACCES" });
+    await unlink(name);
+  });
+  const result = await cli(sb, ["api", "create_harness", "--body", '{"name":"Example","slug":"example"}', "--output", "result.json", "--json"]);
+  expect(result.code, result.stdout).toBe(1);
+  expect(probes).toHaveLength(2);
+  const { error } = result.json<{ error: { message: string; details: { sent: boolean; probes?: string[] } } }>();
+  expect(error.details.sent).toBe(false);
+  if (denied) {
+    expect(error.details.probes?.sort()).toEqual(probes.sort());
+    for (const file of probes) expect(error.message).toContain(file);
+  }
+  expect((await fs.readdir(sb.home)).filter(name => name.startsWith(".cavelon-")).sort())
+    .toEqual(denied ? probes.map(file => path.basename(file)).sort() : []);
+  expect(await fs.readdir(sb.home)).not.toContain("result.json");
+  expect(server.state.requests.some(r => r.method === "POST" && r.path === "/api/v1/harnesses")).toBe(false);
+});
+
 it.each([true, false])("probes only a sibling and checks again before sending (hard links: %s)", async links => {
   if (!links) vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
   const file = path.join(sb.home, "result.json");
@@ -403,6 +439,9 @@ it("accepts actual JSON null, text, and responses without a body", async () => {
     response = new Response(body, { status, headers: { "content-type": media } });
     expect((await cli(sb, ["api", "list_harnesses", "--json"])).json()).toEqual(expected);
     expect((await client.get("/api/v1/harnesses")).data).toEqual(expected);
+    const file = path.join(sb.home, `response-${status}-${body ?? "empty"}`);
+    expect((await cli(sb, ["api", "list_harnesses", "--output", file])).code).toBe(0);
+    expect(await fs.readFile(file, "utf8")).toBe(body ?? "");
   }
 
   server.state.openapiEdit = doc => {

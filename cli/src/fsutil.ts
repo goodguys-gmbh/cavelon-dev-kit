@@ -8,14 +8,14 @@ type NewContent = string | Uint8Array | (() => Promise<Uint8Array>);
 
 // The destination may change owners after open. File IDs cannot make a
 // subsequent unlink safe, so leave a failed exclusive write for review.
-async function exclusiveWrite(file: string, bytes: string | Uint8Array, mode: number) {
-  const handle = await fs.open(file, "wx", mode);
+async function exclusiveWrite(handle: fs.FileHandle, bytes: string | Uint8Array, destination?: string) {
   try {
     try { await handle.writeFile(bytes); }
     finally { await handle.close(); }
-  } catch {
+  } catch (error) {
+    if (!destination) throw error;
     throw new CavelonError(ExitCode.failure, {
-      code: "output_write_failed", message: `${file} may be incomplete. Check it before use.`,
+      code: "output_write_failed", message: `${destination} may be incomplete. Check it before use.`,
     });
   }
 }
@@ -63,18 +63,20 @@ async function publishNewFile(file: string, content: NewContent, mode: number, a
     }
     const target = action === "probe" ? tmp + ".probe" : file;
     try {
-      await fs.link(tmp, target).catch(async (error: NodeJS.ErrnoException) => {
+      const fallback = await fs.link(tmp, target).catch((error: NodeJS.ErrnoException) => {
         // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR.
         if (!["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(error.code ?? "") &&
           !(process.platform === "win32" && error.code === "EISDIR")) throw error;
-        await exclusiveWrite(target, bytes, mode);
+        return fs.open(target, "wx", mode);
       });
+      // Only a successful link or exclusive open gives us a probe to remove.
+      if (action === "probe") probe = target;
+      if (fallback) await exclusiveWrite(fallback, bytes, probe ? undefined : file);
     } catch (error) {
       if (typeof action !== "function") throw error;
       keep = true;
       throw action(error, tmp);
     }
-    if (action === "probe") probe = target;
   } finally {
     if (action === "probe") await removeProbes(probe ? [probe, tmp] : [tmp]);
     else if (!keep) await fs.unlink(tmp).catch(() => undefined);
