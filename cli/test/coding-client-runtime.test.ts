@@ -237,14 +237,9 @@ it.skipIf(!name || !candidate)('runs two native released-client workflows using 
             const agents = parse(await fs.readFile(file, 'utf8')) as any[];
             agents[0].instructions = 'Synthetic draft for the packaged workflow qualification.';
             await fs.writeFile(file, stringify(agents));
-            instance.state.configs.clear();
         }
         const setup = await cav(['setup', '--agents', name, '--yes', '--json']);
         expect(setup.code, setup.out + setup.err).toBe(0);
-        const suiteId = '5a17e000-0000-4000-8000-0000000000f1';
-        instance.state.suites.push({
-            id: suiteId, tenant_id: tenant, name: 'smoke', harness_id: instance.state.harnesses.find(h => h.slug === 'review')!.id, archived_at: null
-        });
         let exe: string, args: string[];
         const preargs: string[] = [];
         if (name === 'cline') {
@@ -376,7 +371,10 @@ it.skipIf(!name || !candidate)('runs two native released-client workflows using 
         expect(values.filter(v => v.valid === true)).toHaveLength(2);
         expect(values.filter(v => v.applied === true)).toHaveLength(2);
         expect(values.filter(v => v.settled === true)).toHaveLength(2);
-        expect(values.filter(v => v.kind === 'test' && v.results?.items?.length)).toHaveLength(2);
+        const traces = values.filter(v => v.kind === 'test');
+        expect(traces).toHaveLength(2);
+        for (const trace of traces)
+            expect(trace.results.items).toMatchObject([{ case: 'Opening hours' }]);
         expect(JSON.stringify(imports[1]?.body)).toContain('One bounded prompt improvement');
         await fs.writeFile(evidence + '-evidence.json', JSON.stringify({
             client: name, version: pin.version, candidate, platform: process.platform + '-' + process.arch, standalone_consumer: true, generated_setup: true, multi_solution: true, validate: 2, previews: 2, ordinary_draft_imports: 2, suite_runs: 2, status: 2, traces: 2, bounded_improvement: true, guarded_changes: 0, confirmations: 0, actual_person_ui: false, scripted_loopback_requests: requests.length, loopback_registry_requests: registryRequests.slice(-20), real_model_calls: 0, production_actions: 0, completed_at: new Date().toISOString()

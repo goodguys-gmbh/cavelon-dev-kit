@@ -9,7 +9,7 @@ import { COMMANDS } from "../src/commands/index.js";
 import type { Io, InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
 import { previewText } from "../src/commands/solution.js";
-import { openapiSnapshot, startFakeServer, type FakeServer } from "./fake-server.js";
+import { openapiSnapshot, samplePackage, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, askingClient, type Sandbox } from "./helpers.js";
 let sb: Sandbox;
 let server: FakeServer;
@@ -23,6 +23,9 @@ beforeEach(async () => {
   id = randomUUID();
   server.state.harnesses.push({ id, tenant_id: tenant, slug: "support", name: "Support", status: "active", is_default: false, memory_config: {}, settings: {} });
   publication = { published_version: 3, draft_revision: 5, has_draft: true, draft_change_count: 1, changes: [{ entity: "node", id: "node-1", name: "Answer", action: "changed" }], readiness: { harness_id: id, status: "active", ready_to_activate: null, blockers: [], warnings: [], checks: [] }, waiting_runs_affected: 1, review_run_ids: ["00000000-0000-4000-8000-000000000001"], waiting_runs: [{ id: "00000000-0000-4000-8000-000000000001", node_ref: { kind: "node", id: "node-1" }, node_name: "Approval" }], published_snapshots: [{ id: "00000000-0000-4000-8000-000000000002", version: 2, label: "published v2", created_at: "2026-10-20T01:00:00Z" }], activation_override: null, can_rollback: true };
+  server.state.configs.set(tenant, {
+    pkg: samplePackage(), version: 1, snapshots: new Map([[publication.published_snapshots[0].id, samplePackage()]]),
+  });
   server.state.publications.set(id, publication);
 });
 afterEach(async () => { sb.cleanup(); await server.close(); });

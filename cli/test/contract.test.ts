@@ -755,6 +755,19 @@ describe("the fake server answers in the published shapes", () => {
     expect((await fetch(`${server.url}/api/v1/variables/region`, { ...deletion, headers: { ...deletion.headers, ...confirm } })).status).toBe(204);
   });
 
+  it("rejects a different solution for a bound suite before starting a run", async () => {
+    const id = randomUUID();
+    const harness_id = randomUUID();
+    server.state.suites.push({ id, tenant_id: tenant, name: "Bound", harness_id, archived_at: null });
+    const path = `/api/v1/test-suites/${id}/runs`;
+    const before = server.state.runs.length;
+    expect((await call("POST", path, { harness_id: randomUUID() })).status).toBe(404);
+    expect(server.state.runs).toHaveLength(before);
+    for (const body of [{}, { harness_id }]) {
+      expect(await call("POST", path, body)).toMatchObject({ status: 201, data: { harness_id } });
+    }
+  });
+
   it("knowledge bases, uploads, test runs, operations, traces", async () => {
     server.state.kbs.push({ id: "4c1b9a3e-0000-4000-8000-0000000000aa", tenant_id: tenant, name: "FAQ" });
     check("GET", "/api/v1/knowledge-bases", 200, (await call("GET", "/api/v1/knowledge-bases")).data);

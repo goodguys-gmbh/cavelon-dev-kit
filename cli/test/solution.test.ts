@@ -80,6 +80,9 @@ afterAll(async () => {
 beforeEach(() => {
   // Every test starts from the sample package; an Admin edit stays in its test.
   server.state.configs.clear();
+  server.state.kbs.length = 0;
+  server.state.suites.length = 0;
+  server.state.publications.clear();
   server.state.previewExtras = {};
   server.state.previewBlockers = [];
   server.state.importWarnings = [];
