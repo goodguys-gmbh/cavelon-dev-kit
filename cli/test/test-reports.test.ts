@@ -66,6 +66,37 @@ it("separates a named reference from an approved baseline and pages step attempt
   expect(schemaErrors(doc, op.responses["200"]!.content!["application/json"]!.schema!, comparison)).toEqual([]);
 });
 
+it.each([["pending", "running"], ["completed", "running"], ["running", "completed"]])("treats %s vs %s as provisional until both finish", async (first, second) => {
+  for (const [run, state] of [[comparison.run_a, first], [comparison.run_b, second]]) {
+    run.status = state;
+    if (state !== "completed") run.summary = {};
+  }
+  comparison.pairs = [];
+  comparison.regressed = comparison.improved = comparison.unchanged = 0;
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ provisional: true, server_comparable: true, comparable: null });
+  const text = (await cli(sb, compare)).stdout;
+  expect(text).toContain("Provisional");
+  expect(text).not.toMatch(/^Comparable/m);
+  comparison.run_a.status = comparison.run_b.status = "completed";
+  comparison.run_a.summary = comparison.run_b.summary = { passed: 1 };
+  comparison.pairs = [pair("unchanged", "pass", "pass")];
+  comparison.unchanged = 1;
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ provisional: false, server_comparable: true, comparable: true });
+  expect((await cli(sb, compare)).stdout).toMatch(/^Comparable/m);
+});
+
+it("lists score movements independently of status, using the instance threshold", async () => {
+  const scored = pair("unchanged", "pass", "pass");
+  comparison.pairs = [{ ...scored, a: { ...scored.a, score: 1 }, b: { ...scored.b, score: 0.8 }, delta: -0.2, score_change: "down" },
+    { ...scored, delta: -0.01, score_change: null }, { ...pair("unchanged", "fail", "fail"), delta: 0.1, score_change: "up" }];
+  comparison.score_down = comparison.score_up = 1;
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({
+    counts: { still_failing: 1, score_down: 1, score_up: 1 },
+    changes: { total: 2, items: [{ change: "unchanged", score_change: "down", delta: -0.2 }, { change: "still_failing", score_change: "up" }] },
+  });
+  expect((await cli(sb, compare)).stdout).toMatch(/unchanged.*down.*-0\.2/);
+});
+
 it("marks incomparable measurements and keeps a changed case distinct", async () => {
   comparison.comparable = false;
   comparison.non_comparable_reasons = ["judge_changed"];
@@ -143,10 +174,45 @@ it.each([["csv", "text/csv; charset=utf-8"], ["html", "text/html"], ["pdf", "app
   } finally { fetch.mockRestore(); }
 });
 
+it("separates run evaluation, reference blockers and the gate", async () => {
+  acceptance.gate.applies = true;
+  acceptance.baseline = { compared_run_id: a, non_comparable_reasons: ["judge_changed"] };
+  const summary = (await cli(sb, [...report, "--json"])).json();
+  expect(summary).toMatchObject({ run_evaluable: true, gate: { applies: true, met: true },
+    reference: { compared_run_id: a, comparable: false, non_comparable_reasons: ["judge_changed"] } });
+  expect(summary).not.toHaveProperty("comparable");
+  const text = (await cli(sb, report)).stdout;
+  expect(text).toContain("Run evaluable: true");
+  expect(text).toContain(`Comparable with reference ${a}: false — judge_changed`);
+  expect(text).toContain("Gate applies. Met: true");
+  acceptance.baseline.non_comparable_reasons = [];
+  expect((await cli(sb, [...report, "--json"])).json()).toMatchObject({ reference: { comparable: true } });
+  for (const baseline of [null, { compared_run_id: null, non_comparable_reasons: [] }, { compared_run_id: a }]) {
+    acceptance.baseline = baseline;
+    expect((await cli(sb, [...report, "--json"])).json()).toMatchObject({ reference: { comparable: null } });
+  }
+});
+
+it.each([true, false])("describes content access (%s) even when no failure details exist", async allowed => {
+  acceptance.content_included = allowed;
+  acceptance.rows = [{ status: "pass", score: 1 }];
+  const file = `pass-${allowed}.json`;
+  const result = await cli(sb, [...report, "--output", file]);
+  expect(result.stdout).toContain(allowed ? "Result content access: permitted" : "Result content access: restricted");
+  expect(result.stdout).not.toContain("Answer content");
+  expect(JSON.parse(readFileSync(path.join(sb.home, file), "utf8"))).toEqual(acceptance);
+});
+
+it("only identifies a measurement when the Experience stamp records it", async () => {
+  expect((await cli(sb, report)).stdout).not.toContain("Measurement only");
+  acceptance.stamp = { experience: { off_for_run: true } };
+  expect((await cli(sb, report)).stdout).toContain("Measurement only");
+});
+
 it("keeps a non-voting report separate from a release verdict and preserves the original download", async () => {
   const summary = await cli(sb, report);
   expect(summary.stdout).toContain("no release vote");
-  expect(summary.stdout).toContain("omitted");
+  expect(summary.stdout).toContain("restricted");
   const file = path.join(sb.home, "report.JSON");
   const saved = await cli(sb, [...report, "--json", "--output", file]);
   expect(saved.json()).toMatchObject({ written: file, gate: { applies: false, met: true }, content_included: false });
@@ -171,7 +237,7 @@ it("refuses an unsafe destination, missing output or a response in another forma
   expect(existsSync(path.join(sb.home, "wrong.pdf"))).toBe(false);
 });
 
-it("offers both read-only MCP tools with the same summaries and file boundary", async () => {
+it("marks only comparison read-only in MCP and preserves CLI summaries and file boundaries", async () => {
   const io = { cwd: sb.home, env: sb.env, stdout: { write: () => true }, stderr: { write: () => true },
     stdin: Readable.from([]) as unknown as InStream, now: () => new Date(), sleep: async () => {} };
   const mcp = createMcpServer(io, COMMANDS);
@@ -181,11 +247,19 @@ it("offers both read-only MCP tools with the same summaries and file boundary", 
   await client.connect(left);
   try {
     const tools = (await client.listTools()).tools;
+    expect(tools.find(t => t.name === "test_compare")?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find(t => t.name === "test_report")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    acceptance.gate.applies = true;
+    acceptance.baseline = { compared_run_id: a, non_comparable_reasons: ["judge_changed"] };
+    comparison.run_b.status = "running";
+    comparison.run_b.summary = {};
     for (const [name, args] of [["test_compare", { run: a, other_run: b }], ["test_report", { run: b }]] as const) {
-      expect(tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
       const result = await client.callTool({ name, arguments: args });
       expect(result.isError).toBeFalsy();
-      expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toEqual((await cli(sb, [...(name === "test_compare" ? compare : report), "--json"])).json());
+      const summary = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+      expect(summary).toMatchObject(name === "test_compare" ? { provisional: true, comparable: null } :
+        { run_evaluable: true, reference: { compared_run_id: a, comparable: false, non_comparable_reasons: ["judge_changed"] } });
+      expect(summary).toEqual((await cli(sb, [...(name === "test_compare" ? compare : report), "--json"])).json());
     }
     expect((await client.callTool({ name: "test_report", arguments: { run: b, output: "cache/no.json" } })).isError).toBe(true);
     const before = server.state.requests.filter(r => r.path.endsWith("/report")).at(-1)!.headers["x-tenant-id"];

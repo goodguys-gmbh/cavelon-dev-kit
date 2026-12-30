@@ -1331,17 +1331,27 @@ cavelon test report "$B" --format pdf --output acceptance.pdf
 
 The comparison counts step attempts, so a case can appear more than once.
 `still_failing` is the subset of `unchanged` that failed both times.
-Check `comparable` and `non_comparable_reasons` before interpreting changes.
+The list includes `score_change` and `delta` even when only the score moved
+enough to count. While either run is active, `provisional` is true and
+`comparable` stays `null` even if the instance returns `server_comparable`
+as true. Wait for both runs to finish, then check `comparable` and
+`non_comparable_reasons` before interpreting changes.
 `a_is_b_reference` says whether B counts regressions against A.
 `a_is_b_baseline` says whether A belonged to the approved baseline used
 for B, which may have been a batch. A named reference alone proves no
 approval. Unknown values stay `null`.
 
-Both commands exit 0 on a successful read. Neither approves a run or
-decides readiness. A measurement can meet the gate with `gate.applies`
-false. Use `test run --wait` to check outcomes. The summaries omit answer
-text and reasoning. `--output` saves the original report with the content
-the instance lets you read, including any omissions or shortened text.
+In the report, `run_evaluable` describes the run on its own. Check
+`reference.compared_run_id`, `reference.comparable` and
+`reference.non_comparable_reasons` separately. A run can meet its gate
+even when the judge changed or the run has no release vote (`gate.applies`
+is false). Both commands exit 0 on a successful read. Neither approves a
+run or decides readiness. Use `test run --wait` to check outcomes.
+
+The summaries omit answer text and reasoning. `content_included` describes
+access to result details such as failure reasons. It does not guarantee
+answer text. `--output` saves the original report with any omissions or
+shortened text.
 Use a new file inside the solution, with the matching `.json`, `.html`,
 `.pdf` or `.csv` extension. Keep it private and out of version control.
 

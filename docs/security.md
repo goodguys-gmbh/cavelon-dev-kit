@@ -450,6 +450,7 @@ your requested work; critical previews are presented in the approval step.
 | `apply` | `apply` | imports the package into a solution | confirm the preview id. Your approval is required when the import changes tenant-wide sections, reaches an active solution, may change shared rows whose active reach is unknown, deletes rows, goes to `env/prod` or writes saved database queries. YOLO combines the steps for eligible routine imports. |
 | `kb upload` | `kb_upload` | adds documents to a knowledge base | at once; with `--replace` on an instance that cannot replace a document itself, a preview of what it would deactivate |
 | `test run` | `test_run` | runs test suites, which spends budget | at once |
+| `test report` | `test_report` | creates a local file only with `--output` | at once, new file inside the solution only |
 | `chat` | `chat` | one turn of a conversation, which spends budget | at once |
 | `limits set` | `limits_set` | a limit of the tenant or the platform | preview, always, and your yes |
 | `models set-limit` | `models_set_limit` | a model endpoint's concurrency limit | preview, always, and your yes |

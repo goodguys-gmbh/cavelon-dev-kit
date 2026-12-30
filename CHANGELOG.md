@@ -10,8 +10,9 @@ CLI, the skills and the plugin.
 ### Added
 
 - Compare test runs and save acceptance reports with `test compare` and
-  `test report` or the read-only MCP tools `test_compare` and `test_report`.
-  A successful read gives no release verdict.
+  `test report` or the MCP tools `test_compare` and `test_report`. Both read
+  the instance. `test_report` can create a new local file. A successful read
+  gives no release verdict.
 
 ### Fixed
 

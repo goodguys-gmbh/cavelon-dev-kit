@@ -820,7 +820,7 @@ Compare two runs of the same suite, earlier run first.
 cavelon test compare <run> <other-run> [options]
 ```
 
-Shows the instance's comparability, reasons and change counts by case, step and attempt. A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown. Unchanged failures are listed as still_failing. Answers and prompts are omitted. No release verdict. Exit 0 means the read succeeded.
+Shows the instance's comparability, reasons and change counts by case, step and attempt. A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown. Wait for both runs to finish before interpreting a provisional comparison. Score changes can occur without a status change. Unchanged failures are listed as still_failing. Answers and prompts are omitted. No release verdict. Exit 0 means the read succeeded.
 
 | Argument | Description |
 |---|---|
@@ -842,13 +842,13 @@ cavelon test compare <run> <other-run> --json
 
 Read a run's acceptance report or save the instance's original file.
 
-**read-only** · MCP tool: `test_report`
+**changing** · MCP tool: `test_report`
 
 ```text
 cavelon test report <run> [options]
 ```
 
-Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows. The gate can be met even when the run has no release vote. No release verdict. Exit 0 means the read succeeded.
+Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows. Run evaluation, comparison with the reference and the gate are separate. A run can meet the gate without a release vote. No release verdict. Exit 0 means the read succeeded.
 
 | Argument | Description |
 |---|---|

@@ -195,7 +195,7 @@ only reads it).
 | `kb_order_gate_off` | `cavelon kb-order gate off` | changing |
 | `test_run` | `cavelon test run` | changing |
 | `test_compare` | `cavelon test compare` | read-only |
-| `test_report` | `cavelon test report` | read-only, optional new local file |
+| `test_report` | `cavelon test report` | changing, optional new local file only |
 | `trace` | `cavelon trace` | read-only |
 | `db_instance` | `cavelon db instance` | read-only |
 | `db_connections` | `cavelon db connections` | read-only |
@@ -784,6 +784,7 @@ repeat them:
   solution it names, the way to try one that is not the default route),
   `variables_set` of a new variable (or the same value), `kb_upload` (without
   `replace`, or where the instance replaces itself), `test_run`,
+  `test_report` (creates a new local file only with `output`),
   `loop_pause`, `loop_resume`, `sandbox_validate`,
   `sandbox_refresh`, `artifacts_export`, `db_connection_create`,
   `db_connection_update`, `db_connection_ca` (only older instances that allow token uploads), and the tenant Owner's two database

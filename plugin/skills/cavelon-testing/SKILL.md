@@ -489,11 +489,14 @@ an off-topic question its persona forbade.
 
 Use the previous and new **run UUIDs** from the same suite as A and B.
 Run `cavelon test compare "$A" "$B"` (`test_compare`), then
-`cavelon test report "$B" --json` (`test_report`). Check comparability and
-its reasons, new and continuing failures, improvements and changed cases.
+`cavelon test report "$B" --json` (`test_report`). If `provisional` is true,
+compare again after both runs finish. Check comparability and its reasons,
+new and continuing failures, improvements, score changes and changed cases.
+In the report, check `reference.compared_run_id`, `reference.comparable`
+and its reasons separately from `run_evaluable` and the gate.
 Follow the cursor. A named regression reference can lack approval. Check
-`a_is_b_baseline` separately. Exit 0 means the read succeeded. A measurement
-with `gate.applies` false has no release vote, even if the gate was met.
+`a_is_b_baseline` separately. Exit 0 means the read succeeded. A run with
+`gate.applies` false has no release vote, even if the gate was met.
 Neither command approves a run. Save the original with `--output report.json`
 only in a new private file. The instance may omit or shorten content.
 
