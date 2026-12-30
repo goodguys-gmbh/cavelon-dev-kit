@@ -31,8 +31,15 @@ CLI, the skills and the plugin.
   the instance's explanation when an API key's solution restriction applies.
 - After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
   where the published contract accepts it. Persona operations still use the
-  folder's solution when called there without an explicit ID. Limits absent
-  from capabilities are reported as unpublished.
+  folder's solution when called there without an explicit ID.
+- Keep unreadable test verdicts distinct from successful operations in
+  `wait`, `watch` and MCP. Share a wait's deadline across IDs and linked
+  reads, and include unchecked IDs in the resume command.
+- Count cancellations in KB preparation batches and report when every member
+  was refused or cancelled. Explain known Framework delivery errors without
+  copying server messages.
+- Show Masterloop caps and defaults separately in `limits`. Missing limits
+  remain unknown and may still apply.
 
 ## [0.5.0] - 2026-12-29
 

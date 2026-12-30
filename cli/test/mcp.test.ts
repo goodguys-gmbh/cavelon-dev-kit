@@ -587,6 +587,56 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it.each([
+    { status: 404, remaining: 2, code: 1 },
+    { status: 503, remaining: 1, code: 8 },
+    { status: 404, remaining: 1, code: 0 },
+  ])("distinguishes test verdicts from operation success after $remaining HTTP $status responses", async ({ status, remaining, code }) => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary: { passed: 1, pass_rate: 1 } });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const unknown = { operation_id: op.id, id, verdict: "unknown", status, exit_code: code };
+    const fail = () => { server.state.failures = [{ method: "GET", path: new RegExp(id + "$"), status, remaining }]; };
+    try {
+      fail();
+      const waited = await cli(sb, ["wait", op.id, "--json"]);
+      expect.soft(waited.code).toBe(code);
+      expect(waited.json()).toMatchObject({ settled: true, operations: [{ id: op.id, status: "succeeded" }] });
+      fail();
+      const watched = await cli(sb, ["watch", op.id, "--json"]);
+      expect.soft(watched.code).toBe(code);
+      const frames = watched.stdout.trim().split("\n").map(line => JSON.parse(line));
+      expect(frames[0]).toMatchObject({ operation: { id: op.id, status: "succeeded" } });
+      fail();
+      const mcp = await client.callTool({ name: "operation_status", arguments: { operation: [op.id] } });
+      expect.soft(!!mcp.isError).toBe(code !== 0);
+      if (code) {
+        expect.soft(waited.json()).toMatchObject({ unknown_results: [unknown] });
+        expect.soft(frames.at(-1)).toMatchObject({ type: "result", ...unknown });
+        expect(payload(mcp)).toMatchObject({ exit_code: code, operations: [{ status: "succeeded" }], unknown_results: [unknown] });
+      } else {
+        expect(frames).toHaveLength(1);
+        expect(payload(mcp)).not.toHaveProperty("unknown_results");
+        expect(server.state.requests.filter(r => r.path.endsWith(id))).toHaveLength(6);
+      }
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it("operation_status resumes every unchecked ID after a stalled response", async () => {
+    const ids = ["scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
+    server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];
+    try {
+      const result = payload(await client.callTool({ name: "operation_status", arguments: { operation: ids, timeout: "100ms" } }));
+      expect(result).toMatchObject({ pending: ids, settled: false, timed_out: true, exit_code: 6 });
+      for (const id of ids) expect(result.resume).toContain(id);
+      expect(server.state.operations.get(ids[1]!)!.reads).toBe(0);
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
   it("operation_status waits up to its timeout, reports waited_ms, and caps a long timeout", async () => {
     const op = server.addOperation("document_ingestion", tenant, ["queued", "running", "running", "running", "succeeded"]);
     const waited = payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id], timeout: "20s" } }));

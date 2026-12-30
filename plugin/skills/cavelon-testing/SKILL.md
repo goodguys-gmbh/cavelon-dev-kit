@@ -176,8 +176,13 @@ cavelon test run --suite <suite>    # returns operation ids at once
 cavelon wait <operation-id> --timeout 90s
 ```
 
-`wait` exits 6 when the run is still going; run the same `wait` again (keep
-each call under your shell's time limit). `test run --wait --timeout 5m` does
+`wait` shares one timeout across the IDs and their results. On exit 6,
+use `resume` for the pending IDs, including any it could not check.
+Even when the operation succeeded, `unknown_results` means the linked
+test verdict could not be read. Retry the indicated `wait` or MCP
+`operation_status` before accepting the result.
+
+`test run --wait --timeout 5m` does
 both in one call where your client allows long commands; when its wait ends
 first, its last line is the command that resumes, with the same timeout. Exit 1 after a run
 means a case failed, even though the run itself finished; the output names the

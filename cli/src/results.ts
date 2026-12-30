@@ -382,6 +382,18 @@ export interface OperationTestResult {
   run?: TestRunState;
   batch?: TestRunBatch;
   failures: ResultFailure[];
+  unknown?: {
+    id: string;
+    verdict: "unknown";
+    code: string;
+    status?: number;
+    exit_code: CavelonError["exitCode"];
+    hint: string;
+  };
+}
+
+export function unknownLine(result: NonNullable<OperationTestResult["unknown"]>): string {
+  return `  Test verdict unknown for ${result.id} (${result.code}). ${result.hint}`;
 }
 
 async function runFailure(ctx: Context, run: TestRunState): Promise<ResultFailure | undefined> {
@@ -429,6 +441,27 @@ async function readSingleRun(ctx: Context, id: string): Promise<TestRunState> {
 
 /** The start response also identifies the result when an older operation omits its link. */
 export async function readOperationTestResult(ctx: Context, op: Operation, start?: TestRunState): Promise<OperationTestResult | undefined> {
+  try {
+    return await readResult(ctx, op, start);
+  } catch (error) {
+    const ref = op.result_ref;
+    if (!(error instanceof CavelonError) || start || !ref || error.code === "invalid_batch_reference") throw error;
+    if (op.status === "succeeded") {
+      return {
+        failures: [],
+        unknown: {
+          id: ref.id, verdict: "unknown", code: error.code, status: error.status, exit_code: error.exitCode,
+          hint: `Check again with ${cavelonCommand("wait", op.id)}.`,
+        },
+      };
+    }
+    if (ref.type !== "test_run") throw error;
+    ctx.warn(`Could not read test run ${ref.id} to see whether its cases passed (${error.message}); \`${cavelonCommand("trace", ref.id)}\` shows them.`);
+    return undefined;
+  }
+}
+
+async function readResult(ctx: Context, op: Operation, start?: TestRunState): Promise<OperationTestResult | undefined> {
   const ref = op.result_ref;
   let batch: TestRunBatch | undefined;
   if (ref?.type === "test_run_batch") batch = await readLinkedBatch(ctx, ref);
@@ -443,14 +476,15 @@ export async function readOperationTestResult(ctx: Context, op: Operation, start
   }
   const id = ref?.type === "test_run" ? ref.id : (ref ? undefined : start?.id);
   if (!id) return undefined;
-  let run: TestRunState;
-  try {
-    run = await readSingleRun(ctx, id);
-  } catch (error) {
-    if (!(error instanceof CavelonError)) throw error;
-    if (start) throw error;
-    ctx.warn(`Could not read test run ${id} to see whether its cases passed (${error.message}); \`${cavelonCommand("trace", id)}\` shows them.`);
-    return undefined;
+  const run = await readSingleRun(ctx, id);
+  if (op.status === "succeeded") {
+    const finished = run?.status === "completed" && Object.keys(record(run.summary) ?? {}).length > 0;
+    if (run?.id !== id || (!finished && !["failed", "degraded", "cancelled"].includes(run.status))) {
+      throw new CavelonError(ExitCode.failure, {
+        code: "test_result_unavailable", message: `No final verdict for test run ${id}.`,
+        hint: `Check again with ${cavelonCommand("wait", op.id)}.`,
+      });
+    }
   }
   const failure = await runFailure(ctx, run);
   return { run, failures: failure ? [failure] : [] };

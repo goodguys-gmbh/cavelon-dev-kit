@@ -85,8 +85,9 @@ can apply when the instance handles a request.
   (same result, slower); `validate` warns (`branches_run_in_sequence`) and
   `limits` names the switch that is off and who turns it on. Plan the time a
   long document takes with that, and tell the person.
-- A limit the instance does not list does not bind there. `cavelon docs get
-  <page>` with a limit's `docs` path explains it.
+- A missing limit is unknown here. Ask the operator before relying on it.
+  For Masterloop, check the instance caps and defaults separately in
+  `cavelon limits`. `cavelon schema Limits` gives the package schema bounds.
 - When a quota lists a lower `applied_limit`, use that limit to plan new
   objects. The instance applies it now and reports when the contract starts.
 - If `licence_max_harnesses` is `0`, the licence and its grace period have

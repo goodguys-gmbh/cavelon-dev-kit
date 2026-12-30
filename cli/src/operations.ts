@@ -1,8 +1,8 @@
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
-import type { ApiClient } from "./http.js";
+import { type ApiClient, withRequestDeadline } from "./http.js";
 import { cavelonCommand } from "./printed.js";
-import { failureLines, type OperationTestResult } from "./results.js";
+import { failureLines, unknownLine, type OperationTestResult } from "./results.js";
 
 /**
  * The instance's one resource for asynchronous work. Every kind reads as the
@@ -43,6 +43,7 @@ const OPERATION_EXIT_CODES: Record<OperationStatus, ExitCodeValue> = {
 };
 
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
+  if (note?.test_result?.unknown) return note.test_result.unknown.exit_code;
   const passCodes = note?.test_result?.failures.map((failure) => failure.exit_code) ?? [];
   return worstExitCode([OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
 }
@@ -53,7 +54,8 @@ export function combinedExitCode(ops: Operation[], notes: Array<OperationNote | 
 }
 
 function worstExitCode(codes: ExitCodeValue[]): ExitCodeValue {
-  for (const code of [ExitCode.failure, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
+  for (const code of [ExitCode.failure, ExitCode.unauthorized, ExitCode.server, ExitCode.validation, ExitCode.conflict,
+    ExitCode.usage, ExitCode.needsAction, ExitCode.timeout] as const) if (codes.includes(code)) return code;
   return ExitCode.ok;
 }
 
@@ -79,7 +81,7 @@ export async function getOperation(client: ApiClient, id: string, signal?: Abort
         });
       }
       // Either the id is unknown, or the route is missing altogether.
-      const probe = await client.get("/api/v1/operations", { query: { limit: 1 }, allow: [404] });
+      const probe = await client.get("/api/v1/operations", { query: { limit: 1 }, allow: [404], signal });
       if (probe.status === 404) throw operationsUnavailable();
       throw new CavelonError(ExitCode.failure, {
         code: "operation_not_found",
@@ -96,13 +98,9 @@ export interface WaitOptions {
   timeoutMs: number;
   intervalMs: number;
   onChange?(op: Operation): void;
+  inspect(op: Operation): Promise<OperationNote>;
 }
 
-/**
- * Poll until every operation is settled or the time is up. Returns the last
- * state of each; an unsettled one is simply still running, and the next
- * `wait` picks it up where this one stopped.
- */
 /**
  * Read operations until all settle or the timeout passes. `timedOut` is true
  * only when it waited and the time ran out, never for a timeout of 0, which
@@ -113,27 +111,48 @@ export async function waitFor(
   client: ApiClient,
   ids: string[],
   options: WaitOptions,
-): Promise<{ operations: Operation[]; timedOut: boolean; waitedMs: number }> {
+) {
   const started = Date.now();
-  const deadline = started + options.timeoutMs;
+  const deadline = options.timeoutMs ? started + options.timeoutMs : Infinity;
   const latest = new Map<string, Operation>();
+  const reports = new Map<string, OperationNote>();
   let interval = options.intervalMs;
-  for (;;) {
-    for (const id of ids) {
-      const previous = latest.get(id);
-      if (previous && isSettled(previous)) continue;
-      const remaining = Math.max(1000, deadline - Date.now());
-      const op = await getOperation(client, id, AbortSignal.timeout(Math.min(remaining, 30_000)));
-      if (!previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current) options.onChange?.(op);
-      latest.set(id, op);
+  await withRequestDeadline(deadline, async () => {
+    try {
+      for (;;) {
+        for (const id of ids) {
+          const previous = latest.get(id);
+          if (previous && isSettled(previous)) continue;
+          if (Date.now() >= deadline) return;
+          const op = await getOperation(client, id, AbortSignal.timeout(options.timeoutMs ? 30_000 : 1000));
+          if (!previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current) options.onChange?.(op);
+          latest.set(id, op);
+          // Read settled results while there is time, even if another ID never settles.
+          if (isSettled(op)) reports.set(id, await options.inspect(op));
+        }
+        const open = [...latest.values()].filter(op => !isSettled(op));
+        if (!open.length) return;
+        // Inspect pending work before the last sleep. It may already have failed passes.
+        if (!options.timeoutMs || deadline - Date.now() <= interval) {
+          for (const op of open) reports.set(op.id, await options.inspect(op));
+          if (!options.timeoutMs) return;
+        }
+        const left = deadline - Date.now();
+        if (left <= 0) return;
+        await ctx.io.sleep(Math.min(interval, left));
+        interval = Math.min(Math.round(interval * 1.5), 5000);
+      }
+    } catch (error) {
+      if (!(error instanceof CavelonError && error.exitCode === ExitCode.timeout)) throw error;
     }
-    const ops = ids.map((id) => latest.get(id)!);
-    if (ops.every(isSettled)) return { operations: ops, timedOut: false, waitedMs: Date.now() - started };
-    const left = deadline - Date.now();
-    if (left <= 0) return { operations: ops, timedOut: options.timeoutMs > 0, waitedMs: Date.now() - started };
-    await ctx.io.sleep(Math.min(interval, left));
-    interval = Math.min(Math.round(interval * 1.5), 5000);
-  }
+  });
+  const operations = [...latest.values()];
+  const notes = operations.map(op => reports.get(op.id) ?? {});
+  const pending = ids.filter(id => {
+    const op = latest.get(id);
+    return !op || !isSettled(op) || !reports.has(id) || reports.get(id)?.test_result?.unknown?.exit_code === ExitCode.timeout;
+  });
+  return { operations, notes, pending, timedOut: options.timeoutMs > 0 && pending.length > 0, waitedMs: Date.now() - started };
 }
 
 /** What the kit adds to an operation: a capacity wait, the hint for a capacity refusal, or a result that failed. */
@@ -153,6 +172,7 @@ export function describe(op: Operation, note?: OperationNote, includeTrace = tru
   if (op.error) line += `\n  error ${op.error.code}: ${op.error.message}`;
   if (note?.capacity_refusal) line += `\n  ${note.capacity_refusal.code}: ${note.capacity_refusal.hint}`;
   for (const failure of note?.test_result?.failures ?? []) line += `\n${failureLines(failure, includeTrace)}`;
+  if (note?.test_result?.unknown) line += `\n${unknownLine(note.test_result.unknown)}`;
   if (op.action) line += `\n  needs a person: ${op.action.reason}\n  ${op.action.admin_url}`;
   return line;
 }

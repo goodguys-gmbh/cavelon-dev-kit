@@ -289,10 +289,32 @@ describe("cavelon limits", () => {
     const data = one.json<{ groups: Array<{ limits: LimitEntry[] }>; tenant_quotas: unknown; warnings?: string[] }>();
     expect(data.groups.flatMap((g) => g.limits).map((l) => l.key)).toEqual(["kb_upload_allowed_extensions"]);
     expect(data.tenant_quotas).toBeNull();
-    expect(one.stderr).toContain("no_such_limit is not published by this instance");
+    expect(one.stderr).toContain("no_such_limit is unknown here");
     expect(one.stderr).not.toContain("does not bind");
     const licence = await cli(sb, ["limits", "--source", "licence"]);
-    expect(licence.stdout).toMatch(/No published limit matches/);
+    expect(licence.stdout).toMatch(/No matching limit is known here/);
+  });
+
+  it("distinguishes Masterloop instance caps and defaults from package schema bounds", async () => {
+    server.state.capsPatch = { masterloop: { max_deadline_seconds: 7200, max_active_per_tenant: 3,
+      default_limits: { deadline_seconds: 3600, max_iterations: 7 } } };
+    const text = (await cli(sb, ["limits"])).stdout;
+    expect(text).toContain("max_deadline_seconds");
+    expect(text).toMatch(/Masterloop defaults[\s\S]*deadline_seconds\s+3600/);
+    expect(text).toContain("cavelon schema Limits");
+    for (const key of ["masterloop_max_deadline_seconds", "max_deadline_seconds"]) {
+      const selected = await cli(sb, ["limits", "--key", key, "--json"]);
+      expect(selected.json<{ masterloop: unknown }>().masterloop).toEqual({ max_deadline_seconds: 7200 });
+      expect(selected.stderr).not.toContain("unknown");
+    }
+    const tenantOnly = await cli(sb, ["limits", "--source", "tenant", "--json"]);
+    expect(tenantOnly.json()).toMatchObject({ masterloop: null });
+    server.state.capsPatch.limits = undefined;
+    expect((await cli(sb, ["limits", "--json"])).json()).toMatchObject({ masterloop: server.state.capsPatch.masterloop });
+    server.state.capsPatch.masterloop = undefined;
+    const older = await cli(sb, ["limits", "--key", "max_deadline_seconds", "--json"]);
+    expect(older.json()).toMatchObject({ published: false, masterloop: null });
+    expect(older.stderr).toContain("max_deadline_seconds is unknown here");
   });
 
   it("shows the limits it read when only the quota use cannot be read (exit 0)", async () => {
@@ -313,7 +335,7 @@ describe("cavelon limits", () => {
     const result = await cli(sb, ["limits", "--json"]);
     expect(result.code).toBe(0);
     expect(result.json()).toMatchObject({ published: false, groups: [], tenant_quotas: null, quota_values: [], near: [] });
-    expect(result.stderr).toMatch(/does not publish its limits/);
+    expect(result.stderr).toMatch(/limits section/);
     expect(server.state.requests.some((r) => r.path.endsWith("/quota-usage"))).toBe(false);
     // The same keys as a current instance's answer, so a caller reads both alike.
     server.state.capsPatch = {};

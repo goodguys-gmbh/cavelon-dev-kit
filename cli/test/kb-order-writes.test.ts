@@ -24,6 +24,7 @@ type J = Record<string, any>;
 
 let server: FakeServer;
 let acceptFindingPreparation: (() => J) | undefined;
+let beforePreparationRead: (() => void) | undefined;
 let refuseNewStep = false;
 let duringSave: (() => void) | undefined;
 let sb: Sandbox;
@@ -40,6 +41,7 @@ const AGENT_QUOTA_MESSAGE = "This tenant has reached its agent quota (1 of 1 in 
 beforeAll(async () => {
   server = await startFakeServer(request => {
     if (request.method === "PUT" && request.path === `${PROFILES}/court/document`) duringSave?.();
+    if (request.method === "GET" && request.path === PROFILES + "/court/preparations") beforePreparationRead?.();
     if (acceptFindingPreparation && request.method === "POST" && request.path === findingsPath + "/judge") {
       return { status: 202, body: acceptFindingPreparation() };
     }
@@ -55,6 +57,7 @@ afterAll(() => server.close());
 
 beforeEach(async () => {
   acceptFindingPreparation = undefined;
+  beforePreparationRead = undefined;
   refuseNewStep = false;
   duringSave = undefined;
   server.state.kbOrders = kbOrderState();
@@ -1222,6 +1225,17 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
   const status = ["kb-order", "preparations", "court", "--batch-id"];
   const cancel = ["kb-order", "cancel-batch", "court"];
   const writes = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J)?.confirmation || r.path.endsWith("/cancel"));
+
+  it.each([0, 1, 2])("counts cancelled members when %i of two completed", async completed => {
+    const members = [await staleCollection(), anotherCollection()];
+    const preview = (await run(all)).json<J>();
+    beforePreparationRead = () => members.forEach((member, i) => {
+      member.batch!.status = i < completed ? "completed" : "cancelled";
+    });
+    const result = await run([...all, "--confirm", preview.confirm_token, "--wait", "--limit", "1"]);
+    expect(result.code).toBe(completed ? 0 : 5);
+    expect(result.json()).toMatchObject({ cancelled: 2 - completed, refused: 0, timed_out: false, total: 2 });
+  });
 
   it.each(["main", "m5"] as const)("tracks the batch, preserves partial refusals and only cancels queued members on %s", async release => {
     server.state.kbOrders.release = release;

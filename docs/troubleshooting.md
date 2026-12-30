@@ -60,7 +60,7 @@ meaning.
 | 3 | validation failed: the arguments, files or body do not match the instance's schema, or the instance refused them (400, 422) | fix what the findings name; `cavelon explain <code>` |
 | 4 | conflict or stale preview (409, 412): one that is expired, superseded by another import, already imported or discarded; a confirm token of another change, a draft named as the default route | preview or read again, then repeat |
 | 5 | needs a person (`needs_action`): an approval, a review, test answers that wait for a manual verdict or a knowledge base or value a case needs; run by a coding agent, an operation or a secret field the instance keeps for a person, or a `--confirm` without its preview's token | the message gives the reason, the Admin link or the command a person runs |
-| 6 | timed out; the work goes on | run the printed `cavelon wait …` again to resume |
+| 6 | timed out with work or checks still pending | run the printed `cavelon wait …` again to resume |
 | 7 | not authorised: no token, or the instance refused it (401, 403) | see [Logging in and permissions](#logging-in-and-permissions) |
 | 8 | server or network error (5xx, 429, unreachable, request timeout) | retry; see [Network](#network) |
 
@@ -177,8 +177,15 @@ the token with `--token-stdin`.
 |---|---|---|
 | `operations_unavailable` | 1 | The instance does not offer the operations API, so `wait`, `watch` and `--wait` cannot follow work. The work itself was started. Its operator turns the API on (`OPERATIONS_API_ENABLED`). |
 | `operation_not_found` | 1 | No such operation in this tenant. Operation ids are per tenant; check `cavelon whoami`. |
-| timed out | 6 | The timeout came first; the work goes on. Run the printed `cavelon wait <ids>` again, with a longer `--timeout` if you like. |
+| timed out | 6 | A positive timeout covers all IDs and linked reads. Use `resume` to check the pending IDs, including any without a recorded state. |
+| `test_result_unavailable` | 1 | The run did not supply a final verdict. Check the same operation again. |
 | `needs_action` | 5 | The work waits for a person, such as an approval. The message has the reason and the Admin link. |
+
+**Unknown test verdict.** A `succeeded` operation means the test ran to
+completion. If its result cannot be read, `wait` and MCP `operation_status`
+keep that status and list the read error in `unknown_results`. `watch`
+ends with an unknown verdict. A persistent HTTP 404 exits 1 and HTTP 503
+exits 8. Check the same operation again before accepting the result.
 
 **"waiting for run capacity".** Every run slot of the tenant or the instance is
 taken, so the run waits in the queue and starts when one is free. This is not

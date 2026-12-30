@@ -196,10 +196,10 @@ function findTarget(published: PublishedLimits, key: string, explicitTenant: boo
   ];
   throw new CavelonError(ExitCode.failure, {
     code: "limit_not_found",
-    message: `This instance lists no limit ${key}.`,
+    message: `How to change ${key} is unknown here. Nothing was sent.`,
     hint: lines.length
-      ? `${lines.join(" ")} \`${cavelonCommand("limits")}\` lists every limit.`
-      : `\`${cavelonCommand("limits")}\` lists every limit; this instance names none that changes through the API.`,
+      ? `${lines.join(" ")} See \`${cavelonCommand("limits")}\` for published values.`
+      : "Ask the operator about this setting. No changes are listed here.",
     details: { key, changeable: [...tenant, ...operator], sent: false },
   });
 }
@@ -676,8 +676,8 @@ export const limitsSet: CommandSpec = {
     }
     if (!published.published) {
       throw notPublished(
-        `This instance does not publish its limits, so it does not say how to change ${key}; nothing was sent.`,
-        "It is older than the limits in /api/v1/meta/capabilities. A tenant admin changes tenant settings in the Admin.",
+        `How to change ${key} is unknown here. Nothing was sent.`,
+        "The general limits section is unavailable. Check tenant settings in the Admin or ask the operator.",
       );
     }
     const session = await ctx.session();

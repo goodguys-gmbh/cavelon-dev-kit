@@ -114,7 +114,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "default_route_deactivate", area: "cli", message: "The solution is the tenant's default route, so deactivate refused it; nothing was changed.", hint: "Ask the person which solution should answer in the tenant's chat and widget instead, make it the default (`cavelon harness default <solution>`), then deactivate." },
   { code: "default_route_unknown", area: "cli", message: "The instance does not say which solution is the tenant's default route (no is_default in its solution list).", hint: "The instance may be older than default routes; check the default in the Admin." },
   // Limits, quotas and models.
-  { code: "limit_not_found", area: "cli", message: "The instance lists no limit by that key.", hint: "`cavelon limits` lists the keys." },
+  { code: "limit_not_found", area: "cli", message: "How to change this limit is unknown here.", hint: "Check `cavelon limits` for published values or ask the operator." },
   { code: "limit_changed_by_operator", area: "cli", message: "The limit is not the tenant's to change: the operator sets it; nothing was sent.", hint: "Ask the instance's operator; `cavelon limits --key <key>` says who changes it and how." },
   { code: "tenant_quota_reached", area: "cli", message: "The tenant's solution quota is used up; nothing was sent.", hint: "A platform administrator raises the quota (`cavelon limits` shows it); archiving an unused solution frees one." },
   { code: "license_limit_reached", area: "cli", message: "The licence's cap on solutions is reached; nothing was sent.", hint: "Archive an unused solution, or ask the operator for a renewed licence." },
@@ -252,6 +252,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "profile_destination_name_invalid", area: "cli", message: "A tenant retrieval source or callback target name is invalid.", hint: "Review the destinations with `cavelon kb-order settings show` and use nonblank names of up to 120 characters." },
   { code: "profile_destination_url_invalid", area: "cli", message: "A tenant retrieval source or callback target URL is invalid.", hint: "Use `cavelon kb-order settings set` with an absolute HTTPS URL of at most 2048 characters." },
   { code: "invalid_batch_reference", area: "cli", message: "The operation did not link to its test run batch.", hint: "Check the operation on the instance and report its id if the batch link is missing or points to a different batch." },
+  { code: "test_result_unavailable", area: "cli", message: "The linked test run has no final verdict.", hint: "Check the operation again with `cavelon wait <operation>`." },
   { code: "no_result", area: "cli", message: "The operation has no result yet.", hint: "`cavelon wait <op_id>` waits for it." },
   { code: "no_trace", area: "cli", message: "The operation's result has no trace.", hint: "Trace a run, test run or conversation id instead." },
   { code: "run_not_found", area: "cli", message: "No run, test run or conversation with that id in this tenant.", hint: "Check the id and the tenant (`cavelon whoami`); --kind names what the id is." },

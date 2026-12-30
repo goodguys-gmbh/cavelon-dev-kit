@@ -187,6 +187,39 @@ const workReview = "restored_work_review_required";
 const workHeld = "restored_work_held";
 const tenantCapacity = "tenant_capacity_exhausted";
 
+const reviewTarget = "Read the accepted target with get_order_by_ref. Review the changes and set expected_fingerprint to the current fingerprint.";
+const deliveryCorrections = [
+  { route: "submit_order_item", status: 409, order_code: "item_not_in_manifest",
+    hint: "Read the accepted target with get_order_by_ref. Compare the document ID, version, checksum and media type with the accepted manifest." },
+  { route: "submit_order_item", status: 422, order_code: "checksum_mismatch",
+    hint: "Recompute the checksum of the file bytes and compare it with the accepted manifest." },
+  { route: "submit_order_item", status: 415, order_code: "unsupported_media_type",
+    hint: "Check the collection's allowed formats and the media type in the accepted manifest." },
+  { route: "submit_order_item", status: 413, order_code: "payload_too_large",
+    hint: "Check the file size against the tenant and collection limits." },
+  { route: "place_order", status: 413, order_code: "payload_too_large",
+    hint: "Check the order size against the published request limit." },
+  { route: "submit_order_item", status: 422, order_code: "invalid_delivery",
+    hint: "Check the item metadata against api describe submit_order_item. Omit unsupported fields." },
+  { route: "place_order", status: 422, order_code: "invalid_delivery",
+    hint: "Use the assigned profile and direct item uploads. Check the manifest against api describe place_order." },
+  { route: "place_order", status: 409, order_code: "external_ref_mismatch",
+    hint: "Use the same external_ref in the path and the manifest." },
+  { route: "place_order", status: 409, order_code: "unexpected_predecessor",
+    hint: "Check the external reference. For a first order, omit expected_fingerprint and removed." },
+  { route: "place_order", status: 409, order_code: "missing_manifest",
+    hint: "Stop and ask the operator to recover the accepted manifest." },
+  { route: "place_order", status: 403, order_code: "removal_forbidden",
+    hint: "Keep the documents or request removal permission for this source." },
+  { route: "place_order", status: 409, order_code: "base_fingerprint_mismatch",
+    hint: "Read the accepted target with get_order_by_ref. Rebuild the increment against its current fingerprint." },
+  { route: "place_order", status: 409, order_code: "expected_fingerprint_required", hint: reviewTarget },
+  { route: "place_order", status: 409, order_code: "expected_fingerprint_mismatch", hint: reviewTarget },
+  { route: "place_order", status: 409, order_code: "order_superseded", hint: reviewTarget },
+  { route: "place_order", status: 409, order_code: "removal_confirmation_mismatch",
+    hint: "Compare the accepted manifest with the new one. Confirm exactly the document IDs you intend to remove in removed." },
+];
+
 function frameworkRefusal(binding: Binding, credentials: string[], status: number, headers: Headers, body: unknown) {
   const { scope, proof } = binding;
   const delivery = scope === "framework.orders.write";
@@ -197,6 +230,8 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const unknownOrder = missingDelivery && error?.code === "unknown_knowledge_base";
   const upload = binding === bindings.get("submit_order_item");
   const placeOrder = binding === bindings.get("place_order");
+  const correction = deliveryCorrections.find(entry =>
+    binding === bindings.get(entry.route) && entry.status === status && entry.order_code === error?.code);
   const storagePending = upload && status === 503 && error?.code === "storage_unavailable";
   const capacityExhausted = (upload || placeOrder) && status === 409 && error?.code === tenantCapacity;
   const uploadHold = status === 409 && upload && (error?.code === workReview || error?.code === workHeld) ? error.code : undefined;
@@ -219,6 +254,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     ...(storagePending && { order_code: "storage_unavailable" }),
     ...(capacityExhausted && { order_code: tenantCapacity }),
     ...(uploadHold && { order_code: uploadHold }),
+    ...(correction && { order_code: correction.order_code }),
     ...(toolReview && { reason_code: workReview }),
     ...(missingProfile && { reason_code: "not_found" }),
     ...(disabled && { reason_code: "order_resource_disabled" }),
@@ -226,7 +262,9 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
   const denied = status === 401 || status === 403;
   const missing = status === 404 || status === 405;
   let hint: string;
-  if (status === 401) {
+  if (correction) {
+    hint = correction.hint;
+  } else if (status === 401) {
     hint = `Check expiry and revocation of ${scope}${proof ? " and " + proof : ""}. Renew the affected entry with cavelon framework login.`;
   } else if (status === 403) {
     hint = `Check the tenant grant, ${scope} and the resource binding${proof ? " and user permissions" : ""} with the operator.`;
@@ -272,6 +310,7 @@ function frameworkRefusal(binding: Binding, credentials: string[], status: numbe
     : hold === workHeld ? `The upload receipt is held after a restore (HTTP 409, ${hold}).`
     : capacityExhausted && upload ? `The upload would exceed the tenant's storage limit (HTTP 409, ${tenantCapacity}).`
     : capacityExhausted ? `The order request would exceed the tenant's capacity (HTTP 409, ${tenantCapacity}).`
+    : correction ? `Delivery refused (HTTP ${status}, ${correction.order_code}).`
     : `Framework request failed (HTTP ${status}). No automatic retry.`;
   return new FrameworkRefusal(exitCodeForStatus(status), {
     code: denied ? "framework_access_denied" : missing ? "framework_not_found" : "framework_request_failed",

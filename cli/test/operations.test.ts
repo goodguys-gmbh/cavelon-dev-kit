@@ -36,6 +36,89 @@ beforeEach(() => {
 type WaitOutput = { operations: Array<{ id: string; status: string }>; settled: boolean; timed_out: boolean; resume?: string };
 
 describe("wait", () => {
+  it("preserves the direct test run read error and accepts older operations without links", async () => {
+    server.state.failures = [{ method: "GET", path: /\/test-runs\/[^/]+$/, status: 503 }];
+    try {
+      const direct = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      expect(direct.code).toBe(8);
+      expect(direct.json()).toMatchObject({ error: { code: "server_error", status: 503 } });
+      const older = server.addOperation("test_run", tenant, ["succeeded"]);
+      expect((await cli(sb, ["wait", older.id])).code).toBe(0);
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it("keeps a known failure without case details alongside an unknown verdict", async () => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary: { failed: 1, pass_rate: 0 } });
+    const failed = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const missing = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id: crypto.randomUUID() } });
+    server.state.failures = [{ method: "GET", path: /\/results$/, status: 503 }];
+    try {
+      const result = await cli(sb, ["wait", missing.id, failed.id, "--json"]);
+      expect(result.code).toBe(1);
+      expect(result.json()).toMatchObject({
+        failed_results: [{ operation_id: failed.id, failed_cases: 1, cases: [] }],
+        unknown_results: [{ operation_id: missing.id, verdict: "unknown", status: 404 }],
+      });
+      expect((await cli(sb, ["wait", missing.id])).stdout).toContain("verdict unknown");
+      expect((await cli(sb, ["watch", missing.id])).stdout).toContain("verdict unknown");
+    } finally {
+      server.state.failures = [];
+    }
+  });
+
+  it.each([
+    { status: "running", summary: { passed: 1 } },
+    { status: "completed", summary: {} },
+  ])("rejects a $status run without a final verdict for a succeeded operation", async ({ status, summary }) => {
+    const id = crypto.randomUUID();
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), status, summary });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const result = await cli(sb, ["wait", op.id, "--json"]);
+    expect(result.code).toBe(1);
+    expect(result.json()).toMatchObject({ unknown_results: [{ id, verdict: "unknown" }] });
+  });
+
+  it.each([["running", 6], ["needs_action", 5]] as const)("preserves %s with an unreadable test link", async (status, code) => {
+    const op = server.addOperation("test_run", tenant, [status], { resultRef: { type: "test_run", id: crypto.randomUUID() } });
+    const result = await cli(sb, ["wait", op.id, "--timeout", "0", "--json"]);
+    expect(result.code).toBe(code);
+    expect(result.json()).not.toHaveProperty("unknown_results");
+  });
+
+  it("shares the wait deadline across IDs and leaves unobserved IDs pending", async () => {
+    const ids = ["test_run", "scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
+    server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];
+    try {
+      const result = await cli(sb, ["wait", ...ids, "--timeout", "100ms", "--json"]);
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({ timed_out: true, settled: false, operations: [], pending: ids, resume: "cavelon wait " + ids.join(" ") });
+      expect(server.state.operations.get(ids[1]!)!.reads).toBe(0);
+    } finally {
+      server.state.interruptions = [];
+    }
+    const once = await cli(sb, ["wait", ...ids, "--timeout", "0", "--json"]);
+    expect(once.json()).toMatchObject({ timed_out: false, operations: ids.map(id => ({ id, status: "running" })) });
+  });
+
+  it("bounds linked test reads and keeps the operation status and a resume command", async () => {
+    const id = crypto.randomUUID();
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    server.state.interruptions = [{ method: "GET", path: new RegExp(id + "$"), mode: "stall" }];
+    try {
+      const result = await cli(sb, ["wait", op.id, "--timeout", "200ms", "--json"], { env: { CAVELON_HTTP_TIMEOUT_MS: "1500" } });
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({
+        operations: [{ id: op.id, status: "succeeded" }], timed_out: true, resume: "cavelon wait " + op.id,
+        unknown_results: [{ id, verdict: "unknown", exit_code: 6 }],
+      });
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
   it("returns when the operation succeeds (exit 0)", async () => {
     const op = server.addOperation("document_ingestion", tenant, ["queued", "running", "succeeded"]);
     const result = await cli(sb, ["wait", op.id, "--json"]);

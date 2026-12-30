@@ -287,8 +287,9 @@ Two commands check them before they send anything:
   (exit 7, `license_limit_reached`, as the instance answers). The licence counts
   every tenant's solutions, so below the cap the instance decides.
 
-A limit the instance does not publish is never assumed: on an instance older
-than the published limits, `limits` says so and the commands send as before.
+A missing limit is unknown here and may still apply. `limits` shows Masterloop
+instance caps and defaults separately. Use `cavelon schema Limits` to check
+the package schema bounds.
 
 **Limits that bind only while another is on**.
 The archive caps are published whether archive uploads are on or off, with
@@ -571,8 +572,9 @@ cavelon wait op_test_run_… --timeout 5m
 ```
 
 `wait` returns when every operation has finished or needs a person, or when the
-timeout passes. It prints the state in every case; when time ran out, the work
-goes on, and the same `wait` again resumes it. `watch` streams each change.
+timeout passes. A positive timeout covers all IDs and their linked reads.
+Use `resume` to check pending IDs, including any without an observed state.
+`--timeout 0` reads each state once. `watch` streams each change.
 An operation only says that the work finished: for a test run, `wait`,
 `watch` and `test run --wait` also read the run's summary. A run whose cases
 failed or errored, or that measured nothing comparable (steps not run,
@@ -584,6 +586,12 @@ its error, the judge's reasoning and the command that opens its traces (by its
 conversation id, or for a trigger case by the run it started), and the judge's
 reasoning for each scored pass the instance sent it for. `test run --wait` ends,
 when its wait ran out, with the one `wait` command that resumes.
+
+If a succeeded operation's linked test verdict cannot be read, `wait`
+preserves the operation and reports `unknown_results` alongside any
+`failed_results`. `watch` prints a final result with `verdict: "unknown"`.
+Both exit nonzero (8 for HTTP 503). Retry the indicated check before
+accepting the run. Missing case details leave a known verdict intact.
 
 A trigger or channel run that meets a full run cap stays `queued` and the
 instance retries it every 5–20 s. The run says so itself

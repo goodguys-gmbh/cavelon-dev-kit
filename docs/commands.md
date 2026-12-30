@@ -820,7 +820,7 @@ Wait until operations finish, need a person, or the timeout passes.
 cavelon wait <operation...> [options]
 ```
 
-Exit 0 when all succeeded, 1 when one failed or was cancelled, 5 when one needs a person, 6 when one still runs at the end (timed_out says whether it waited the whole timeout; --timeout 0 reads the state once). A test run that finished with failed cases counts as failed, and its cases are named. A failed pass exits 1 even while the batch is running. The resume command includes every pending operation. The state is printed in every case with waited_ms, and a second `wait` resumes. As the MCP tool operation_status it returns the state at once unless given a timeout, and waits at most 50 s.
+Exit 0 when all succeeded, 1 when one failed or was cancelled, 5 when one needs a person, 6 when work or checks remain pending. A positive timeout covers all IDs and linked reads together. Unobserved IDs stay in pending. --timeout 0 reads each state once without waiting. A test run that finished with failed cases counts as failed, and its cases are named. A failed pass exits 1 even while the batch is running. The resume command includes every pending operation. An unreadable linked test verdict appears in unknown_results and exits with the read error code. The state is printed in every case with waited_ms, and a second `wait` resumes. As the MCP tool operation_status it returns the state at once unless given a timeout, and waits at most 50 s.
 
 | Argument | Description |
 |---|---|
@@ -847,7 +847,7 @@ Stream an operation's changes until it ends (server-sent events).
 cavelon watch <operation> [options]
 ```
 
-Prints one line per change (one JSON object per line with --json). A needs_action state is shown and the stream goes on.
+Prints one line per change (one JSON object per line with --json). A needs_action state is shown and the stream goes on. An unreadable test verdict ends the stream with an unknown result and the read error code.
 
 | Argument | Description |
 |---|---|
@@ -1562,7 +1562,7 @@ Show the instance's limits for this tenant, who can change each, and the tenant'
 cavelon limits [options]
 ```
 
-Read them before planning a solution: upload sizes and file types, run and tool limits, timeouts, rate limits, licence caps. Grouped by source (tenant, platform, licence); each names who changes it (a tenant admin or the operator) and the setting. A run cap also names its origin when the instance says: a platform setting (the Admin), the environment or the default. A limit that binds only while another is on says so (the archive caps apply while archive uploads are on). Branch concurrency: the width per node, the ceiling per process, and whether branches run concurrently (and which switch is off). The tenant quotas include the monthly Processing Step cap with this billing month's use, where the instance publishes it. Database connection/query limits include current counts from the connector where published, including counts above a lowered cap. Shows the limits published in this instance's capabilities. An older instance may publish none.
+Read them before planning a solution: upload sizes and file types, run and tool limits, timeouts, rate limits, licence caps. Grouped by source (tenant, platform, licence); each names who changes it (a tenant admin or the operator) and the setting. A run cap also names its origin when the instance says: a platform setting (the Admin), the environment or the default. A limit that binds only while another is on says so (the archive caps apply while archive uploads are on). Branch concurrency: the width per node, the ceiling per process, and whether branches run concurrently (and which switch is off). The tenant quotas include the monthly Processing Step cap with this billing month's use, where the instance publishes it. Database connection/query limits include current counts from the connector where published, including counts above a lowered cap. Masterloop instance caps and defaults appear separately. Use schema Limits for package bounds. A missing limit is unknown here. The instance may still enforce it.
 
 | Option | Description | MCP |
 |---|---|---|
@@ -2556,7 +2556,7 @@ Preview all stale collections of a profile and start a batch with explicit selec
 cavelon kb-order reprepare-batch <slug> [options]
 ```
 
-Without selection this only previews. Review every page. Select --all or repeat --knowledge-base-id for the complete set. For a subset, use kb-order reprepare separately. Blocked members can be refused while other members proceed. Approval covers the whole batch, including other pages. It can spend tenant model budget. Reuse the key on retry. Check the accepted batch with kb-order preparations --batch-id. Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
+Without selection this only previews. Review every page. Select --all or repeat --knowledge-base-id for the complete set. For a subset, use kb-order reprepare separately. Blocked members can be refused while other members proceed. Exit 5 if all members were cancelled or refused. Counts cover every page. Approval covers the whole batch, including other pages. It can spend tenant model budget. Reuse the key on retry. Check the accepted batch with kb-order preparations --batch-id. Requires settings.manage (API key scope admin). A coding agent cannot confirm it: over MCP the client asks the person, and from an agent's shell the person runs the confirm in their own terminal.
 
 | Argument | Description |
 |---|---|

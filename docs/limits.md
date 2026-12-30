@@ -2,7 +2,7 @@
 
 Every Cavelon instance limits what a tenant may do: how large an upload may be,
 how many requests per minute a channel takes, how many runs execute at once,
-how many tokens a month may use. The instance publishes each limit with its
+how many tokens a month may use. The instance can publish a limit with its
 value, where the value comes from, and who may change it. `cavelon` reads that,
 shows it, checks your work against it before sending anything, and changes a
 limit through the operation the instance names.
@@ -53,9 +53,21 @@ JSON and MCP keep `limit` for the current terms and add `applied_limit` and
 count agents from the editor, solutions with unpublished edits contribute
 their draft agents. Other solutions contribute their published agents.
 
-`limits` reads the instance's capabilities. When a requested limit is missing,
-the command reports it as unpublished. The instance applies its own limits
-when it handles a request.
+`limits` reads the instance's capabilities. A missing limit is unknown
+here. The instance may still enforce it. Ask the operator before relying on it.
+
+### Masterloop
+
+`cavelon limits --key max_deadline_seconds` shows the instance cap for a
+loop's deadline. The alias `masterloop_max_deadline_seconds` works too.
+Use `cavelon limits --source platform` for the other published caps, such
+as `max_active_per_tenant`, and the separate defaults. In JSON and MCP,
+`masterloop.default_limits.deadline_seconds` is the default duration.
+`cavelon schema Limits` shows the bounds for a package. A deadline within
+those bounds can still exceed the instance cap.
+
+The `published` flag refers to the general `limits` section. The separate
+`masterloop` field is null when no matching values are available.
 
 ## Checked before sending
 
@@ -182,7 +194,7 @@ shows the guidance for both.
 | `usage` | 2 | the value is not of the limit's kind: a word or a fraction for a whole number, a unit that is not the limit's, neither on nor off for a switch |
 | `request_invalid` | 3 | the value is outside the published bounds |
 | `operation_unavailable` | 1 | this instance does not publish how to change the limit (an older version); change it in the Admin |
-| `limit_not_found` | 1 | the instance publishes no such limit, or none you can change; `cavelon limits` lists them |
+| `limit_not_found` | 1 | how to change the key is unknown here. Check `cavelon limits` or ask the operator |
 
 ## Archive uploads
 

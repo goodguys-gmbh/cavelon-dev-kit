@@ -126,11 +126,11 @@ has resolved the tenant's capacity. Include the request ID.
   commands that update them. Tell the person, with those commands, before you
   go on; they run them (an update takes effect in a new session), you do not.
 - **Read the limits before you plan a solution:** `cavelon limits` (the
-  `limits` tool over MCP). It lists what this instance allows the tenant
+  `limits` tool over MCP). It shows published limits for the tenant
   (upload size and file types, agent turns, tool calls, timeouts, rate limits,
   the licence's solution cap, how many branches of a fan-out run at once and
   whether they run concurrently) and the tenant's quotas with their use, the
-  monthly Processing Step cap among them. Plan within them: split a document
+  monthly Processing Step cap among them. Other limits may apply. Split a document
   that is too large, keep a webhook under its timeout. Each limit names who can
   change it (a tenant admin, a Tenant Owner, or the operator) and the setting;
   when the plan needs more, propose `cavelon limits set` (without `--confirm`)
