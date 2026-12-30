@@ -673,7 +673,7 @@ describe("cavelon mcp", () => {
     }
   });
 
-  it.each(["missing", "empty", "duplicate", "running", "no verdict", "failure and missing"])(
+  it.each(["missing", "empty", "duplicate", "running", "no verdict", "no plan", "failure and missing"])(
     "reports an unknown verdict for a succeeded batch with a pass problem (%s)", async problem => {
       const suite = { tenant_id: tenant, harness_id: null, archived_at: null, name: "Repeated", id: crypto.randomUUID() };
       server.state.suites.push({ ...suite, operationSteps: ["succeeded"] });
@@ -686,7 +686,8 @@ describe("cavelon mcp", () => {
         const operation = start.json<{ operation_ids: string[] }>().operation_ids;
         const batch = server.state.batches.at(-1)!;
         if (problem.endsWith("missing")) batch.runs.pop();
-        if (problem === "empty") batch.runs.length = 0;
+        if (problem === "no plan") delete batch.repetitions;
+        if (problem === "empty" || problem === "no plan") batch.runs.length = 0;
         if (problem === "duplicate") batch.runs[1] = batch.runs[0]!;
         const unknown = { id: batch.id, verdict: "unknown", exit_code: 1 };
         const expected = { unknown_results: [unknown], ...(problem === "failure and missing" ? { failed_results: [{ id: batch.runs[0] }] } : {}) };
@@ -706,6 +707,24 @@ describe("cavelon mcp", () => {
       }
     });
 
+  it.each([0, 1, 2])("judges %i of two evaluated steps without a failed count", async passed => {
+    const id = crypto.randomUUID();
+    const summary = { passed, behavior_evaluated: 2, comparable: true, pass_rate: passed / 2 };
+    server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), summary });
+    const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
+    const waited = await cli(sb, ["wait", op.id, "--json"]);
+    const watched = await cli(sb, ["watch", op.id, "--json"]);
+    const status = payload(await client.callTool({ name: "operation_status", arguments: { operation: [op.id] } }));
+    const code = passed === 2 ? 0 : 1;
+    expect([waited.code, watched.code, status.exit_code ?? 0]).toEqual([code, code, code]);
+    if (code) {
+      const expected = { failed_results: [{ id, failed_cases: 2 - passed, counts: { failed: 2 - passed } }] };
+      expect(waited.json()).toMatchObject(expected);
+      expect(status).toMatchObject(expected);
+      expect(watched.stdout).toContain('"failed_cases":' + (2 - passed));
+    }
+  });
+
   it("operation_status resumes every unchecked ID after a stalled response", async () => {
     const ids = ["scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
     server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];
@@ -713,7 +732,7 @@ describe("cavelon mcp", () => {
       const result = payload(await client.callTool({ name: "operation_status", arguments: { operation: ids, timeout: "100ms" } }));
       expect(result).toMatchObject({ pending: ids, settled: false, timed_out: true, exit_code: 6 });
       for (const id of ids) expect(result.resume).toContain(id);
-      expect(server.state.operations.get(ids[1]!)!.reads).toBe(0);
+      expect(result.operations).toMatchObject([{ id: ids[1], status: "running" }]);
     } finally {
       server.state.interruptions = [];
     }

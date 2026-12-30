@@ -33,10 +33,14 @@ CLI, the skills and the plugin.
   where the published contract accepts it. Persona operations still use the
   folder's solution when called there without an explicit ID.
 - Report unknown test verdicts in `wait`, `watch` and MCP, including
-  completed batches missing a planned verdict. Keep known failures visible.
-  Reserve time for a final poll, check verdicts before optional details and
-  include unchecked IDs in the resume command. `test run --wait` shares
-  the deadline with Experience reads and labels a late verdict as unknown.
+  incomplete batches and inconsistent summaries. Count failed steps from
+  `behavior_evaluated` and `passed` when `failed` is missing. Keep failures
+  observed in running batches even if a later read times out.
+- Check up to five operations at once. After a positive wait timeout,
+  all open IDs share one final round of up to five seconds. Include it
+  in `waited_ms` and keep unchecked IDs in `resume`. Optional details
+  use only time left after verdict checks. `test run --wait` labels a
+  verdict still missing at the deadline as unknown.
 - Count cancellations in KB preparation batches and report when every member
   was refused or cancelled. Explain known Framework delivery errors without
   copying server messages.

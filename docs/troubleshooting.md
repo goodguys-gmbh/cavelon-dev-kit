@@ -177,7 +177,7 @@ the token with `--token-stdin`.
 |---|---|---|
 | `operations_unavailable` | 1 | The instance does not offer the operations API, so `wait`, `watch` and `--wait` cannot follow work. The work itself was started. Its operator turns the API on (`OPERATIONS_API_ENABLED`). |
 | `operation_not_found` | 1 | No such operation in this tenant. Operation ids are per tenant; check `cavelon whoami`. |
-| timed out | 6 | A positive timeout covers all IDs and linked reads. Use `resume` to check the pending IDs, including any without a recorded state. |
+| timed out | 6 | After a positive timeout, open IDs share one final check of up to five extra seconds. Use `resume` to check the pending IDs, including any without a recorded state. |
 | `test_result_unavailable` | 1 | The run did not supply a final verdict. Check the same operation again. |
 | `needs_action` | 5 | The work waits for a person, such as an approval. The message has the reason and the Admin link. |
 
@@ -185,9 +185,11 @@ the token with `--token-stdin`.
 completion. If its result cannot be read, `wait` and MCP `operation_status`
 keep that status and list the read error in `unknown_results`. `watch`
 ends with an unknown verdict. A persistent HTTP 404 exits 1 and HTTP 503
-exits 8. A total alone or fewer distinct finished runs with verdicts than
-the batch planned also gives an unknown verdict and exit 1. Running
-batches can still start more passes. If a direct `test run --wait`
+exits 8. Missing or contradictory scores and incomplete batches give
+an unknown verdict and exit 1. Without a plan, a completed batch still
+needs at least one run and a verdict for each listed run. A running
+batch can start more passes. If a pass already failed, a later timeout
+keeps exit 1 and the resume command. If a direct `test run --wait`
 times out reading the verdict, `start_status` describes the earlier state
 and `resume` retries the check. Check the same operation again before
 accepting the result.

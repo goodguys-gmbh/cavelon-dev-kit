@@ -74,7 +74,32 @@ export function caseCounts(summary: Record<string, unknown> | undefined): { fail
   return { failed: summaryCount(summary, "failed"), errors: summaryCount(summary, "errors") };
 }
 
+function validCount(value: unknown): value is number | null | undefined {
+  return value == null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+}
+
+/** Only behavior verdicts contribute to the pass rate. A legacy total can include preparation steps. */
+function behaviorFailures(summary: Record<string, unknown> | undefined): number | undefined {
+  const { passed, failed, behavior_evaluated: evaluated, pass_rate: rate } = summary ?? {};
+  if (!validCount(passed) || !validCount(failed) || !validCount(evaluated)) return undefined;
+  if (evaluated === 0 || (evaluated != null && (passed ?? 0) + (failed ?? 0) > evaluated)) return undefined;
+
+  const inferred = evaluated != null && passed != null ? evaluated - passed : undefined;
+  if (inferred != null && failed != null && inferred !== failed) return undefined;
+  const failures = failed ?? inferred;
+  if (rate != null) {
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1) return undefined;
+    if (passed != null && failures != null && rate !== passed / (passed + failures)) return undefined;
+    if (rate === 1) return failures || passed === 0 ? undefined : 0;
+    if (!failures) return undefined;
+  }
+  if (failures) return failures;
+  // Older instances can report only the passed count.
+  return passed && rate !== null ? 0 : undefined;
+}
+
 function summaryCount(summary: Record<string, unknown> | undefined, key: string): number {
+  if (key === "failed") return behaviorFailures(summary) ?? 0;
   const value = Number(summary?.[key] ?? 0);
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -441,8 +466,7 @@ export async function readResultDetails(ctx: Context, result: OperationTestResul
 function hasVerdict(run: Pick<TestRunState, "status" | "summary">): boolean {
   if (run.status !== "completed") return ["failed", "degraded", "cancelled"].includes(run.status);
   const summary = record(run.summary);
-  // Older instances can report counts alone. A total alone says nothing about the outcome.
-  return runVerdict(summary).exit_code !== 0 || Number.isFinite(summary?.passed) || Number.isFinite(summary?.pass_rate);
+  return runVerdict(summary).exit_code !== 0 || behaviorFailures(summary) === 0;
 }
 
 function runFailure(run: TestRunState): ResultFailure | undefined {
@@ -513,19 +537,21 @@ async function readResult(ctx: Context, op: Operation, start?: TestRunState): Pr
   else if (!ref && start?.batch_id && start.batch_operation_id === op.id) batch = await readTestBatch(ctx, start.suite_id, start.batch_id);
   if (batch) {
     const failures: ResultFailure[] = [];
-    const planned = batch.repetitions;
+    const planned = batch.repetitions ?? batch.runs.length;
     const finished = new Set<string>();
     for (const pass of batch.runs) {
       if (pass.id && hasVerdict(pass)) finished.add(pass.id);
       const failure = runFailure({ ...pass, suite_id: batch.suite_id, suite_name: batch.suite_name });
       if (failure) failures.push(failure);
     }
-    if (op.status === "succeeded" && planned != null && finished.size < planned) {
+    if (op.status === "succeeded" && (finished.size < planned || !finished.size)) {
       return {
         batch, failures,
         unknown: {
           id: batch.id, verdict: "unknown", code: "test_result_unavailable", exit_code: ExitCode.failure,
-          hint: `Found ${finished.size} of ${planned} planned pass verdicts. Check again with ${cavelonCommand("wait", op.id)}.`,
+          hint: batch.repetitions == null
+            ? `Missing pass verdicts. Check again with ${cavelonCommand("wait", op.id)}.`
+            : `Found ${finished.size} of ${planned} planned pass verdicts. Check again with ${cavelonCommand("wait", op.id)}.`,
         },
       };
     }

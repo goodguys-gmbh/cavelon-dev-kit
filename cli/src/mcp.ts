@@ -20,7 +20,7 @@ import { KIT_VERSION } from "./version.js";
  * one tool per API operation. Each tool runs the command's own code, carries
  * its read-only or destructive annotation, and never blocks for long: work
  * that takes time returns an operation id, and `operation_status` reads it,
- * waiting only when asked to and never past MCP_MAX_WAIT_MS. The first
+ * waiting only when asked to, plus a bounded final check. The first
  * result of a session may carry one warning that cavelon, the plugin or the
  * folder's skills are behind the latest release (startSessionUpdateCheck).
  */
@@ -29,7 +29,7 @@ const INSTRUCTIONS =
   "Tools for one Cavelon instance, acting with the token a person stored with `cavelon login` " +
   "(or CAVELON_TOKEN). You never see or pass the token. Tools that start work (kb_upload, test_run, " +
   "loop_start, sandbox_seed, artifacts_export) return operation ids at once; read them with operation_status, which returns " +
-  `the state at once, or waits up to its timeout (at most ${MCP_MAX_WAIT_MS / 1000} s) when given one, and reports waited_ms, ` +
+  `the state at once, or waits up to its timeout (at most ${MCP_MAX_WAIT_MS / 1000} s) plus one final round of up to 5 s, and reports total waited_ms, ` +
   "and follow a loop with loop_iterations. Retry pending IDs and check unknown_results before accepting a test run. " +
   "Routine work within the user's request needs no additional chat approval. " +
   "In standard mode, review previews and confirm the exact token or apply preview id when no needs_person is present. " +

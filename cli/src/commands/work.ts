@@ -1237,9 +1237,11 @@ export const testRun = {
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
     "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
     "starts a batch: --wait judges each finished pass. A known failure exits 1 even if the timeout leaves a later pass\n" +
-    "running. Resume with the batch operation id. A succeeded batch missing a planned verdict exits 1.\n" +
+    "running. Resume with the batch operation id. A run fails if fewer steps passed than were evaluated.\n" +
+    "Missing or inconsistent verdicts in completed runs and batches are unknown (exit 1).\n" +
+    "After a positive timeout, allow up to 5 s extra for one final check across all open IDs.\n" +
     "If the wait expires reading a succeeded operation's verdict, unknown_results records exit 6 and\n" +
-    "start_status shows the earlier state. Optional case and Experience reads share the same wait timeout.\n" +
+    "start_status shows the earlier state. Optional case and Experience reads use only time left after verdict checks.\n" +
     "--as-chat-user chooses a Chat User reader for these runs only, for knowledge and identity-bound database queries;\n" +
     "it never edits a saved suite. Without the option, uses each suite's saved reader. Choose an id with\n" +
     "`cavelon api list_chat_users -p tenant_id=<tenant_id>`; check email_verified for email-bound queries.\n" +

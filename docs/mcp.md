@@ -637,17 +637,21 @@ repeat them:
   once; the agent reads them with `operation_status` and follows a loop with
   `loop_iterations`. `operation_status` returns the state at once, or, given a
   `timeout`, waits until the operations settle or the timeout passes, at most
-  50 seconds (a longer timeout is cut there, with a warning). Its answer says
-  `waited_ms`, and `timed_out` is true only when it waited the whole timeout.
-  The IDs and linked reads share the timeout. The last polling pause leaves
-  a quarter of a positive timeout, up to 100 ms, for a final check within
-  that deadline. Optional details follow all verdict checks. The `pending` list and
+  50 seconds (a longer timeout is cut there, with a warning). After a
+  positive timeout, one final round checks open IDs and their verdicts
+  for up to five extra seconds in total. Allow about 55 seconds at most.
+  Each round checks up to five IDs at once. Results stay in input order.
+  Optional details use time left after verdict checks. `waited_ms` includes
+  the final round. `timed_out` is true when a positive timeout expires and
+  checks or work remain pending after that round. The `pending` list and
   `resume` call include IDs the tool could not check. A succeeded test
   operation can have an unreadable verdict. In that case the tool sets
   `isError` and returns `exit_code` and `unknown_results` alongside the
-  operations and any `failed_results`. This includes a run with only a case
-  total or a succeeded batch with fewer distinct verdicts than planned
-  (exit 1). Follow each unknown result's hint.
+  operations and any `failed_results`. Insufficient or inconsistent scores
+  and missing batch verdicts give exit 1. When `failed` is absent, fewer
+  passed than evaluated steps still indicate a failure. A failed pass
+  stays visible if a later batch check times out. Retry pending IDs and
+  follow each unknown result's hint.
 - **What needs `confirm`.** `solution_publish`, `harness_discard_draft` and `harness_rollback` always preview and need the person's fresh approval. By default, `apply` returns a preview and imports
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,

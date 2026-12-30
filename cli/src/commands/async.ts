@@ -12,8 +12,8 @@ export const DEFAULT_WAIT = "90s";
 /** An MCP tool that starts work never blocks; it returns the state at once. */
 const MCP_TIMEOUT_MS = 0;
 /**
- * The longest `operation_status` waits when asked to: below the minute after
- * which MCP clients commonly give up on a request.
+ * Leave room for the final five-second round below the minute after which
+ * MCP clients commonly give up on a request.
  */
 export const MCP_MAX_WAIT_MS = 50_000;
 
@@ -100,15 +100,15 @@ export const wait: CommandSpec = {
   summary: "Wait until operations finish, need a person, or the timeout passes.",
   description:
     "Exit 0 when all succeeded, 1 when one failed or was cancelled, 5 when one needs a person,\n" +
-    "6 when work or checks remain pending. A positive timeout covers all IDs and linked reads together.\n" +
-    "The final poll reserves a quarter of the timeout, up to 100 ms. Optional details follow all verdict checks.\n" +
-    "Unobserved IDs stay in pending. --timeout 0 reads each state once without waiting.\n" +
-    "A test run that finished with failed cases counts as failed, and its cases are named. A failed pass exits 1\n" +
-    "even while the batch is running. The resume command includes every pending operation.\n" +
+    "6 when work or checks remain pending. A positive timeout limits polling for all IDs together.\n" +
+    "Then one final round checks open IDs, up to five at once, with up to 5 s extra shared across all IDs.\n" +
+    "Optional details use time left after all verdict checks. --timeout 0 reads each state once.\n" +
+    "A test run with failed cases counts as failed. Case details appear when available. A failed pass exits 1\n" +
+    "even while the batch is running. The resume command includes pending and unchecked IDs.\n" +
     "An unreadable linked test verdict appears in unknown_results and exits with the read error code.\n" +
-    "A succeeded batch missing a planned verdict also appears there and exits 1.\n" +
-    "The state is printed in every case with waited_ms, and a second `wait` resumes. As the MCP tool operation_status it\n" +
-    `returns the state at once unless given a timeout, and waits at most ${MCP_MAX_WAIT_MS / 1000} s.`,
+    "Missing or inconsistent verdicts in a completed run or batch also appear there and exit 1.\n" +
+    "waited_ms includes the final round. A second `wait` resumes. As the MCP tool operation_status it\n" +
+    `returns the state at once unless given a timeout, and waits at most ${MCP_MAX_WAIT_MS / 1000} s plus the final round.`,
   readOnly: true,
   idempotent: true,
   mcpTool: "operation_status",
@@ -119,7 +119,7 @@ export const wait: CommandSpec = {
       ...TIMEOUT_OPTION,
       description:
         `Stop waiting after this long (90s, 5m; default ${DEFAULT_WAIT}). The work goes on; run wait again to resume. ` +
-        `As an MCP tool: none by default (returns at once), at most ${MCP_MAX_WAIT_MS / 1000}s.`,
+        `MCP checks once by default and caps the timeout at ${MCP_MAX_WAIT_MS / 1000}s. Allow up to 5s extra for the final check.`,
     },
   },
   examples: ["cavelon wait op_test_run_0f…", "cavelon wait op_a op_b --timeout 5m --json"],

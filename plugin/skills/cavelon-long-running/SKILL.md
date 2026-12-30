@@ -118,7 +118,8 @@ run's traces. Keep each `watch` or `wait` under your shell's time
 limit and run it again to resume (exit 6 means still running). Over MCP, use the
 `loop_iterations` and `operation_status` tools; `loop_iterations` never
 blocks, and `operation_status` waits only when given a `timeout` (at most 50
-seconds). All IDs share that deadline. Its `resume` call includes any IDs
+seconds). Allow up to five more seconds for one final check shared by
+all open IDs after a positive timeout. Its `resume` call includes any IDs
 it could not check. Retry an unknown test verdict before accepting the run.
 
 - **Pause** at the next safe point: `cavelon loop pause <run>`. Resume with

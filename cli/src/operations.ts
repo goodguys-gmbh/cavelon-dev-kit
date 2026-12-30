@@ -43,9 +43,9 @@ const OPERATION_EXIT_CODES: Record<OperationStatus, ExitCodeValue> = {
 };
 
 export function exitCodeFor(op: Operation, note?: OperationNote): ExitCodeValue {
-  if (note?.test_result?.unknown) return note.test_result.unknown.exit_code;
+  const unknown = note?.test_result?.unknown;
   const passCodes = note?.test_result?.failures.map((failure) => failure.exit_code) ?? [];
-  return worstExitCode([OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
+  return worstExitCode([unknown?.exit_code ?? OPERATION_EXIT_CODES[op.status] ?? ExitCode.timeout, ...passCodes]);
 }
 
 /** The worst exit code of several operations, in the order an agent must act on them. */
@@ -102,67 +102,95 @@ export interface WaitOptions {
   details(op: Operation, report: OperationNote, deadline: number): Promise<void>;
 }
 
-/**
- * Read operations until all settle or the timeout passes. `timedOut` is true
- * only when it waited and the time ran out, never for a timeout of 0, which
- * reads the state once and returns it.
- */
-export async function waitFor(
-  ctx: Context,
-  client: ApiClient,
-  ids: string[],
-  options: WaitOptions,
-) {
+const FINAL_ROUND_MS = 5000;
+const MAX_IN_FLIGHT = 5;
+
+interface Check {
+  id: string;
+  op?: Operation;
+  note?: OperationNote;
+  changed?: boolean;
+  done?: boolean;
+}
+
+/** Keep the input order even when requests complete out of order. */
+export async function waitFor(ctx: Context, client: ApiClient, ids: string[], options: WaitOptions) {
   const started = Date.now();
-  const deadline = options.timeoutMs ? started + options.timeoutMs : Infinity;
-  const latest = new Map<string, Operation>();
-  const reports = new Map<string, OperationNote>();
-  let interval = options.intervalMs;
-  // Leave part of the last interval for a final status and verdict read.
-  const reserve = Math.min(100, Math.floor(options.timeoutMs / 4));
-  let finalRound = options.timeoutMs === 0;
-  await withRequestDeadline(deadline, async () => {
-    try {
-      for (;;) {
-        for (const id of ids) {
-          const previous = latest.get(id);
-          if (previous && isSettled(previous)) continue;
-          if (Date.now() >= deadline) return;
-          const op = await getOperation(client, id, AbortSignal.timeout(options.timeoutMs ? 30_000 : 1000));
-          if (!previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current) options.onChange?.(op);
-          latest.set(id, op);
-          // Read settled results while there is time, even if another ID never settles.
-          if (isSettled(op) || finalRound) reports.set(id, await options.inspect(op));
+  const until = started + options.timeoutMs;
+  const checks: Check[] = ids.map(id => ({ id }));
+  let open = checks;
+
+  async function read(check: Check, final: boolean) {
+    const previous = check.op;
+    const op = await getOperation(client, check.id, options.timeoutMs ? undefined : AbortSignal.timeout(1000));
+    check.op = op;
+    check.changed = !previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current
+      || previous.progress?.fraction !== op.progress?.fraction || previous.progress?.phase !== op.progress?.phase;
+    const batch = op.kind === "test_run_batch" || op.result_ref?.type === "test_run_batch";
+    if (!final && !isSettled(op) && !(batch && check.changed)) return;
+
+    const note = await options.inspect(op);
+    const result = note.test_result;
+    // Keep failed passes even if the latest batch response omits them.
+    if (result && check.note?.test_result?.failures.length) {
+      const current = new Map(result.failures.map(failure => [failure.id, failure]));
+      for (const prior of check.note.test_result.failures) {
+        if (prior.exit_code === ExitCode.failure && !current.has(prior.id)) current.set(prior.id, prior);
+      }
+      result.failures = [...current.values()];
+    }
+    check.note = note;
+    check.done = isSettled(op) && result?.unknown?.exit_code !== ExitCode.timeout;
+  }
+
+  async function round(final: boolean, deadline: number) {
+    const queue = open.values();
+    async function readNext() {
+      for (const check of queue) {
+        if (Date.now() >= deadline) return;
+        try {
+          await read(check, final);
+        } catch (error) {
+          if (!(error instanceof CavelonError)) throw error;
+          if (error.exitCode === ExitCode.timeout) return;
+          if (error.exitCode !== ExitCode.server || !check.note?.test_result?.failures.length) throw error;
+          ctx.warn(`Could not refresh ${check.id} (${error.code}). Keeping the earlier test results.`);
         }
-        const open = [...latest.values()].some(op => !isSettled(op));
-        if (!open || finalRound) {
-          // A slow optional read must never prevent another operation's verdict.
-          for (const op of latest.values()) {
-            if (Date.now() >= deadline) break;
-            await options.details(op, reports.get(op.id)!, deadline);
-          }
-          // A fast final read can leave a few milliseconds. Never report a timeout early.
-          if (open && options.timeoutMs) {
-            while (Date.now() < deadline) await ctx.io.sleep(deadline - Date.now());
-          }
-          return;
-        }
-        const left = deadline - Date.now();
-        if (left <= 0) return;
-        finalRound = left <= interval + reserve;
-        if (left > reserve) await ctx.io.sleep(Math.min(interval, left - reserve));
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, open.length) }, readNext));
+    for (const check of open) {
+      if (check.changed && check.op) options.onChange?.(check.op);
+      check.changed = false;
+    }
+    open = open.filter(check => !check.done);
+  }
+
+  if (options.timeoutMs) {
+    await withRequestDeadline(until, async () => {
+      let interval = options.intervalMs;
+      while (open.length && Date.now() < until) {
+        await round(false, until);
+        const left = until - Date.now();
+        if (!open.length || left <= 0) break;
+        await ctx.io.sleep(Math.min(interval, left));
         interval = Math.min(Math.round(interval * 1.5), 5000);
       }
-    } catch (error) {
-      if (!(error instanceof CavelonError && error.exitCode === ExitCode.timeout)) throw error;
+    });
+  }
+
+  // The final round shares one deadline across all IDs. Zero means a single snapshot.
+  const deadline = options.timeoutMs ? until + (open.length ? FINAL_ROUND_MS : 0) : Infinity;
+  await withRequestDeadline(deadline, async () => {
+    if (open.length) await round(true, deadline);
+    for (const { op, note } of checks) {
+      if (Date.now() >= deadline) break;
+      if (op && note) await options.details(op, note, deadline);
     }
   });
-  const operations = [...latest.values()];
-  const notes = operations.map(op => reports.get(op.id) ?? {});
-  const pending = ids.filter(id => {
-    const op = latest.get(id);
-    return !op || !isSettled(op) || !reports.has(id) || reports.get(id)?.test_result?.unknown?.exit_code === ExitCode.timeout;
-  });
+  const operations = checks.flatMap(check => check.op ?? []);
+  const notes = checks.filter(check => check.op).map(check => check.note ?? {});
+  const pending = open.map(check => check.id);
   return { operations, notes, pending, timedOut: options.timeoutMs > 0 && pending.length > 0, waitedMs: Date.now() - started };
 }
 

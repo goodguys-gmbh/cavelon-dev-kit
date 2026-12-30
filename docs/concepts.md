@@ -1224,9 +1224,11 @@ return the operation ids at once.
 
 - `--wait` on those commands, or **`cavelon wait <id>…`**, follows them until
   every one has finished or needs a person, or until the timeout (90 seconds by
-  default; `--timeout 5m`).
-- When the timeout comes first, the command exits 6 and prints the `cavelon
-  wait` command that resumes. The work goes on regardless.
+  default, `--timeout 5m` for longer). After a positive timeout, all open
+  IDs share one final check of up to five extra seconds.
+- If work or checks remain pending, the command prints the `cavelon wait`
+  command that resumes. Exit 6 means work remains. A known test failure
+  keeps exit 1 even if another check times out.
 - An operation that **needs a person** (an approval, a review) exits 5 with
   the reason and a link to the Admin.
 - **`cavelon watch <id>`** streams each change as it happens.

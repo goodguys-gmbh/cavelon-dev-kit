@@ -73,6 +73,13 @@ describe("wait", () => {
     { status: "running", summary: { passed: 1 } },
     { status: "completed", summary: {} },
     { status: "completed", summary: { total: 1 } },
+    { status: "completed", summary: { passed: 0 } },
+    { status: "completed", summary: { pass_rate: 0.5 } },
+    { status: "completed", summary: { passed: 1, behavior_evaluated: 0 } },
+    { status: "completed", summary: { passed: 3, behavior_evaluated: 2 } },
+    { status: "completed", summary: { passed: 2, behavior_evaluated: 2, pass_rate: 0.5 } },
+    { status: "completed", summary: { passed: 1, behavior_evaluated: 2, failed: 0 } },
+    { status: "completed", summary: { passed: 1, behavior_evaluated: 2, pass_rate: 1 } },
   ])("rejects a $status run without a final verdict for a succeeded operation", async ({ status, summary }) => {
     const id = crypto.randomUUID();
     server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), status, summary });
@@ -90,13 +97,13 @@ describe("wait", () => {
   });
 
   it("shares the wait deadline across IDs and leaves unobserved IDs pending", async () => {
-    const ids = ["test_run", "scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
-    server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];
+    const ids = Array.from({ length: 6 }, () => server.addOperation("scrape", tenant, ["running"]).id);
+    server.state.interruptions = ids.slice(0, 5).map(id => ({ method: "GET", path: new RegExp(id + "$"), mode: "stall" }));
     try {
       const result = await cli(sb, ["wait", ...ids, "--timeout", "100ms", "--json"]);
       expect(result.code).toBe(6);
       expect(result.json()).toMatchObject({ timed_out: true, settled: false, operations: [], pending: ids, resume: "cavelon wait " + ids.join(" ") });
-      expect(server.state.operations.get(ids[1]!)!.reads).toBe(0);
+      expect(server.state.operations.get(ids[5]!)!.reads).toBe(0);
     } finally {
       server.state.interruptions = [];
     }
@@ -109,7 +116,7 @@ describe("wait", () => {
     const op = server.addOperation("test_run", tenant, ["succeeded"], { resultRef: { type: "test_run", id } });
     server.state.interruptions = [{ method: "GET", path: new RegExp(id + "$"), mode: "stall" }];
     try {
-      const result = await cli(sb, ["wait", op.id, "--timeout", "200ms", "--json"], { env: { CAVELON_HTTP_TIMEOUT_MS: "1500" } });
+      const result = await cli(sb, ["wait", op.id, "--timeout", "200ms", "--json"]);
       expect(result.code).toBe(6);
       expect(result.json()).toMatchObject({
         operations: [{ id: op.id, status: "succeeded" }], timed_out: true, resume: "cavelon wait " + op.id,
@@ -136,6 +143,15 @@ describe("wait", () => {
       const older = await cli(sb, ["wait", id, "--json"]);
       expect(older.code).toBe(0);
       expect(older.json()).not.toHaveProperty("unknown_results");
+      const pass = server.state.runs.find(r => r.id === batch.runs[0])!;
+      pass.summary = { total: 2 };
+      const incomplete = await cli(sb, ["wait", id, "--json"]);
+      expect(incomplete.code).toBe(1);
+      expect(incomplete.json()).toMatchObject({ unknown_results: [{ id: batch.id }] });
+      pass.summary = { passed: 1, behavior_evaluated: 2 };
+      const failed = await cli(sb, ["wait", id, "--json"]);
+      expect(failed.json()).toMatchObject({ failed_results: [{ id: pass.id, failed_cases: 1 }] });
+      pass.summary = { passed: 1 };
       batch.planned = 2;
       const withPlan = await cli(sb, ["wait", id, "--json"]);
       expect(withPlan.code).toBe(1);

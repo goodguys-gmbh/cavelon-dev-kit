@@ -571,12 +571,12 @@ or run `wait`:
 cavelon wait op_test_run_… --timeout 5m
 ```
 
-`wait` returns when every operation has finished or needs a person, or when the
-timeout passes. A positive timeout covers all IDs and their linked reads.
-The last polling pause leaves a quarter of that timeout, up to 100 ms,
-for another status and verdict check when time permits. The same deadline
-applies to that check. Optional case details and Experience reads use only
-time left after the verdict checks.
+`wait` polls up to five IDs at once and prints them in input order. It stops
+polling when every operation has finished or needs a person, or when the
+timeout passes. After a positive timeout, one final round checks the status
+and test verdict of each open ID. All IDs share up to five extra seconds
+for that round. `waited_ms` includes the whole wait. Optional case details
+and Experience reads use only time left after the verdict checks.
 Use `resume` to check pending IDs, including any without an observed state.
 `--timeout 0` reads each state once. `watch` streams each change.
 An operation only says that the work finished: for a test run, `wait`,
@@ -596,9 +596,13 @@ preserves the operation and reports `unknown_results` alongside any
 `failed_results`. `watch` prints a final result with `verdict: "unknown"`.
 Both exit nonzero (8 for HTTP 503). Retry the indicated check before
 accepting the run. Missing case details leave a known verdict intact.
-When the operation succeeded, a case total alone cannot establish a test
-verdict. A batch that reports a planned count needs that many distinct
-finished runs with verdicts. A missing verdict in either case exits 1.
+If `passed` is below `behavior_evaluated`, the difference counts as failed
+steps even when `failed` is absent. Insufficient or inconsistent scores
+give an unknown verdict and exit 1. A completed batch needs distinct
+finished runs with verdicts for all planned passes. Without a plan it
+needs at least one run and a verdict for each run listed. A running
+batch is checked on the first poll and on progress. A failed pass still
+exits 1 if a later check times out. Use `resume` for any pending IDs.
 If `test run --wait` reaches its deadline reading a succeeded operation's
 verdict, it reports `unknown_results` with exit 6 and labels the earlier
 run state as `start_status`.
@@ -906,8 +910,8 @@ destructive annotations. The repository tools (`init`, `pull`, `validate`,
 `init` and `pull` change nothing on the instance. Tools that start work never
 block: `kb_upload`, `test_run`, `loop_start`, `sandbox_seed` and
 `artifacts_export` return operation ids, `operation_status` reads them (at
-once, or waiting up to its `timeout`, at most 50 seconds, with `waited_ms` in
-the answer), and `loop_iterations` follows a loop
+once, or polling for up to 50 seconds plus a final round of up to five
+seconds, with total time in `waited_ms`), and `loop_iterations` follows a loop
 (`loop watch` and `watch` stream, so they are no tools). `loop_cancel`,
 `sandbox_seed` and `trigger_identity` are marked destructive and change nothing
 without `confirm: true`. `limits` is read-only; the server's instructions tell

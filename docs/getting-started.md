@@ -519,8 +519,8 @@ op_document_ingestion_bc92267fb1f04e11adbbae5b83ae1cac  document_ingestion  succ
 ```
 
 Each document is ingested on the instance as an *operation*. `--wait` follows
-them for up to 90 seconds by default (`--timeout 5m` for longer). If time runs
-out, the work goes on, the command exits 6 and prints the `cavelon wait …`
+them for up to 90 seconds by default (`--timeout 5m` for longer), plus one
+final check of up to five seconds for all open IDs. If work remains, the command exits 6 and prints the `cavelon wait …`
 command that picks up where it left off. Files are checked against the
 tenant's upload limits before anything is sent (see [Limits](limits.md)).
 

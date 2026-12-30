@@ -176,14 +176,19 @@ cavelon test run --suite <suite>    # returns operation ids at once
 cavelon wait <operation-id> --timeout 90s
 ```
 
-`wait` shares a positive timeout across IDs, results and optional details.
-It reserves a quarter of the timeout, up to 100 ms, for a final poll
-within that deadline. `--timeout 0` checks once. On exit 6,
-use `resume` for the pending IDs, including any it could not check.
+`wait` checks up to five IDs at once. After a positive timeout, open IDs
+share one final round of up to five extra seconds. Leave room for it in
+your shell timeout. `waited_ms` includes that round. Optional details use
+only time left after verdict checks. `--timeout 0` checks once. Use
+`resume` for pending IDs, including any it could not check. A running
+batch is checked on the first poll and on progress. An observed failure
+keeps exit 1 even if the final check times out.
 Even when the operation succeeded, `unknown_results` means the linked
-test verdict could not be established. A case total alone or too few
-distinct finished runs with verdicts for the published batch plan exits 1.
-Keep any known failures. Retry the indicated `wait` or MCP
+test verdict could not be established. Incomplete or inconsistent scores
+give exit 1. When `passed` is below `behavior_evaluated`, the difference
+counts as failed steps even without `failed`. A completed batch needs a
+verdict for each planned pass. Without a plan it still needs at least
+one run and a verdict for each listed run. Keep any known failures. Retry the indicated `wait` or MCP
 `operation_status` before accepting the result.
 
 `test run --wait --timeout 5m` does

@@ -626,13 +626,12 @@ step and repeats the order (`cavelon explain <code>` too). Do not work around it
 ## Long-running work
 
 `kb upload`, `test run`, `loop start`, `sandbox seed` and `artifacts export`
-return operation ids at once. `cavelon wait <ids> --timeout 90s` returns the
-state when the time is up (exit 6 means still running; the same `wait` again
-resumes). Keep each wait under your shell's command time limit, and run longer
-waits in the background if your client can. Over MCP, the `operation_status`
-tool returns the state at once, or, given a `timeout`, waits up to it (at most
-50 seconds) and reports `waited_ms`; `timed_out` is true only when it waited
-the whole timeout. Exit 5 means a person must act (an approval, a paused
+return operation ids at once. `cavelon wait <ids> --timeout 90s` polls for
+up to 90 seconds. Over MCP, `operation_status` checks once by default and
+caps a requested timeout at 50 seconds. After a positive timeout, both
+allow up to five extra seconds for a final check shared by all open IDs.
+Include that time in your shell limit. `waited_ms` includes the final
+check. Use `resume` for pending work or checks (exit 6). Exit 5 means a person must act (an approval, a paused
 loop): tell them, with the link `wait` prints.
 
 **Never approve anything.** An approval is decided by a person, or by an API
