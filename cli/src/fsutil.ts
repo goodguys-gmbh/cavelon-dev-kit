@@ -4,18 +4,67 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { usageError } from "./errors.js";
 
-/** Publish a closed file without replacing a path created while the bytes were in flight. */
-export async function writeNewFile(file: string, content: string | Uint8Array | (() => Promise<Uint8Array>), mode = 0o600): Promise<void> {
-  const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
-  const handle = await fs.open(tmp, "wx", mode);
+type NewContent = string | Uint8Array | (() => Promise<Uint8Array>);
+
+async function removeOwnFile(file: string, created: import("node:fs").BigIntStats): Promise<void> {
+  const current = await fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (current?.isFile() && current.dev === created.dev && current.ino === created.ino) await fs.unlink(file);
+}
+
+// wx rejects existing files and dangling links. Another writer can still
+// replace our path after open, so check the identity before cleaning up.
+async function exclusiveWrite(file: string, bytes: string | Uint8Array, mode: number, probe: boolean) {
+  const handle = await fs.open(file, "wx", mode);
+  let created;
+  let completed = false;
   try {
     try {
-      await handle.writeFile(typeof content === "function" ? await content() : content);
+      created = await handle.stat({ bigint: true });
+      await handle.writeFile(bytes);
     } finally {
       await handle.close();
     }
-    // rename would replace an existing destination on POSIX.
-    await fs.link(tmp, file);
+    completed = true;
+  } finally {
+    if (created && (probe || !completed)) await removeOwnFile(file, created);
+  }
+}
+
+/** Probe the same publication method before sending a changing API request. */
+export async function checkNewFile(file: string): Promise<void> {
+  await publishNewFile(file, "", 0o600, true);
+}
+
+export async function writeNewFile(file: string, content: NewContent, mode = 0o600): Promise<void> {
+  await publishNewFile(file, content, mode, false);
+}
+
+async function publishNewFile(file: string, content: NewContent, mode: number, probe: boolean) {
+  const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
+  const handle = await fs.open(tmp, "wx", mode);
+  try {
+    let bytes;
+    try {
+      bytes = typeof content === "function" ? await content() : content;
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
+    // rename would replace a concurrent writer. Probe a sibling so the
+    // requested output never appears before the response is ready.
+    const target = probe ? tmp + ".probe" : file;
+    try {
+      await fs.link(tmp, target);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR.
+      if (!["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(code ?? "") &&
+        !(process.platform === "win32" && code === "EISDIR")) throw error;
+      return await exclusiveWrite(file, bytes, mode, probe);
+    }
+    if (probe) await removeOwnFile(target, await fs.stat(tmp, { bigint: true }));
   } finally {
     await fs.unlink(tmp).catch(() => undefined);
   }

@@ -334,6 +334,12 @@ async function installHook(root: string, onlyExisting: boolean): Promise<FileAct
   await solutionPath(boundary, file);
   const existing = await readTextFile(file);
   const lines = existing?.split(/\r?\n/) ?? [];
+  if (path.basename(hooksDir) === "_" && (path.basename(path.dirname(hooksDir)) === ".husky" ||
+    existing?.includes('$(dirname "$0")/h'))) {
+    const projectHook = path.relative(own[0]!, path.resolve(hooksDir, "..", "pre-commit")).split(path.sep).join("/");
+    return { file: rel(root, file), action: "skipped",
+      reason: `Husky manages this starter. Add cavelon validate for this solution to ${projectHook}. Stop the commit on exit 3` };
+  }
   const shell = /^#!\s*(?:\/\S*\/|\/usr\/bin\/env\s+)(?:sh|bash|dash|ksh|zsh)(?:\s|$)/;
   if ((existing !== undefined && !shell.test(lines[0]!)) || /[\r\n]/.test(prefix)) {
     return { file: rel(root, file), action: "skipped",

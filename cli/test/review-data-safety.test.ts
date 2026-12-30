@@ -59,6 +59,21 @@ function intercept(route: string | RegExp, response: (url: string, options?: Req
   });
 }
 
+it.each(["ENOSPC", "EACCES", "EOPNOTSUPP"])("checks publication before sending a write with --output (%s)", async code => {
+  vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code }));
+  const result = await cli(sb, ["api", "create_harness", "--body", '{"name":"Local fixture","slug":"local-fixture"}',
+    "--output", "result.json", "--json"]);
+  const calls = server.state.requests.filter(r => r.method === "POST" && r.path === "/api/v1/harnesses");
+  if (code === "EOPNOTSUPP") {
+    expect(result.code, result.stdout).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(await fs.readFile(path.join(sb.home, "result.json"), "utf8"))).toMatchObject({ slug: "local-fixture" });
+  } else {
+    expect(calls).toHaveLength(0);
+    expect(result.json()).toMatchObject({ error: { code: "output_write_failed", details: { sent: false } } });
+  }
+});
+
 it("stops a writing API call before sending if its output exists, and reports a late collision separately", async () => {
   const file = path.join(sb.home, "result.json");
   const args = ["api", "create_harness", "--body", JSON.stringify({ slug: "example", name: "Example" }), "--output", file, "--json"];
@@ -193,6 +208,38 @@ it("keeps a failed logout discoverable and continues logging out other instances
   expect(await loadUserConfig(env)).toEqual({ current_instance: undefined, instances: {} });
 });
 
+const runId = randomUUID();
+const fieldIssue = { field: "webhook_url", code: "invalid", message: "Use an HTTPS URL." };
+it.each([
+  { status: 409, exit: 4, detail: { code: "playground_request_already_accepted", run_id: runId, status: "running" }, expected: { run_id: runId, status: "running" } },
+  { status: 503, exit: 8, detail: { code: "playground_dispatch_unknown", run_id: runId }, expected: { run_id: runId } },
+  { status: 422, exit: 3, detail: { configuration_errors: [{ ...fieldIssue, input: "private" }, null, { field: "private" }] }, expected: { configuration_errors: [fieldIssue] } },
+  { status: 503, exit: 8, detail: { error: "slack_oauth_not_ready", missing_settings: ["SLACK_OAUTH_CLIENT_ID", "private=value", null] }, expected: { missing_settings: ["SLACK_OAUTH_CLIENT_ID"] } },
+])("retains safe recovery fields for $status through CLI and MCP", async ({ status, exit, detail, expected }) => {
+  const [route, operation] = "configuration_errors" in detail ? ["/api/v1/channels/bindings", "create_channel_binding"] as const
+    : "missing_settings" in detail ? ["/api/v1/channels/slack/oauth/start", "start_slack_oauth"] as const
+    : ["/api/v1/chat", "chat"] as const;
+  if (operation !== "chat") server.state.openapiEdit = doc => {
+    doc.paths[route] = { post: { ...doc.paths["/api/v1/chat"].post, operationId: operation } };
+  };
+  intercept(route, () => Response.json({ detail: { ...detail, input: "private", ctx: { password: "private" } } }, { status }));
+  sb.env.CAVELON_CACHE_DIR = path.join(sb.home, "recovery-cache");
+  const body = '{"message":"test"}';
+  const read = await cli(sb, ["api", operation, "--body", body, "--json"]);
+  expect(read.code, read.stdout).toBe(exit);
+  const mcp = await connect();
+  try {
+    const args = { operation, body };
+    const preview = await mcp.call("api", args);
+    const reply = await mcp.call("api", { ...args, confirm: preview.data.confirm_token });
+    expect(reply.isError, JSON.stringify(reply.data)).toBe(true);
+    for (const result of [read.json(), reply.data]) {
+      expect(result.error.details).toEqual(expected);
+      expect(JSON.stringify(result)).not.toContain("private");
+    }
+  } finally { await mcp.close(); }
+});
+
 it.each(["{", ""])("reports unusable JSON (%j) through both HTTP paths and MCP", async body => {
   const response = () => new Response(body, { headers: { "content-type": "application/problem+json" } });
   intercept("/api/v1/harnesses", response);
@@ -235,7 +282,8 @@ it("accepts actual JSON null, text, and responses without a body", async () => {
   expect((await client.get("/api/v1/harnesses", { allowEmptyJson: true })).data).toBeNull();
 });
 
-it.each(["cli", "mcp"])("keeps the original and selected document file byte-for-byte in %s", async mode => {
+it.each(["cli", "mcp", "without hard links"])("keeps the original and selected document file byte-for-byte in %s", async mode => {
+  if (mode === "without hard links") vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "EPERM" }));
   const kb = randomUUID();
   const document = randomUUID();
   const attachment = randomUUID();

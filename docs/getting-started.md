@@ -808,7 +808,8 @@ to review and test its work.
 - Run `cavelon init --hook` in each solution you want checked before a
   commit. Updating one folder keeps the others registered. For a hook in
   another language, call `cavelon validate` in each solution folder and
-  block the commit on exit 3.
+  block the commit on exit 3. With Husky, put that check in the project
+  hook (usually `.husky/pre-commit`). The starter under `_` is managed by Husky.
 - Try a pipeline: [`examples/expense-approval/`](../examples/expense-approval/)
   routes expense requests through a policy check to an approval by a person,
   with a test suite that reaches the approval.

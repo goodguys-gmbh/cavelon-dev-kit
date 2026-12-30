@@ -21,8 +21,9 @@ beforeEach(async () => {
   server.state.traceExports.set("conversation-1:trace-1", payload);
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
 });
-afterEach(async () => { sb.cleanup(); await server.close(); });
-it("preserves export bytes and manifest without claiming signature verification", async () => {
+afterEach(async () => { vi.restoreAllMocks(); sb.cleanup(); await server.close(); });
+it.each([true, false])("preserves export bytes and manifest without claiming signature verification (hard links: %s)", async links => {
+  if (!links) vi.spyOn(fs, "link").mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOTSUP" }));
   const result = await cli(sb, args);
   expect(result.code, result.stderr).toBe(0);
   expect(readFileSync(path.join(sb.home, "trace.json"))).toEqual(Buffer.from(payload));

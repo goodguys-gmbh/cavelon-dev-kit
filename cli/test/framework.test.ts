@@ -128,6 +128,14 @@ it("preserves Solution-only init, pull, validation and preview/confirm, then add
   expect((await run("framework", "test")).json()).toMatchObject({ passed: true });
 });
 
+it("initializes the invoice example on a file system without hard links", async () => {
+  const link = vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "EOPNOTSUPP" }));
+  try {
+    expect((await run("init", "--framework")).code).toBe(0);
+    expect((await run("framework", "test")).code).toBe(0);
+  } finally { link.mockRestore(); }
+});
+
 it.each(["invoices.json", "app.mjs", "cavelon-invoices.json", "README.md"])("can resume a failed framework write at %s", async name => {
   mkdirSync(path.join(cwd, "framework"));
   write("framework/notes.txt", "mine");

@@ -27,6 +27,22 @@ it("returns only known validation fields, even with malformed entries and echoed
   }
 });
 
+it("retains only the fields belonging to the specific recovery response", () => {
+  const run_id = "a8058da8-0374-4488-a9af-7bc8726ed4c0";
+  for (const code of ["run_dispatch_unknown", "test_run_dispatch_unknown", "debug_run_dispatch_unknown", "resume_dispatch_unknown", "debug_continue_dispatch_unknown", "followup_dispatch_unknown"]) {
+    expect(errorFromResponse(503, { detail: { code, run_id, message: "Check the run.", input: "private" } }, "start").details).toEqual({ run_id });
+  }
+  for (const code of ["meta_oauth_not_ready", "instagram_oauth_not_ready"]) {
+    expect(errorFromResponse(503, { detail: { error: code, missing_settings: ["PUBLIC_API_URL_HTTPS"] } }, "connect").details)
+      .toEqual({ missing_settings: ["PUBLIC_API_URL_HTTPS"] });
+  }
+  for (const detail of [
+    { code: "unrelated", run_id, status: "running", missing_settings: ["SLACK_OAUTH_CLIENT_ID"] },
+    { code: "playground_dispatch_unknown", run_id: "private", status: "private text" },
+    { code: "slack_oauth_not_ready", missing_settings: ["PRIVATE", "invalid value", 4] },
+  ]) expect(errorFromResponse(503, { detail }, "check").details).toBeUndefined();
+});
+
 describe("ApiClient.resolve", () => {
   const client = new ApiClient({ url: "https://cavelon.example.com", token: "cvpat_test" });
   const mounted = new ApiClient({ url: "https://cavelon.example.com/cavelon", token: "cvpat_test" });

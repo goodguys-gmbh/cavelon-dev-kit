@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
-import { writeNewFile } from "../fsutil.js";
+import { checkNewFile, writeNewFile } from "../fsutil.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -481,6 +481,19 @@ export const api: CommandSpec = {
     }
     // A person's own terminal sends what they typed: the instance's confirmation is asked for if the instance asks for it.
     if (!driven && !op.readOnly) ctx.approved = { guarded: false };
+    if (output && (!op.readOnly || op.method === "POST")) {
+      try {
+        await checkNewFile(output);
+      } catch (error) {
+        const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
+        throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
+          code: exists ? "output_exists" : "output_write_failed",
+          message: "Cannot create the output file. Nothing was sent.",
+          hint: "Choose a new file in a writable directory.",
+          details: { sent: false },
+        });
+      }
+    }
     if (framework) {
       const response = await callFramework(ctx, doc, op, { ...args, preserveBytes: Boolean(output) })
         .catch((error: unknown) => { throw missingHarnessIdHint(error, doc, op, args); });

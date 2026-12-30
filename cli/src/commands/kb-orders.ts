@@ -33,9 +33,13 @@ type J = Record<string, unknown>;
 
 // Split the lists into short groups with a common key. Preserve copyable order IDs.
 function listTable(rows: J[], columns: string[]): string {
+  if (columns[0] === "slug" || columns[0] === "external_ref") {
+    rows = rows.map((row, i) => ({ ...row, "#": i + 1 }));
+    columns = ["#", ...columns];
+  }
   const available = 80 - 2 * (columns.length - 1);
   const widths = columns.map(c => Math.max(c.length, ...rows.map(row => String(row[c] ?? "").length)));
-  const whole = ["order_id"];
+  const whole = ["order_id", "#"];
   const used = (limit: number) => widths.reduce((sum, w, i) => {
     const column = columns[i]!;
     return sum + (whole.includes(column) ? w : Math.max(column.length, Math.min(w, limit)));

@@ -407,6 +407,36 @@ describe("init", () => {
     expect(result.stderr).toMatch(/cavelon validate.*exit 3/);
   });
 
+  it.runIf(gitAvailable())("keeps a mixed-ending hook intact around an LF shell block", async () => {
+    const repo = folder("repo");
+    gitIn(repo, "init", "-q");
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    const rest = "# note\r\necho OK\r\n";
+    writeFileSync(hook, "#!/bin/sh\n" + rest);
+    const args = ["init", "--instance", server.url, "--tenant", tenant, "--hook"];
+    for (let i = 0; i < 2; i++) {
+      expect((await cli(sb, args, { cwd: repo })).code).toBe(0);
+      expect(read(hook).startsWith("#!/bin/sh\n")).toBe(true);
+      expect(read(hook).endsWith(rest)).toBe(true);
+      expect(read(hook).slice(0, -rest.length)).not.toContain("\r");
+    }
+    if (process.platform !== "win32") expect(spawnSync("sh", ["-n", hook]).status).toBe(0);
+  });
+
+  it.runIf(gitAvailable())("leaves a Husky starter to run its own checks first", async () => {
+    const repo = folder("repo");
+    gitIn(repo, "init", "-q");
+    gitIn(repo, "config", "core.hooksPath", ".husky/_");
+    const hook = path.join(repo, ".husky", "_", "pre-commit");
+    mkdirSync(path.dirname(hook), { recursive: true });
+    const starter = '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n';
+    writeFileSync(hook, starter);
+    const result = await cli(sb, ["init", "--instance", server.url, "--tenant", tenant, "--hook"], { cwd: repo });
+    expect(result.code).toBe(0);
+    expect(read(hook)).toBe(starter);
+    expect(result.stderr).toMatch(/Husky.*cavelon validate.*\.husky\/pre-commit.*exit 3/);
+  });
+
   it.runIf(gitAvailable())("registers only explicitly requested solutions in a shared hook", async () => {
     const repo = folder("repo");
     gitIn(repo, "init", "-q");

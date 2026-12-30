@@ -168,13 +168,14 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `secrets list [--missing]` | read-only | The tenant's secret names (`{{secret:…}}`): set or not, declared, changed when. Never a value. |
 | `secrets set <name>` | changing | Set a secret's value from the terminal or stdin. A person runs this. |
 | `secrets delete <name> [--confirm]` | changing (destructive) | Delete a secret's value; without `--confirm`, shows its status. A person runs this. |
-| `api <operation> [name=value…] [--body <body>]` | changing | Call any operation of the instance's OpenAPI. |
+| `api <operation> [name=value…] [--body <body>] [--output <file>]` | changing (destructive) | Call an OpenAPI operation and optionally save its response to a new file. |
 | `api list [--tag] [--search] [--method] [--tags]` | read-only | The operations the instance publishes. |
 | `api describe <operation>` | read-only | One operation's parameters, body and responses. |
 | `docs search <query>` | read-only | Search the instance's own docs. |
 | `docs get <page> [--max-chars] [--cursor]` | read-only | One docs page as markdown. |
 | `wait <operation…> [--timeout 90s]` | read-only | Wait for operations; resumable, and reports `waited_ms`. A test run with failed cases is a failure. |
 | `watch <operation> [--timeout 10m]` | read-only | Stream an operation's changes (server-sent events). |
+| `kb download <document> --kb <kb> [--file <id>] --output <file>` | changing | Save a document or conversion file to a new local file. |
 | `kb upload <dir> --kb <kb> [-r] [--ext pdf] [--replace] [--dry-run] [--wait]` | changing | Upload documents; returns operation ids. Names files that match an active document; `--replace` replaces those. `--dry-run` also names files identical to an active document. |
 | `kb-order profiles [--brief]` | read-only | List profiles, access, version, usability and available collection and finding counts. |
 | `kb-order collections <slug> [--limit <n>] [--cursor <cursor>]` | read-only | Compare collections with a profile and read document, page and finding counts. |
@@ -183,7 +184,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order reprepare-batch <slug> [--all] [--knowledge-base-id <uuid>] [--limit <n>] [--cursor <cursor>] [--idempotency-key <uuid>] [--confirm <token>] [--wait] [--timeout <duration>]` | changing | Preview all stale collections. Explicitly select all or repeat the ID option for the exact set. |
 | `kb-order cancel-batch <slug> <batch-id> [--confirm <token>]` | changing | Separately approve cancellation of waiting collections. Running steps continue. |
 | `kb-order affected-documents <slug> <knowledge-base-id> [--limit <n>] [--cursor <cursor>]` | read-only | Recheck which documents block preparation. |
-| `kb-order profile <slug> [--output <file>]` | read-only | Show the profile's nine steps and **Use** settings or write a YAML or JSON snapshot in the solution folder. |
+| `kb-order profile <slug> [--output <file>]` | changing (destructive) | Show the profile's nine steps and **Use** settings. With `--output`, write a YAML or JSON snapshot or replace a snapshot the kit wrote. |
 | `kb-order profile create <slug> --access <mode> [--groups <a,b>] [--name <name>] [--copy-of <slug>] [--idempotency-key <uuid>] [--confirm [<token>]]` | changing | Create an empty profile or copy one, choosing who can read new collections. |
 | `kb-order profile save <slug> <file> [--version <version>] [--rename old=new] [--confirm [<token>]]` | changing | Save an edited snapshot if the profile still matches the version you read. |
 | `kb-order profile remove <slug> [--confirm [<token>]]` | changing (destructive) | Remove a profile and its own template knowledge base when no collection or open order uses the profile. |
@@ -201,7 +202,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |
 | `kb-order gate off [--access <mode>] [--groups <a,b>] [--profile <slug>=<mode>] [--confirm [<token>]]` | changing | Disable the gate and choose tenant or group access for profiles using `source_system`. |
 | `test run [--suite <s>] [--harness <h>] [--wait]` | changing | Start test-suite runs; returns operation ids. |
-| `trace <run> [--trace <id>] [--span <id>]` | read-only | Summarise a run's traces (or a test run's results, with why a case did not pass), then one trace's spans, then one span. A database query call that failed shows its code. |
+| `trace <run> [--trace <id>] [--span <id>] [--export <file>]` | changing | With `--kind conversation --trace <id> --export <file>`, save the original trace and manifest to a new file. Otherwise summarise a run's traces (or a test run's results, with why a case did not pass), then one trace's spans, then one span. A database query call that failed shows its code. |
 | `db instance` | read-only | The dialects the instance runs and the addresses it connects to databases from, which a database's firewall lets in. |
 | `db connections` / `db queries [<query>] [--connection]` / `db runs <query>` | read-only | The tenant's database connections (with their CA certificates' expiry), saved queries (one in full with its SQL and parameters) and a query's runs (no values, no rows). |
 | `db test <connection>` | changing | The tenant Owner tests a connection step by step; exit 3 when a step fails. |
@@ -957,9 +958,11 @@ one version while what it publishes changes, so its copies are read again after
 a minute, or checked with the ETag the instance sent with them;
 `CAVELON_CONTRACT_TTL_SECONDS` sets that time. `cavelon validate --verbose` says
 which copy of the package schema it used.
-In the working directory, only `init`, `pull` and `apply` write, as described
-in "Solution as code", and `artifacts export`, which writes the tar it
-downloads to a new file.
+In the working directory, `init`, `pull`, `fmt` and `apply` can write project
+files or local state. `kb download --output`, `trace --export`, `api --output`
+and `artifacts export --out` write new files. `kb-order profile --output`
+can replace a snapshot the kit wrote. `kb-order profile save` can update
+that snapshot after saving it on the instance.
 
 Version 0.1.17: `cavelon setup --agents cline` writes shared native user settings
 and skills; `cavelon init --agents cline` copies project skills only. Guarded

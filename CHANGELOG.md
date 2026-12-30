@@ -22,9 +22,11 @@ CLI, the skills and the plugin.
   non-shell hooks untouched. Refuse directories at installer destinations.
   Resume interrupted Framework setup and accept CRLF invoice text.
 - Mark local exports as changing in MCP. Publish new downloads only after
-  writing all bytes. Omit unstructured response bodies and extra validation
-  fields from HTTP errors. Qualify name matches in KB upload dry runs and
-  split wide KB order lists into narrower tables.
+  writing all bytes where hard links are available. Otherwise create a new
+  file exclusively. Preserve Husky starters and mixed hook line endings.
+  Keep run IDs, channel field errors and missing OAuth setting names while
+  omitting raw bodies and echoed input from HTTP errors. Qualify name matches
+  in KB upload dry runs and number rows across split KB order tables.
 - Treat absent and empty agent solution names alike. Flag one-sided handoff
   assignments for review. Count remembered test failures in direct waits.
 

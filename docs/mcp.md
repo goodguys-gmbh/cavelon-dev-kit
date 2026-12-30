@@ -775,6 +775,8 @@ repeat them:
 - **What changes without `confirm`.** `kb_download` and `trace` with `export`
   write new local files. `kb_order_profile` with `output` can replace a local
   snapshot the kit wrote. Without those options the latter two only read.
+  The changing mark applies to the whole tool, so a client with its own
+  approval rules may ask for permission even for a read.
   `init`, `pull` and `fmt` change nothing
   on the instance; they write files in the solution folder (`pull` refuses to
   replace a package file that is neither committed nor as the last pull or

@@ -557,8 +557,11 @@ token into any of those files.
 In addition to project files and local state, the kit can write downloads
 and profile snapshots. `kb download`, `trace --export`, `api --output` and
 `artifacts export` write a temporary file before linking the complete file
-at a new path. This requires hard-link support. After a hard interruption,
-a temporary file may remain. An existing destination is never replaced.
+at a new path. The Framework example uses the same method. On file systems
+without hard links, the kit creates the destination exclusively and writes
+the completed content there. A hard interruption can leave a temporary file
+or, on those file systems, an incomplete destination. Check the file before
+using it. An existing destination is never replaced.
 `.cavelon/` holds the inventory and the stored previews (the exact import
 request, which never contains a secret value); it is ignored by git. `init`
 never overwrites a file it did not create, and changes only the block between
