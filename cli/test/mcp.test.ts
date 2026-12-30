@@ -725,6 +725,44 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it.each(([[1, 3], [2, 3], [1, 7]] as const).flatMap(([passed, total]) =>
+    [true, false].map(explicit => ({ passed, total, explicit })),
+  ))("uses counts with a rounded rate for $passed/$total (explicit failures: $explicit)", async ({ passed, total, explicit }) => {
+    const failed = total - passed;
+    const summary = { passed, behavior_evaluated: total, pass_rate: Number((passed / total).toFixed(4)), comparable: true,
+      ...(explicit ? { failed } : {}) };
+    const previous = server.state.runSummary;
+    const suite = { tenant_id: tenant, harness_id: null, archived_at: null, name: "Rounded", id: crypto.randomUUID() };
+    server.state.suites.push(suite);
+    try {
+      server.state.runSummary = summary;
+      for (const kind of ["single", "running batch", "completed batch"]) {
+        const running = kind === "running batch";
+        server.state.suites.at(-1)!.operationSteps = [running ? "running" : "succeeded"];
+        server.state.batchPasses = kind === "single" ? null : [
+          { summary, status: "completed" }, { summary: { passed: 1 }, status: running ? "running" : "completed" },
+        ];
+        const direct = await cli(sb, ["test", "run", "--suite", suite.id, "--wait", "--timeout", "0", "--json"]);
+        const data = direct.json<{ operations: Array<{ id: string }> }>();
+        const operation = data.operations[0]!.id;
+        const waited = await cli(sb, ["wait", operation, "--timeout", "0", "--json"]);
+        const watched = await cli(sb, ["watch", operation, "--timeout", "0", "--json"]);
+        const status = payload(await client.callTool({ name: "operation_status", arguments: { operation: [operation] } }));
+        const expected = { failed_results: [{ failed_cases: failed, counts: { failed } }], settled: !running };
+        expect.soft([direct.code, waited.code, watched.code, status.exit_code], kind).toEqual([1, 1, 1, 1]);
+        expect.soft(data, kind).toMatchObject({ ...expected, failed_cases: failed });
+        expect.soft(waited.json(), kind).toMatchObject(expected);
+        expect.soft(status, kind).toMatchObject(expected);
+        expect.soft(watched.stdout, kind).toContain('"failed_cases":' + failed);
+        expect.soft(watched.stdout, kind).not.toContain('"verdict":"unknown"');
+      }
+    } finally {
+      server.state.runSummary = previous;
+      server.state.batchPasses = null;
+      server.state.suites.pop();
+    }
+  });
+
   it("operation_status resumes every unchecked ID after a stalled response", async () => {
     const ids = ["scrape", "document_ingestion"].map(kind => server.addOperation(kind, tenant, ["running"]).id);
     server.state.interruptions = [{ method: "GET", path: new RegExp(ids[0] + "$"), mode: "stall" }];

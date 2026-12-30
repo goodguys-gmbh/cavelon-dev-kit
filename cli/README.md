@@ -596,13 +596,18 @@ preserves the operation and reports `unknown_results` alongside any
 `failed_results`. `watch` prints a final result with `verdict: "unknown"`.
 Both exit nonzero (8 for HTTP 503). Retry the indicated check before
 accepting the run. Missing case details leave a known verdict intact.
-If `passed` is below `behavior_evaluated`, the difference counts as failed
-steps even when `failed` is absent. Insufficient or inconsistent scores
-give an unknown verdict and exit 1. A completed batch needs distinct
+A positive `failed` count always means failure. If it is absent, subtract
+`passed` from `behavior_evaluated` when both counts are available. A
+rounded `pass_rate` cannot erase those failures. With only a rate, 1
+passes and a lower rate fails with `failed_cases: null` because the
+exact count is unknown. A missing verdict or contradictory evidence of
+success gives an unknown verdict and exit 1. A completed batch needs distinct
 finished runs with verdicts for all planned passes. Without a plan it
 needs at least one run and a verdict for each run listed. A running
-batch is checked on the first poll and on progress. A failed pass still
-exits 1 if a later check times out. Use `resume` for any pending IDs.
+batch is checked on the first poll and on progress. The latest valid
+verdict for each run ID replaces any earlier verdict. A failed pass still
+exits 1 if a later check times out or omits its verdict. Use `resume` for
+any pending IDs.
 If `test run --wait` reaches its deadline reading a succeeded operation's
 verdict, it reports `unknown_results` with exit 6 and labels the earlier
 run state as `start_status`.

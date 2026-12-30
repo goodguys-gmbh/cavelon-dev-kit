@@ -70,36 +70,36 @@ export function caseKnowledgeOutcomes(r: TestResultState): string[] | null {
 export const NOT_PASSED: ReadonlySet<string> = new Set(["fail", "error"]);
 
 /** The summary's pass, fail and error counts (regression-testing docs: "pass / fail / error counts"). */
-export function caseCounts(summary: Record<string, unknown> | undefined): { failed: number; errors: number } {
-  return { failed: summaryCount(summary, "failed"), errors: summaryCount(summary, "errors") };
+export function caseCounts(summary: Record<string, unknown> | undefined): { failed: number | null; errors: number } {
+  const failed = behaviorFailures(summary);
+  return { failed: failed === undefined ? 0 : failed, errors: summaryCount(summary, "errors") };
 }
 
 function validCount(value: unknown): value is number | null | undefined {
   return value == null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
 }
 
-/** Only behavior verdicts contribute to the pass rate. A legacy total can include preparation steps. */
-function behaviorFailures(summary: Record<string, unknown> | undefined): number | undefined {
+/** A rounded rate cannot override a failure count. Null means a failure with no exact count, undefined no verdict. */
+function behaviorFailures(summary: Record<string, unknown> | undefined): number | null | undefined {
   const { passed, failed, behavior_evaluated: evaluated, pass_rate: rate } = summary ?? {};
-  if (!validCount(passed) || !validCount(failed) || !validCount(evaluated)) return undefined;
-  if (evaluated === 0 || (evaluated != null && (passed ?? 0) + (failed ?? 0) > evaluated)) return undefined;
+  if (validCount(failed) && failed != null && failed > 0) return failed;
+  if (!validCount(passed) || !validCount(failed) || !validCount(evaluated) || evaluated === 0) return undefined;
+  if (passed != null && evaluated != null) {
+    if (passed > evaluated) return undefined;
+    if (passed < evaluated) return failed == null ? evaluated - passed : undefined;
+  }
 
-  const inferred = evaluated != null && passed != null ? evaluated - passed : undefined;
-  if (inferred != null && failed != null && inferred !== failed) return undefined;
-  const failures = failed ?? inferred;
   if (rate != null) {
     if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1) return undefined;
-    if (passed != null && failures != null && rate !== passed / (passed + failures)) return undefined;
-    if (rate === 1) return failures || passed === 0 ? undefined : 0;
-    if (!failures) return undefined;
+    if (rate === 1) return passed === 0 ? undefined : 0;
+    return failed === 0 || (passed != null && passed === evaluated) ? undefined : null;
   }
-  if (failures) return failures;
   // Older instances can report only the passed count.
-  return passed && rate !== null ? 0 : undefined;
+  if (rate === null) return undefined;
+  return (passed ?? 0) > 0 || (evaluated != null && failed === 0) ? 0 : undefined;
 }
 
 function summaryCount(summary: Record<string, unknown> | undefined, key: string): number {
-  if (key === "failed") return behaviorFailures(summary) ?? 0;
   const value = Number(summary?.[key] ?? 0);
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -204,15 +204,16 @@ export interface RunVerdict {
  */
 export function runVerdict(summary: Record<string, unknown> | undefined): RunVerdict {
   const counts: Record<string, number> = {};
+  const failed = behaviorFailures(summary);
   for (const key of [...NOT_PASSED_COUNTS, ...WAITING_COUNTS]) {
-    const value = summaryCount(summary, key);
-    if (value > 0) counts[key] = value;
+    const value = key === "failed" ? failed : summaryCount(summary, key);
+    if (value != null && value > 0) counts[key] = value;
   }
   const said = summary?.comparable;
   const comparable = typeof said === "boolean" ? said : summary && "pass_rate" in summary && summary.pass_rate == null ? false : null;
   const reasons = Array.isArray(summary?.non_comparable_reasons) ? summary.non_comparable_reasons.map(String) : [];
   let exitCode: RunVerdict["exit_code"] = 0;
-  if (NOT_PASSED_COUNTS.some((k) => k in counts)) exitCode = 1;
+  if (failed === null || NOT_PASSED_COUNTS.some((k) => k in counts)) exitCode = 1;
   else if (WAITING_COUNTS.some((k) => k in counts)) exitCode = 5;
   else if (comparable === false) exitCode = 1;
   return { counts, comparable, non_comparable_reasons: reasons, exit_code: exitCode };
@@ -355,7 +356,7 @@ export interface ResultFailure {
   error?: string;
   id: string;
   suite: string;
-  failed_cases: number;
+  failed_cases: number | null;
   errored_cases: number;
   /** Every count of the summary above 0 that is no pass, by its field name. */
   counts: Record<string, number>;
@@ -409,6 +410,7 @@ export function readLinkedBatch(ctx: Context, ref: NonNullable<Operation["result
 export interface OperationTestResult {
   run?: TestRunState;
   batch?: TestRunBatch;
+  verdictIds?: ReadonlySet<string>;
   experiences?: Map<string, RunExperience>;
   failures: ResultFailure[];
   unknown?: {
@@ -546,7 +548,7 @@ async function readResult(ctx: Context, op: Operation, start?: TestRunState): Pr
     }
     if (op.status === "succeeded" && (finished.size < planned || !finished.size)) {
       return {
-        batch, failures,
+        batch, failures, verdictIds: finished,
         unknown: {
           id: batch.id, verdict: "unknown", code: "test_result_unavailable", exit_code: ExitCode.failure,
           hint: batch.repetitions == null
@@ -555,7 +557,7 @@ async function readResult(ctx: Context, op: Operation, start?: TestRunState): Pr
         },
       };
     }
-    return { batch, failures };
+    return { batch, failures, verdictIds: finished };
   }
   const id = ref?.type === "test_run" ? ref.id : (ref ? undefined : start?.id);
   if (!id) return undefined;
@@ -583,6 +585,7 @@ function failureHeading(failure: ResultFailure): string {
   if (failure.status === "failed") return `${head} worker failed${failure.error ? ": " + failure.error : ""}`;
   const counts = countsText(failure.counts);
   if (failure.status === "degraded") return `${head} finished degraded after technical errors${counts ? ": " + counts : ""}`;
+  if (failure.failed_cases === null) return `${head} finished with a pass rate below 1 and no failure count`;
   if (!counts) return `${head} finished, but it measured nothing comparable and has no pass rate`;
   return `${head} finished, but ${failure.exit_code === 5 ? "answers wait for a person" : "cases did not pass"}: ${counts}`;
 }
@@ -597,7 +600,7 @@ export function failureLines(failure: ResultFailure, includeTrace = true): strin
     if (c.answer) lines.push(`      answer: ${c.answer}`);
   }
   const shown = failure.cases.length;
-  const total = failure.failed_cases + failure.errored_cases + WAITING_COUNTS.reduce((sum, key) => sum + (failure.counts[key] ?? 0), 0);
+  const total = (failure.failed_cases ?? 0) + failure.errored_cases + WAITING_COUNTS.reduce((sum, key) => sum + (failure.counts[key] ?? 0), 0);
   if (total > shown) lines.push(`    … ${total - shown} more`);
   const statuses = explainedStatuses(failure.counts);
   if (statuses.length) lines.push(`  What to do: ${statuses.map((s) => cavelonCommand("explain", s)).join("; ")}`);

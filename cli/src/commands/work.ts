@@ -1237,8 +1237,9 @@ export const testRun = {
     "With --wait, exits 1 when a case failed or a run measured nothing comparable (cases not run, technical errors),\n" +
     "5 when answers wait for a manual verdict or a value a case needs. A profile that repeats its cases as separate runs\n" +
     "starts a batch: --wait judges each finished pass. A known failure exits 1 even if the timeout leaves a later pass\n" +
-    "running. Resume with the batch operation id. A run fails if fewer steps passed than were evaluated.\n" +
-    "Missing or inconsistent verdicts in completed runs and batches are unknown (exit 1).\n" +
+    "running. Resume with the batch operation id. A corrected verdict replaces an earlier failure for that pass.\n" +
+    "Failure counts take priority over rounded pass rates. A rate below 1 alone means failure with no exact count.\n" +
+    "Missing verdicts and contradictory evidence of success give an unknown verdict (exit 1).\n" +
     "After a positive timeout, allow up to 5 s extra for one final check across all open IDs.\n" +
     "If the wait expires reading a succeeded operation's verdict, unknown_results records exit 6 and\n" +
     "start_status shows the earlier state. Optional case and Experience reads use only time left after verdict checks.\n" +
@@ -1326,7 +1327,7 @@ export const testRun = {
       const waited = await waitAndReport(ctx, operationIds, timeoutMs(ctx, rawTimeout), starts, false);
       // The operation says the run finished; the run's summary says whether its cases passed (the wait names them).
       const results = [];
-      let failedCases = 0;
+      let failedCases: number | null = 0;
       for (const run of runs) {
         const result = waited.testResults.get(waitIdOf(run) ?? "");
         const batch = result?.batch;
@@ -1338,7 +1339,8 @@ export const testRun = {
         for (const [index, pass] of passes.entries()) {
           const summary = pass.summary ?? {};
           const { failed, errors } = caseCounts(summary);
-          failedCases += failed + errors;
+          if (failed === null) failedCases = null;
+          else if (failedCases !== null) failedCases += failed + errors;
           const exp = batch ? result.experiences?.get(pass.id) : runExperience("config" in pass ? pass.config : undefined);
           results.push({
             run_id: pass.id,

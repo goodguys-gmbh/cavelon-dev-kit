@@ -33,9 +33,10 @@ CLI, the skills and the plugin.
   where the published contract accepts it. Persona operations still use the
   folder's solution when called there without an explicit ID.
 - Report unknown test verdicts in `wait`, `watch` and MCP, including
-  incomplete batches and inconsistent summaries. Count failed steps from
-  `behavior_evaluated` and `passed` when `failed` is missing. Keep failures
-  observed in running batches even if a later read times out.
+  incomplete batches and contradictory evidence of success. Prefer reported
+  or inferred failure counts over rounded pass rates. Use the latest valid
+  verdict for each pass, keeping earlier failures when a later read times
+  out or omits the verdict.
 - Check up to five operations at once. After a positive wait timeout,
   all open IDs share one final round of up to five seconds. Include it
   in `waited_ms` and keep unchecked IDs in `resume`. Optional details

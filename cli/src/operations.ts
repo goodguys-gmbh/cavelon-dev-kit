@@ -131,13 +131,11 @@ export async function waitFor(ctx: Context, client: ApiClient, ids: string[], op
 
     const note = await options.inspect(op);
     const result = note.test_result;
-    // Keep failed passes even if the latest batch response omits them.
-    if (result && check.note?.test_result?.failures.length) {
-      const current = new Map(result.failures.map(failure => [failure.id, failure]));
-      for (const prior of check.note.test_result.failures) {
-        if (prior.exit_code === ExitCode.failure && !current.has(prior.id)) current.set(prior.id, prior);
+    // A reviewer can correct a finished pass while the next one is running.
+    if (result) {
+      for (const prior of check.note?.test_result?.failures ?? []) {
+        if (prior.exit_code === ExitCode.failure && !result.verdictIds?.has(prior.id)) result.failures.push(prior);
       }
-      result.failures = [...current.values()];
     }
     check.note = note;
     check.done = isSettled(op) && result?.unknown?.exit_code !== ExitCode.timeout;
@@ -145,16 +143,20 @@ export async function waitFor(ctx: Context, client: ApiClient, ids: string[], op
 
   async function round(final: boolean, deadline: number) {
     const queue = open.values();
+    let stopped = false;
     async function readNext() {
       for (const check of queue) {
-        if (Date.now() >= deadline) return;
+        if (stopped || Date.now() >= deadline) return;
         try {
           await read(check, final);
         } catch (error) {
-          if (!(error instanceof CavelonError)) throw error;
-          if (error.exitCode === ExitCode.timeout) return;
-          if (error.exitCode !== ExitCode.server || !check.note?.test_result?.failures.length) throw error;
-          ctx.warn(`Could not refresh ${check.id} (${error.code}). Keeping the earlier test results.`);
+          if (error instanceof CavelonError && error.exitCode === ExitCode.timeout) return;
+          if (error instanceof CavelonError && error.exitCode === ExitCode.server && check.note?.test_result?.failures.length) {
+            ctx.warn(`Could not refresh ${check.id} (${error.code}). Keeping the earlier test results.`);
+            continue;
+          }
+          stopped = true;
+          throw error;
         }
       }
     }

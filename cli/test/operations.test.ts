@@ -74,12 +74,12 @@ describe("wait", () => {
     { status: "completed", summary: {} },
     { status: "completed", summary: { total: 1 } },
     { status: "completed", summary: { passed: 0 } },
-    { status: "completed", summary: { pass_rate: 0.5 } },
+    { status: "completed", summary: { passed: 1, failed: 0, pass_rate: 0.5 } },
     { status: "completed", summary: { passed: 1, behavior_evaluated: 0 } },
     { status: "completed", summary: { passed: 3, behavior_evaluated: 2 } },
     { status: "completed", summary: { passed: 2, behavior_evaluated: 2, pass_rate: 0.5 } },
     { status: "completed", summary: { passed: 1, behavior_evaluated: 2, failed: 0 } },
-    { status: "completed", summary: { passed: 1, behavior_evaluated: 2, pass_rate: 1 } },
+    { status: "completed", summary: { passed: 0, pass_rate: 1 } },
   ])("rejects a $status run without a final verdict for a succeeded operation", async ({ status, summary }) => {
     const id = crypto.randomUUID();
     server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), status, summary });
@@ -87,6 +87,27 @@ describe("wait", () => {
     const result = await cli(sb, ["wait", op.id, "--json"]);
     expect(result.code).toBe(1);
     expect(result.json()).toMatchObject({ unknown_results: [{ id, verdict: "unknown" }] });
+  });
+
+  it.each([
+    { summary: { passed: 3, failed: 1, behavior_evaluated: 3, pass_rate: 1 }, failed: 1 },
+    { summary: { passed: 1, behavior_evaluated: 2, pass_rate: 1 }, failed: 1 },
+    { summary: { pass_rate: 0.5 }, failed: null },
+    { summary: { pass_rate: 0 }, failed: null },
+    { summary: { pass_rate: 1 }, failed: 0 },
+  ])("prioritizes failed steps over rates and uses a rate alone when needed ($summary)", async ({ summary, failed }) => {
+    const previous = server.state.runSummary;
+    server.state.runSummary = summary;
+    server.state.defaultSteps = ["succeeded"];
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--json"]);
+      expect(result.code).toBe(failed === 0 ? 0 : 1);
+      expect(result.json()).not.toHaveProperty("unknown_results");
+      expect(result.json()).toMatchObject({ failed_cases: failed });
+      if (failed !== 0) expect(result.json()).toMatchObject({ failed_results: [{ failed_cases: failed }] });
+    } finally {
+      server.state.runSummary = previous;
+    }
   });
 
   it.each([["running", 6], ["needs_action", 5]] as const)("preserves %s with an unreadable test link", async (status, code) => {

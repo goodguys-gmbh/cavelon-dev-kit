@@ -185,8 +185,9 @@ the token with `--token-stdin`.
 completion. If its result cannot be read, `wait` and MCP `operation_status`
 keep that status and list the read error in `unknown_results`. `watch`
 ends with an unknown verdict. A persistent HTTP 404 exits 1 and HTTP 503
-exits 8. Missing or contradictory scores and incomplete batches give
-an unknown verdict and exit 1. Without a plan, a completed batch still
+exits 8. Missing verdicts, contradictory evidence of success and incomplete
+batches give an unknown verdict and exit 1. A rounded rate cannot erase
+a known failure. Without a plan, a completed batch still
 needs at least one run and a verdict for each listed run. A running
 batch can start more passes. If a pass already failed, a later timeout
 keeps exit 1 and the resume command. If a direct `test run --wait`

@@ -39,13 +39,14 @@ async function poll(mode: "cli" | "mcp", ids: string[], timeout: number, reply: 
           reject(init.signal?.reason);
         }, { once: true });
       });
-      return Response.json(body);
+      return body instanceof Response ? body : Response.json(body);
     } finally {
       active--;
     }
   });
   const result = wait.run(ctx, { positionals: { operation: ids }, options: { timeout: timeout + "ms" } });
-  await vi.runAllTimersAsync();
+  // Handle an early rejection while the clock drains outstanding requests.
+  await Promise.allSettled([result, vi.runAllTimersAsync()]);
   return { ...await result, peak };
 }
 
@@ -125,16 +126,49 @@ it("rechecks only pending IDs when the first verdict read expires", async () => 
   expect(result.data).not.toHaveProperty("unknown_results");
 });
 
-it("keeps a failed pass when a later incomplete batch omits it", async () => {
+it.each([
+  { missing: "pass", later: [] },
+  { missing: "verdict", later: [{ id: "first", status: "completed", summary: {} }] },
+])("keeps a failed pass when a later batch omits its $missing", async ({ later }) => {
   const result = await poll("cli", ["op_a"], 5000, (path, at) => {
     if (path.includes("/operations/")) return [400, {
       id: "op_a", kind: "test_run_batch", status: at >= 5000 ? "succeeded" : "running",
       result_ref: { type: "test_run_batch", id: "a", href: "/api/v1/test-suites/s/batches/a" },
     }];
     if (path.endsWith("/results")) return [400, []];
-    const runs = at >= 5000 ? [] : [{ id: "first", status: "completed", summary: { failed: 1 } }];
+    const runs = at >= 5000 ? later : [{ id: "first", status: "completed", summary: { failed: 1 } }];
     return [400, { id: "a", suite_id: "s", repetitions: 2, runs }];
   });
   expect(result.data).toMatchObject({ failed_results: [{ id: "first" }], unknown_results: [{ id: "a" }] });
   expect(result.exitCode).toBe(1);
+});
+
+it.each(["cli", "mcp"] as const)("uses the corrected verdict for the same pass on %s", async mode => {
+  const result = await poll(mode, ["op_a"], 5000, (path, at) => {
+    const done = at >= 3000;
+    if (path.includes("/operations/")) return [80, {
+      id: "op_a", kind: "test_run_batch", status: done ? "succeeded" : "running",
+      result_ref: { type: "test_run_batch", id: "a", href: "/api/v1/test-suites/s/batches/a" },
+    }];
+    if (path.endsWith("/results")) return [80, []];
+    return [80, { id: "a", suite_id: "s", repetitions: 2, runs: [
+      { id: "first", status: "completed", summary: done ? { passed: 1 } : { failed: 1 } },
+      { id: "second", status: done ? "completed" : "running", summary: { passed: 1 } },
+    ] }];
+  });
+  expect(result.exitCode).toBe(0);
+  expect(result.data).toMatchObject({ settled: true });
+  expect(result.data).not.toHaveProperty("failed_results");
+});
+
+it.each(["cli", "mcp"] as const)("stops taking queued IDs after a fatal status error on %s", async mode => {
+  const ids = Array.from({ length: 12 }, (_, i) => "op_" + i);
+  const started: string[] = [];
+  await expect(poll(mode, ids, 0, path => {
+    const id = path.split("/").pop()!;
+    started.push(id);
+    if (id === ids[0]) return [1, Response.json({}, { status: 503 })];
+    return [400, { id, kind: "scrape", status: "running" }];
+  })).rejects.toMatchObject({ status: 503 });
+  expect(started).toEqual(ids.slice(0, 5));
 });

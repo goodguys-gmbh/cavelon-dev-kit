@@ -181,12 +181,15 @@ share one final round of up to five extra seconds. Leave room for it in
 your shell timeout. `waited_ms` includes that round. Optional details use
 only time left after verdict checks. `--timeout 0` checks once. Use
 `resume` for pending IDs, including any it could not check. A running
-batch is checked on the first poll and on progress. An observed failure
-keeps exit 1 even if the final check times out.
+batch is checked on the first poll and on progress. Use the latest valid
+verdict for each pass ID. A correction replaces an earlier failure. A
+timeout or missing verdict preserves it.
 Even when the operation succeeded, `unknown_results` means the linked
-test verdict could not be established. Incomplete or inconsistent scores
-give exit 1. When `passed` is below `behavior_evaluated`, the difference
-counts as failed steps even without `failed`. A completed batch needs a
+test verdict could not be established. Missing verdicts and contradictory
+evidence of success give exit 1. A positive `failed` count takes priority.
+When absent, use `behavior_evaluated` minus `passed` if available. With
+only a rate, 1 passes and lower values fail. A failure reported with
+`failed_cases: null` has no exact count. A completed batch needs a
 verdict for each planned pass. Without a plan it still needs at least
 one run and a verdict for each listed run. Keep any known failures. Retry the indicated `wait` or MCP
 `operation_status` before accepting the result.

@@ -106,7 +106,8 @@ export const wait: CommandSpec = {
     "A test run with failed cases counts as failed. Case details appear when available. A failed pass exits 1\n" +
     "even while the batch is running. The resume command includes pending and unchecked IDs.\n" +
     "An unreadable linked test verdict appears in unknown_results and exits with the read error code.\n" +
-    "Missing or inconsistent verdicts in a completed run or batch also appear there and exit 1.\n" +
+    "Missing verdicts and contradictory evidence of success also appear there and exit 1.\n" +
+    "The latest valid verdict for each pass counts. A rounded pass rate cannot erase a known failure.\n" +
     "waited_ms includes the final round. A second `wait` resumes. As the MCP tool operation_status it\n" +
     `returns the state at once unless given a timeout, and waits at most ${MCP_MAX_WAIT_MS / 1000} s plus the final round.`,
   readOnly: true,
