@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { downloadFile } from "../fsutil.js";
 import { drivenByAgent } from "../agent-env.js";
 import { intOption, positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
@@ -67,7 +68,7 @@ export const kbFiles: CommandSpec = {
     const data = await filesOf(ctx, await kbOf(ctx, input), positional(input, "document")!);
     return {
       data,
-      text: [`Document ${data.document_id}: ${data.status}`, table(data.files, ["kind", "filename", "size_bytes", "agent_readable", "restricted", "id"]) || "No conversion files.", ...(data.privacy ? [`Privacy summary: ${JSON.stringify(data.privacy)}`] : []), ...(data.status === "held" ? [REVIEW] : [])].join("\n\n"),
+      text: [`Document ${data.document_id}: ${data.status}`, table(data.files, ["kind", "filename", "size_bytes", "agent_readable", "restricted", "id"]) || "No conversion files.", ...(data.privacy ? [`Privacy summary: ${stringifyJson(data.privacy)}`] : []), ...(data.status === "held" ? [REVIEW] : [])].join("\n\n"),
     };
   },
 };

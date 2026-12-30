@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { clip } from "./format.js";
 import { locate, type PackageOnDisk } from "./package-files.js";
 import { cavelonCommand } from "./printed.js";
@@ -54,7 +55,7 @@ export function blockerDetails(raw: unknown, disk?: PackageOnDisk): BlockerDetai
   if (!Array.isArray(raw)) return [];
   const details = raw.filter(isObject).map((b) => ({
     code: text(b.code),
-    message: text(b.message) ?? text(b.detail) ?? JSON.stringify(b),
+    message: text(b.message) ?? text(b.detail) ?? stringifyJson(b),
     path: text(b.path) ?? text(b.pointer) ?? text(b.location),
     hint: text(b.hint),
   }));
@@ -146,7 +147,7 @@ function commonPrefix(a: string, b: string): number {
 
 function shown(value: unknown): string {
   if (value === undefined || value === null) return "null";
-  return clip(JSON.stringify(value), 80);
+  return clip(stringifyJson(value), 80);
 }
 
 /** Characters shown on each side of where two long texts differ. */
@@ -158,7 +159,7 @@ const DIFF_CONTEXT = 30;
  * at the same prefix, an edit at the end of a long prompt would not show.
  */
 export function shownPair(before: unknown, after: unknown): [string, string] {
-  if (typeof before !== "string" || typeof after !== "string" || (JSON.stringify(before).length <= 80 && JSON.stringify(after).length <= 80)) {
+  if (typeof before !== "string" || typeof after !== "string" || (stringifyJson(before).length <= 80 && stringifyJson(after).length <= 80)) {
     return [shown(before), shown(after)];
   }
   const start = commonPrefix(before, after);
@@ -167,7 +168,7 @@ export function shownPair(before: unknown, after: unknown): [string, string] {
   const from = Math.max(0, start - DIFF_CONTEXT);
   const window = (value: string) => {
     const to = Math.min(value.length, value.length - end + DIFF_CONTEXT);
-    const part = JSON.stringify(value.slice(from, to));
+    const part = stringifyJson(value.slice(from, to));
     return `${from > 0 ? "…" : ""}${clip(part, 160)}${to < value.length ? "…" : ""}`;
   };
   return [window(before), window(after)];

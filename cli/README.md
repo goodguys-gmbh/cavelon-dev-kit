@@ -135,6 +135,13 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 `--instance` and `--tenant`, and `--help`. Each is marked read-only or changing
 (`cavelon commands` lists them; `cavelon <command> --help` says it).
 
+Integer literals in API and database JSON keep all digits, including values
+outside JavaScript's safe range of ±9,007,199,254,740,991. For example,
+`1234567890123456789` stays a number and `"1234567890123456789"` stays a
+string. A client using ordinary `JSON.parse` can still round that number to
+`1234567890123456800`. Use a reader that supports arbitrary-size integers.
+Fractions and exponent notation still use floating-point numbers.
+
 | Command | Marked | What it does |
 |---|---|---|
 | `setup [--agents] [--yes] [--check] [--remove]` | changing (destructive) | Set up supported coding agents with their plugin or native MCP configuration and all four skills, then log in. `--check` reports what works, `--remove` undoes it. A person runs this; not an MCP tool. |

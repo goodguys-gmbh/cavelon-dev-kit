@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { shellWord } from "./shell.js";
 
 /** Short, plain text for a person; agents use --json. */
@@ -6,7 +7,7 @@ import { shellWord } from "./shell.js";
 export function table(rows: Array<Record<string, unknown>>, columns: string[], maxWidth = 60, whole: string[] = []): string {
   if (rows.length === 0) return "";
   const cell = (value: unknown, column: string): string => {
-    const text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+    const text = value === null || value === undefined ? "" : typeof value === "object" ? stringifyJson(value) : String(value);
     const oneLine = text.replace(/\s+/g, " ");
     return oneLine.length > maxWidth && !whole.includes(column) ? `${oneLine.slice(0, maxWidth - 1)}…` : oneLine;
   };
@@ -24,7 +25,7 @@ export function keyValues(pairs: Array<[string, unknown]>): string {
   const shown = pairs.filter(([, v]) => v !== undefined);
   const width = Math.max(0, ...shown.map(([k]) => k.length));
   return shown
-    .map(([k, v]) => `${`${k}:`.padEnd(width + 1)} ${v === null ? "-" : typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+    .map(([k, v]) => `${`${k}:`.padEnd(width + 1)} ${v === null ? "-" : typeof v === "object" ? stringifyJson(v) : String(v)}`)
     .join("\n");
 }
 

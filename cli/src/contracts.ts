@@ -1,3 +1,4 @@
+import { parseJson } from "./integer-json.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { CavelonError, ExitCode } from "./errors.js";
@@ -160,7 +161,7 @@ export class Contracts {
       // not used.
       const file = path.join(this.versionDir(state.version), this.cacheName("capabilities.json"));
       const meta = await readJsonFile<CacheMeta>(`${file}.meta.json`);
-      const cached = this.fresh(meta?.fetched_at, state.version) ? await readJsonFile<Capabilities>(file) : undefined;
+      const cached = this.fresh(meta?.fetched_at, state.version) ? await readJsonFile<Capabilities>(file, parseJson) : undefined;
       if (cached) {
         this.caps = cached;
         this.versionValue = state.version;
@@ -189,7 +190,7 @@ export class Contracts {
       this.caps = response.data;
       this.versionValue = response.data.instance.version || "unknown";
       const file = path.join(this.versionDir(this.versionValue), this.cacheName("capabilities.json"));
-      await this.write(file, JSON.stringify(response.data, null, 2));
+      await this.write(file, response.text);
       await this.write(`${file}.meta.json`, JSON.stringify({ fetched_at: now } satisfies CacheMeta));
     }
     await this.write(
@@ -288,7 +289,7 @@ export class Contracts {
           hint: "`cavelon api` needs the instance's OpenAPI; ask the instance's operator to route it.",
         });
       },
-      (text) => JSON.parse(text) as OpenApiDoc,
+      (text) => parseJson(text) as OpenApiDoc,
       options,
     );
   }
@@ -298,7 +299,7 @@ export class Contracts {
       return await this.cached(
         "error-catalog.json",
         (etag) => this.getRequired<ErrorCatalog>("/api/v1/meta/error-catalog", etag),
-        (text) => JSON.parse(text) as ErrorCatalog,
+        (text) => parseJson(text) as ErrorCatalog,
         options,
       );
     } catch (error) {
@@ -319,7 +320,7 @@ export class Contracts {
       return await this.cached(
         Contracts.packageSchemaFile(wanted ?? "current"),
         (etag) => this.getRequired<PackageSchema>(route, etag, { version: wanted }),
-        (text) => JSON.parse(text) as PackageSchema,
+        (text) => parseJson(text) as PackageSchema,
         options,
       );
     } catch (error) {
@@ -353,7 +354,7 @@ export class Contracts {
     if (text === undefined) return undefined;
     let value: T;
     try {
-      value = JSON.parse(text) as T;
+      value = parseJson(text) as T;
     } catch {
       return undefined;
     }

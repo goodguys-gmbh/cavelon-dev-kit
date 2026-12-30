@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "./integer-json.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { accessFor, forbiddenHint, type RefusedCredential } from "./access.js";
 import { capacityCodeIn, capacityHint } from "./capacity.js";
@@ -45,7 +46,7 @@ export interface Target {
   tenantId?: string;
 }
 
-export type QueryValue = string | number | boolean | null | undefined | Array<string | number | boolean>;
+export type QueryValue = string | number | bigint | boolean | null | undefined | Array<string | number | bigint | boolean>;
 
 export interface RequestOptions {
   query?: Record<string, QueryValue>;
@@ -171,7 +172,7 @@ export class ApiClient {
       try {
         return new URL(input, against);
       } catch {
-        throw foreign(JSON.stringify(input), "it is not a URL on the instance");
+        throw foreign(stringifyJson(input), "it is not a URL on the instance");
       }
     };
     const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(pathOrUrl.slice(leading(pathOrUrl, false)));
@@ -212,7 +213,7 @@ export class ApiClient {
     else if (options.bytes) body = options.bytes;
     else if (options.json !== undefined) {
       headers["Content-Type"] = "application/json";
-      body = JSON.stringify(options.json);
+      body = stringifyJson(options.json);
     }
     const wait = requestDeadline.getStore();
     let signal = options.signal;
@@ -393,7 +394,7 @@ export function parseResponseBody(
   if (!text && (options.allowEmpty || response.status === 204 || response.status === 205)) return null;
   if (announcedJson || options.sniffJson && /^\s*[[{]/.test(text)) {
     try {
-      return JSON.parse(text);
+      return parseJson(text);
     } catch {
       if (response.ok && announcedJson) {
         throw new CavelonError(ExitCode.server, {

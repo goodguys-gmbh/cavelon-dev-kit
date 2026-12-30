@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { noteLines, runCapacityNote, type CapacityNote } from "../capacity.js";
 import { yoloAllows } from "../automation-policy.js";
 import {
@@ -277,7 +278,7 @@ function iterationEnvelope(it: Iteration, decided: boolean, context?: Loop) {
   const result = it.accepted_result;
   let shown: unknown = result;
   if (result) {
-    const text = JSON.stringify(result);
+    const text = stringifyJson(result);
     if (text.length > 2000) shown = clip(text, 2000);
   }
   const verdict = verdictOf(it, decided);
@@ -373,7 +374,7 @@ export const loopStart: CommandSpec = {
     });
     if (!gate.confirmed) {
       const confirm = gate.confirm(cavelonCommand(...words, "--confirm"));
-      const payloadText = clip(JSON.stringify(payload), 500);
+      const payloadText = clip(stringifyJson(payload), 500);
       return {
         data: {
           started: false,
@@ -566,7 +567,7 @@ export const loopWatch: CommandSpec = {
     const deadline = Date.now() + timeoutMs(ctx, stringOption(input, "timeout"), "10m");
     const fromEnv = Number(ctx.io.env.CAVELON_POLL_INTERVAL_MS);
     const interval = Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : 2000;
-    const emit = (line: Record<string, unknown>, text: string) => ctx.io.stdout.write(ctx.json ? `${JSON.stringify(line)}\n` : `${text}\n`);
+    const emit = (line: Record<string, unknown>, text: string) => ctx.io.stdout.write(ctx.json ? `${stringifyJson(line)}\n` : `${text}\n`);
     const watched: Watched = { shown: new Set(), offset: 0, lastState: "", lastOutcome: null };
     let waiting: CapacityNote["capacity_wait"];
     for (;;) {
@@ -661,7 +662,7 @@ async function loopOutcome(ctx: Context, loop: Loop, lastOutcome: string | null)
   } catch (error) {
     if (!(error instanceof CavelonError)) throw error;
   }
-  const terminal = detail.terminal_result ? JSON.stringify(detail.terminal_result) : null;
+  const terminal = detail.terminal_result ? stringifyJson(detail.terminal_result) : null;
   return {
     loop_id: loop.id,
     run_id: loop.owner_run_id,
@@ -747,7 +748,7 @@ export async function stageErrors(ctx: Context, runId: string): Promise<StageErr
       stage: stage.key,
       index: stage.stage_index ?? null,
       status: stage.status ?? null,
-      message: clip(typeof stage.error!.message === "string" ? stage.error!.message : JSON.stringify(stage.error), 500),
+      message: clip(typeof stage.error!.message === "string" ? stage.error!.message : stringifyJson(stage.error), 500),
     }));
 }
 

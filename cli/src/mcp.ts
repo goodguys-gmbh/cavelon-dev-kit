@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { renderChangePreview } from "./change-output.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type RequestId, type Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -219,6 +220,10 @@ function argumentsOf(spec: CommandSpec, args: Record<string, unknown>, warn: (me
   );
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
+    // The transport already parsed JSON-RPC numbers. Refuse an inexact argument before inputFrom stringifies it.
+    if ([value].flat().some(v => typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v))) {
+      throw usageError(`Pass "${key}" as a string to preserve all integer digits.`);
+    }
     if (properties.includes(key)) {
       out[key] = value;
       continue;
@@ -413,7 +418,7 @@ export function createMcpServer(io: Io, commands: CommandSpec[], updates: Sessio
       if (out && typeof out === "object" && !Array.isArray(out)) out = withWarnings(out as Record<string, unknown>, [text]);
       else notice.keep();
     }
-    return { ...(isError ? { isError } : {}), content: [{ type: "text" as const, text: JSON.stringify(out) }] };
+    return { ...(isError ? { isError } : {}), content: [{ type: "text" as const, text: stringifyJson(out) }] };
   });
   return server;
 }

@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { createHash } from "node:crypto";
 import { downloadFile } from "../fsutil.js";
 import { createReadStream, openAsBlob, promises as fs } from "node:fs";
@@ -854,7 +855,7 @@ export const kbUpload: CommandSpec = {
         const names = new Set(batch.map((f) => path.basename(f)));
         const replaceIds = Object.fromEntries(matches.filter((m) => m.plan === "replace_by_id" && names.has(m.filename)).map((m) => [m.filename, m.document_id]));
         const fields: Record<string, unknown> = {};
-        if (Object.keys(replaceIds).length) fields.replace_doc_ids = JSON.stringify(replaceIds);
+        if (Object.keys(replaceIds).length) fields.replace_doc_ids = stringifyJson(replaceIds);
         if (mode === "keep-both" && support.byName) fields.replace_existing = false;
         try {
           const uploads = await Promise.all(batch.map(async file => ({
@@ -1542,7 +1543,7 @@ function knowledgeOutcomes(spans: Span[]): Map<string, string> {
 }
 
 function summarizeSpan(s: Span, outcomes?: Map<string, string>) {
-  const error = s.error_json ? clip(typeof s.error_json === "string" ? s.error_json : JSON.stringify(s.error_json), 200) : null;
+  const error = s.error_json ? clip(typeof s.error_json === "string" ? s.error_json : stringifyJson(s.error_json), 200) : null;
   const code = queryErrorCode(s);
   const collection = s.span_type === "tool" ? toolCollectionNote(s.output_json) : undefined;
   const stats = s.span_type === "retrieval" ? searchPointers(spanAttributes(s.attributes_json)) : undefined;
@@ -1587,7 +1588,7 @@ function retrievalText(data: { span_id: string; name: string | null; agent: stri
     ["hits", view.sources_total ?? view.source_count ?? (view.search_pointers ? undefined : view.sources.length)],
     ["Reading pointers", pointerSummary(view.search_pointers)],
     ["retrieval_status", view.retrieval_status ?? undefined],
-    ["error", data.error ? JSON.stringify(data.error) : undefined],
+    ["error", data.error ? stringifyJson(data.error) : undefined],
   ]);
   const rows = retrievalRows(view);
   const hits = rows.length ? `\n\n${table(rows, ["rank", "title", "score", "citable", ...(rows.some((r) => r.cited) ? ["cited"] : []), "document_id"])}` : "";
@@ -1598,7 +1599,7 @@ function retrievalText(data: { span_id: string; name: string | null; agent: stri
 
 function detailOf(value: unknown, full: boolean): unknown {
   if (full || value === null || value === undefined) return value ?? null;
-  const text = typeof value === "string" ? value : JSON.stringify(value);
+  const text = typeof value === "string" ? value : stringifyJson(value);
   return text.length > 2000 ? clip(text, 2000) : value;
 }
 
@@ -1884,7 +1885,7 @@ export const trace: CommandSpec = {
         };
         const code = queryErrorCode(span);
         const meaning = code ? `\n\nThe query answered the model with ${code}. What it means: ${cavelonCommand("explain", code)}` : "";
-        return { data, text: retrieval ? retrievalText(data, retrieval) : JSON.stringify(data, null, 2) + meaning };
+        return { data, text: retrieval ? retrievalText(data, retrieval) : stringifyJson(data, null, 2) + meaning };
       }
       const page = pageOf(
         spans.map((s) => summarizeSpan(s, outcomes)),

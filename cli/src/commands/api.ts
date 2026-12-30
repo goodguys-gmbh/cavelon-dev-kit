@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "../integer-json.js";
 import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
@@ -109,7 +110,7 @@ export async function readBody(ctx: Context, raw: string, confine = ctx.mode ===
   if (raw === "-") text = await readAll(ctx.io.stdin);
   else if (raw.startsWith("@")) text = await fs.readFile(await confinedPath(ctx, raw.slice(1), "The body file", confine), "utf8");
   try {
-    return JSON.parse(text);
+    return parseJson(text);
   } catch {
     // JSON.parse diagnostics can quote the submitted body, including a credential.
     throw usageError("The body is not JSON.", "Pass --body '{\"key\": \"value\"}', @file.json or - for stdin.");
@@ -517,7 +518,7 @@ export const api: CommandSpec = {
 
     async function render(result: CallResult): Promise<CommandResult> {
       if (output) {
-        const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
+        const content = result.bytes ?? (typeof result.data === "string" ? result.data : stringifyJson(result.data, null, 2));
         try {
           await writeNewFile(output, content, 0o600, (error, complete) => {
             const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
@@ -548,7 +549,7 @@ export const api: CommandSpec = {
       const limit = intOption(input, "limit", { min: 0, fallback: 50 })!;
       const { data, total } = truncate(result.data, limit);
       if (total !== undefined) ctx.warn(`Showing ${limit} of ${total} items; pass --limit 0 for all, or --output <file>.`);
-      const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : JSON.stringify(data, null, 2);
+      const text = typeof data === "string" ? data : data === null ? `${result.status} (no content)` : stringifyJson(data, null, 2);
       // The generic API's stdout is the response body, including with the legacy --json <body> syntax.
       if (ctx.mode === "cli" && !ctx.json && !op.readOnly) {
         const outcome = result.status === 202 ? "Request accepted" : "Change request succeeded";
@@ -652,9 +653,9 @@ async function previewUnlessConfirmed(
       "cavelon asks the person; the instance does not verify their answer.",
     );
   }
-  if (Object.keys(request.query).length) lines.push(`Query: ${JSON.stringify(request.query)}`);
-  if (Object.keys(request.headers).length) lines.push(`Headers: ${JSON.stringify(request.headers)}`);
-  if (request.body !== null) lines.push("Body:", JSON.stringify(request.body, null, 2));
+  if (Object.keys(request.query).length) lines.push(`Query: ${stringifyJson(request.query)}`);
+  if (Object.keys(request.headers).length) lines.push(`Headers: ${stringifyJson(request.headers)}`);
+  if (request.body !== null) lines.push("Body:", stringifyJson(request.body, null, 2));
   for (const f of files) lines.push(`File: ${f.field} = ${f.file} (SHA-256 ${f.sha256})`);
   if (display) lines.push(display);
   return {
@@ -848,8 +849,8 @@ export const apiDescribe: CommandSpec = {
       if (data.parameters.some(p => "default" in p)) columns.push("default");
       lines.push("", "Parameters:", table(data.parameters, [...columns, "description"]));
     }
-    if (data.body) lines.push("", `Body (${bodyTypes.join(", ")}${data.body.required ? ", required" : ""}):`, JSON.stringify(data.body.schema, null, 2));
-    if (Object.keys(responses).length) lines.push("", "Responses:", JSON.stringify(responses, null, 2));
+    if (data.body) lines.push("", `Body (${bodyTypes.join(", ")}${data.body.required ? ", required" : ""}):`, stringifyJson(data.body.schema, null, 2));
+    if (Object.keys(responses).length) lines.push("", "Responses:", stringifyJson(responses, null, 2));
     return { data, text: lines.join("\n") };
   },
 };

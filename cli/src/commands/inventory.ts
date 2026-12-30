@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import type { Context } from "../command.js";
 import { CavelonError } from "../errors.js";
 import { table } from "../format.js";
@@ -58,7 +59,7 @@ export async function refreshInventory(root: string, kind: InventoryKind, names:
   const inventory = (await readInventory(root)) ?? { written_at: now.toISOString(), names: {} };
   inventory.names[kind] = [...new Set(names)].sort((a, b) => a.localeCompare(b, "en"));
   inventory.refreshed_at = { ...inventory.refreshed_at, [kind]: now.toISOString() };
-  await writeState(root, INVENTORY_JSON, `${JSON.stringify(inventory, null, 2)}\n`);
+  await writeState(root, INVENTORY_JSON, `${stringifyJson(inventory, null, 2)}\n`);
 }
 
 /**
@@ -142,6 +143,6 @@ export async function writeInventory(ctx: Context, root: string, now: Date): Pro
   ].join("\n");
   await writeState(root, "inventory.md", text);
   const inventory: TenantInventory = { written_at: now.toISOString(), names };
-  await writeState(root, INVENTORY_JSON, `${JSON.stringify(inventory, null, 2)}\n`);
+  await writeState(root, INVENTORY_JSON, `${stringifyJson(inventory, null, 2)}\n`);
   return { file: `${STATE_DIR}/inventory.md`, counts };
 }

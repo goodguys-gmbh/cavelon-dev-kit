@@ -1,3 +1,4 @@
+import { stringifyJson } from "./integer-json.js";
 import { Lexer, stringify } from "yaml";
 import type { PackageSchema } from "./contracts.js";
 
@@ -55,7 +56,7 @@ export function yamlComments(text: string): string[] {
 }
 
 export function itemContent(value: unknown, json: boolean): string {
-  return json ? JSON.stringify(value, null, 2) + "\n" : toYaml(value);
+  return json ? stringifyJson(value, null, 2) + "\n" : toYaml(value);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -158,7 +159,7 @@ export function requiredFields(schema: PackageSchema | null, section: string): s
 
 /** JSON with sorted keys: two values are the same when this is. */
 export function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) => {
+  return stringifyJson(value, (_key, v: unknown) => {
     if (v && typeof v === "object" && !Array.isArray(v)) {
       return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
     }
@@ -363,7 +364,7 @@ export function personaYaml(value: unknown, fields: Record<string, SchemaNode>):
 
 /** A section file's content, as pull writes it: JSON for a .json file, the persona with its placeholders, else YAML. */
 export function sectionContent(section: string, value: unknown, schema: PackageSchema | null, json: boolean): string {
-  if (json) return JSON.stringify(value, null, 2) + "\n";
+  if (json) return stringifyJson(value, null, 2) + "\n";
   const fields = section === PERSONA_SECTION ? sectionFields(schema, section) : undefined;
   return fields ? personaYaml(value, fields) : toYaml(value);
 }

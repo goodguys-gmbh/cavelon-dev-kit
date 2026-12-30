@@ -18,6 +18,11 @@ fallback and check its `whoami`. Local authoring can continue without live
 verification. Loaded skills alone do not establish a working connection.
 An intentionally CLI-only setup checks `cavelon whoami --json` directly.
 
+For API calls, pass the body as JSON text and parameters as `name=value`
+strings. Preserve the distinction between integer IDs and quoted text.
+Read large integers from the CLI or MCP JSON with a lossless parser.
+Ordinary JavaScript `JSON.parse` can round the last digits.
+
 ## Framework API
 
 Keep the application and invoice fixtures in `framework/`, separate from

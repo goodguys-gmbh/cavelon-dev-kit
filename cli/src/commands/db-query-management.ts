@@ -1,3 +1,4 @@
+import { stringifyJson } from "../integer-json.js";
 import { confirmation, PERSON_CONFIRMS_HELP } from "../confirm-token.js";
 import { createHash } from "node:crypto";
 import { positional, type CommandSpec } from "../command.js";
@@ -49,7 +50,7 @@ function queryChange(change: Change): CommandSpec {
       };
       await managementPreflight(ctx, method, ROUTE);
       // Another editor can change SQL while the person reads the approval dialog.
-      if (JSON.stringify(evidenceFor(await resolveQuery(ctx, query.id))) !== JSON.stringify(evidence)) {
+      if (stringifyJson(evidenceFor(await resolveQuery(ctx, query.id))) !== stringifyJson(evidence)) {
         ctx.approved = undefined;
         throw new CavelonError(ExitCode.conflict, {
           code: "token_mismatch", message: "The saved query changed while approval was pending. Nothing was changed by this command.",
@@ -59,7 +60,7 @@ function queryChange(change: Change): CommandSpec {
       const result = await callStable<Record<string, unknown>>(ctx, method, ROUTE, "saved database query management", { params: { query_id: [query.id] }, body });
       const next = `Run ${cavelonCommand("pull")} so package/ follows this change.`;
       return { data: { sent: true, change, ...result, next_step: next },
-        text: `${change} completed for ${query.slug}.${change === "delete" ? `\nRemoved assignments: ${clip(JSON.stringify(result.removed_references ?? {}), 3000)}` : ""}\n${next}` };
+        text: `${change} completed for ${query.slug}.${change === "delete" ? `\nRemoved assignments: ${clip(stringifyJson(result.removed_references ?? {}), 3000)}` : ""}\n${next}` };
     },
   };
 }

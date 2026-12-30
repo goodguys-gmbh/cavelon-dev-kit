@@ -1,3 +1,4 @@
+import { isJsonNumber, numericArgument, parseJson, stringifyJson } from "../integer-json.js";
 import { boolOption, CURSOR_OPTION, intOption, LIMIT_OPTION, listOption, pageOf, positional, stringOption, type CommandSpec, type Context } from "../command.js";
 import { CavelonError, describesSolutionRestriction, ExitCode, usageError, validationError } from "../errors.js";
 import { connectorOffer, isProcedureCall, queryTools } from "../database-queries.js";
@@ -144,6 +145,7 @@ function reported(value: unknown): string | number | undefined {
   if (value === undefined) return undefined;
   if (value === null) return "unknown";
   if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "bigint") return String(value);
   return typeof value === "string" || typeof value === "number" ? value : undefined;
 }
 
@@ -306,7 +308,7 @@ function parameterRows(parameters: QueryParameter[]): Array<Record<string, unkno
     constraints:
       ["max_items", "max_length", "pattern", "enum", "minimum", "maximum"]
         .filter((k) => p[k] !== undefined && p[k] !== null)
-        .map((k) => `${k} ${JSON.stringify(p[k])}`)
+        .map((k) => `${k} ${stringifyJson(p[k])}`)
         .join(", ") || null,
     description: p.description || null,
   }));
@@ -555,16 +557,16 @@ export const dbRuns: CommandSpec = {
     const q = await resolveQuery(ctx, positional(input, "query")!);
     const limit = intOption(input, "limit", { min: 1, max: 200, fallback: 20 })!;
     const cursor = stringOption(input, "cursor");
-    const offset = cursor === undefined ? 0 : Number(cursor);
-    if (!Number.isInteger(offset) || offset < 0) throw usageError(`--cursor "${cursor}" is not a cursor from a previous page.`);
-    const page = await callStable<{ items: Run[]; next_offset?: number | null }>(ctx, "GET", "/api/v1/database-connectors/queries/{query_id}/runs", "database query runs", {
+    const offset = cursor === undefined ? 0 : numericArgument(cursor);
+    if ((typeof offset !== "bigint" && !Number.isInteger(offset)) || offset < 0) throw usageError(`--cursor "${cursor}" is not a cursor from a previous page.`);
+    const page = await callStable<{ items: Run[]; next_offset?: number | bigint | null }>(ctx, "GET", "/api/v1/database-connectors/queries/{query_id}/runs", "database query runs", {
       params: { query_id: [q.id] },
       query: { limit, offset },
     }).catch((error: unknown) => {
       throw viewerOnly(error);
     });
     const items = page.items ?? [];
-    const next = typeof page.next_offset === "number" ? String(page.next_offset) : null;
+    const next = isJsonNumber(page.next_offset) ? String(page.next_offset) : null;
     const rows = items.map((r) => ({
       at: r.created_at,
       source: r.source,
@@ -630,7 +632,7 @@ export const dbTest: CommandSpec = {
     const ok = result.outcome === "ok";
     const steps = (result.steps ?? []).map((s) => ({ step: s.name, status: s.status, code: s.code ?? null,
       engine: s.detail?.engine ?? null, private_target_id: s.detail?.private_target_id ?? null,
-      redirects: s.detail?.redirects === undefined ? null : clip(JSON.stringify(s.detail.redirects), 300),
+      redirects: s.detail?.redirects === undefined ? null : clip(stringifyJson(s.detail.redirects), 300),
       message: s.driver_message ? clip(s.driver_message, 160) : null }));
     const findings = (Array.isArray(result.procedure_findings) ? result.procedure_findings : []).map((f) => ({
       query: f.slug ?? f.query_id ?? "?",
@@ -648,7 +650,7 @@ export const dbTest: CommandSpec = {
       `Connection "${connection.name}" (${connection.dialect}): ${ok ? "test passed" : `test failed (${result.outcome})`}, ${result.duration_ms} ms.`,
       table(steps, ["step", "status", "code", ...["engine", "private_target_id", "redirects"].filter(k => steps.some(s => s[k as keyof typeof s] !== null)), ...(steps.some((s) => s.message) ? ["message"] : [])], 80),
       ...(result.server_version ? [`server: ${result.server_version}`] : []),
-      ...(result.write_privileges ? [`write privileges: ${clip(JSON.stringify(result.write_privileges), 300)}`] : []),
+      ...(result.write_privileges ? [`write privileges: ${clip(stringifyJson(result.write_privileges), 300)}`] : []),
       ...(findings.length
         ? ["", "Stored-procedure queries whose procedure no longer passes (they stay as they are; a save or enable is refused):", table(findings, ["query", "code", "message"], 80)]
         : []),
@@ -688,7 +690,8 @@ function refusedRun(error: unknown, query: Pick<Query, "connection_name">): unkn
 function typed(parameter: QueryParameter | undefined, raw: string): unknown {
   const type = parameter?.type ?? "string";
   if (type === "integer" || type === "number") {
-    const value = Number(raw);
+    const value = numericArgument(raw);
+    if (typeof value === "bigint") return value;
     if (raw.trim() === "" || !Number.isFinite(value) || (type === "integer" && !Number.isInteger(value))) {
       throw usageError(`--value ${parameter!.name}: "${raw}" is not ${type === "integer" ? "an integer" : "a number"}.`);
     }
@@ -711,7 +714,7 @@ function listValue(parameter: QueryParameter, raw: string): unknown[] {
   const at = `--value ${parameter.name}`;
   let items: unknown;
   try {
-    items = JSON.parse(raw);
+    items = parseJson(raw);
   } catch {
     items = undefined;
   }
@@ -723,7 +726,8 @@ function listValue(parameter: QueryParameter, raw: string): unknown[] {
   if (typeof parameter.max_items === "number" && items.length > parameter.max_items) throw usageError(`${at}: must hold at most ${parameter.max_items} items.`);
   items.forEach((item, index) => {
     const fits =
-      type === "integer" ? Number.isInteger(item) : type === "number" ? typeof item === "number" && Number.isFinite(item) : typeof item === "string";
+      type === "integer" ? typeof item === "bigint" || Number.isInteger(item) :
+      type === "number" ? isJsonNumber(item) : typeof item === "string";
     if (!fits) throw usageError(`${at}: item ${index + 1} ${item === null ? "is empty" : `is not ${type === "integer" ? "an integer" : type === "number" ? "a number" : type === "date" ? "a date (YYYY-MM-DD) string" : "a string"}`}.`);
   });
   return items;
@@ -838,7 +842,7 @@ export const dbTestRun: CommandSpec = {
     }
     const ok = result.outcome === "ok" && !result.error_code;
     const columns = result.columns ?? [];
-    const rows = (result.rows ?? []).slice(0, shown).map((row) => Object.fromEntries(columns.map((c, i) => [c, row[i] === null || typeof row[i] !== "object" ? row[i] : JSON.stringify(row[i])])));
+    const rows = (result.rows ?? []).slice(0, shown).map((row) => Object.fromEntries(columns.map((c, i) => [c, row[i] === null || typeof row[i] !== "object" ? row[i] : stringifyJson(row[i])])));
     const more = (result.rows?.length ?? 0) - rows.length;
     const text = [
       keyValues([

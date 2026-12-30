@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "../integer-json.js";
 import { createHash } from "node:crypto";
 import { writeNewFile } from "../fsutil.js";
 import path from "node:path";
@@ -506,7 +507,7 @@ export const sandboxReceipt: CommandSpec = {
       params: { sandbox_id: [sandbox.id], operation_link_id: [activity] },
       query: { harness_id: harness },
     });
-    const text = JSON.stringify(result.receipt, null, 2);
+    const text = stringifyJson(result.receipt, null, 2);
     return { data: { sandbox: sandbox.name, activity_id: activity, receipt: result.receipt }, text: clip(text, 20_000) };
   },
 };
@@ -704,7 +705,7 @@ async function upload(ctx: Context, sandboxId: string, jobId: string, bytes: Uin
   const text = new TextDecoder().decode(await bodyBytes(response, client.resolve(target), signal));
   let data: unknown = text;
   try {
-    data = JSON.parse(text);
+    data = parseJson(text);
   } catch {
     // not JSON; the refusal takes the text
   }
@@ -726,7 +727,7 @@ async function download(ctx: Context, sandbox: Sandbox, job: ArchiveJob, out: st
     const text = new TextDecoder().decode(bytes);
     let data: unknown = text;
     try {
-      data = JSON.parse(text);
+      data = parseJson(text);
     } catch {
       // not JSON
     }

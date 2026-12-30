@@ -18,6 +18,10 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Preserve large integer literals as numbers in API requests, database
+  tests (saved and draft), CLI and MCP output, quotas, traces, event streams,
+  profile snapshots and cached contracts. Clients using ordinary JavaScript
+  `JSON.parse` can still round them. Fractions and exponents are unchanged.
 - Warn when KB order findings or previews use a possibly incomplete list.
   Require fresh approval if the warning appears, changes or clears.
   Explain how to retry a failed findings check and follow a preparation

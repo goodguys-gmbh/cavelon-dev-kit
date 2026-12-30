@@ -317,8 +317,8 @@ describe("contract snapshots", () => {
       if (change.field.endsWith("enabled")) sample = true;
       else if (Array.isArray(published.byKey.get(key)?.value)) sample = ["pdf"];
       expect(schemaErrors(doc, body, nest(sample)), key).toEqual([]);
-      // Above 2^53 a JSON number has no next value to send (the storage limit's 2^63 - 1).
-      if (change.maximum !== undefined && !change.maximum_setting && change.maximum < Number.MAX_SAFE_INTEGER) {
+      // The storage maximum differs between capabilities and OpenAPI. Test each exact bound separately.
+      if (typeof change.maximum === "number" && !change.maximum_setting && change.maximum < Number.MAX_SAFE_INTEGER) {
         const errors = schemaErrors(doc, body, nest(change.maximum + 1));
         if (key === "kb_upload_max_file_size_mb") {
           // The upload ceiling is installation-specific and is advertised in capabilities.

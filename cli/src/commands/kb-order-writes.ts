@@ -1,3 +1,4 @@
+import { parseJson, safeInteger } from "../integer-json.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -30,6 +31,7 @@ import {
   type KbOrderSavedProfile,
   type KbOrderSupport,
 } from "../kb-order-support.js";
+import { validationNumbers } from "../validation-numbers.js";
 import { isGenerated } from "../markers.js";
 import { canonical } from "../package-format.js";
 import { confinedPath, realPath } from "../paths.js";
@@ -384,7 +386,7 @@ async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile
   const json = path.extname(target).toLowerCase() === ".json";
   let parsed: unknown;
   try {
-    parsed = json ? JSON.parse(content) : parseYaml(content);
+    parsed = json ? parseJson(content) : parseYaml(content, { intAsBigInt: true, reviver: safeInteger });
   } catch (error) {
     throw usageError(`${raw} is not valid ${json ? "JSON" : "YAML"}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
@@ -455,8 +457,8 @@ async function chatHarnessId(ctx: Context, profile: J): Promise<string | undefin
 
 function schemaErrors(schema: J, body: unknown): Array<{ path: string; message: string }> {
   const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
-  const validate = ajv.compile(schema);
-  if (validate(body)) return [];
+  const validate = ajv.compile(validationNumbers(schema));
+  if (validate(validationNumbers(body))) return [];
   const errors = (validate.errors ?? []) as ErrorObject[];
   const seen = new Set<string>();
   const out: Array<{ path: string; message: string }> = [];

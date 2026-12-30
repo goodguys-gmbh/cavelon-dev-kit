@@ -263,6 +263,11 @@ an API key is refused. Use `db instance` and the connection test's published
 SSH, engine, private-target and redirect evidence to check the actual setup.
 Passwords, keytabs, SSH keys and CA/TLS decisions stay in the Admin.
 
+For large integer IDs, keep every digit in `--value` or the MCP `value`
+strings. Saved and draft tests preserve integer literals as JSON numbers.
+Read the raw JSON or use an integer-preserving reader. Ordinary JavaScript
+`JSON.parse` can round them. Use `--json` for cells shortened in a table.
+
 Test a solution with database query tools against a test database, never the
 customer's live one: the test tenant (`--env test`) has a connection of the
 same name pointing at a test database with known rows, set up by a person in

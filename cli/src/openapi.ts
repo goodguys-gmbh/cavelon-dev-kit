@@ -1,5 +1,7 @@
+import { numericArgument, stringifyJson } from "./integer-json.js";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
+import { validationNumbers, validationRanks } from "./validation-numbers.js";
 import type { OpenApiDoc } from "./contracts.js";
 import { CavelonError, ExitCode, validationError } from "./errors.js";
 import { cavelonCommand, fill } from "./printed.js";
@@ -238,13 +240,14 @@ function ajvFor(doc: OpenApiDoc): Ajv2020 {
   if (!ajv) {
     ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, validateFormats: true });
     (addFormats as unknown as (a: Ajv2020) => void)(ajv);
-    ajv.addSchema({ $id: "cavelon:openapi", components: doc.components ?? {} });
+    ajv.addSchema({ $id: "cavelon:openapi", components: validationNumbers(doc.components ?? {}) });
     ajvCache.set(doc, ajv);
   }
   return ajv;
 }
 
 function rebase(schema: unknown): unknown {
+  if (typeof schema === "bigint") return validationNumbers(schema);
   if (Array.isArray(schema)) return schema.map(rebase);
   if (schema && typeof schema === "object") {
     return Object.fromEntries(
@@ -264,12 +267,17 @@ export function validatorFor(doc: OpenApiDoc, schema: Record<string, unknown>): 
 }
 
 export function schemaErrors(doc: OpenApiDoc, schema: Record<string, unknown>, value: unknown): string[] {
-  const validate = validatorFor(doc, schema);
-  if (validate(value)) return [];
+  const ranks = validationRanks(value, schema, doc.components);
+  // A ranked schema belongs to this request only. Never reuse its compiled validator with other ranks.
+  const validate = ranks
+    ? validatorFor({ ...doc, components: validationNumbers(doc.components, ranks.convert) }, validationNumbers(schema, ranks.convert))
+    : validatorFor(doc, schema);
+  if (validate(ranks ? validationNumbers(value, ranks.convert) : value)) return [];
   return (validate.errors ?? []).slice(0, 10).map((e) => {
     const where = e.instancePath || "(body)";
     const extra = e.keyword === "additionalProperties" ? ` "${(e.params as { additionalProperty?: string }).additionalProperty}"` : "";
-    return `${where} ${e.message ?? "is invalid"}${extra}`;
+    const message = e.message ?? "is invalid";
+    return `${where} ${ranks ? ranks.message(message) : message}${extra}`;
   });
 }
 
@@ -363,8 +371,8 @@ function matches(pattern: string, key: string): boolean {
 /** Convert a text argument to the parameter's schema type. */
 export function coerceParameter(param: Parameter, raw: string): unknown {
   const types = schemaTypes(param.schema);
-  if (types.includes("integer") && /^-?\d+$/.test(raw)) return Number(raw);
-  if (types.includes("number") && raw.trim() !== "" && !Number.isNaN(Number(raw))) return Number(raw);
+  if (types.includes("integer") && /^-?\d+$/.test(raw)) return numericArgument(raw);
+  if (types.includes("number") && raw.trim() !== "" && !Number.isNaN(Number(raw))) return numericArgument(raw);
   if (types.includes("boolean") && (raw === "true" || raw === "false")) return raw === "true";
   return raw;
 }
@@ -455,7 +463,7 @@ export function describeSchema(
     if (mode === "response" && types.includes("null") && fieldType !== "null") parts.push("nullable");
     if (Array.isArray(sub.enum)) parts.push(`one of ${(sub.enum as unknown[]).join(", ")}`);
     if (mode === "response") parts.push(...responseLowerBounds(doc, sub));
-    if (sub.default !== undefined) parts.push(`default ${JSON.stringify(sub.default)}`);
+    if (sub.default !== undefined) parts.push(`default ${stringifyJson(sub.default)}`);
     if (secretPaths(doc, p).includes("(body)")) parts.push("secret value (x-cavelon-secret): a person enters it");
     fields[name] = parts.join(", ");
     // Bound the walk for schemas that refer to themselves.

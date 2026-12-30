@@ -1,3 +1,4 @@
+import { isJsonNumber } from "./integer-json.js";
 import type { Context } from "./command.js";
 import { CavelonError, ExitCode, type ExitCodeValue } from "./errors.js";
 import type { ApiResponse } from "./http.js";
@@ -13,7 +14,7 @@ import { cavelonCommand } from "./printed.js";
 export interface Limit {
   key: string;
   /** A number in `unit`, a list of file types, or on/off (`unit: boolean`). */
-  value: number | string[] | boolean;
+  value: number | bigint | string[] | boolean;
   unit: string;
   /** Where the value comes from: platform, tenant or licence. */
   source: string;
@@ -67,8 +68,8 @@ export interface LimitChange {
   field: string;
   /** The caller needs one of these. */
   permissions: string[];
-  minimum?: number;
-  maximum?: number;
+  minimum?: number | bigint;
+  maximum?: number | bigint;
   /** The operator's setting behind `maximum`: a tenant only lowers the value. */
   maximum_setting?: string;
   /**
@@ -92,10 +93,10 @@ export interface LimitChange {
 export interface QuotaValue {
   key: string;
   /** The cap, or null for none. */
-  value: number | null;
+  value: number | bigint | null;
   unit: string;
   /** This billing month's use, or null when it cannot be counted. */
-  used: number | null;
+  used: number | bigint | null;
   /** none, ok, reached or unavailable. */
   state: string;
   period: { key: string; start: string; resets_at: string } | null;
@@ -126,11 +127,11 @@ export interface PublishedLimits {
 
 export interface Quota {
   key: string;
-  current: number | null;
+  current: number | bigint | null;
   /** The limit in force under the current terms. */
-  limit: number | null;
+  limit: number | bigint | null;
   /** A lower limit that already applies to new objects under a signed future contract. */
-  applied_limit?: number;
+  applied_limit?: number | bigint;
   applied_limit_contract_starts_at?: string | null;
   /** Current use divided by the limit that applies to new objects, where known and bounded. */
   ratio: number | null;
@@ -182,7 +183,7 @@ export const NO_LIMIT = "no_limit";
 
 /** A quota row's limit in words: "no limit", "none allowed" for a capacity row's 0, or the number. */
 export function quotaLimitText(limit: unknown, noneAllowedAtZero: boolean): string {
-  if (limit === null || (typeof limit === "number" && limit <= 0 && !(noneAllowedAtZero && limit === 0))) return "no limit";
+  if (limit === null || (isJsonNumber(limit) && limit <= 0 && !(noneAllowedAtZero && limit === 0))) return "no limit";
   return limit === 0 ? "0 (none allowed)" : String(limit);
 }
 
@@ -273,10 +274,9 @@ export function ceilingRefusal(body: unknown): { hint: string; details: Record<s
   if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
   const fields = body as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
-  const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const setting = text(fields.setting);
-  const value = number(fields.value);
-  const maximum = number(fields.maximum);
+  const value = isJsonNumber(fields.value) ? fields.value : undefined;
+  const maximum = isJsonNumber(fields.maximum) ? fields.maximum : undefined;
   const ceiling = text(fields.maximum_setting);
   const details = {
     ...(setting ? { setting } : {}),
@@ -320,9 +320,8 @@ export function parseChange(raw: unknown): LimitChange | undefined {
   const field = text(entry.field);
   if (!operation || !method || !path?.startsWith("/api/") || !field) return undefined;
   const permissions = Array.isArray(entry.permissions) ? entry.permissions.filter((p): p is string => typeof p === "string" && p !== "") : [];
-  const bound = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-  const minimum = bound(entry.minimum);
-  const maximum = bound(entry.maximum);
+  const minimum = isJsonNumber(entry.minimum) ? entry.minimum : undefined;
+  const maximum = isJsonNumber(entry.maximum) ? entry.maximum : undefined;
   const maximumSetting = text(entry.maximum_setting);
   const roles = Array.isArray(entry.requires_role) ? entry.requires_role.filter((r): r is string => typeof r === "string" && r !== "") : [];
   const mode = text(entry.mode);
@@ -361,7 +360,7 @@ function isLimit(raw: unknown): raw is Limit {
   if (!raw || typeof raw !== "object") return false;
   const entry = raw as Record<string, unknown>;
   const valueOk =
-    typeof entry.value === "number" || typeof entry.value === "boolean" || (Array.isArray(entry.value) && entry.value.every((v) => typeof v === "string"));
+    isJsonNumber(entry.value) || typeof entry.value === "boolean" || (Array.isArray(entry.value) && entry.value.every((v) => typeof v === "string"));
   return typeof entry.key === "string" && valueOk && typeof entry.unit === "string" && typeof entry.source === "string";
 }
 
@@ -406,11 +405,10 @@ function quotaValues(raw: unknown): QuotaValue[] {
     if (!entry || typeof entry !== "object") return [];
     const item = entry as Record<string, unknown>;
     if (typeof item.key !== "string" || !item.key) return [];
-    const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-    const value = number(item.value);
-    const used = number(item.used);
+    const value = isJsonNumber(item.value) ? item.value : null;
+    const used = isJsonNumber(item.used) ? item.used : null;
     const period = item.period && typeof item.period === "object" ? (item.period as QuotaValue["period"]) : null;
-    const ratio = value !== null && value > 0 && used !== null ? used / value : null;
+    const ratio = value !== null && value > 0 && used !== null ? Number(used) / Number(value) : null;
     const change = parseChange(item.change);
     return [
       {
@@ -463,18 +461,18 @@ export async function limitsOrWarn(ctx: Context): Promise<PublishedLimits | unde
 }
 
 function quotaOf(key: string, raw: Record<string, unknown>): Quota {
-  const current = typeof raw.current === "number" ? raw.current : null;
+  const current = isJsonNumber(raw.current) ? raw.current : null;
   // A limit of none caps nothing, and so does 0 unless the row says 0 allows none.
-  const limit = typeof raw.limit === "number" ? raw.limit : null;
+  const limit = isJsonNumber(raw.limit) ? raw.limit : null;
   const noneAllowedAtZero = raw.zero_means === NONE_ALLOWED;
-  const binds = (value: number | null): value is number => value !== null && (value > 0 || (value === 0 && noneAllowedAtZero));
-  const applied = typeof raw.applied_limit === "number" ? raw.applied_limit : null;
+  const binds = (value: number | bigint | null): value is number | bigint => value !== null && (value > 0 || (value === 0 && noneAllowedAtZero));
+  const applied = isJsonNumber(raw.applied_limit) ? raw.applied_limit : null;
   const lower = binds(applied) && (!binds(limit) || applied < limit);
   const appliedLimit = lower ? applied : limit;
   const startsAt = typeof raw.applied_limit_contract_starts_at === "string" ? raw.applied_limit_contract_starts_at : null;
   // Nothing more may be created under a limit of 0 that allows none: the quota is full.
   const full = noneAllowedAtZero && appliedLimit === 0 && current !== null;
-  const ratio = full ? 1 : current !== null && appliedLimit !== null && appliedLimit > 0 ? current / appliedLimit : null;
+  const ratio = full ? 1 : current !== null && appliedLimit !== null && appliedLimit > 0 ? Number(current) / Number(appliedLimit) : null;
   const warning = typeof raw.warning_ratio === "number" && raw.warning_ratio > 0 ? raw.warning_ratio : NEAR;
   const link = raw.change as { key?: unknown; field?: unknown } | undefined;
   const change = link && typeof link.key === "string" && typeof link.field === "string" ? { key: link.key, field: link.field } : undefined;

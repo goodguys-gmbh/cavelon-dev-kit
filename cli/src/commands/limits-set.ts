@@ -1,3 +1,4 @@
+import { isJsonNumber, numericArgument, stringifyJson } from "../integer-json.js";
 import { accessOf, withheldRefusal } from "../access.js";
 import { originText } from "../capacity.js";
 import { positional, type CommandSpec, type Context } from "../command.js";
@@ -42,7 +43,7 @@ import { ENV_OPTION } from "./values.js";
  * before anything is sent.
  */
 
-type Value = number | string[] | boolean | null;
+type Value = number | bigint | string[] | boolean | null;
 type Kind = "integer" | "number" | "list" | "boolean";
 
 /** What `limits set` changes: a published limit, or a tenant quota from `tenant_quotas.changes`. */
@@ -325,12 +326,12 @@ function parseValue(raw: string, kind: Kind, target: Target): Value {
   if (rest && !(UNIT_WORDS[unit] ?? []).includes(rest)) {
     throw usageError(`${target.key} is in ${unit}; "${raw}" is not. Give the number of ${unit}${UNIT_WORDS[unit] ? ` (e.g. ${digits} or ${digits}${UNIT_WORDS[unit]![0]})` : ""}.`);
   }
-  return Number(digits);
+  return numericArgument(digits);
 }
 
 /** Whether a value is above the platform ceiling the change names (`maximum` with `maximum_setting`). */
 function aboveCeiling(change: LimitChange, value: Value): boolean {
-  return typeof value === "number" && Boolean(change.maximum_setting) && change.maximum !== undefined && value > change.maximum;
+  return isJsonNumber(value) && Boolean(change.maximum_setting) && change.maximum !== undefined && value > change.maximum;
 }
 
 /**
@@ -346,9 +347,9 @@ async function ceilingCode(ctx: Context): Promise<string> {
 
 /** The instance's bounds from `change`, before anything is sent; `aboveCode` is the code of a value above a platform ceiling. */
 function checkBounds(target: Target, value: Value, aboveCode = "request_invalid"): void {
-  if (typeof value !== "number") return;
+  if (!isJsonNumber(value)) return;
   const { minimum, maximum, maximum_setting: ceiling } = target.change;
-  const unit = target.limit ? (v: number) => formatValue({ value: v, unit: target.limit!.unit }) : String;
+  const unit = target.limit ? (v: number | bigint) => formatValue({ value: v, unit: target.limit!.unit }) : String;
   const refuse = (message: string, hint: string, code = "request_invalid") =>
     new CavelonError(ExitCode.validation, {
       code,
@@ -544,7 +545,7 @@ async function previousValue(ctx: Context, published: PublishedLimits, target: T
     if (target.quota) return capValue(target.quota.value);
     // Otherwise the quota row that names this change holds the setting's current value.
     const row = await quotaSetting(ctx, published, target.key).catch(() => undefined);
-    return row && (typeof row.value === "number" || row.value === null) ? row.value : undefined;
+    return row && (isJsonNumber(row.value) || row.value === null) ? row.value : undefined;
   }
   const limit = target.limit!;
   // One tenant's own cap: the entry's value when it is the tenant's, else it has none.
@@ -556,7 +557,7 @@ async function previousValue(ctx: Context, published: PublishedLimits, target: T
 
 /** A cap of 0 caps nothing: the same as none. */
 function capValue(value: Value): Value {
-  return typeof value === "number" && value <= 0 ? null : value;
+  return isJsonNumber(value) && value <= 0 ? null : value;
 }
 
 /** Why the change would change nothing, or undefined. */
@@ -744,7 +745,7 @@ export const limitsSet: CommandSpec = {
     const nothing = noChange(target, previous, value, from);
     if (nothing) return { data: { ...base, changed: false, sent: false }, text: `${nothing}; nothing to change.` };
 
-    const sends = `${change.method} ${change.path} ${JSON.stringify(body)}${operator ? " (Platform mode, no X-Tenant-Id)" : ""}`;
+    const sends = `${change.method} ${change.path} ${stringifyJson(body)}${operator ? " (Platform mode, no X-Tenant-Id)" : ""}`;
     const allowed = operator
       ? `a personal access token in Platform mode of a ${anyOf(change.requires_role ?? [], "platform role")}`
       : `a credential with ${anyOf(change.permissions)} (a session, a personal access token, or an admin API key of the tenant)`;
