@@ -1,4 +1,4 @@
-import { parseJson, stringifyJson } from "./integer-json.js";
+import { isJsonNumber, parseJson, stringifyJson } from "./integer-json.js";
 import type { PackageSchema } from "./contracts.js";
 import { readJsonFile } from "./fsutil.js";
 import { statePath, writeState } from "./local-state.js";
@@ -160,7 +160,7 @@ interface Problem {
 
 const problem = (code: string, message: string, at?: string): Problem => ({ code, message, ...(at ? { at } : {}) });
 
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isInteger = (v: unknown) => typeof v === "bigint" || Number.isInteger(v);
 
 /** One parameter's problems, as the instance refuses them when the query is saved. */
 function parameterProblems(p: Json, index: number, defaults: { source: unknown; type: unknown; required: unknown }, lists: boolean): Problem[] {
@@ -203,19 +203,19 @@ function parameterProblems(p: Json, index: number, defaults: { source: unknown; 
     problems.push(problem("parameter_constraint_not_applicable", said(`${misplaced.join(", ")} does not apply to type ${type}`), `${at}/${misplaced[0]}`));
     return problems;
   }
-  if (isNumber(p.minimum) && isNumber(p.maximum) && p.minimum > p.maximum) {
+  if (isJsonNumber(p.minimum) && isJsonNumber(p.maximum) && p.minimum > p.maximum) {
     problems.push(problem("parameter_bounds_inverted", said("minimum is greater than maximum"), `${at}/minimum`));
   }
-  if (type === "integer" && [p.minimum, p.maximum].some((b) => isNumber(b) && !Number.isInteger(b))) {
+  if (type === "integer" && [p.minimum, p.maximum].some((b) => isJsonNumber(b) && !isInteger(b))) {
     problems.push(problem("parameter_bounds_not_integer", said("an integer's bounds must be integers"), at));
   }
   if (Array.isArray(p.enum)) {
     const fits = (v: unknown) =>
       type === "string"
-        ? typeof v === "string" && (!isNumber(p.max_length) || v.length <= p.max_length)
+        ? typeof v === "string" && (!isJsonNumber(p.max_length) || v.length <= p.max_length)
         : type === "integer"
-          ? Number.isInteger(v)
-          : isNumber(v);
+          ? isInteger(v)
+          : isJsonNumber(v);
     if (!p.enum.every(fits)) problems.push(problem("parameter_enum_invalid", said(`every enum value must be a ${type} within its limits`), `${at}/enum`));
     else if (new Set(p.enum.map((v) => stringifyJson(v))).size !== p.enum.length) problems.push(problem("parameter_enum_repeats", said("enum values repeat"), `${at}/enum`));
   }
@@ -253,7 +253,7 @@ export function queryProblems(query: Json, schema: PackageSchema): Problem[] {
   const confirmation = (querySchema(schema)?.properties as Record<string, Json | undefined> | undefined)?.requires_confirmation;
   if (lists && schemaKnowsWrites(schema) && query.kind === "write" && confirmation && (query.requires_confirmation ?? confirmation.default) === true) {
     parameters.forEach((p, index) => {
-      if (p.list !== true || (isNumber(p.max_items) ? p.max_items : LIST_MAX_ITEMS_DEFAULT) <= CONFIRMATION_LIST_LIMIT) return;
+      if (p.list !== true || (isJsonNumber(p.max_items) ? p.max_items : LIST_MAX_ITEMS_DEFAULT) <= CONFIRMATION_LIST_LIMIT) return;
       problems.push(
         problem(
           "list_too_long_to_confirm",

@@ -1,6 +1,8 @@
+import { integerDocument, parseIntegerYaml } from "./integer-yaml.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { CST, LineCounter, Parser, parseDocument, type Document, type YAMLError } from "yaml";
+import { CST, LineCounter, Parser, type Document, type YAMLError } from "yaml";
+import { parseJson, safeInteger } from "./integer-json.js";
 import type { PackageSchema } from "./contracts.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import { readTextFile, withoutBom, writeFileAtomic } from "./fsutil.js";
@@ -233,7 +235,7 @@ function parseFile(root: string, file: string, { text, json }: { text: string; j
   const relative = rel(root, file);
   if (json) {
     try {
-      return { value: JSON.parse(text), source: { file: relative, json } };
+      return { value: parseJson(text), source: { file: relative, json } };
     } catch (error) {
       return {
         source: { file: relative },
@@ -242,7 +244,7 @@ function parseFile(root: string, file: string, { text, json }: { text: string; j
     }
   }
   const lines = new LineCounter();
-  const doc = parseDocument(text, { lineCounter: lines, uniqueKeys: true, prettyErrors: false });
+  const doc = integerDocument(text, { lineCounter: lines, prettyErrors: false });
   if (doc.errors.length) {
     const first = doc.errors[0]!;
     return {
@@ -256,7 +258,7 @@ function parseFile(root: string, file: string, { text, json }: { text: string; j
       },
     };
   }
-  return { value: doc.toJS({ maxAliasCount: 1000 }), source: { file: relative, doc, lines } };
+  return { value: doc.toJS({ maxAliasCount: 1000, reviver: safeInteger }), source: { file: relative, doc, lines } };
 }
 
 /** Read the package files of a solution into one package. */
@@ -413,7 +415,7 @@ async function readValue(root: string, file: string): Promise<{ value?: unknown;
   if (text === undefined) return { ok: false, json };
   try {
     const plain = withoutBom(text);
-    const value = json ? JSON.parse(plain) : parseDocument(plain, { uniqueKeys: true }).toJS({ maxAliasCount: 1000 });
+    const value = json ? parseJson(plain) : parseIntegerYaml(plain);
     return { value, ok: true, json };
   } catch {
     return { ok: false, json };

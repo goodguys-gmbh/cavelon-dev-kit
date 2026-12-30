@@ -42,7 +42,7 @@ export function schemaRunsQueryNodes(schema: PackageSchema): boolean {
 
 /** Walk only the query's own solution and active edges; a disconnected trigger proves nothing. */
 function triggerReaches(pkg: Json, query: QueryNode): boolean {
-  if (!active(query.node)) return false;
+  if (!active(query.node) || typeof query.node.slug !== "string") return false;
   const registry = object(pkg.registry_entities);
   const scope = query.node.harness_slug;
   const nodes = rows(registry?.orchestration_nodes).filter((node) => scopeMatches(node, scope));

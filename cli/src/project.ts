@@ -1,6 +1,7 @@
+import { stringifyJson } from "./integer-json.js";
+import { parseIntegerYaml } from "./integer-yaml.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { parse } from "yaml";
 import { readTextFile } from "./fsutil.js";
 import { CavelonError, ExitCode, usageError } from "./errors.js";
 import { layoutFrom, type Layout } from "./package-files.js";
@@ -58,7 +59,7 @@ export async function findProject(cwd: string, privateDirs: string[] = []): Prom
 export function parseProject(file: string, text: string): ProjectConfig {
   let raw: unknown;
   try {
-    raw = parse(text) ?? {};
+    raw = parseIntegerYaml(text) ?? {};
   } catch (error) {
     throw new CavelonError(ExitCode.validation, {
       code: "project_file_invalid",
@@ -99,7 +100,7 @@ function managedFrom(file: string, map: Record<string, unknown>): ManagedFields 
       hint: "Name a field inside a section as a JSON pointer, such as /persona/engagement_rules; `managed_kinds` maps such a pointer to a list of kinds.",
     });
   const pointer = (value: unknown, where: string): string => {
-    if (typeof value !== "string" || !validManagedPointer(value.trim())) throw invalid(`${where} must be a JSON pointer to a field inside a section, got ${JSON.stringify(value)}.`);
+    if (typeof value !== "string" || !validManagedPointer(value.trim())) throw invalid(`${where} must be a JSON pointer to a field inside a section, got ${stringifyJson(value)}.`);
     return value.trim();
   };
   const unmanaged: string[] = [];
@@ -193,7 +194,7 @@ export async function readEnvFile(project: ProjectConfig, name: string, privateD
   }
   let raw: unknown;
   try {
-    raw = parse(text) ?? {};
+    raw = parseIntegerYaml(text) ?? {};
   } catch (error) {
     throw new CavelonError(ExitCode.validation, {
       code: "env_file_invalid",
@@ -219,7 +220,7 @@ export async function readEnvFile(project: ProjectConfig, name: string, privateD
       if (typeof value !== "string") {
         throw new CavelonError(ExitCode.validation, {
           code: "env_file_invalid",
-          message: `${file}: runtime_bindings.${key} must be a resource id, got ${JSON.stringify(value)}.`,
+          message: `${file}: runtime_bindings.${key} must be a resource id, got ${stringifyJson(value)}.`,
         });
       }
       bindings[key] = value.trim();

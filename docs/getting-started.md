@@ -417,6 +417,41 @@ shows only what changed on the instance. Like `pull`, it keeps no comments: it
 names each file whose comments it drops, so keep notes you need (such as the
 explanations in the example files) elsewhere, or commit the files first.
 
+Whole decimal integers in JSON and YAML keep their digits through
+`init --from`, pull, formatting, validation and import, including files
+under `tests/`. Fractions and exponents still use floating-point numbers.
+A client reading JSON with ordinary JavaScript `JSON.parse` can round
+large integers again.
+
+An earlier kit may have rounded a number. During `apply`, the kit warns
+if an exact integer occurs fewer times locally than in the target export
+and its rounded form appears locally, even if both forms exist on the target.
+The comparison covers the solution and shared sections included in the
+import. It works even if you renamed or moved a test case. Review each
+flagged file and field. A match can be intentional, and the warning
+does not display target values.
+
+Check the instance, tenant and solution on the preview. If they match
+your project, review local edits before using the suggested pull command.
+Otherwise, pull the previewed target into a separate empty folder to
+check its digits. Include the same shared sections. A plain `cavelon pull`
+can read a different tenant from `apply --env prod`.
+
+A pull from 0.5.0 recorded checksums without their origin. Outside Git,
+a matching old checksum alone cannot prove a file is safe to overwrite.
+If pull stops with exit 4, keep the local file. Compare it with the export
+from the intended target, replace just the affected digits in the named
+field without adding quotes, then validate and preview again. Leave
+`.cavelon/` untouched.
+
+If the target export is unavailable, the preview warns when local integers
+could have been rounded. Restore access and preview again. An intentional
+replacement or an import without that comparison requires a person to
+confirm the warned preview in a terminal or MCP approval dialog. Use the
+printed terminal command as given, without adding `--json`. Unattended
+confirmation and automatic imports with `--yolo` stop with exit 4. A new
+or changed warning at confirmation requires a fresh preview.
+
 ## 6. Preview, then apply
 
 `apply` never changes anything on the instance without `--confirm`. First it

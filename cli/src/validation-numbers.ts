@@ -27,7 +27,7 @@ export function isLargeNumber(value: unknown): value is number {
 // Match the decimal spelling published via JSON. BigInt(number) would instead
 // expose the underlying binary approximation (e.g. …5808 instead of …6000).
 let decimal: Intl.NumberFormat | undefined;
-function decimalInteger(value: number): bigint {
+export function decimalInteger(value: number): bigint {
   decimal ??= new Intl.NumberFormat("en-US", { useGrouping: false });
   return BigInt(decimal.format(value));
 }

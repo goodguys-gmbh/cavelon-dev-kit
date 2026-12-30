@@ -182,3 +182,9 @@ describe("workflow database query commands", () => {
     expect((await cli(sb, ["explain", "tool_call_database_query_missing", "--json"])).json()).toMatchObject({ code: "tool_call_database_query_missing", kind: "api" });
   });
 });
+
+it("reports an invalid integer node slug without failing during the trigger walk", () => {
+  const body = pkg();
+  Object.assign(body.registry_entities.orchestration_nodes[0]!, { slug: 1234567890123456789n });
+  expect(findings(body).some(f => f.path === "registry_entities.orchestration_nodes[0].slug" && f.severity === "error")).toBe(true);
+});

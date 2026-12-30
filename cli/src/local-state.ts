@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { RoundingCheck } from "./integer-rounding.js";
+import { parseJson, stringifyJson } from "./integer-json.js";
 import { readJsonFile, readTextFile, writeFileAtomic } from "./fsutil.js";
 import { solutionPath, solutionPaths } from "./file-boundary.js";
 
@@ -54,6 +56,8 @@ export interface StoredPreview {
    * in a preview an older kit stored, which is held to a person.
    */
   person_reason?: string | null;
+  /** Absent in older previews which did not check the target's integer literals. */
+  possible_rounding?: RoundingCheck;
 }
 
 export function stateDir(root: string): string {
@@ -177,7 +181,7 @@ export async function readPulledFiles(root: string): Promise<Record<string, stri
 }
 
 export function digest(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  return createHash("sha256").update(stringifyJson(value)).digest("hex");
 }
 
 /** A file name for a preview id, whatever characters the instance put into it. */
@@ -189,12 +193,12 @@ async function previewFile(root: string, previewId: string): Promise<string> {
 export async function savePreview(root: string, preview: StoredPreview): Promise<string> {
   const file = await previewFile(root, preview.preview_id);
   await ensureStateDir(root);
-  await writeFileAtomic(file, JSON.stringify(preview, null, 2));
+  await writeFileAtomic(file, stringifyJson(preview, null, 2));
   return file;
 }
 
 export async function loadPreview(root: string, previewId: string): Promise<StoredPreview | undefined> {
-  const stored = await readJsonFile<StoredPreview>(await previewFile(root, previewId));
+  const stored = await readJsonFile<StoredPreview>(await previewFile(root, previewId), parseJson);
   return stored?.preview_id === previewId ? stored : undefined;
 }
 
@@ -265,7 +269,7 @@ export async function listPreviews(root: string, now: Date): Promise<OpenPreview
   }
   const out = [];
   for (const name of names.filter((n) => n.endsWith(".json"))) {
-    const stored = await readJsonFile<StoredPreview>(await statePath(root, path.join("previews", name)));
+    const stored = await readJsonFile<StoredPreview>(await statePath(root, path.join("previews", name)), parseJson);
     if (stored?.preview_id) {
       out.push({ preview_id: stored.preview_id, created_at: stored.created_at, env: stored.env, harness: stored.harness, ...previewExpiry(stored.created_at, now) });
     }
