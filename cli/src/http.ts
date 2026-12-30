@@ -508,6 +508,40 @@ const DISPATCH_UNKNOWN = new Set([
   "debug_continue_dispatch_unknown", "followup_dispatch_unknown", "resume_dispatch_unknown",
 ]);
 
+const RUN_STATES = new Set([
+  "pending", "queued", "preparing", "running", "waiting", "completed", "failed", "cancelled", "blocked", "rejected",
+  "skipped_budget", "expired", "debug_paused", "debug_stopped", "unknown",
+]);
+
+const OAUTH_SETTINGS = new Map([
+  ["slack_oauth_not_ready", ["SLACK_OAUTH_CLIENT_ID", "SLACK_OAUTH_APP_ID", "SLACK_OAUTH_SIGNING_SECRET", "SLACK_OAUTH_CLIENT_SECRET"]],
+  ["meta_oauth_not_ready", ["META_OAUTH_APP_ID", "META_OAUTH_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN",
+    "META_WHATSAPP_EMBEDDED_SIGNUP_CONFIGURATION_ID", "META_MESSENGER_LOGIN_CONFIGURATION_ID", "META_OAUTH_ENABLED"]],
+  ["instagram_oauth_not_ready", ["INSTAGRAM_OAUTH_CLIENT_ID", "INSTAGRAM_OAUTH_CLIENT_SECRET", "INSTAGRAM_OAUTH_APP_ID",
+    "INSTAGRAM_OAUTH_APP_SECRET", "INSTAGRAM_WEBHOOK_VERIFY_TOKEN", "INSTAGRAM_OAUTH_ENABLED", "INSTAGRAM_OAUTH_APP_ID_MUST_MATCH_CLIENT_ID"]],
+]);
+
+// Custom channel definitions can supply arbitrary keys. Only explain known
+// built-in field/code pairs, without copying a server message or value.
+const REQUIRED_FIELDS = new Set([
+  "signing_secret", "webhook_secret", "github_token", "repo", "secret_token", "bot_token", "verify_token", "app_secret",
+  "access_token", "phone_number_id", "tenant_id", "app_id", "app_password", "page_access_token", "auth_token", "account_sid",
+  "from_number", "api_key_sid", "api_key_secret", "public_key", "application_id", "installation_type", "installation_owner_id",
+  "project_number", "service_account_json",
+]);
+const FORMAT_FIELDS = new Set([
+  "repo", "issue_number", "secret_token", "bot_token", "phone_number_id", "graph_version", "bot_user_id", "app_type", "tenant_id",
+  "app_id", "page_id", "instagram_account_id", "account_sid", "from_number", "api_key_sid", "webhook_url", "public_key",
+  "application_id", "command_name", "installation_type", "installation_owner_id", "project_number",
+]);
+
+function fieldMessage(field: string, code: string) {
+  if (code === "deployment" && field === "inbound_url") return "Configure PUBLIC_API_URL with an HTTPS base URL.";
+  if (code === "required" && REQUIRED_FIELDS.has(field)) return "Provide a non-blank value.";
+  if (code === "type" && (REQUIRED_FIELDS.has(field) || FORMAT_FIELDS.has(field) || field === "reply_url")) return "Provide a string.";
+  if (code === "invalid" && FORMAT_FIELDS.has(field)) return field === "webhook_url" ? "Use an HTTPS URL." : "Check the expected format.";
+}
+
 // A failed dispatch may already have created a run. Keep its handle, never
 // the request or the rest of the response object.
 function recoveryFields(status: number, code: string | undefined, detail: Record<string, unknown>) {
@@ -516,23 +550,21 @@ function recoveryFields(status: number, code: string | undefined, detail: Record
     const id = detail.run_id;
     if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
     const state = detail.status;
-    return { run_id: id, ...(typeof state === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(state) ? { status: state } : {}) };
+    return { run_id: id, ...(typeof state === "string" && RUN_STATES.has(state) ? { status: state } : {}) };
   }
   if (status === 422 && Array.isArray(detail.configuration_errors)) {
-    const issues = detail.configuration_errors.flatMap(entry => {
-      if (!entry || typeof entry !== "object") return [];
-      const { field, code, message } = entry;
-      return typeof field === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(field) &&
-        typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code) && typeof message === "string"
-        ? [{ field, code, message }] : [];
-    });
+    const issues: Array<{ field?: string; code?: string; message: string }> = [];
+    for (const entry of detail.configuration_errors) {
+      if (typeof entry?.field !== "string" || typeof entry.code !== "string") continue;
+      const { field, code } = entry;
+      const message = fieldMessage(field, code);
+      issues.push(message ? { field, code, message } : { message: "Check the channel configuration." });
+    }
     if (issues.length) return { configuration_errors: issues };
   }
-  if (status === 503 && Array.isArray(detail.missing_settings) &&
-    (code === "slack_oauth_not_ready" || code === "meta_oauth_not_ready" || code === "instagram_oauth_not_ready")) {
-    const prefix = code.split("_")[0]!.toUpperCase() + "_";
-    const names = detail.missing_settings.filter((name): name is string => typeof name === "string" &&
-      (name === "PUBLIC_API_URL_HTTPS" || (name.startsWith(prefix) && /^[A-Z][A-Z0-9_]{1,127}$/.test(name))));
+  const settings = OAUTH_SETTINGS.get(code ?? "");
+  if (status === 503 && settings && Array.isArray(detail.missing_settings)) {
+    const names = detail.missing_settings.filter(name => name === "PUBLIC_API_URL_HTTPS" || settings.includes(name));
     if (names.length) return { missing_settings: names };
   }
 }
@@ -615,7 +647,7 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
       const recovery = recoveryFields(status, code, detail as Record<string, unknown>);
       details = recovery;
       if (recovery?.configuration_errors) {
-        message = recovery.configuration_errors.slice(0, 5).map(issue => `${issue.field}: ${issue.message}`).join("; ");
+        message = recovery.configuration_errors.slice(0, 5).map(issue => issue.field ? `${issue.field}: ${issue.message}` : issue.message).join("; ");
       } else if (recovery?.missing_settings) {
         hint ??= `Configure the missing settings: ${recovery.missing_settings.join(", ")}.`;
       } else if (recovery?.run_id) {

@@ -155,6 +155,35 @@ it("shows the instance's resolved iteration before confirmation even for a diffe
   } finally { server.state.previewExtras = {}; }
 });
 
+it("matches a tenant preview without a solution name only to a unique loop", async () => {
+  const cwd = path.join(sb.home, "portable");
+  cpSync(path.join(example, "parent"), cwd, { recursive: true });
+  const project = read("parent/cavelon.yaml");
+  delete project.harness;
+  writeFileSync(path.join(cwd, "cavelon.yaml"), stringify(project));
+  writeFileSync(path.join(cwd, "env/test.yaml"), stringify({ runtime_bindings: { "harness-1": id("countdown-step") } }));
+  const preview = async () => {
+    const result = await cli(sb, ["apply", "--env", "test", "--instance", server.url], { cwd });
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout;
+  };
+  const binding = { node_slug: "countdown", iteration_harness_id: id("countdown-step") };
+  try {
+    server.state.previewExtras = { loop_budgets: [binding] };
+    const unique = await preview();
+    expect(unique).toContain(`loop countdown (countdown): iteration ${binding.iteration_harness_id}`);
+    expect(unique).not.toContain("iteration ID not reported");
+    const graph = read("parent/" + registry);
+    graph.orchestration_nodes.push({ ...graph.orchestration_nodes[1], harness_slug: "other-step" });
+    writeFileSync(path.join(cwd, registry), stringify(graph));
+    const ambiguous = await preview();
+    expect(ambiguous).toContain("ambiguous");
+    expect(ambiguous).not.toContain(`(countdown): iteration ${binding.iteration_harness_id}`);
+    server.state.previewExtras = { loop_budgets: [{ ...binding, harness_slug: "other-step" }] };
+    expect(await preview()).toContain(`loop countdown (other-step): iteration ${binding.iteration_harness_id}`);
+  } finally { server.state.previewExtras = {}; }
+});
+
 it("reports the undeclared key in the selected MCP solution and offers the same docs hit", async () => {
   const cwd = path.join(sb.home, "mcp");
   cpSync(example, cwd, { recursive: true });

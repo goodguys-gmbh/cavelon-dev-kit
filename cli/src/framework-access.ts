@@ -350,6 +350,7 @@ export async function callFramework(ctx: Context, doc: OpenApiDoc, op: Operation
     return result;
   } catch (error) {
     if (error instanceof CavelonError && (error.code === "invalid_json_response" ||
+        (!error.status && (error.code === "output_exists" || error.code === "output_write_failed")) ||
         (error.exitCode === ExitCode.validation || error.exitCode === ExitCode.usage) && !error.status)) throw error;
     if (error instanceof FrameworkRefusal) throw error;
     throw new CavelonError(ExitCode.server, {

@@ -38,24 +38,32 @@ it.each(["EACCES", "ENOSPC", "EISDIR"])("does not bypass unrelated link errors o
   expect(readdirSync(directory)).toEqual([path.basename(file)]);
 });
 
-it.each([false, true])("removes only its own failed fallback write (replaced: %s)", async replaced => {
+it.each(["original", "same", "missing", "changed"])("never unlinks a failed fallback destination with %s file IDs", async ids => {
   vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error(), { code: "ENOTSUP" }));
   const target = path.join(directory, "new");
   const open = fs.open;
+  const stats = await fs.lstat(file, { bigint: true });
+  const ino = ids === "missing" ? 0n : 33n;
+  const current = vi.spyOn(fs, "lstat").mockResolvedValue(Object.assign(stats, { ino: ids === "changed" ? 34n : ino }));
   vi.spyOn(fs, "open").mockImplementation(async (name, flags, mode) => {
     const handle = await open(name, flags, mode);
-    if (name === target) vi.spyOn(handle, "writeFile").mockImplementation(async () => {
-      if (replaced) {
-        await fs.rename(target, target + ".old");
-        writeFileSync(target, "other writer");
-      }
-      throw Object.assign(new Error(), { code: "ENOSPC" });
-    });
+    if (name === target) {
+      vi.spyOn(handle, "stat").mockResolvedValue(Object.assign(await handle.stat({ bigint: true }), { ino }));
+      vi.spyOn(handle, "writeFile").mockImplementation(async () => {
+        if (ids !== "original") {
+          await fs.rename(target, target + ".old");
+          writeFileSync(target, "other writer");
+        }
+        throw Object.assign(new Error(), { code: "ENOSPC" });
+      });
+    }
     return handle;
   });
-  await expect(writeNewFile(target, "content")).rejects.toMatchObject({ code: "ENOSPC" });
-  if (replaced) expect(readFileSync(target, "utf8")).toBe("other writer");
-  else expect(readdirSync(directory)).toEqual([path.basename(file)]);
+  await expect(writeNewFile(target, "content")).rejects.toMatchObject({
+    code: "output_write_failed", message: expect.stringContaining(target + " may be incomplete"),
+  });
+  expect(current).not.toHaveBeenCalled();
+  expect(readFileSync(target, "utf8")).toBe(ids === "original" ? "" : "other writer");
 });
 
 it.skipIf(nativeProcess.platform === "win32")("does not follow a dangling link when hard links are unavailable", async () => {

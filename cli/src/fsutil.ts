@@ -2,71 +2,78 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { usageError } from "./errors.js";
+import { CavelonError, ExitCode, usageError } from "./errors.js";
 
 type NewContent = string | Uint8Array | (() => Promise<Uint8Array>);
 
-async function removeOwnFile(file: string, created: import("node:fs").BigIntStats): Promise<void> {
-  const current = await fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  if (current?.isFile() && current.dev === created.dev && current.ino === created.ino) await fs.unlink(file);
-}
-
-// wx rejects existing files and dangling links. Another writer can still
-// replace our path after open, so check the identity before cleaning up.
-async function exclusiveWrite(file: string, bytes: string | Uint8Array, mode: number, probe: boolean) {
+// The destination may change owners after open. File IDs cannot make a
+// subsequent unlink safe, so leave a failed exclusive write for review.
+async function exclusiveWrite(file: string, bytes: string | Uint8Array, mode: number) {
   const handle = await fs.open(file, "wx", mode);
-  let created;
-  let completed = false;
   try {
-    try {
-      created = await handle.stat({ bigint: true });
-      await handle.writeFile(bytes);
-    } finally {
-      await handle.close();
-    }
-    completed = true;
-  } finally {
-    if (created && (probe || !completed)) await removeOwnFile(file, created);
+    try { await handle.writeFile(bytes); }
+    finally { await handle.close(); }
+  } catch {
+    throw new CavelonError(ExitCode.failure, {
+      code: "output_write_failed", message: `${file} may be incomplete. Check it before use.`,
+    });
   }
 }
 
-/** Probe the same publication method before sending a changing API request. */
+async function removeProbe(file: string) {
+  try { await fs.unlink(file); }
+  catch {
+    throw new CavelonError(ExitCode.failure, {
+      code: "output_write_failed", message: `Could not remove the probe ${file}. Nothing was sent.`,
+      hint: "Check the file and directory permissions before retrying.", details: { sent: false, probe: file },
+    });
+  }
+}
+
+/** Check publication on random siblings, then check the actual name just before sending. */
 export async function checkNewFile(file: string): Promise<void> {
-  await publishNewFile(file, "", 0o600, true);
+  await publishNewFile(file, "", 0o600, "probe");
+  const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (existing) throw Object.assign(new Error(), { code: "EEXIST" });
 }
 
-export async function writeNewFile(file: string, content: NewContent, mode = 0o600): Promise<void> {
-  await publishNewFile(file, content, mode, false);
+type Preserve = (error: unknown, complete: string) => Error;
+
+export async function writeNewFile(file: string, content: NewContent, mode = 0o600, preserve?: Preserve): Promise<void> {
+  await publishNewFile(file, content, mode, preserve);
 }
 
-async function publishNewFile(file: string, content: NewContent, mode: number, probe: boolean) {
+async function publishNewFile(file: string, content: NewContent, mode: number, action?: "probe" | Preserve) {
   const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
   const handle = await fs.open(tmp, "wx", mode);
+  let keep = false;
   try {
-    let bytes;
+    let bytes: string | Uint8Array;
     try {
       bytes = typeof content === "function" ? await content() : content;
       await handle.writeFile(bytes);
     } finally {
       await handle.close();
     }
-    // rename would replace a concurrent writer. Probe a sibling so the
-    // requested output never appears before the response is ready.
-    const target = probe ? tmp + ".probe" : file;
+    const target = action === "probe" ? tmp + ".probe" : file;
     try {
-      await fs.link(tmp, target);
+      await fs.link(tmp, target).catch(async (error: NodeJS.ErrnoException) => {
+        // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR.
+        if (!["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(error.code ?? "") &&
+          !(process.platform === "win32" && error.code === "EISDIR")) throw error;
+        await exclusiveWrite(target, bytes, mode);
+      });
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR.
-      if (!["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(code ?? "") &&
-        !(process.platform === "win32" && code === "EISDIR")) throw error;
-      return await exclusiveWrite(file, bytes, mode, probe);
+      if (typeof action !== "function") throw error;
+      keep = true;
+      throw action(error, tmp);
     }
-    if (probe) await removeOwnFile(target, await fs.stat(tmp, { bigint: true }));
+    if (action === "probe") await removeProbe(target);
   } finally {
-    await fs.unlink(tmp).catch(() => undefined);
+    if (action === "probe") await removeProbe(tmp);
+    else if (!keep) await fs.unlink(tmp).catch(() => undefined);
   }
 }
 

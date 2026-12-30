@@ -559,9 +559,18 @@ and profile snapshots. `kb download`, `trace --export`, `api --output` and
 `artifacts export` write a temporary file before linking the complete file
 at a new path. The Framework example uses the same method. On file systems
 without hard links, the kit creates the destination exclusively and writes
-the completed content there. A hard interruption can leave a temporary file
-or, on those file systems, an incomplete destination. Check the file before
-using it. An existing destination is never replaced.
+the completed content there. A failed write or hard interruption can leave
+an incomplete destination on those file systems. The kit leaves that path
+alone because it may already belong to another writer. Check the file
+before using it. An existing destination is never replaced.
+
+Before sending a changing request, `api --output` tests publication with
+random files in the destination directory and rechecks the requested path.
+If a probe cannot be removed, the command names it and stops before sending.
+If the destination becomes occupied after sending, the error names the
+complete response file (`error.details.response_file` in JSON). Use that
+file to recover the result. Check the instance before sending another request.
+
 `.cavelon/` holds the inventory and the stored previews (the exact import
 request, which never contains a secret value); it is ignored by git. `init`
 never overwrites a file it did not create, and changes only the block between
