@@ -1342,6 +1342,13 @@ missing evidence gives `null` with a short `comparison_reason`. Check
 two cancelled runs. Without results or matched attempts, `counts` and
 `changes` are `null`.
 
+For each run, `has_evaluated_results` is true if any step passed or failed,
+even before the run records its summary. A complete list of unscored steps
+gives false. If the steps contradict the stored counts, `evaluation_note`
+explains the discrepancy. When the list is incomplete and no pass or fail
+is visible, the kit uses the summary counts or returns `null` if unknown.
+It checks both sides before paging the changes.
+
 `a_is_b_reference` says whether B counts regressions against A.
 `a_is_b_baseline` says whether A belonged to the approved baseline used
 for B, which may have been a batch. A named reference alone proves no

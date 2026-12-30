@@ -59,8 +59,8 @@ interface Pair {
   test_case_name?: string;
   step_order?: number;
   attempt?: number;
-  a?: { status: string };
-  b?: { status: string };
+  a?: { status: string } | null;
+  b?: { status: string } | null;
   change?: string;
   score_change?: string | null;
   delta?: number | null;
@@ -76,14 +76,39 @@ interface Comparison {
   pairs: Pair[];
 }
 
-function runView(run: Run) {
-  const measured = runExperience(run.config)?.measured ?? null;
-  // Only passes and failures count as evaluated behavior. Older summaries omit their sum.
+const SHARED_CHANGES = ["regressed", "improved", "newly_erroring", "case_changed", "unchanged"];
+const UNSCORED = new Set(["not_evaluated", "error", "pending_review", "calibration_required", "skip", "not_run"]);
+
+function stepEvidence(pairs: Pair[], side: "a" | "b", expected: number): boolean | null {
+  // Check all attempts before paging. A partial list can prove a verdict exists, never its absence.
+  let visible = 0;
+  let known = true;
+  for (const pair of pairs) {
+    const step = pair[side];
+    if (step === null) continue;
+    if (step?.status === "pass" || step?.status === "fail") return true;
+    if (!step || !UNSCORED.has(step.status)) known = false;
+    visible++;
+  }
+  return known && expected > 0 && visible >= expected ? false : null;
+}
+
+function runView(run: Run, side: "a" | "b", pairs: Pair[], counts: Record<string, number | null>) {
   const summary = run.summary;
-  const evaluated = summary?.behavior_evaluated === undefined
-    ? (count(summary?.passed) ?? 0) + (count(summary?.failed) ?? 0)
-    : count(summary.behavior_evaluated);
-  return { id: run.id, status: label(run.status), has_evaluated_results: Boolean(evaluated),
+  const passed = count(summary?.passed), failed = count(summary?.failed);
+  const legacy = (passed ?? 0) + (failed ?? 0);
+  const scored = count(summary?.behavior_evaluated) ?? (legacy > 0 || (passed === 0 && failed === 0) ? legacy : null);
+  const counted = scored === null ? null : scored > 0;
+  // Only missing attempts belong to A alone, only new ones to B. Score moves overlap these buckets.
+  const buckets = [...SHARED_CHANGES, side === "a" ? "missing" : "new"];
+  const expected = buckets.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+  const total = Math.max(expected, count(summary?.total_steps) ?? 0, count(summary?.total) ?? 0,
+    count(summary?.executed_steps) ?? 0, (scored ?? 0) + (count(summary?.unevaluated_steps) ?? 0));
+  // The instance corrects old preparation steps when reading them, but keeps the stored counts.
+  const has_evaluated_results = stepEvidence(pairs, side, total) ?? counted;
+  const evaluation_note = counted !== null && counted !== has_evaluated_results ? "Step results disagree with the stored summary." : null;
+  const measured = runExperience(run.config)?.measured ?? null;
+  return { id: run.id, status: label(run.status), has_evaluated_results, evaluation_note,
     experience_measurement: measured, release_vote: measured ? false : null };
 }
 
@@ -96,7 +121,8 @@ function comparisonDecision(blockers: ReturnType<typeof reasons>, server: boolea
 }
 
 function runLine(side: string, run: ReturnType<typeof runView>) {
-  return `${side} ${run.id} (${run.status ?? "unknown"})` + (run.has_evaluated_results ? "" : " — no evaluated results") +
+  const evidence = run.has_evaluated_results === null ? "evaluated results unknown" : run.has_evaluated_results ? "has evaluated results" : "no evaluated results";
+  return `${side} ${run.id} (${run.status ?? "unknown"}) — ${evidence}` + (run.evaluation_note ? `. ${run.evaluation_note}` : "") +
     (run.experience_measurement ? ` — ${measuredText(run.experience_measurement)}.` : "");
 }
 
@@ -130,7 +156,9 @@ export const testCompare: CommandSpec = {
         hint: "Check that both runs exist in this tenant and belong to the same suite." });
     });
     if (result?.run_a?.id !== a || result.run_b?.id !== b || !Array.isArray(result.pairs)) invalid("test comparison");
-    const run_a = runView(result.run_a), run_b = runView(result.run_b);
+    const keys = [...SHARED_CHANGES, "new", "missing", "score_up", "score_down"];
+    const counts = Object.fromEntries(keys.map(key => [key, count(result[key])]));
+    const run_a = runView(result.run_a, "a", result.pairs, counts), run_b = runView(result.run_b, "b", result.pairs, counts);
     const reference = flag(result.a_is_b_reference);
     // A named comparison can supply the regression reference when no baseline was approved.
     const baseline = reference === true ? flag(result.run_b.summary?.regressions?.against_baseline) : reference;
@@ -142,14 +170,12 @@ export const testCompare: CommandSpec = {
     const pairReasons = reasons(result.non_comparable_reasons);
     const ownReasons = runs.flatMap(run => reasons(run.summary?.non_comparable_reasons) ?? []);
     const why = pairReasons?.length || !ownReasons.length ? pairReasons : reasons([...new Set(ownReasons)]);
-    const evaluated = run_a.has_evaluated_results && run_b.has_evaluated_results;
-    const missing = !evaluated ? "One or both runs have no evaluated results." :
-      run_a.status !== "completed" || run_b.status !== "completed" ? "Both runs must have status completed." : null;
+    const evaluated = [run_a, run_b].every(run => run.has_evaluated_results);
+    const missing = run_a.status !== "completed" || run_b.status !== "completed" ? "Both runs must have status completed." :
+      !evaluated ? "Both runs need evidence of evaluated results." : null;
     const decision = comparisonDecision(why, runs.some(run => run.summary?.comparable === false) ? false : server_comparable, missing);
     // A matched pair can still diagnose a technical error even when no step got a verdict.
     const showChanges = evaluated || result.pairs.some(pair => pair.a && pair.b);
-    const keys = ["regressed", "improved", "newly_erroring", "case_changed", "new", "missing", "unchanged", "score_up", "score_down"];
-    const counts = Object.fromEntries(keys.map(key => [key, count(result[key])]));
     let still = 0;
     let classified = true;
     const rows = result.pairs.flatMap(pair => {

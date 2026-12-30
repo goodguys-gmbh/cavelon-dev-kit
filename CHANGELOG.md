@@ -12,8 +12,9 @@ CLI, the skills and the plugin.
 - Compare test runs and save acceptance reports with `test compare` and
   `test report` or the MCP tools `test_compare` and `test_report`. Both read
   the instance. `test_report` can create a new local file. Only two
-  completed runs with evaluated results can be marked comparable. A
-  successful read gives no release verdict.
+  completed runs with evaluated results can be marked comparable. The
+  comparison flags discrepancies between step results and stored counts.
+  A successful read gives no release verdict.
 
 ### Fixed
 

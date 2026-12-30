@@ -89,33 +89,118 @@ it("separates a named reference from an approved baseline and pages step attempt
 const states = ["pending", "running", "completed", "cancelled", "failed", "degraded"];
 const runs = states.flatMap(status => [false, true].map(empty => ({ status, empty })));
 const matrix = runs.flatMap(first => runs.map(second => ({ first, second })));
-it.each(matrix)("checks $first vs $second in text, JSON and MCP", async ({ first, second }) => {
-  for (const [run, state] of [[comparison.run_a, first], [comparison.run_b, second]]) {
-    run.status = state.status;
-    run.summary = state.empty ? {} : { behavior_evaluated: 3, passed: 1, failed: 2, pass_rate: 0.3333, comparable: true };
-  }
-  const empty = first.empty || second.empty;
-  // With results on only one side the instance can still return new or missing rows.
-  comparison.pairs = first.empty && second.empty ? [] :
-    first.empty ? [{ ...pair("new", "pass", "pass"), a: null }] :
-    second.empty ? [{ ...pair("missing", "pass", "pass"), b: null }] : [pair("unchanged", "fail", "fail")];
-  comparison.regressed = comparison.improved = 0;
-  comparison.unchanged = empty ? 0 : 1;
-  const provisional = [first, second].some(run => ["pending", "running"].includes(run.status));
-  const comparable = !empty && first.status === "completed" && second.status === "completed" ? true : null;
-  const expected = { provisional, server_comparable: true, comparable,
-    comparison_reason: comparable ? null : expect.any(String), ...(empty && { counts: null, changes: null }) };
+async function checkComparison(expected: Record<string, unknown>) {
   const summary = (await cli(sb, [...compare, "--json"])).json();
   expect(summary).toMatchObject(expected);
   expect(await mcpSummary("test_compare")).toEqual(summary);
-  const text = (await cli(sb, compare)).stdout;
+  return (await cli(sb, compare)).stdout;
+}
+
+it.each(matrix)("checks $first vs $second in text, JSON and MCP", async ({ first, second }) => {
+  for (const [run, state] of [[comparison.run_a, first], [comparison.run_b, second]]) {
+    run.status = state.status;
+    if (state.empty) run.summary = {};
+  }
+  const provisional = [first, second].some(run => ["pending", "running"].includes(run.status));
+  const comparable = first.status === "completed" && second.status === "completed" ? true : null;
+  const text = await checkComparison({ provisional, server_comparable: true, comparable,
+    run_a: { has_evaluated_results: true }, run_b: { has_evaluated_results: true },
+    comparison_reason: comparable ? null : expect.stringContaining("completed") });
   expect(text.includes("Provisional")).toBe(provisional);
   expect(text).toContain(comparable ? "\nComparable" : "Comparability unknown");
   expect(text).toContain("Raw server_comparable: true");
-  if (empty) {
-    expect(text).toContain("no evaluated results");
+  expect(text).not.toContain("no evaluated results");
+});
+
+it.each(["pending", "running", "cancelled", "completed"])("uses a %s run's fail before its summary is available", async status => {
+  comparison.run_b.status = status;
+  comparison.run_b.summary = {};
+  comparison.pairs = [pair("regressed", "pass", "fail")];
+  comparison.improved = comparison.unchanged = 0;
+  const text = await checkComparison({ run_b: { has_evaluated_results: true }, comparable: status === "completed" ? true : null,
+    comparison_reason: status === "completed" ? null : expect.stringContaining("completed") });
+  expect(text).toMatch(/regressed.*pass.*fail/);
+  expect(text).not.toContain("no evaluated results");
+});
+
+it.each(["running", "cancelled", "completed"])("leaves missing evidence unknown opposite a %s run", async status => {
+  comparison.run_a.status = "cancelled";
+  comparison.run_a.summary = {};
+  comparison.run_b.status = status;
+  comparison.run_b.summary = {};
+  comparison.regressed = comparison.improved = comparison.unchanged = 0;
+  for (const hasRow of [false, true]) {
+    comparison.pairs = hasRow ? [{ ...pair("new", "pass", "pass"), a: null }] : [];
+    comparison.new = comparison.pairs.length;
+    const text = await checkComparison({ run_a: { has_evaluated_results: null }, run_b: { has_evaluated_results: hasRow || null },
+      comparable: null, counts: null, changes: null, ...(status === "running" && { comparison_reason: expect.stringContaining("completed") }) });
+    expect(text).toContain("evaluated results unknown");
+    expect(text).not.toContain("no evaluated results");
     expect(text).not.toContain("Step attempts:");
   }
+});
+
+it.each(["not_evaluated", "pass", "fail"])("checks an older summary against the complete %s rows", async step => {
+  comparison.run_a.summary = comparison.run_b.summary = { passed: 1, behavior_evaluated: 1, comparable: true };
+  comparison.pairs = [pair("unchanged", step, step)];
+  comparison.regressed = comparison.improved = 0;
+  const evaluated = step !== "not_evaluated";
+  const evidence = { has_evaluated_results: evaluated, ...(evaluated ? {} : { evaluation_note: expect.stringContaining("summary") }) };
+  const text = await checkComparison({ comparable: evaluated || null, run_a: evidence, run_b: evidence });
+  if (evaluated) expect(text).toContain("\nComparable");
+  else {
+    expect(text).toContain("no evaluated results");
+    expect(text).toContain("summary");
+    expect(text).toContain("Comparability unknown");
+  }
+});
+
+it.each(["total_steps", "total", "executed_steps", "unchanged"])("falls back to counts when %s shows omitted steps", async field => {
+  comparison.regressed = comparison.improved = 0;
+  comparison.pairs = [pair("unchanged", "not_evaluated", "not_evaluated")];
+  const extra = field === "unchanged" ? {} : { [field]: 2 };
+  if (field === "unchanged") comparison.unchanged = 2;
+  comparison.run_a.summary = { ...extra, passed: 1, failed: 0 };
+  comparison.run_b.summary = extra;
+  const text = await checkComparison({ run_a: { has_evaluated_results: true }, run_b: { has_evaluated_results: null }, comparable: null });
+  expect(text).toContain("evaluated results unknown");
+  expect(text).not.toContain("no evaluated results");
+  comparison.run_b.summary = { ...extra, behavior_evaluated: 1 };
+  expect(await checkComparison({ comparable: true })).toContain("\nComparable");
+});
+
+it("checks each side independently for disjoint cases", async () => {
+  comparison.run_a.summary = { total_steps: 1, passed: 1 };
+  comparison.run_b.summary = {};
+  comparison.pairs = [{ ...pair("missing", "not_evaluated", "pass"), b: null }, { ...pair("new", "pass", "fail"), a: null }];
+  comparison.new = comparison.missing = 1;
+  comparison.regressed = comparison.improved = comparison.unchanged = 0;
+  expect(await checkComparison({ run_a: { has_evaluated_results: false }, run_b: { has_evaluated_results: true }, comparable: null }))
+    .toContain("no evaluated results");
+  comparison.pairs[0].a.status = "pass";
+  expect(await checkComparison({ comparable: true })).toContain("\nComparable");
+});
+
+it("keeps positive step evidence over zero counts and distinguishes zero from absent counts", async () => {
+  comparison.run_a.summary = { behavior_evaluated: 0 };
+  comparison.run_b.summary = { passed: 0, failed: 0 };
+  const text = await checkComparison({ comparable: true, run_a: { has_evaluated_results: true }, run_b: { has_evaluated_results: true } });
+  expect(text).toContain("Step results disagree");
+  comparison.pairs = [];
+  expect(await checkComparison({ comparable: null, run_a: { has_evaluated_results: false }, run_b: { has_evaluated_results: false } }))
+    .toContain("no evaluated results");
+  comparison.run_b.summary = { passed: 0 };
+  expect(await checkComparison({ run_b: { has_evaluated_results: null } })).toContain("evaluated results unknown");
+});
+
+it("does not infer complete coverage from an unknown step status or missing totals", async () => {
+  comparison.run_a.summary = comparison.run_b.summary = {};
+  comparison.pairs = [pair("unchanged", "future_status", "not_evaluated")];
+  comparison.regressed = comparison.improved = 0;
+  expect(await checkComparison({ run_a: { has_evaluated_results: null }, run_b: { has_evaluated_results: false } }))
+    .toContain("evaluated results unknown");
+  delete comparison.unchanged;
+  expect(await checkComparison({ run_b: { has_evaluated_results: null } })).not.toContain("no evaluated results");
 });
 
 it.each(states)("keeps a blocker decisive with a %s run", async state => {
@@ -130,6 +215,7 @@ it.each(states)("keeps a blocker decisive with a %s run", async state => {
 });
 
 it("requires measured outcomes even when an older summary has no behavior count", async () => {
+  comparison.pairs = [];
   comparison.run_a.summary = { passed: 1 };
   comparison.run_b.summary = { failed: 1 };
   expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ comparable: true });

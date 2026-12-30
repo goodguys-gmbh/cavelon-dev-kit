@@ -492,8 +492,9 @@ Run `cavelon test compare "$A" "$B"` (`test_compare`), then
 `cavelon test report "$B" --json` (`test_report`). If `provisional` is true,
 compare again after both runs finish. Then check the kit's `comparable`
 and its reasons. `server_comparable` is the raw instance flag and can be
-true for cancelled runs. Review new and continuing failures, improvements,
-score changes and changed cases.
+true for cancelled runs. Check each run's `has_evaluated_results` and any
+`evaluation_note` about conflicting counts. Review new and continuing
+failures, improvements, score changes and changed cases.
 In the report, check `reference.compared_run_id`, `reference.comparable`
 and its reasons separately from `run_evaluable` and the gate. Follow
 `reference.next_command` to check both runs when comparability is unknown.
