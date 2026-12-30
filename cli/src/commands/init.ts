@@ -15,7 +15,7 @@ import { solutionPath, solutionPaths } from "../file-boundary.js";
 import { readTextFile, withoutBom, writeFileAtomic } from "../fsutil.js";
 import { git } from "../git.js";
 import { checkStatePaths, contentDigest, ensureStateDir, rememberFiles, STATE_DIR } from "../local-state.js";
-import { isGenerated, upsertBlock, upsertJsonEntry, type BlockResult, type CommentStyle } from "../markers.js";
+import { isGenerated, locate, upsertBlock, upsertJsonEntry, type BlockResult, type CommentStyle } from "../markers.js";
 import { packageVersionOf } from "../package-check.js";
 import { initialManifest, MANIFEST_SECTION, PERSONA_SECTION, personaYaml, requiredFields, sectionFields } from "../package-format.js";
 import { defaultLayoutFor, placeholdersOnly, safeSectionName, schemaSections, toYaml, writePackage, type WriteReport } from "../package-files.js";
@@ -312,7 +312,7 @@ async function installedFallback(root: string, env: Record<string, string | unde
 
 async function installHook(root: string, onlyExisting: boolean): Promise<FileAction> {
   const hooks = (await git(["rev-parse", "--git-path", "hooks"], root))?.trim();
-  const prefix = (await git(["rev-parse", "--show-prefix"], root))?.trim();
+  const prefix = (await git(["rev-parse", "--show-prefix"], root))?.trimEnd();
   if (!hooks || prefix === undefined) {
     return { file: ".git/hooks/pre-commit", action: "skipped", reason: "this folder is not in a git repository" };
   }
@@ -332,8 +332,28 @@ async function installHook(root: string, onlyExisting: boolean): Promise<FileAct
   }
   const boundary = own[inside.indexOf(true)]!;
   await solutionPath(boundary, file);
-  const body = HOOK_LINES(prefix).join("\n");
   const existing = await readTextFile(file);
+  const lines = existing?.split(/\r?\n/) ?? [];
+  const shell = /^#!\s*(?:\/\S*\/|\/usr\/bin\/env\s+)(?:sh|bash|dash|ksh|zsh)(?:\s|$)/;
+  if ((existing !== undefined && !shell.test(lines[0]!)) || /[\r\n]/.test(prefix)) {
+    return { file: rel(root, file), action: "skipped",
+      reason: "Add cavelon validate in this solution folder to your hook manually. Stop the commit on exit 3" };
+  }
+  const check = HOOK_LINES(prefix.replace(/[\\$`"]/g, "\\$&"));
+  const block = locate(lines, "hash");
+  let body = check.join("\n");
+  if (block && "begin" in block) {
+    // A hook written by 0.5.0 already has one check. Keep other solutions'
+    // checks in place even when setup refreshes this folder.
+    const checks = lines.slice(block.begin + 1, block.end);
+    const index = checks.findIndex(line => line === check[2] || line === HOOK_LINES(prefix)[2]);
+    if (index < 0 && onlyExisting) return { file: rel(root, file), action: "unchanged" };
+    if (index < 0) checks.push(...check);
+    else if (index >= 2 && checks[index - 2] === check[0] && checks[index + 2] === check[4]) {
+      checks.splice(index - 2, check.length, ...check);
+    }
+    body = checks.join("\n");
+  }
   let result = upsertBlock(existing, body, "hash", { onlyExisting, afterShebang: true });
   if (result.outcome === "created") result = { ...result, content: `#!/bin/sh\n${result.content}` };
   // A new hook is the owner's alone; an existing one keeps its permissions.
@@ -933,7 +953,7 @@ export const init: CommandSpec = {
       multiple: true,
       description: `Write the fallback for these agents: ${AGENTS.map((a) => a.name).join(", ")} or all (comma-separated).`,
     },
-    hook: { type: "boolean", description: "Add a git pre-commit hook that runs `cavelon validate`; never in a hooks folder outside the repository." },
+    hook: { type: "boolean", description: "Register this solution for `cavelon validate` in a shell pre-commit hook inside the repository. Other interpreters require manual setup." },
     update: { type: "boolean", description: "Only bring the marked blocks and fallback files to this version." },
     from: { type: "string", value: "<file>", description: "Write this package file (a JSON or YAML export) into package/ and tests/." },
     force: { type: "boolean", description: "With --from: replace package files that hold something else." },

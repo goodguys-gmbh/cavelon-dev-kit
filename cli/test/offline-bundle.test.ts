@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -360,6 +360,16 @@ describe("the offline bundle", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain(`Installed cavelon ${VERSION}`);
     expect(existsSync(path.join(dir, "cavelon"))).toBe(true);
+
+    const blocked = path.join(temp, "blocked");
+    const target = path.join(blocked, "cavelon");
+    mkdirSync(target, { recursive: true });
+    const refused = spawnSync("sh", [path.join(bin, "install.sh"), "--dir", blocked, "--no-modify-path"], {
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, CAVELON_DOWNLOAD_URL: bin },
+    });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("is a directory");
+    expect(readdirSync(target)).toEqual([]);
 
     // A changed executable is refused, as from a download.
     writeFileSync(path.join(bin, executableName(`${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`)), "#!/bin/sh\necho tampered\n");

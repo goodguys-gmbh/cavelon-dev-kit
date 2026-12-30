@@ -365,9 +365,10 @@ Report the confirmed result and its warnings.
    `kb upload` names each file that matches an active document of the
    knowledge base, and what happens to it depends on the instance (try it with
    `--dry-run` first):
-   - An instance that replaces same-named documents does so on every upload:
-     "faq.md exists (0f3c…) and is replaced by the upload (--keep-both keeps
-     it)". `--keep-both` keeps both.
+   - Name-based replacement depends on the source. Order and sync documents
+     can share the filename. A dry run reports `may_replace_by_name` when the
+     list cannot establish eligibility. Check `replaced_document_ids` after
+     uploading. `--keep-both` keeps both.
    - On an older instance the old version stays active next to the new one,
      and both answer: "faq.md exists (0f3c…) and stays active". Upload with
      `--replace`: where the instance's upload can replace by id, the old

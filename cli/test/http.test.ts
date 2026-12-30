@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CavelonError } from "../src/errors.js";
-import { ApiClient } from "../src/http.js";
+import { ApiClient, errorFromResponse } from "../src/http.js";
 
 /**
  * The token goes only to the instance. Paths come from the instance too
@@ -16,6 +16,16 @@ function refusal(fn: () => unknown): CavelonError {
   }
   throw new Error("expected a refusal");
 }
+
+it("returns only known validation fields, even with malformed entries and echoed input", () => {
+  const entry = { loc: ["body", 0], msg: "invalid field", type: "value_error", input: "private", ctx: { value: "private" } };
+  const error = errorFromResponse(422, { detail: [entry, null, { loc: "private", msg: { value: "private" } }] }, "upload");
+  expect(error.details).toEqual([{ loc: entry.loc, msg: entry.msg, type: entry.type }]);
+  expect(error.message).toContain("body.0: invalid field");
+  for (const body of ["private", { detail: { code: "bad_input", input: "private" } }]) {
+    expect(JSON.stringify(errorFromResponse(400, body, "upload"))).not.toContain("private");
+  }
+});
 
 describe("ApiClient.resolve", () => {
   const client = new ApiClient({ url: "https://cavelon.example.com", token: "cvpat_test" });

@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { downloadFile } from "../fsutil.js";
 import { drivenByAgent } from "../agent-env.js";
 import { intOption, positional, stringOption, type CommandSpec, type Context, type Input } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
@@ -76,7 +76,8 @@ export const kbDownload: CommandSpec = {
   name: "kb download",
   summary: "Save the original response bytes of a document or readable conversion file to a new local file.",
   description: "Without --file, the instance serves the redacted PDF where privacy_document is on. --file takes an id from kb files, never a filename or URL. Both modes save the response bytes unchanged. Reports and vaults require a dashboard person. Output from an agent stays inside the solution folder.",
-  readOnly: true,
+  readOnly: false,
+  mcpEffect: "Writes a new local file. The instance is unchanged.",
   mcpTool: "kb_download",
   operations: [`GET ${FILES}`],
   operationModes: {
@@ -100,28 +101,14 @@ export const kbDownload: CommandSpec = {
     if (file && (file.restricted || file.agent_readable !== true || file.kind === "privacy_vault" || file.kind === "conversion_report")) throw new CavelonError(ExitCode.needsAction, { code: "document_file_for_a_person", message: "This file is not available to agents or tokens.", hint: "A person with knowledge_bases.manage_documents opens the restricted file in the Admin. The privacy vault and conversion report are never agent-readable." });
     const route = file ? `${FILES}/{file_id}` : `${DOCUMENTS}/{doc_id}/download`;
     const { doc, op } = await workflowOperation(ctx, "GET", route, "downloading a document file");
-    // Create exclusively before the request: a customer's existing file stays intact.
-    let handle;
-    try { handle = await fs.open(output, "wx", 0o600); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw usageError(`The output file ${raw} already exists.`, "Choose a new output path.");
-      throw error;
-    }
-    let bytes: number;
-    try {
+    const bytes = (await downloadFile(output, raw, async () => {
       const { bytes: body } = await callOperation(ctx, await ctx.client(), doc, op, {
         params: { kb_id: [kb], doc_id: [document], ...(file ? { file_id: [file.id] } : {}) },
         rawDownload: true,
       });
       if (!body) throw new Error("Document download did not retain the response bytes.");
-      await handle.writeFile(body);
-      bytes = body.length;
-    } catch (error) {
-      await handle.close();
-      await fs.unlink(output);
-      throw error;
-    }
-    await handle.close();
+      return body;
+    })).length;
     return { data: { document_id: document, file_id: file?.id ?? null, kind: file?.kind ?? null, written: raw, bytes }, text: `Wrote ${bytes} bytes to ${raw}.` };
   },
 };

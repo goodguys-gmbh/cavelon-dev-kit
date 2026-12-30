@@ -18,6 +18,16 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Keep separate pre-commit checks for solutions in one repository. Leave
+  non-shell hooks untouched. Refuse directories at installer destinations.
+  Resume interrupted Framework setup and accept CRLF invoice text.
+- Mark local exports as changing in MCP. Publish new downloads only after
+  writing all bytes. Omit unstructured response bodies and extra validation
+  fields from HTTP errors. Qualify name matches in KB upload dry runs and
+  split wide KB order lists into narrower tables.
+- Treat absent and empty agent solution names alike. Flag one-sided handoff
+  assignments for review. Count remembered test failures in direct waits.
+
 - Protect local package edits during `pull`, including ignored files,
   local comments and sections omitted by `apply`. Files recorded by 0.5.0
   or earlier may need a one-time review when their contents cannot be

@@ -395,6 +395,51 @@ describe("init", () => {
     expect(existsSync(path.join(dir, ".mcp.json"))).toBe(false);
   });
 
+  it.runIf(gitAvailable()).each(["#!/usr/bin/env python3", "#!/usr/bin/node", "#!/usr/bin/env fish"])("leaves %s hooks intact", async header => {
+    const repo = folder("repo");
+    gitIn(repo, "init", "-q");
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    const original = header + "\nexit(0)\n";
+    writeFileSync(hook, original, { mode: 0o755 });
+    const result = await cli(sb, ["init", "--instance", server.url, "--tenant", tenant, "--hook"], { cwd: repo });
+    expect(result.code).toBe(0);
+    expect(read(hook)).toBe(original);
+    expect(result.stderr).toMatch(/cavelon validate.*exit 3/);
+  });
+
+  it.runIf(gitAvailable())("registers only explicitly requested solutions in a shared hook", async () => {
+    const repo = folder("repo");
+    gitIn(repo, "init", "-q");
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    writeFileSync(hook, "#!/usr/bin/env bash\nexit 0\n");
+    const init = async (name: string, ...args: string[]) => {
+      const cwd = path.join(repo, name);
+      mkdirSync(cwd, { recursive: true });
+      const result = await cli(sb, ["init", "--instance", server.url, "--tenant", tenant, ...args], { cwd });
+      expect(result.code, result.stderr).toBe(0);
+    };
+    await init("first", "--hook");
+    const first = read(hook);
+    expect(first).toContain('cd "./first/"');
+    await init("second $x");
+    await init("second $x", "--update");
+    expect(read(hook)).toBe(first);
+    await init("second $x", "--hook");
+    const both = read(hook);
+    expect(both).toContain('cd "./first/"');
+    expect(both).toContain('cd "./second \\$x/"');
+    await init("first", "--update");
+    await init("second $x", "--hook");
+    expect(read(hook)).toBe(both);
+    if (process.platform !== "win32") {
+      const bin = path.join(repo, "bin");
+      mkdirSync(bin);
+      writeFileSync(path.join(bin, "cavelon"), '#!/bin/sh\nbasename "$PWD"\n', { mode: 0o755 });
+      const run = spawnSync("sh", [hook], { cwd: repo, env: { PATH: bin + ":/usr/bin:/bin" }, encoding: "utf8" });
+      expect(run.stdout.trim().split("\n").sort()).toEqual(["first", "second $x"]);
+    }
+  });
+
   it.runIf(gitAvailable())("--hook adds a pre-commit hook that runs validate, after a customer's shebang", async () => {
     const repo = folder("repo");
     gitIn(repo, "init", "-q");

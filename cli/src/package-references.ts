@@ -183,12 +183,6 @@ function keysIn(pkg: Record<string, unknown>, target: Target): string[] {
   return list(pkg[target.section]).flatMap((e) => (text(e?.[target.key]) ? [e![target.key] as string] : []));
 }
 
-// An unscoped agent may still resolve when importing into one solution.
-function handoffInOtherSolution(pkg: Record<string, unknown>, ref: Reference) {
-  return ref.handoffSolution && !list(pkg.agents).some(agent => agent?.slug === ref.name &&
-    (!text(agent.harness_slug) || agent.harness_slug === ref.handoffSolution));
-}
-
 function pulledAt(inventory: TenantInventory, kind: InventoryKind): string {
   return inventory.refreshed_at?.[kind] ?? inventory.written_at;
 }
@@ -211,7 +205,7 @@ export function checkReferences(disk: PackageOnDisk, inventory: TenantInventory 
     list(pkg[target.section]).forEach((entry, i) => {
       const key = text(entry?.[target.key]);
       if (!key) return;
-      const identity = target === AGENT ? JSON.stringify([entry?.harness_slug, key]) : key;
+      const identity = target === AGENT ? JSON.stringify([text(entry?.harness_slug), key]) : key;
       const first = seen.get(identity);
       if (first === undefined) {
         seen.set(identity, i);
@@ -232,7 +226,15 @@ export function checkReferences(disk: PackageOnDisk, inventory: TenantInventory 
     if (unreadable.has(target.section)) continue;
     const inPackage = keysIn(pkg, target);
     if (inPackage.includes(ref.name) || target.builtin?.has(ref.name)) {
-      if (handoffInOtherSolution(pkg, ref)) {
+      if (target !== AGENT || ref.how) continue;
+      const solutions = list(pkg.agents).filter(agent => agent?.slug === ref.name).map(agent => text(agent?.harness_slug));
+      if (solutions.includes(ref.handoffSolution)) continue;
+      if (!ref.handoffSolution || solutions.includes(undefined)) {
+        findings.push({
+          code: REFERENCE_UNKNOWN_CODE, severity: "notice", ...locate(disk, ref.pointer),
+          message: `${ref.from} hands off to "${ref.name}" with a solution on only one side. Check both agents' harness_slug values.`,
+        });
+      } else {
         findings.push({
           code: REFERENCE_MISSING_CODE, severity: "error", ...locate(disk, ref.pointer),
           message: `${ref.from} hands off to the agent "${ref.name}", which is only in another solution. Choose an agent in "${ref.handoffSolution}".`,

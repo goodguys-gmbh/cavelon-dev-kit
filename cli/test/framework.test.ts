@@ -1,6 +1,6 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -82,6 +82,9 @@ it("starts offline with B and adds a Solution in the same folder, then repeats w
   expect(read("framework/README.md")).toContain("The application requests optional page diagnostics.");
   expect(fake.state.requests).toHaveLength(0);
   const fixtures = read("framework/invoices.json");
+  write("framework/invoices.json", fixtures.replaceAll("\\n", "\\r\\n"));
+  expect((await run("framework", "test")).stdout).toBe(result.stdout);
+  write("framework/invoices.json", fixtures);
   write("framework/app.mjs", "throw Error('must never be run');");
   write("framework/README.md", "Project-specific instructions");
   await personal();
@@ -123,6 +126,22 @@ it("preserves Solution-only init, pull, validation and preview/confirm, then add
   expect((await run("init", "--framework")).code).toBe(0);
   expect(files.map(read)).toEqual(before);
   expect((await run("framework", "test")).json()).toMatchObject({ passed: true });
+});
+
+it.each(["invoices.json", "app.mjs", "cavelon-invoices.json", "README.md"])("can resume a failed framework write at %s", async name => {
+  mkdirSync(path.join(cwd, "framework"));
+  write("framework/notes.txt", "mine");
+  const original = fs.link;
+  const fail = vi.spyOn(fs, "link").mockImplementation(async (temp, file) => {
+    if (String(file).endsWith(path.sep + name)) throw new Error("interrupted");
+    return original(temp, file);
+  });
+  const first = await run("init", "--framework");
+  fail.mockRestore();
+  expect(first.code).toBe(1);
+  expect((await run("init", "--framework")).code).toBe(0);
+  expect((await run("framework", "test")).code).toBe(0);
+  expect(read("framework/notes.txt")).toBe("mine");
 });
 
 it("leaves an existing file named framework in place before combined setup", async () => {
@@ -415,6 +434,8 @@ it("runs the standalone HTTP application on ten cases and reconciles uncertain d
     text = row.text;
     const input = { origin, reference: row.reference, ordered: row.ordered, document: new Uint8Array(), key };
     const direct = await checkInvoice(input);
+    text = row.text.replaceAll("\n", "\r\n");
+    expect(await checkInvoice(input)).toEqual(direct);
     expect(direct.delta).toBe(row.expected);
     expect(direct.decision).not.toBe("manual");
     expect(await checkInvoice({ ...input, trigger, secret, eventId: row.reference })).toEqual(direct);

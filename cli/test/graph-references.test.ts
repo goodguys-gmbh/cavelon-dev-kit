@@ -262,12 +262,28 @@ it("checks handoff targets when both agents have explicit solutions", async () =
   writeFileSync(path.join(cwd, "package/harnesses.yaml"), stringify(["support", "sales"].map(slug => ({ slug, name: slug }))));
   agents(target, { ...target, harness_slug: "support" });
   expect((await validate()).json()).toMatchObject({ findings: [] });
-  agents({ ...target, harness_slug: undefined });
-  expect((await validate()).json()).toMatchObject({ findings: [] });
+  for (const empty of [undefined, null, ""]) {
+    const unscoped = { ...source, harness_slug: empty };
+    const other = { ...target, harness_slug: empty };
+    for (const pair of [[source, other], [unscoped, target]]) {
+      writeFileSync(path.join(cwd, "package/agents.yaml"), stringify(pair));
+      expect((await validate()).json()).toMatchObject({ findings: [
+        { severity: "notice", message: expect.stringMatching(/helper.*other.*harness_slug/) },
+      ] });
+    }
+    writeFileSync(path.join(cwd, "package/agents.yaml"), stringify([unscoped, other]));
+    expect((await validate()).json()).toMatchObject({ findings: [] });
+  }
   agents(target);
   expect((await validate()).json()).toMatchObject({ error_count: 1, findings: [
     { code: "package_reference_missing", message: expect.stringMatching(/helper.*other.*support/), line: expect.any(Number) },
   ] });
+});
+
+it.each([null, undefined])("rejects duplicate agents with an empty and a %s solution", async harness_slug => {
+  const agent = { name: "Agent", slug: "helper", llm_model: "gpt-4.1", llm_provider: "openai", parallel_tool_calls: false };
+  writeFileSync(path.join(cwd, "package/agents.yaml"), stringify([{ ...agent, harness_slug: "" }, { ...agent, harness_slug }]));
+  expect((await validate()).json()).toMatchObject({ error_count: 1, findings: [{ message: expect.stringMatching(/Two agents/) }] });
 });
 
 it("honors a shorter HTTP timeout for the advisory export", async () => {

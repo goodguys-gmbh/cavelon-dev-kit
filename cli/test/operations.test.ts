@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CASE_STATUSES, NOT_PASSED_COUNTS, WAITING_COUNTS } from "../src/results.js";
 import { CONTRACTS, startFakeServer, toolCallRow, traceFixture, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
@@ -145,6 +145,34 @@ describe("wait", () => {
       });
     } finally {
       server.state.interruptions = [];
+    }
+  });
+
+  it.each(["omitted", "incomplete", "corrected"])("counts the last valid verdict once when a pass is %s", async change => {
+    server.state.defaultSteps = ["running", "succeeded"];
+    server.state.batchPasses = [
+      { status: "completed", summary: { passed: 1, behavior_evaluated: 3, pass_rate: 0.3333 } },
+      { summary: { passed: 2 } },
+    ];
+    const fetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const response = await fetch(url, init);
+      if (!String(url).includes("/batches/")) return response;
+      const batch = await response.json() as { status: string; runs: { summary: object }[] };
+      if (batch.status === "completed") {
+        if (change === "omitted") batch.runs.shift();
+        else batch.runs[0]!.summary = change === "corrected" ? { passed: 3, pass_rate: 1 } : {};
+      }
+      return Response.json(batch);
+    });
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--timeout", "2s", "--json"]);
+      expect(result.code, result.stdout).toBe(change === "corrected" ? 0 : 1);
+      expect(result.json()).toMatchObject(change === "corrected" ? { failed_cases: 0 } :
+        { failed_cases: 2, failed_results: [{ failed_cases: 2 }], unknown_results: [{ verdict: "unknown" }] });
+    } finally {
+      spy.mockRestore();
+      server.state.batchPasses = null;
     }
   });
 
@@ -1339,11 +1367,29 @@ describe("kb upload of a file named like an existing document", () => {
     expect(server.state.requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 
+  it.each(["order", "sync", "upload", undefined])("does not promise a name match for source type %s", async source_type => {
+    server.state.uploadReplace = "name";
+    seed("bergbahn-faq.md");
+    const fetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const response = await fetch(url, init);
+      if (!String(url).endsWith("/documents")) return response;
+      const [document] = await response.json() as object[];
+      return Response.json([{ ...document, source_type }]);
+    });
+    try {
+      const dry = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--dry-run", "--json"]);
+      expect(dry.json()).toMatchObject({ existing: [{ plan: source_type === "order" || source_type === "sync" ? "stays_active" : "may_replace_by_name" }] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("reads replaced_document_ids from an instance that replaces by name, by default unless --keep-both", async () => {
     server.state.uploadReplace = "name";
     const old = seed("bergbahn-faq.md");
     const dry = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--dry-run"]);
-    expect(dry.stdout).toContain("and is replaced by the upload (--keep-both keeps it)");
+    expect(dry.stdout).toContain("may be replaced by the upload (--keep-both keeps it)");
     const replaced = await cli(own, ["kb", "upload", file, "--kb", "Bergbahn", "--json"]);
     expect(replaced.code, replaced.stderr).toBe(0);
     const data = replaced.json<{ existing: Match[]; documents: Array<{ replaced_document_ids?: string[] }> }>();

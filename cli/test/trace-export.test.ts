@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, readFileSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { COMMANDS } from "../src/commands/index.js";
 import type { InStream, Io } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
@@ -67,13 +67,31 @@ it("removes malformed envelopes and preserves unsigned manifests", async () => {
   expect((await cli(sb, args)).json()).toMatchObject({ manifest: { signed: false }, signature_verified: false });
   expect(readFileSync(path.join(sb.home, "trace.json"), "utf8")).toBe(unsigned);
 });
-it("offers the same confined export through the read-only MCP trace tool", async () => {
+it("keeps the final path absent until the complete export can be published exclusively", async () => {
+  const output = path.join(sb.home, "trace.json");
+  const fetch = globalThis.fetch;
+  let visible = false;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/export")) {
+      visible = existsSync(output);
+      if (!visible) writeFileSync(output, "customer");
+    }
+    return fetch(url, init);
+  });
+  const result = await cli(sb, args);
+  spy.mockRestore();
+  expect(visible).toBe(false);
+  expect(result.code).toBe(2);
+  expect(await fs.readFile(output, "utf8")).toBe("customer");
+});
+
+it("offers the same confined export through the MCP trace tool", async () => {
   const io: Io = { stdout: { write: () => true }, stderr: { write: () => true }, stdin: Readable.from([]) as unknown as InStream, env: sb.env, cwd: sb.home, now: () => new Date(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) };
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const mcp = createMcpServer(io, COMMANDS); const client = askingClient();
   await mcp.connect(serverSide); await client.connect(clientSide);
   try {
-    expect((await client.listTools()).tools.find(t => t.name === "trace")?.annotations?.readOnlyHint).toBe(true);
+    expect((await client.listTools()).tools.find(t => t.name === "trace")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     const result = await client.callTool({ name: "trace", arguments: { run: "conversation-1", kind: "conversation", trace: "trace-1", export: "mcp.json" } });
     expect(result.isError).not.toBe(true); expect(readFileSync(path.join(sb.home, "mcp.json"), "utf8")).toBe(payload);
     expect((await client.callTool({ name: "trace", arguments: { run: "conversation-1", kind: "conversation", trace: "trace-1", export: "../escape.json" } })).isError).toBe(true);

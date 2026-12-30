@@ -105,7 +105,7 @@ describe("document privacy and table files", () => {
     expect(server.state.requests.some(r => r.method === "PATCH" && r.path.endsWith("/documents/active"))).toBe(false);
   });
 
-  it("exposes read-only MCP tools, confines saved files, and never elicits or sends a release", async () => {
+  it("marks local writes in MCP, confines saved files, and never elicits or sends a release", async () => {
     const io: Io = { stdout: { write: () => true }, stderr: { write: () => true }, stdin: Readable.from([]) as unknown as InStream, env: sb.env, cwd: sb.home, now: () => new Date(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) };
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const mcp = createMcpServer(io, COMMANDS);
@@ -118,7 +118,8 @@ describe("document privacy and table files", () => {
     };
     try {
       const { tools } = await client.listTools();
-      for (const name of ["kb_documents", "kb_files", "kb_download"]) expect(tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
+      expect(tools.find(t => t.name === "kb_download")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+      for (const name of ["kb_documents", "kb_files"]) expect(tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
       const files = await call("kb_files", { document, kb });
       const workbook = files.files.find((f: { kind: string }) => f.kind === "tables_xlsx");
       expect(await call("kb_download", { document, kb, file: workbook.id, output: "mcp.xlsx" })).toMatchObject({ written: "mcp.xlsx", bytes: 6 });

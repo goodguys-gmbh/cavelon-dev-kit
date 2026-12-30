@@ -566,20 +566,21 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
       // Many refusals send their code alone as the detail (`{"detail": "loop_control_invalid"}`).
       if (!code && BARE_CODE.test(detail)) code = detail;
     } else if (Array.isArray(detail)) {
-      details = detail;
-      message = detail
-        .slice(0, 5)
-        .map((item) => {
-          const entry = item as { loc?: unknown[]; msg?: string };
-          return `${(entry.loc ?? []).join(".")}: ${entry.msg ?? "invalid"}`;
-        })
-        .join("; ");
+      // Validation errors can also carry the original input and arbitrary context.
+      const validation = detail.flatMap(item => {
+        if (!item || typeof item !== "object" || typeof item.msg !== "string") return [];
+        const loc = Array.isArray(item.loc) ? item.loc.filter((part: unknown) => typeof part === "string" || typeof part === "number") : [];
+        return [{ loc, msg: item.msg, ...(typeof item.type === "string" ? { type: item.type } : {}) }];
+      });
+      if (validation.length) {
+        details = validation;
+        message = validation.slice(0, 5).map(entry => `${entry.loc.join(".")}: ${entry.msg}`).join("; ");
+      }
     } else if (detail && typeof detail === "object") {
       pick(detail as Record<string, unknown>);
       if (!message && typeof (detail as Record<string, unknown>).detail === "string") {
         message = (detail as Record<string, string>).detail;
       }
-      if (message === undefined) details = detail;
       if (status === 422 && code === "package_schema_invalid" && "errors" in detail && Array.isArray(detail.errors)) {
         const first = detail.errors.find((entry: unknown) =>
           entry && typeof entry === "object" && "msg" in entry && typeof entry.msg === "string" && entry.msg.trim(),
@@ -587,8 +588,6 @@ export function errorFromResponse(status: number, body: unknown, what: string, h
         if (first && first.msg !== message) message = message ? `${message} ${first.msg}` : first.msg;
       }
     }
-  } else if (typeof body === "string" && body.trim() && !/^\s*</.test(body)) {
-    message = body.trim().slice(0, 300);
   }
   if (orderDetails && Object.keys(orderDetails).length) {
     details = Array.isArray(details) ? { validation: details, ...orderDetails } : { ...(details as Record<string, unknown> | undefined), ...orderDetails };

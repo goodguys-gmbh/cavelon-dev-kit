@@ -30,7 +30,7 @@ function lineEnding(text: string): string {
 }
 
 /** Where the block is: line indexes of the markers, or why it cannot be found safely. */
-function locate(lines: string[], style: CommentStyle): { begin: number; end: number } | { error: string } | undefined {
+export function locate(lines: string[], style: CommentStyle): { begin: number; end: number } | { error: string } | undefined {
   const { begin, end } = MARKERS[style];
   const begins = lines.flatMap((line, i) => (line.trim() === begin ? [i] : []));
   const ends = lines.flatMap((line, i) => (line.trim() === end ? [i] : []));

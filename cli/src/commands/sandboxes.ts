@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { writeNewFile } from "../fsutil.js";
 import path from "node:path";
 import {
   boolOption,
@@ -742,7 +742,7 @@ async function download(ctx: Context, sandbox: Sandbox, job: ArchiveJob, out: st
     });
   }
   try {
-    await fs.writeFile(file, bytes, { flag: "wx" });
+    await writeNewFile(file, bytes);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       throw new CavelonError(ExitCode.conflict, {

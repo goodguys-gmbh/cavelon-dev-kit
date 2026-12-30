@@ -2,6 +2,37 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { usageError } from "./errors.js";
+
+/** Publish a closed file without replacing a path created while the bytes were in flight. */
+export async function writeNewFile(file: string, content: string | Uint8Array | (() => Promise<Uint8Array>), mode = 0o600): Promise<void> {
+  const tmp = path.join(path.dirname(file), `.cavelon-${randomBytes(12).toString("hex")}.tmp`);
+  const handle = await fs.open(tmp, "wx", mode);
+  try {
+    try {
+      await handle.writeFile(typeof content === "function" ? await content() : content);
+    } finally {
+      await handle.close();
+    }
+    // rename would replace an existing destination on POSIX.
+    await fs.link(tmp, file);
+  } finally {
+    await fs.unlink(tmp).catch(() => undefined);
+  }
+}
+
+export async function downloadFile(file: string, raw: string, read: () => Promise<Uint8Array>): Promise<Uint8Array> {
+  const exists = () => usageError(`The output file ${raw} already exists.`, "Choose a new output path.");
+  if (await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  })) throw exists();
+  let bytes: Uint8Array;
+  await writeNewFile(file, async () => (bytes = await read())).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST") throw exists();
+    throw error;
+  });
+  return bytes!;
+}
 
 export async function readJsonFile<T>(file: string): Promise<T | undefined> {
   try {

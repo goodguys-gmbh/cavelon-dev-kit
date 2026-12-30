@@ -47,8 +47,11 @@ describe("every command", () => {
     const items = result.json<{ items: Array<{ command: string; read_only: boolean; mcp_tool: string | null }> }>().items;
     expect(items.map((i) => i.command)).toEqual(COMMANDS.map((c) => c.name));
     for (const item of items) expect(typeof item.read_only).toBe("boolean");
+    for (const name of ["kb download", "trace", "kb-order profile"]) {
+      expect(items.find(i => i.command === name)!.read_only, name).toBe(false);
+    }
     // The plan's allowlist for agents: these never change anything.
-    for (const name of ["validate", "status", "docs search", "docs get", "explain", "whoami", "wait", "trace"]) {
+    for (const name of ["validate", "status", "docs search", "docs get", "explain", "whoami", "wait"]) {
       expect(items.find((i) => i.command === name)!.read_only, name).toBe(true);
     }
   });

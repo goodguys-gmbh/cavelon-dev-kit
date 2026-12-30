@@ -495,7 +495,9 @@ or uploaded before the instance published it) matches none.
 
 - Without a flag the old document stays active next to the new one, and both
   answer, unless the instance replaces same-named documents itself (its upload
-  offers `replace_existing`); there `--keep-both` keeps both.
+  offers `replace_existing`); there `--keep-both` keeps both. Name matching
+  depends on the source. A dry run reports `may_replace_by_name` if the list
+  leaves eligibility uncertain. Check `replaced_document_ids` after upload.
 - `--replace` replaces it. It uses the instance's own replacement
   (`replace_doc_ids`) and reads what was replaced from each document's
   `replaced_document_ids`. On an instance whose upload offers neither, it shows

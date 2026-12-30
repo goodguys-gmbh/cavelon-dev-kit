@@ -167,7 +167,7 @@ only reads it).
 | `kb_upload` | `cavelon kb upload` | changing |
 | `kb_documents` | `cavelon kb documents` | read-only |
 | `kb_files` | `cavelon kb files` | read-only |
-| `kb_download` | `cavelon kb download` | read-only (saves a new local file) |
+| `kb_download` | `cavelon kb download` | changing (new local file) |
 | `kb_order_profiles` | `cavelon kb-order profiles` | read-only |
 | `kb_order_guide_preview` | `cavelon kb-order guide-preview` | read-only |
 | `kb_order_collections` | `cavelon kb-order collections` | read-only |
@@ -176,7 +176,7 @@ only reads it).
 | `kb_order_reprepare_batch` | `cavelon kb-order reprepare-batch` | changing |
 | `kb_order_cancel_batch` | `cavelon kb-order cancel-batch` | changing |
 | `kb_order_affected_documents` | `cavelon kb-order affected-documents` | read-only |
-| `kb_order_profile` | `cavelon kb-order profile` | read-only (may save a snapshot file) |
+| `kb_order_profile` | `cavelon kb-order profile` | changing (may replace a local snapshot) |
 | `kb_order_orders` | `cavelon kb-order orders` | read-only |
 | `kb_order_order` | `cavelon kb-order order` | read-only |
 | `kb_order_status` | `cavelon kb-order status` | read-only |
@@ -196,7 +196,7 @@ only reads it).
 | `test_run` | `cavelon test run` | changing |
 | `test_compare` | `cavelon test compare` | read-only |
 | `test_report` | `cavelon test report` | changing, optional new local file only |
-| `trace` | `cavelon trace` | read-only |
+| `trace` | `cavelon trace` | changing (optional local export) |
 | `db_instance` | `cavelon db instance` | read-only |
 | `db_connections` | `cavelon db connections` | read-only |
 | `db_connection_create` | `cavelon db connections create` | changing |
@@ -659,7 +659,7 @@ repeat them:
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,
   `loop_cancel`, `sandbox_seed`, `trigger_identity`, `harness_default`, `db_connection_delete`,
-  the changing `kb_order_*` tools (`kb_order_judge`, `kb_order_reprepare_findings`,
+  the `kb_order_*` tools that change the instance (`kb_order_judge`, `kb_order_reprepare_findings`,
   `kb_order_reprepare`, `kb_order_reprepare_batch`, `kb_order_cancel_batch`,
   `kb_order_profile_create`, `kb_order_profile_save`,
   `kb_order_profile_remove`, `kb_order_profile_propagate_schema`, `kb_order_settings_set`,
@@ -699,7 +699,7 @@ repeat them:
   reads it), `variables_delete`, `loop_start` (a run acts as you and spends
   budget) except for a trigger of a draft solution, `limits_set`, `models_set_limit`,
   `trigger_identity`, `harness_default` (which solution the tenant's chat and
-  widget answer with), the changing `kb_order_*` tools (profiles, order
+  widget answer with), the `kb_order_*` tools that change the instance (profiles, order
   settings and the sign-in gate are tenant-wide and live), `activate` where it previews (a channel or trigger
   reaches the solution, activation takes the default route, reach or route
   effect is unknown, or `make_default`), `deactivate` (it takes a solution
@@ -772,7 +772,10 @@ repeat them:
   `tenant` argument, `CAVELON_TENANT` and the folder's `cavelon.yaml` still
   take precedence over it, as they do over `cavelon use`. `tenant_create`
   with `use` switches the session in the same way.
-- **What changes without `confirm`.** `init`, `pull` and `fmt` change nothing
+- **What changes without `confirm`.** `kb_download` and `trace` with `export`
+  write new local files. `kb_order_profile` with `output` can replace a local
+  snapshot the kit wrote. Without those options the latter two only read.
+  `init`, `pull` and `fmt` change nothing
   on the instance; they write files in the solution folder (`pull` refuses to
   replace a package file that is neither committed nor as the last pull or
   apply left it, unless `force`), and the other tools marked changing act at

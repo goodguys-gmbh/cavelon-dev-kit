@@ -2028,10 +2028,10 @@ describe("over MCP", () => {
     }
   });
 
-  it("needs the person's yes for every changing kb_order tool, in YOLO mode too", async () => {
+  it("needs the person's yes for every kb_order tool that changes the instance, in YOLO mode too", async () => {
     const { client, body } = await connect();
     try {
-      const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && !t.annotations?.readOnlyHint);
+      const tools = (await client.listTools()).tools.filter((t) => t.name.startsWith("kb_order_") && t.name !== "kb_order_profile" && !t.annotations?.readOnlyHint);
       expect(tools.map((t) => t.name).sort()).toEqual([
         "kb_order_cancel_batch",
         "kb_order_gate_off",

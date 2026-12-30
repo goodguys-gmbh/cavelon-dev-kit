@@ -4,6 +4,7 @@ import type { CommandSpec, Context } from "./command.js";
 import type { FileAction } from "./commands/init.js";
 import { usageError, validationError } from "./errors.js";
 import { solutionPath, solutionPaths } from "./file-boundary.js";
+import { writeNewFile } from "./fsutil.js";
 import { privateDirs } from "./paths.js";
 import { invoiceApplication, invoiceTotalAmount, invoiceTotalCandidate } from "./invoice-application.js";
 
@@ -30,9 +31,10 @@ const fixtures = "framework/invoices.json";
 const application = "framework/app.mjs";
 const invoiceReviewNote = "Page coverage does not guarantee text or digit accuracy. The example never pays or approves invoices.";
 const files = {
+  // A retry can fill missing files after an interruption only with a complete marker.
+  [marker]: '{"format":"cavelon-invoices-v1"}\n',
   [fixtures]: JSON.stringify(invoices, null, 2) + "\n",
   [application]: invoiceApplication,
-  [marker]: '{"format":"cavelon-invoices-v1"}\n',
   "framework/README.md": `# Invoice comparison example
 
 Run \`cavelon framework test\` from the project root for the offline comparison.
@@ -89,7 +91,7 @@ export async function planFramework(ctx: Context, root: string) {
   return async () => {
     await fs.mkdir(await solutionPath(root, path.join(root, "framework")), { recursive: true });
     for (const { file, action } of actions) {
-      if (action === "created") await fs.writeFile(await solutionPath(root, path.join(root, file)), files[file as keyof typeof files], { flag: "wx" });
+      if (action === "created") await writeNewFile(await solutionPath(root, path.join(root, file)), files[file as keyof typeof files], 0o644);
     }
     return actions;
   };
@@ -126,7 +128,7 @@ export async function frameworkInvoices(ctx: Context, root: string): Promise<Inv
 }
 
 function compare({ text, ordered, reference }: Invoice): number | null | "manual" {
-  const title = text.trim().split("\n", 1)[0]!.replace(/^#{1,6} /, "");
+  const title = text.trim().split(/\r?\n/, 1)[0]!.replace(/^#{1,6} /, "");
   if (title !== "Invoice " + reference || text.match(/\bINV-[0-9]+\b/g)?.length !== 1) return "manual";
   const [candidate, duplicate] = text.matchAll(invoiceTotalCandidate);
   const amount = !duplicate && candidate?.[0].match(invoiceTotalAmount);

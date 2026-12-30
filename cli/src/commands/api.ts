@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { replayChange } from "../change-output.js";
 import { callFramework, frameworkBinding, frameworkOperation, prepareFramework, requirePersonal } from "../framework-access.js";
 import { CERTIFICATE, CERTIFICATES, CERTIFICATE_ADMIN, certificateList, certificateMetadata } from "../client-certificates.js";
+import { writeNewFile } from "../fsutil.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { AGENT_VARIABLES, drivenByAgent, type DrivenBy } from "../agent-env.js";
@@ -500,7 +501,7 @@ export const api: CommandSpec = {
       if (output) {
         const content = result.bytes ?? (typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2));
         try {
-          await fs.writeFile(output, content, { flag: "wx", mode: 0o600 });
+          await writeNewFile(output, content);
         } catch (error) {
           const exists = (error as NodeJS.ErrnoException).code === "EEXIST";
           throw new CavelonError(exists ? ExitCode.conflict : ExitCode.failure, {
