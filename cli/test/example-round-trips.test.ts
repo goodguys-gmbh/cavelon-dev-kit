@@ -87,6 +87,15 @@ it("uses the imported FAQ knowledge base, suite and case names through upload, r
   const later = await run(faq, "trace", secondId, "--kind", "test");
   expect(later.results.items).toHaveLength(5);
   expect(later.results.items[4]).toMatchObject({ case: "Additional question", step: 9 });
+
+  suite.test_cases.splice(3, 1);
+  suite.test_cases[0].steps[0].step_order = 9;
+  writeFileSync(path.join(dir(faq), "tests/smoke.yaml"), stringify(suite));
+  await apply(faq);
+  for (const [id, previous] of [[runId, earlier], [secondId, later]] as const) {
+    const trace = await run(faq, "trace", id, "--kind", "test");
+    expect(trace.results.items).toEqual(previous.results.items.filter((_: unknown, i: number) => i !== 0 && i !== 3));
+  }
 });
 
 it("pulls two distinct imports in one tenant via CLI and MCP and counts preparation steps separately", async () => {
@@ -97,6 +106,7 @@ it("pulls two distinct imports in one tenant via CLI and MCP and counts preparat
     mkdirSync(dir(folder));
     await run(folder, "init", "--tenant", "acme", "--harness", slug);
   }
+  server.state.exportFillsDefaults = true;
   await run("pull-" + faq, "pull");
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = askingClient({ person: "approves" });
@@ -112,7 +122,14 @@ it("pulls two distinct imports in one tenant via CLI and MCP and counts preparat
   for (const slug of [faq, expense]) {
     const files = readdirSync(path.join(dir(slug), "tests")).sort();
     expect(readdirSync(path.join(dir("pull-" + slug), "tests")).filter(name => name !== ".gitkeep").sort()).toEqual(files);
-    for (const file of files) expect(read("pull-" + slug, "tests/" + file)).toMatchObject(read(slug, "tests/" + file));
+    for (const file of files) {
+      const expected = read(slug, "tests/" + file);
+      type Case = { name: string; sort_order?: number };
+      expected.test_cases.sort((a: Case, b: Case) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name, "en"));
+      const actual = read("pull-" + slug, "tests/" + file);
+      expect(actual.test_cases).toHaveLength(expected.test_cases.length);
+      expect(actual).toMatchObject(expected);
+    }
     for (const file of ["harnesses", "agents", "knowledge_bases"]) {
       const section = "package/" + file + ".yaml";
       expect(read("pull-" + slug, section)).toMatchObject(read(slug, section));

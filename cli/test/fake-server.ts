@@ -2911,8 +2911,16 @@ export async function startFakeServer(
       const owner = harness ?? state.harnesses.find(h => h.tenant_id === tenant && h.slug === harness_slug)?.id ?? null;
       const suite = state.suites.find(s => s.tenant_id === tenant && s.harness_id === owner && s.name === name);
       const cases = importedCases(rows(test_cases), suite?.cases);
-      if (suite) suite.cases = cases;
-      else state.suites.push({ id: randomUUID(), tenant_id: tenant, harness_id: owner, name, archived_at: null, cases });
+      if (suite) {
+        suite.cases = cases;
+        // Deleting a step also deletes its results, even if a later import reuses its number.
+        const steps = new Map(cases.map(c => [c.id, new Set(rows(c.steps).map(step => step.step_order ?? 1))]));
+        for (const run of state.runs) {
+          if (run.tenant_id === tenant && run.suite_id === suite.id && run.results) {
+            run.results = run.results.filter(result => steps.get(result.test_case_id)?.has(result.step_order));
+          }
+        }
+      } else state.suites.push({ id: randomUUID(), tenant_id: tenant, harness_id: owner, name, archived_at: null, cases });
     }
   }
 
