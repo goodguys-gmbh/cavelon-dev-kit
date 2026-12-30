@@ -555,11 +555,12 @@ lists; it runs Claude Code's and Codex's own plugin commands, and never puts a
 token into any of those files.
 
 In addition to project files and local state, the kit can write downloads
-and profile snapshots. `kb download`, `trace --export`, `api --output` and
-`artifacts export` write a temporary file before linking the complete file
-at a new path. The Framework example uses the same method. On file systems
-without hard links, the kit creates the destination exclusively and writes
-the completed content there. A failed write or hard interruption can leave
+and profile snapshots. `kb download`, `test report --output`, `trace --export`,
+`api --output` and `artifacts export` write a temporary file before linking
+the complete file at a new path. The Framework example uses the same method.
+On file systems without hard links, the kit creates the destination
+exclusively and writes the completed content there. A failed write or hard
+interruption can leave
 an incomplete destination on those file systems. The kit leaves that path
 alone because it may already belong to another writer. Check the file
 before using it. An existing destination is never replaced.

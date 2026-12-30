@@ -1,8 +1,8 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CURSOR_OPTION, intOption, pageOf, positional, stringOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { clip, moreHint, table } from "../format.js";
+import { writeNewFile } from "../fsutil.js";
 import { callOperation, callStable, workflowOperation } from "../invoke.js";
 import { confinedPath } from "../paths.js";
 import { cavelonCommand } from "../printed.js";
@@ -283,8 +283,9 @@ export const testReport: CommandSpec = {
     if (raw) {
       const output = await confinedPath(ctx, raw, "The report", true);
       try {
-        await fs.writeFile(output, response.bytes, { flag: "wx", mode: 0o600 });
+        await writeNewFile(output, response.bytes);
       } catch (error) {
+        if (error instanceof CavelonError) throw error;
         if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new CavelonError(ExitCode.conflict, { code: "output_exists", message: "Output file already exists. Choose a new file." });
         throw new CavelonError(ExitCode.failure, { code: "output_write_failed", message: "Could not save the report. Choose a new file in a writable directory." });
       }

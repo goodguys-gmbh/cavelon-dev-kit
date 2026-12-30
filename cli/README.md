@@ -202,6 +202,7 @@ Every command takes `--json` (one JSON document on stdout, errors included),
 | `kb-order gate set <claim> [--confirm [<token>]]` | changing | Enable the sign-in gate with a claim path and switch the chosen profiles to `source_system` access. |
 | `kb-order gate off [--access <mode>] [--groups <a,b>] [--profile <slug>=<mode>] [--confirm [<token>]]` | changing | Disable the gate and choose tenant or group access for profiles using `source_system`. |
 | `test run [--suite <s>] [--harness <h>] [--wait]` | changing | Start test-suite runs; returns operation ids. |
+| `test report <run> [--format <format>] [--output <file>]` | changing | Read an acceptance report or save the original report to a new local file. |
 | `trace <run> [--trace <id>] [--span <id>] [--export <file>]` | changing | With `--kind conversation --trace <id> --export <file>`, save the original trace and manifest to a new file. Otherwise summarise a run's traces (or a test run's results, with why a case did not pass), then one trace's spans, then one span. A database query call that failed shows its code. |
 | `db instance` | read-only | The dialects the instance runs and the addresses it connects to databases from, which a database's firewall lets in. |
 | `db connections` / `db queries [<query>] [--connection]` / `db runs <query>` | read-only | The tenant's database connections (with their CA certificates' expiry), saved queries (one in full with its SQL and parameters) and a query's runs (no values, no rows). |
@@ -959,10 +960,10 @@ a minute, or checked with the ETag the instance sent with them;
 `CAVELON_CONTRACT_TTL_SECONDS` sets that time. `cavelon validate --verbose` says
 which copy of the package schema it used.
 In the working directory, `init`, `pull`, `fmt` and `apply` can write project
-files or local state. `kb download --output`, `trace --export`, `api --output`
-and `artifacts export --out` write new files. `kb-order profile --output`
-can replace a snapshot the kit wrote. `kb-order profile save` can update
-that snapshot after saving it on the instance.
+files or local state. `kb download --output`, `test report --output`,
+`trace --export`, `api --output` and `artifacts export --out` write new files.
+`kb-order profile --output` can replace a snapshot the kit wrote.
+`kb-order profile save` can update that snapshot after saving it on the instance.
 
 Version 0.1.17: `cavelon setup --agents cline` writes shared native user settings
 and skills; `cavelon init --agents cline` copies project skills only. Guarded

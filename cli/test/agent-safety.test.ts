@@ -46,7 +46,7 @@ describe("every command", () => {
     const readme = readFileSync(path.resolve("README.md"), "utf8");
     const rows = readme.split("\n");
     const items = (await cli(sb, ["commands", "--json"])).json<{ items: Array<{ command: string; read_only: boolean; destructive: boolean }> }>().items;
-    for (const [command, option] of [["kb download", "--output"], ["trace", "--export"], ["kb-order profile", "--output"], ["api", "--output"], ["artifacts export", "--out"]] as const) {
+    for (const [command, option] of [["kb download", "--output"], ["test report", "--output"], ["trace", "--export"], ["kb-order profile", "--output"], ["api", "--output"], ["artifacts export", "--out"]] as const) {
       const item = items.find(i => i.command === command)!;
       const row = rows.find(row => row.startsWith("| `" + command + " "));
       expect(row, command).toContain(option);
