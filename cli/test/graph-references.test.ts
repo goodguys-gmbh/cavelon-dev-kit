@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { stringify } from "yaml";
 import { COMMANDS } from "../src/commands/index.js";
 import type { InStream } from "../src/io.js";
+import { fileDigests } from "../src/local-state.js";
 import { createMcpServer } from "../src/mcp.js";
 import { samplePackage, startFakeServer, type FakeServer } from "./fake-server.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
@@ -178,7 +179,9 @@ it("only reads one scoped export for open ends and leaves the preview and confir
   const id = result.json<{ preview_id: string }>().preview_id;
   const applied = await run("apply", "--confirm", id, "--json");
   expect(applied.code, applied.stdout).toBe(0);
-  expect(exportsRead()).toHaveLength(1);
+  // Only the file safeguard reads again, after importing the edited graph.
+  const calls = server.state.requests.filter(r => r.path.endsWith("/agent-graph/import") || r.path.endsWith("/agent-graph/export"));
+  expect(calls.map(r => r.method)).toEqual(["GET", "POST", "GET"]);
 });
 
 it("reports an unavailable export without blocking or losing the preview id", async () => {
@@ -284,12 +287,44 @@ it("honors a shorter HTTP timeout for the advisory export", async () => {
   }
 });
 
-it("still checks changed file bytes after confirming a preview with graph notices", async () => {
-  write({ graph_edges: [edge("absent")] });
+it.each([false, true])("confirms a pulled graph without repeating the graph check (added comment: %s)", async comment => {
+  server.editConfig(tenant, pkg => { pkg.registry_entities = { ...graph, graph_edges: [edge("absent")] }; });
+  expect((await run("pull")).code).toBe(0);
+  server.state.requests.length = 0;
   const preview = await run("apply", "--json");
+  expect(preview.json()).toMatchObject({ notice_count: 1 });
   expect(exportsRead()).toHaveLength(1);
-  writeFileSync(path.join(cwd, file), "# comment\n", { flag: "a" });
+  if (comment) writeFileSync(path.join(cwd, file), "# comment\n", { flag: "a" });
   const result = await run("apply", "--confirm", preview.json<{ preview_id: string }>().preview_id, "--json");
   expect(result.code, result.stdout).toBe(0);
-  expect(exportsRead()).toHaveLength(2);
+  expect(exportsRead()).toHaveLength(comment ? 2 : 1);
+});
+
+it.each(["0.5.0", "verified files", "verified files and nodes"])("keeps local edits protected with %s state", async state => {
+  const pull = path.join(cwd, ".cavelon", "pull.json");
+  const files = path.join(cwd, ".cavelon", "pulled-files.json");
+  const read = (name: string) => readFileSync(name, "utf8");
+  const record = JSON.parse(read(pull));
+  const saved = JSON.parse(read(files));
+  expect(saved.digests[file]).toMatchObject({ source: "pull", sha256: expect.any(String) });
+  write({ ...graph, graph_edges: [edge("unknown")] });
+  const edited = read(path.join(cwd, file));
+  const complete = state === "verified files and nodes";
+  if (!complete) {
+    delete record.node_inventory_digest;
+    writeFileSync(pull, JSON.stringify(record));
+  }
+  if (state === "0.5.0") {
+    // Older kits could record even the local edit as a bare digest.
+    saved.digests = await fileDigests(cwd, Object.keys(saved.digests));
+    writeFileSync(files, JSON.stringify(saved));
+  }
+  const before = [read(files), read(pull)];
+  expect((await validate()).json()).toMatchObject({ findings: [{ severity: complete ? "warning" : "notice" }] });
+  expect((await run("apply", "--json")).json()).toMatchObject({ ready: true, notice_count: 1 });
+  const result = await run("pull", "--json");
+  expect(result.code, result.stdout).toBe(4);
+  expect(result.json()).toMatchObject({ error: { code: "uncommitted_changes", details: { files: [file] } } });
+  expect([read(files), read(pull)]).toEqual(before);
+  expect(read(path.join(cwd, file))).toBe(edited);
 });

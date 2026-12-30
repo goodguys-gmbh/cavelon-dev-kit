@@ -382,8 +382,10 @@ need a new binding. A handoff needs an agent in the same solution. When
 both agents specify a solution, a target only in another solution is an error.
 
 A native solution pull records a digest of its orchestration node names in
-`.cavelon/pull.json`. An unknown orchestration endpoint is a warning that
-fails `--strict` only when the list still matches and the kit can verify the
+`.cavelon/pull.json`. Older pulls without that digest leave a notice for an
+unresolved endpoint. The node digest never authorizes overwriting files.
+An unknown orchestration endpoint is a warning that fails `--strict` only
+when the list still matches and the kit can verify the
 same instance, tenant ID and solution slug. Switching tenants or using a
 tenant name that cannot be resolved offline leaves a notice. Unresolved
 agent references, ambiguous matches and incomplete lists also get notices.
@@ -405,8 +407,9 @@ when its list is replaced. Include the endpoint in the list or use
 The preview reports `notices` and `notice_count` separately from the instance's
 blockers and warnings. The graph check leaves the preview ID unchanged and
 does not run again on `apply --confirm`. A separate safeguard may export
-after import if file contents changed since preview, even for a comment
-or when using `--allow-stale` with changed files.
+after import to verify files against the target. This includes edits made
+before preview and comments added afterwards. With `--allow-stale`, the kit
+imports the saved preview and still checks changed files.
 
 ### Research guides in the package schema
 
