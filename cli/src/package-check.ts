@@ -244,14 +244,14 @@ export const KIT_CODES: CatalogEntry[] = [
   {
     code: "graph_trigger_unchecked",
     area: "package",
-    message: "The package cannot establish the trigger binding. Channel triggers stay on the instance.",
-    hint: "Check the trigger in the target solution. Bind an unbound start after the import.",
+    message: "The trigger binding needs verification on the server. Channel triggers stay on the instance.",
+    hint: "Review the apply preview for conflicts across solutions. Check channel bindings on the target.",
     docs: IMPORT_DOCS,
   },
   {
     code: REFERENCE_MISSING_CODE,
     area: "package",
-    message: "An agent hands off to an agent that is not in the package, or a test step's assertion (answered_by, handoff_to) names one.",
+    message: "A handoff lacks a target agent in its solution, or a test assertion (answered_by, handoff_to) names an agent outside the package.",
     hint: "Fix the to_agent_slug or the assertion's value (the finding suggests the closest slug), or add the agent to package/agents.yaml.",
     docs: PACKAGE_DOCS,
   },

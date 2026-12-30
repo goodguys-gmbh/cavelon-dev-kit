@@ -1,13 +1,19 @@
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { Readable } from "node:stream";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { stringify } from "yaml";
+import { COMMANDS } from "../src/commands/index.js";
+import type { InStream } from "../src/io.js";
+import { createMcpServer } from "../src/mcp.js";
 import { samplePackage, startFakeServer, type FakeServer } from "./fake-server.js";
-import { cli, login, sandbox, type Sandbox } from "./helpers.js";
+import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
 let server: FakeServer;
 let sb: Sandbox;
 let tenant: string;
+let other: string;
 let cwd: string;
 let denyExport = false;
 let count = 0;
@@ -22,6 +28,10 @@ const edge = (from = "route", to = "helper", harness_slug = "support") => ({
 });
 const graph = { orchestration_nodes: [node("route"), { ...node("paused"), is_active: false }], graph_edges: [edge()], triggers: [] };
 const write = (value: object) => writeFileSync(path.join(cwd, file), stringify(value));
+function switchTenant() {
+  const config = path.join(cwd, "cavelon.yaml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^tenant:.*/m, `tenant: ${other}`));
+}
 const run = (...args: string[]) => cli(sb, args, { cwd });
 const validate = () => run("validate", "--offline", "--strict", "--json");
 const exportsRead = () => server.state.requests.filter(r => r.path.endsWith("/agent-graph/export"));
@@ -30,8 +40,12 @@ beforeAll(async () => {
   server = await startFakeServer(r => denyExport && r.path.endsWith("/agent-graph/export") ? { status: 403 } : undefined);
   sb = sandbox();
   tenant = server.addTenant("acme", "Acme");
-  await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
-  await cli(sb, ["harness", "new", "support", "--name", "Support"]);
+  other = server.addTenant("second", "Second");
+  await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant, other], defaultTenant: tenant }));
+  for (const id of [tenant, other]) {
+    expect((await cli(sb, ["harness", "new", "support", "--name", "Support", "--tenant", id])).code).toBe(0);
+  }
+  server.state.configs.set(other, { pkg: { ...samplePackage(), registry_entities: { ...graph, orchestration_nodes: [node("answer")] } }, version: 1 });
 });
 afterAll(async () => { sb.cleanup(); await server.close(); });
 beforeEach(async () => {
@@ -78,11 +92,12 @@ it("checks active Trigger Start bindings per solution, trimming but preserving c
   const triggers = ["support", "sales"].map(harness_slug => ({ slug: "incoming", harness_slug }));
   const nodes = [trigger("first", " incoming "), trigger("first", "incoming", "sales")];
   write({ triggers, orchestration_nodes: nodes });
-  expect((await validate()).json()).toMatchObject({ findings: [] });
+  const cross = { code: "graph_trigger_unchecked", severity: "notice", message: expect.stringMatching(/incoming.*sales.*support.*server/i) };
+  expect((await validate()).json()).toMatchObject({ valid: true, notice_count: 1, findings: [cross] });
   write({ triggers, orchestration_nodes: [...nodes, trigger("other", "incoming"), trigger("bad", "Incoming"), trigger("blank", " ")] });
   const result = await validate();
   expect(result.code).toBe(3);
-  expect(result.json()).toMatchObject({ error_count: 3, findings: [
+  expect(result.json()).toMatchObject({ error_count: 3, findings: [cross,
     { code: "graph_trigger_duplicate", message: expect.stringMatching(/other.*incoming.*support.*first/), file, line: expect.any(Number) },
     { code: "graph_trigger_invalid", suggestion: "incoming", message: expect.stringMatching(/bad.*Incoming.*support/), file, line: expect.any(Number) },
     { code: "graph_trigger_invalid", message: expect.stringContaining("blank") },
@@ -174,4 +189,107 @@ it("reports an unavailable export without blocking or losing the preview id", as
   expect(result.json()).toMatchObject({ previewed: true, ready: true, preview_id: expect.any(String), notice_count: 2 });
   const text = (await run("apply")).stdout;
   expect(text).toMatch(/registry_entities.yaml:\d+.*pipeline.*helpr.*support.*could not check/i);
+});
+
+it.each(["project", "flag"])("does not reuse a complete node list across tenants selected by %s", async source => {
+  write({ ...graph, graph_edges: [edge("answer")] });
+  if (source === "project") switchTenant();
+  const args = source === "flag" ? ["--tenant", other] : [];
+  const expected = { valid: true, notice_count: 1, findings: [{ severity: "notice", message: expect.stringContaining("answer") }] };
+  const offline = await run("validate", "--offline", "--strict", "--json", ...args);
+  expect(offline.json()).toMatchObject(expected);
+  expect(offline.code).toBe(0);
+  expect(server.state.requests).toEqual([]);
+  expect((await run("validate", "--strict", "--json", ...args)).json()).toMatchObject(expected);
+  const preview = await run("apply", "--json", "--mode", "overwrite", ...args);
+  expect(preview.json()).toMatchObject({ ready: true, notice_count: 0 });
+  expect(exportsRead()[0]?.query.get("harness_id")).toBe(server.state.harnesses[1]!.id);
+});
+
+it("uses the selected tenant in MCP validation offline", async () => {
+  write({ ...graph, graph_edges: [edge("answer")] });
+  switchTenant();
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createMcpServer({
+    stdout: { write: () => true }, stderr: { write: () => true }, stdin: Readable.from([]) as unknown as InStream,
+    env: sb.env, cwd, now: () => new Date(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  }, COMMANDS).connect(serverSide);
+  const client = askingClient();
+  await client.connect(clientSide);
+  try {
+    const result = await client.callTool({ name: "validate", arguments: { offline: true, strict: true } });
+    const data = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+    expect(data).toMatchObject({ valid: true, notice_count: 1, findings: [{ severity: "notice" }] });
+    expect(server.state.requests).toEqual([]);
+  } finally { await client.close(); }
+});
+
+it("does not resolve an unknown tenant slug online during offline validation", async () => {
+  write({ ...graph, graph_edges: [edge("answer")] });
+  const result = await run("validate", "--offline", "--strict", "--tenant", "unknown", "--json");
+  expect(server.state.requests).toEqual([]);
+  expect(result.json()).toMatchObject({ valid: true, notice_count: 1 });
+});
+
+it("keeps a notice for an exported endpoint at risk from replacing its section", async () => {
+  write({ graph_edges: [edge()], orchestration_nodes: [] });
+  const preview = async (mode: string) => (await run("apply", "--mode", mode, "--json")).json();
+  expect(await preview("overwrite")).toMatchObject({ notice_count: 0 });
+  expect(await preview("replace")).toMatchObject({ ready: true, notice_count: 1, notices: [
+    { severity: "notice", file, message: expect.stringMatching(/route.*support.*replace.*remove/i) },
+  ] });
+  write({ graph_edges: [edge()] });
+  expect(await preview("replace")).toMatchObject({ notice_count: 0 });
+});
+
+it("orders truncated validation findings by severity", async () => {
+  write({ ...graph, graph_edges: [edge("route", "helpr"), edge("unknown")],
+    orchestration_nodes: [trigger("route", "missing"), graph.orchestration_nodes[1]] });
+  const result = await run("validate", "--offline", "--strict", "--limit", "2", "--json");
+  expect(result.code).toBe(3);
+  expect(result.json()).toMatchObject({ notice_count: 1, more: 1, findings: [{ severity: "error" }, { severity: "warning" }] });
+  expect((await run("validate", "--offline", "--strict", "--limit", "1")).stdout).toContain("error graph_trigger_invalid");
+});
+
+it("checks handoff targets when both agents have explicit solutions", async () => {
+  const agent = { name: "Agent", llm_model: "gpt-4.1", llm_provider: "openai", parallel_tool_calls: false };
+  const source = { ...agent, slug: "helper", harness_slug: "support", handoffs: [{ to_agent_slug: "other" }] };
+  const target = { ...agent, slug: "other", harness_slug: "sales" };
+  const agents = (...items: object[]) => writeFileSync(path.join(cwd, "package/agents.yaml"), stringify([source, ...items]));
+  writeFileSync(path.join(cwd, "package/harnesses.yaml"), stringify(["support", "sales"].map(slug => ({ slug, name: slug }))));
+  agents(target, { ...target, harness_slug: "support" });
+  expect((await validate()).json()).toMatchObject({ findings: [] });
+  agents({ ...target, harness_slug: undefined });
+  expect((await validate()).json()).toMatchObject({ findings: [] });
+  agents(target);
+  expect((await validate()).json()).toMatchObject({ error_count: 1, findings: [
+    { code: "package_reference_missing", message: expect.stringMatching(/helper.*other.*support/), line: expect.any(Number) },
+  ] });
+});
+
+it("honors a shorter HTTP timeout for the advisory export", async () => {
+  write({ graph_edges: [edge()] });
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  const fetch = vi.spyOn(globalThis, "fetch");
+  try {
+    const result = await cli(sb, ["apply", "--json"], { cwd, env: { CAVELON_HTTP_TIMEOUT_MS: "1700" } });
+    expect(result.code, result.stdout).toBe(0);
+    const signal = fetch.mock.calls.find(([url]) => String(url).includes("/agent-graph/export"))?.[1]?.signal;
+    expect(signal).toBeDefined();
+    const index = timeout.mock.results.findIndex(r => r.value === signal);
+    expect(timeout.mock.calls[index]?.[0]).toBe(1700);
+  } finally {
+    fetch.mockRestore();
+    timeout.mockRestore();
+  }
+});
+
+it("still checks changed file bytes after confirming a preview with graph notices", async () => {
+  write({ graph_edges: [edge("absent")] });
+  const preview = await run("apply", "--json");
+  expect(exportsRead()).toHaveLength(1);
+  writeFileSync(path.join(cwd, file), "# comment\n", { flag: "a" });
+  const result = await run("apply", "--confirm", preview.json<{ preview_id: string }>().preview_id, "--json");
+  expect(result.code, result.stdout).toBe(0);
+  expect(exportsRead()).toHaveLength(2);
 });

@@ -312,7 +312,7 @@ With --json, `warnings` is always a list of `{code, message}` objects: the warni
 | Option | Description | MCP |
 |---|---|---|
 | `--offline` | Never contact the instance, even when nothing is cached. | yes |
-| `--limit <n>` | Print at most n findings (default 50). | yes |
+| `--limit <n>` | Print at most n findings (default 50). When truncated, show errors first, then warnings and notices. | yes |
 | `--verbose` | Also say which copy of the package schema was used: cached or read now, when, and its hash. | yes |
 | `--strict` | Fail (exit 3) on warnings too, such as a reference the import preview will block unless it exists by then. | yes |
 

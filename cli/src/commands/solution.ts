@@ -61,7 +61,8 @@ import { liveFields, previewLiveFields, ruleFields, rulesChange, rulesChangeLine
 import type { ProjectConfig } from "../project.js";
 import { CASE_STATUSES, caseStatus, TESTING_PAGE, type CaseStatus } from "../results.js";
 import { KNOWLEDGE_OUTCOME_AREA, KNOWLEDGE_OUTCOME_PAGE, KNOWLEDGE_OUTCOMES, knowledgeOutcome, type KnowledgeOutcome } from "../trace-view.js";
-import { isUuid, requireInstance, type Session } from "../session.js";
+import { ApiClient } from "../http.js";
+import { isUuid, knownTenantId, requireInstance, type Session } from "../session.js";
 import { listedPages } from "./docs.js";
 import { readInventory, readInventoryKinds, writeInventory, type InventoryKind } from "./inventory.js";
 import { checkedBy, MODEL_UNKNOWN_CODE, missingInventory, REFERENCE_UNKNOWN_CODE } from "../package-references.js";
@@ -164,13 +165,21 @@ async function cachedFirst<T>(
   }
 }
 
+// Even constructing the online client can look up a tenant slug or check an API key.
+async function validationContracts(ctx: Context, offline: boolean) {
+  if (!offline) return ctx.contracts();
+  const session = await ctx.session();
+  const target = { url: requireInstance(session), token: session.token, tenantId: knownTenantId(session, ctx.io.now()) };
+  return new Contracts(new ApiClient(target, ctx.io.env), ctx.io.env, ctx.io.now);
+}
+
 /**
  * The package schema for a version: cached, else from the instance unless
  * offline. A development build keeps its version while its schema changes, so
  * its copy is read again once past the time-to-live.
  */
 export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean, verifyRelease = false) {
-  const contracts = await ctx.contracts();
+  const contracts = await validationContracts(ctx, offline);
   // Online, the capabilities TTL determines which release owns the cached schema.
   const caps = offline
     ? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value
@@ -204,7 +213,7 @@ export async function schemaFor(ctx: Context, version: string | undefined, offli
 
 /** The instance's error catalog: the cached one first, else fetched; null when it publishes none. */
 export async function catalogFor(ctx: Context, offline: boolean): Promise<ErrorCatalog | null> {
-  const contracts = await ctx.contracts();
+  const contracts = await validationContracts(ctx, offline);
   const cached = await contracts.cachedOnly<ErrorCatalog>("error-catalog.json");
   return (await cachedFirst(ctx, "error catalog", cached, offline, () => contracts.errorCatalog()).catch(() => ({ value: null }))).value;
 }
@@ -590,6 +599,18 @@ async function inventoryFor(ctx: Context, project: ProjectConfig, disk: PackageO
   return { inventory, skipped };
 }
 
+async function hasCompleteNodeList(ctx: Context, project: ProjectConfig, disk: PackageOnDisk, offline: boolean) {
+  const session = await ctx.session();
+  const solution = session.envFile?.harness ?? project.harness;
+  if (!solution) return false;
+  const inventory = nodeInventoryDigest(disk.package, solution);
+  if (!inventory) return false;
+  const pull = await readPull(project.root);
+  if (!pull?.tenant_id || pull.instance !== session.url || pull.harness?.slug !== solution || pull.node_inventory_digest !== inventory) return false;
+  const tenant = offline ? knownTenantId(session, ctx.io.now()) : (await ctx.optionalClient()).target.tenantId;
+  return pull.tenant_id === tenant;
+}
+
 export async function validatePackage(
   ctx: Context,
   project: ProjectConfig,
@@ -629,11 +650,8 @@ export async function validatePackage(
   if (cachedCaps) ctx.warn(`Using this tenant's capabilities cached at ${cachedCaps.fetched_at ?? "an unknown time"} for limits and accepted package versions.`);
   const advisoryCaps = caps ?? cachedCaps?.value;
   const versions = advisoryCaps?.contracts?.package_versions;
-  const inventoryDigest = !forImport && project.harness && nodeInventoryDigest(disk.package, project.harness);
-  const pull = inventoryDigest ? await readPull(project.root) : undefined;
   const findings = checkPackage(disk, {
-    completeNodeList: Boolean(inventoryDigest && pull?.node_inventory_digest === inventoryDigest &&
-      pull.instance === (await ctx.session()).url && pull.harness?.slug === project.harness),
+    completeNodeList: !forImport && await hasCompleteNodeList(ctx, project, disk, offline),
     schema,
     catalog,
     accepted: versions?.accepted,
@@ -719,7 +737,7 @@ export const validate: CommandSpec = {
   mcpTool: "validate",
   options: {
     offline: { type: "boolean", description: "Never contact the instance, even when nothing is cached." },
-    limit: { type: "string", value: "<n>", description: "Print at most n findings (default 50)." },
+    limit: { type: "string", value: "<n>", description: "Print at most n findings (default 50). When truncated, show errors first, then warnings and notices." },
     verbose: { type: "boolean", description: "Also say which copy of the package schema was used: cached or read now, when, and its hash." },
     strict: { type: "boolean", description: "Fail (exit 3) on warnings too, such as a reference the import preview will block unless it exists by then." },
   },
@@ -740,7 +758,8 @@ export const validate: CommandSpec = {
     }
     const project = requireSolution(session);
     requireInstance(session);
-    const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
+    const offline = boolOption(input, "offline");
+    const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, offline);
     const pointerNote = hasPointerOverride(disk.package)
       ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
       : undefined;
@@ -750,8 +769,8 @@ export const validate: CommandSpec = {
     const blocking = warnings.filter((f) => BLOCKING_WARNINGS.has(f.code));
     const failed = errors.length > 0 || (strict && warnings.length > 0);
     if (disk.empty) ctx.warn(`No package files in ${project.layout.package}/ yet; \`cavelon pull\` brings an existing solution.`);
-    const contracts = await ctx.contracts();
-    const shown = findings.slice(0, limit);
+    const contracts = await validationContracts(ctx, offline);
+    const shown = findings.length > limit ? [...errors, ...warnings, ...notices].slice(0, limit) : findings;
     // One shape whether or not a warning about the run fires: the package's warnings with their codes, then the run's.
     const listed: WarningEntry[] = [
       ...warnings.slice(0, limit).map((f) => ({ code: f.code, message: f.message })),
@@ -1776,9 +1795,9 @@ export const apply: CommandSpec = {
     if (findings.some(f => f.code === OPEN_ENDPOINT)) {
       const exported = await callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "checking graph endpoints", {
         query: solutionImport ? { scope: "agent_graph", harness_id: harness!.id } : { scope },
-        timeoutMs: 10_000,
+        timeoutMs: Math.min(Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 10_000, 10_000),
       }).catch(() => undefined);
-      notices.push(...checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported }));
+      notices.push(...checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported, replace: mode === "replace" }));
       data.notice_count = notices.length;
       data.notices = notices.slice(0, 50);
     }

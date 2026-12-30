@@ -25,7 +25,8 @@ export function nodeInventoryDigest(pkg: Row, harness: string): string | undefin
     if (!slug || scope(node) !== harness) return undefined;
     slugs.push(slug);
   }
-  return digest([manifest.source_tenant_id, harness, slugs.sort((a, b) => a.localeCompare(b, "en"))]);
+  slugs.sort((a, b) => a.localeCompare(b, "en"));
+  return digest([manifest.source_tenant_id, harness, slugs]);
 }
 
 function index(value: unknown, preferActive = false) {
@@ -59,6 +60,7 @@ interface EdgeCheck {
   complete?: boolean;
   /** Present only for an apply preview. An unavailable export proves nothing. */
   target?: Row;
+  replace?: boolean;
   schemaErrors?: Finding[];
 }
 
@@ -66,10 +68,12 @@ function targetIndex(value: unknown) {
   return Array.isArray(value) ? index(value) : undefined;
 }
 
-function targetProblem(visible: ReturnType<typeof targetIndex>, kind: string, slug: string, harness?: string) {
+function targetProblem(visible: ReturnType<typeof targetIndex>, kind: string, slug: string, replacing: boolean, harness?: string) {
   if (!visible) return "is unverified. Could not check the target export. Verify the endpoint before confirming.";
   const matches = visible.get(slug);
-  if (resolves(matches, harness)) return undefined;
+  if (resolves(matches, harness)) {
+    return replacing ? "exists only in the target export. Replace mode may remove it and skip this edge. Include the endpoint or use overwrite." : undefined;
+  }
   if (matches) return "is ambiguous in the target export. Check harness_slug.";
   const inactive = kind === "agent" ? " The agent may be inactive on the instance." : "";
   return `was not found in the target export. The import may skip this edge.${inactive} Check the slug before confirming.`;
@@ -94,6 +98,7 @@ export function checkEdges(disk: PackageOnDisk, options: EdgeCheck): Finding[] {
   const target = options.target;
   const visible = { agent: targetIndex(target?.agents), orchestration: targetIndex(object(target?.registry_entities)?.orchestration_nodes) };
   const local = { agent: index(pkg.agents, true), orchestration: index(registry.orchestration_nodes, true) };
+  const replacing = { agent: Array.isArray(pkg.agents), orchestration: Array.isArray(registry.orchestration_nodes) };
   const complete = options.complete && Array.isArray(registry.orchestration_nodes);
   const harnesses = rows(pkg.harnesses);
   const fallback = harnesses.length > 1 ? undefined : name(harnesses[0]?.slug) ?? options.solution;
@@ -116,7 +121,7 @@ export function checkEdges(disk: PackageOnDisk, options: EdgeCheck): Finding[] {
       if (resolves(scopes, harness)) return;
       let reason: string | undefined = "cannot be resolved in the package. Check the slug and run `cavelon apply` for a preview.";
       if (scopes) reason = `is ambiguous across ${[...scopes].slice(0, 5).join(", ")}. Set harness_slug on the edge.`;
-      else if (preview) reason = targetProblem(visible[kind], kind, slug, harness);
+      else if (preview) reason = targetProblem(visible[kind], kind, slug, Boolean(options.replace && replacing[kind]), harness);
       if (!reason) return;
       const warn = complete && kind === "orchestration" && !scopes && (!harness || harness === options.solution);
       findings.push({
@@ -151,6 +156,7 @@ export function checkTriggerStarts(disk: PackageOnDisk, fallback: string | undef
   const harnesses = rows(pkg.harnesses);
   const single = harnesses.length === 1 ? name(harnesses[0]?.slug) : undefined;
   const seen = new Map<string, string>();
+  const firstSolution = new Map<string, string>();
   const findings: Finding[] = [];
   rows(registry?.orchestration_nodes).forEach((node, i) => {
     if (!node || node.is_active === false || name(node.node_type)?.trim().toLowerCase() !== "trigger_start") return;
@@ -177,7 +183,14 @@ export function checkTriggerStarts(disk: PackageOnDisk, fallback: string | undef
     }
     seen.set(key, slug);
     const matches = triggers.get(binding);
-    if (matches && matchesTrigger(matches, harness)) return;
+    if (matches && matchesTrigger(matches, harness)) {
+      const previous = firstSolution.get(binding);
+      if (harness && previous) {
+        findings.push({ code: "graph_trigger_unchecked", severity: "notice", ...where,
+          message: `${selected}. A start in ${solution(previous)} selects the same name. Check the server's apply preview for conflicts.` });
+      } else if (harness) firstSolution.set(binding, harness);
+      return;
+    }
     const unchecked = uncheckedBinding(registry, binding, Boolean(matches));
     if (unchecked) {
       findings.push({ code: "graph_trigger_unchecked", severity: "notice", ...where,

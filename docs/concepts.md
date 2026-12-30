@@ -374,24 +374,39 @@ It looks up the slug within its kind (`agent` or `orchestration`), preferring
 the edge's `harness_slug`. A unique match or an unscoped node can also
 resolve the reference. If several solutions use the same slug, set
 `harness_slug` explicitly. Each active Trigger Start needs a `config.trigger_slug`.
-Use one active start per trigger in a solution. A missing trigger list leaves
-the binding unchecked. A channel's trigger stays on the instance, and a copy
-to another solution may need a new binding.
+Use one active start per trigger in a solution. If starts in different
+solutions select the same trigger slug, check the server's import preview
+for conflicts. A missing trigger list leaves the binding unchecked. A
+channel's trigger stays on the instance, and a copy to another solution may
+need a new binding. A handoff needs an agent in the same solution. When
+both agents specify a solution, a target only in another solution is an error.
 
 A native solution pull records a digest of its orchestration node names in
-`.cavelon/pull.json`. While that list still matches, an unknown orchestration
-endpoint is a warning that fails `--strict`. Agent references, ambiguous
-matches and incomplete lists get notices. These appear in `findings` with
-`severity: notice` and have their own `notice_count`. They never fail validation.
+`.cavelon/pull.json`. An unknown orchestration endpoint is a warning that
+fails `--strict` only when the list still matches and the kit can verify the
+same instance, tenant ID and solution slug. Switching tenants or using a
+tenant name that cannot be resolved offline leaves a notice. Unresolved
+agent references, ambiguous matches and incomplete lists also get notices.
+These appear in `findings` with `severity: notice` and have their own
+`notice_count`. They never fail validation. When `--limit` cuts the list
+short, errors come first, followed by warnings and then notices.
 
 Review the `cavelon apply` preview even after a successful strict check.
 Only when an endpoint is unresolved does the kit read a target export to
-check it. The import can silently skip the edge if the endpoint cannot be
-resolved there either. A solution export omits inactive agents. If the
-export is unavailable or omits the relevant list, check the endpoint in
-the target solution before confirming. The preview reports `notices` and
-`notice_count` separately from the instance's blockers and warnings. These
-checks leave the preview ID and confirmation unchanged.
+check it. This read waits up to ten seconds or the shorter timeout set by
+`CAVELON_HTTP_TIMEOUT_MS`. The import can silently skip an edge it cannot
+resolve. A solution export omits inactive agents. If the export is unavailable
+or omits the relevant list, check the endpoint on the target before confirming.
+
+With `--mode replace`, an endpoint found only in the export may disappear
+when its list is replaced. Include the endpoint in the list or use
+`--mode overwrite`. Omitting the entire list leaves it untouched.
+
+The preview reports `notices` and `notice_count` separately from the instance's
+blockers and warnings. The graph check leaves the preview ID unchanged and
+does not run again on `apply --confirm`. A separate safeguard may export
+after import if file contents changed since preview, even for a comment
+or when using `--allow-stale` with changed files.
 
 ### Research guides in the package schema
 

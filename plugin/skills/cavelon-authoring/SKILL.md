@@ -49,10 +49,16 @@ it changed; do not add live triggers just to provide a demo.
 
 Use `cavelon schema registry_entities.orchestration_nodes` to find each
 node type's config schema. Check both ends of active edges and use one active
-Trigger Start per trigger in each solution. Read `validate`'s graph notices
-even when `--strict` passes. Review unresolved endpoints in the `apply`
-preview before confirming. The import may skip an edge, and the solution
-export hides inactive agents. Check channel trigger bindings on the target.
+Trigger Start per trigger in each solution. Keep handoffs in the same
+solution. If starts across solutions share a trigger slug, check the server
+preview for conflicts. Check channel trigger bindings on the target.
+
+Read `validate`'s graph notices even when `--strict` passes. Only trust a
+complete node list pulled from the same instance, tenant and solution.
+Review unresolved endpoints in the `apply` preview before confirming.
+The import may skip an edge, and the solution export hides inactive agents.
+In replace mode include each endpoint in any list you replace, even when
+the target export already contains it. Confirmation skips the graph check.
 
 ## Before you plan: the instance's limits
 
