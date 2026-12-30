@@ -99,7 +99,11 @@ const PULLED_FILES = "pulled-files.json";
 /** The SHA-256 of a file's bytes, through a symlink; undefined when there is no file. */
 export async function fileDigest(file: string): Promise<string | undefined> {
   const bytes = await fs.readFile(file).catch(() => undefined);
-  return bytes && createHash("sha256").update(bytes).digest("hex");
+  return bytes && contentDigest(bytes);
+}
+
+export function contentDigest(bytes: Buffer | string): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /** The digests of files in a solution folder, by their path relative to it; a missing file is left out. */
@@ -126,9 +130,9 @@ const readPulled = async (root: string) => (await readJsonFile<PulledFiles>(awai
  * what the instance holds. `items` says which file holds which entry of a
  * section kept one file per entry, so the next pull writes it back there.
  */
-export async function writePulledFiles(root: string, files: string[], items?: Record<string, Record<string, string>>): Promise<void> {
+export async function writePulledFiles(root: string, digests: Record<string, string>, items?: Record<string, Record<string, string>>): Promise<void> {
   const kept = items ?? (await readPulled(root)).items;
-  await writeState(root, PULLED_FILES, JSON.stringify({ digests: await fileDigests(root, files), ...(kept ? { items: kept } : {}) }, null, 2));
+  await writeState(root, PULLED_FILES, JSON.stringify({ digests, ...(kept ? { items: kept } : {}) }, null, 2));
 }
 
 /** Which file the last pull put each entry of a one-file-per-entry section in; empty before the first pull. */

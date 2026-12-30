@@ -318,13 +318,13 @@ async function snapshotTarget(ctx: Context, raw: string): Promise<{ file: string
 }
 
 /** The document as a snapshot to read and compare, not an input of `apply`. */
-export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, guidance: string): Promise<void> {
+export async function writeSnapshot(ctx: Context, target: { file: string; json: boolean }, slug: string, doc: KbOrderProfileDocument, guidance: string, beforeReplace?: () => Promise<void>): Promise<void> {
   const instance = (await ctx.client()).url;
   const readAt = ctx.io.now().toISOString();
   const note = `${GENERATED_TOKEN}: snapshot of KB order profile ${slug} at version ${doc.version}, read ${readAt} from ${instance}. Not read by apply. ${guidance}`;
   const body = { slug, version: doc.version, read_at: readAt, profile: doc.profile, limits: doc.limits };
   const content = target.json ? `${JSON.stringify({ snapshot: note, ...body }, null, 2)}\n` : `# ${note}\n${toYaml(body)}`;
-  await writeFileAtomic(target.file, content);
+  await writeFileAtomic(target.file, content, undefined, undefined, beforeReplace);
 }
 
 export const kbOrderProfile: CommandSpec = {

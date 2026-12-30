@@ -16,7 +16,8 @@ import { actingTarget, targetLine, targetText } from "../acting.js";
 import { clip, importWarningLines, keyValues } from "../format.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
 import { cacheDir, realPath, within } from "../paths.js";
-import { uncommitted } from "../git.js";
+import { pullGuard } from "../pull-files.js";
+import { requiredFields, sectionFields } from "../package-format.js";
 import { callStable, workflowOperation } from "../invoke.js";
 import { deref, jsonBodySchema, operationAt, type Operation } from "../openapi.js";
 import { harnessNotFoundError, hasFullSolutionVisibility, listHarnesses, lookupHarness, SLUG } from "../harness-ref.js";
@@ -24,7 +25,6 @@ import { DEFAULT_ROUTE, defaultChangeLine, defaultCommands, defaultRouteFor, nam
 import { ceilingHint, EXPIRED_SOLUTION_LICENCE, LIMIT_ABOVE_CEILING, parseLimits, readLimits, SOLUTION_LICENCE_CAP, solutionLicenceExpired, type PublishedLimits } from "../limits.js";
 import {
   digest,
-  fileDigest,
   fileDigests,
   listPreviews,
   loadPreview,
@@ -228,39 +228,26 @@ export async function setProjectKey(project: ProjectConfig, key: string, value: 
   await writeFileAtomic(project.file, doc.toString({ lineWidth: 0 }));
 }
 
-function uncommittedChanges(files: string[], what: string): CavelonError {
-  return new CavelonError(ExitCode.conflict, {
-    code: "uncommitted_changes",
-    message: `${what}: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}.`,
-    hint: "Commit them first (then resolve the difference in git), apply them with `cavelon apply`, or pass --force to discard them.",
-    details: { files },
+/** Missing sections can mean deletion. Establish the export's identity before planning any writes. */
+function checkExport(pkg: Record<string, unknown>, scope: string, schema: PackageSchema | null): void {
+  const manifest = (pkg.manifest ?? {}) as Record<string, unknown>;
+  const fields = sectionFields(schema, "manifest");
+  const required = requiredFields(schema, "manifest") ?? ["package_version", "exported_at", "source_tenant_id"];
+  const version = packageVersionOf(pkg);
+  const declared = schema?.["x-package-version"] ?? fields?.package_version?.const;
+  const actualScope = manifest.scope === undefined ? fields?.scope?.default ?? "agent_graph" : manifest.scope;
+  const missing = required.some(key => {
+    const value = manifest[key];
+    return value == null || ((!fields || fields[key]?.type === "string") && (typeof value !== "string" || !value.trim()));
   });
-}
-
-/** The files whose bytes are not what the last pull or apply left. */
-async function unknownStates(root: string, files: string[], known: Record<string, string>): Promise<string[]> {
-  const out: string[] = [];
-  for (const file of files) {
-    const current = await fileDigest(path.join(root, file));
-    if (current === undefined || current !== known[file]) out.push(file);
+  const hasContent = Object.keys(pkg).some(key => key !== "manifest" && (!schema?.properties || Object.hasOwn(schema.properties, key)));
+  if (!version?.trim() || (declared && version !== declared) || scope !== actualScope || missing || !hasContent) {
+    throw new CavelonError(ExitCode.server, {
+      code: "export_invalid",
+      message: `The instance returned an incomplete package or the wrong scope for ${scope}. No files were changed.`,
+      hint: "Check the export on the instance and retry pull.",
+    });
   }
-  return out;
-}
-
-/**
- * Outside git, the package files pull would change or remove whose bytes are
- * not what the last pull left: a local edit, or a file no pull wrote (a suite
- * not applied yet). With no record of a pull, that is every such file.
- */
-async function editedSincePull(project: ProjectConfig, pkg: Record<string, unknown>, schema: PackageSchema | null, options: WriteOptions): Promise<string[]> {
-  const planned = await writePackage(project.root, project.layout, pkg, schema, { ...options, dryRun: true, placed: undefined });
-  const pulled = await readPulledFiles(project.root);
-  const edited: string[] = [];
-  for (const file of [...planned.written, ...planned.removed]) {
-    const current = await fileDigest(path.join(project.root, file));
-    if (current !== undefined && current !== pulled[file]) edited.push(file);
-  }
-  return edited.sort((a, b) => a.localeCompare(b, "en"));
 }
 
 const EXPORT_ROUTE = "/api/v1/agent-graph/export";
@@ -369,9 +356,9 @@ export const pull: CommandSpec = {
     "spells out that the file leaves out (an empty list, a default) is no change. A test suite goes back to the file it was\n" +
     "pulled into or applied from, whatever its name. Files of sections the schema does not know are kept byte for byte.\n" +
     "A solution's pull leaves the tenant-wide sections (the tenant's settings, its model list) out of the folder, unless\n" +
-    "--include-tenant-wide; it says when the export carries none. Refuses when package files have uncommitted changes, unless --force;\n" +
-    "outside a git repository, when a file it would overwrite or remove changed since the last pull. A file as the last pull\n" +
-    "or apply left it (digests in .cavelon/) counts as unchanged, committed or not.",
+    "--include-tenant-wide. Pull checks the manifest and scope, and keeps an existing single file of test suites.\n" +
+    "Before replacing or removing a file, pull checks for a clean tracked copy or a digest verified by pull or apply.\n" +
+    "This includes ignored files. --force discards existing edits. Changes during the export or write can stop the pull.",
   readOnly: false,
   destructive: true,
   mcpEffect:
@@ -402,14 +389,8 @@ export const pull: CommandSpec = {
     const explicitHarness = stringOption(input, "harness");
     const project = requireSolution(session, explicitHarness);
     const url = requireInstance(session);
-    const layoutDirs = [project.layout.package, ...Object.values(project.layout.items)];
     const force = boolOption(input, "force");
-    // Only package files count; an untracked .gitkeep loses nothing. Undefined outside git.
-    // A file as the last pull or apply left it holds nothing the instance lacks, committed or not.
-    const known = force ? {} : await readPulledFiles(project.root);
-    const changed = force ? [] : (await uncommitted(project.root, layoutDirs))?.filter((f) => /\.(ya?ml|json)$/i.test(f));
-    const dirty = changed && (await unknownStates(project.root, changed, known));
-    if (dirty?.length) throw uncommittedChanges(dirty, "pull would overwrite uncommitted changes");
+    const guard = await pullGuard(project.root, project.layout, force);
     const { ref } = harnessRef(session, input);
     let harness: Harness | undefined;
     if (ref) {
@@ -465,29 +446,28 @@ export const pull: CommandSpec = {
         hint: `Retry with \`${retry(retryLevel)}\`${retryLevel === undefined ? " for the native export." : "."}`,
       });
     });
-    if (!exported || typeof exported !== "object" || Array.isArray(exported)) {
-      throw new CavelonError(ExitCode.server, { code: "export_invalid", message: "The instance's export is not a package." });
+    if (!exported || typeof exported !== "object" || Array.isArray(exported) || !packageVersionOf(exported)?.trim()) {
+      throw new CavelonError(ExitCode.server, {
+        code: "export_invalid", message: "The instance did not return a versioned package.",
+        hint: "Check the export on the instance and retry pull.",
+      });
     }
     const omissions = (exported.manifest as { left_out?: unknown } | null)?.left_out;
     const leftOut = Array.isArray(omissions) ? omissions.filter((item): item is string => typeof item === "string") : [];
     const version = packageVersionOf(exported);
     const { schema } = await schemaFor(ctx, version, false);
+    checkExport(exported, scope, schema);
     if (!schema) ctx.warn("The instance does not publish its package schema; every top-level key became a file of its own.");
     // A solution's folder holds the solution; the tenant's settings travel with it only when asked.
     const shared = tenantWideSections(schema);
     const skip = harness && !tenantWide ? shared : new Set<string>();
     const placed: ItemFiles = {};
-    const options: WriteOptions = { skip, itemFiles: await readItemFiles(project.root), placed };
+    const options: WriteOptions = { guard, skip, itemFiles: await readItemFiles(project.root), placed };
     // Fields cavelon.yaml leaves to the Admin stay out of the folder: the next apply then leaves them alone.
     const folderPackage = packageToWrite(exported, project.managed, schema);
-    if (dirty === undefined) {
-      const edited = await editedSincePull(project, folderPackage, schema, options);
-      if (edited.length) {
-        throw uncommittedChanges(edited, "This folder is not in a git repository, and pull would overwrite or remove files that changed since the last pull");
-      }
-    }
     const report = await writePackage(project.root, project.layout, folderPackage, schema, options);
-    await writePulledFiles(project.root, [...report.written, ...report.unchanged], placed);
+    for (const file of report.removed) delete guard.digests[file];
+    await writePulledFiles(project.root, guard.digests, placed);
     await rememberQueries(project.root, exported, schema, "pull", ctx.io.now());
 
     if (harness && !project.harness) await setProjectKey(project, "harness", harness.slug);
@@ -552,9 +532,9 @@ export const pull: CommandSpec = {
       // `git diff` alone shows nothing for a file git does not track yet, as every file of a first pull is.
       !rewritten
         ? "Nothing changed on the instance since the last pull."
-        : dirty === undefined
+        : !guard.inGit
           ? "See what changed: the files listed above (this folder is not in a git repository)."
-          : `See what changed: git status --short -- ${layoutDirs.join(" ")} (new files), then git diff -- ${layoutDirs.join(" ")}`,
+          : `See what changed: git status --short -- ${guard.folders.join(" ")} (new files), then git diff -- ${guard.folders.join(" ")}`,
     ];
     return { data: { ...record, inventory, left_out: leftOut, ...(pulledShared ? { tenant_wide_pulled: pulledShared } : {}) }, text: lines.join("\n") };
   },
@@ -1199,42 +1179,47 @@ async function discardPreviews(ctx: Context, project: ProjectConfig, which: stri
 }
 
 /** The package files that differ from what a preview read: changed, added or removed since. */
-async function filesChangedSince(project: ProjectConfig, stored: StoredPreview, disk: PackageOnDisk): Promise<string[]> {
+function filesChangedSince(stored: StoredPreview, now: Record<string, string>): string[] {
   if (!stored.file_digests) return [];
   const previewed = stored.file_digests;
-  const now = await fileDigests(project.root, sourceFiles(disk));
   const files = new Set([...Object.keys(previewed), ...Object.keys(now)]);
   return [...files].filter((file) => previewed[file] !== now[file]).sort((a, b) => a.localeCompare(b, "en"));
 }
 
-/**
- * After an import: the package files as the instance now holds them become
- * the base the next pull compares with. A file whose bytes are what the
- * preview read is the instance's. One that changed since (a stale confirm,
- * `fmt`) is the instance's only when the instance's export says the same;
- * otherwise it holds what the instance lacks, and pull must not overwrite it.
- */
-async function rememberImported(ctx: Context, project: ProjectConfig, stored: StoredPreview, disk: PackageOnDisk, changed: string[]): Promise<void> {
+/** Preview digests detect stale edits. Only the target export can verify a whole file, including unmanaged fields. */
+async function rememberImported(
+  ctx: Context, project: ProjectConfig, stored: StoredPreview, disk: PackageOnDisk, confirmed: Record<string, string>,
+  schema: PackageSchema | null, report: ReturnType<typeof tenantWideReport>,
+): Promise<void> {
   if (!stored.file_digests) return;
-  const now = await fileDigests(project.root, sourceFiles(disk));
-  const known: Record<string, string> = {};
-  for (const [file, value] of Object.entries(stored.file_digests)) if (now[file] === value) known[file] = value;
-  if (!changed.length) return rememberAppliedFiles(project.root, known);
+  const previous = await readPulledFiles(project.root);
+  const changed = new Set(filesChangedSince(stored, confirmed));
+  const skipped = solutionTarget(stored) ? targetSolutionSkips(schema) : new Set<string>();
+  for (const section of report?.left_out ?? []) skipped.add(section);
+  const candidates = sectionFiles(disk, Object.keys(stored.request.package).filter(section => !skipped.has(section)));
+  const verify = candidates.filter(file => confirmed[file] !== previous[file] || changed.has(file));
+  if (!verify.length) return;
   const holds = await instanceHolds(ctx, project, stored).catch((error: unknown) => {
-    ctx.warn(`Could not read what the instance holds after the import (${error instanceof Error ? error.message : String(error)}); pull treats ${changed.join(", ")} as local changes.`);
+    ctx.warn(`Could not read what the instance holds after the import (${error instanceof Error ? error.message : String(error)}); pull treats ${list(verify, 5)} as local changes.`);
     return undefined;
   });
+  const known: Record<string, string> = {};
   const unknown: string[] = [];
-  for (const file of changed) {
-    if (holds?.has(file) && now[file]) known[file] = now[file];
-    else unknown.push(file);
+  const now = await fileDigests(project.root, verify);
+  for (const file of verify) {
+    if (holds?.has(file) && now[file] && now[file] === confirmed[file]) known[file] = now[file];
+    else if (changed.has(file)) unknown.push(file);
   }
   await rememberAppliedFiles(project.root, known, unknown);
 }
 
+function solutionTarget(stored: StoredPreview): string | undefined {
+  return (stored.request.package.manifest as { scope?: string } | undefined)?.scope === "full_config" ? undefined : stored.request.harness_id;
+}
+
 /** The package files whose content the instance's export holds as they are; undefined when there is nothing to export to compare. */
 async function instanceHolds(ctx: Context, project: ProjectConfig, stored: StoredPreview): Promise<Set<string> | undefined> {
-  const harnessId = stored.request.harness_id;
+  const harnessId = solutionTarget(stored);
   const scope = harnessId ? "agent_graph" : ((stored.request.package.manifest as Record<string, unknown> | undefined)?.scope as string | undefined);
   if (scope !== "agent_graph" && scope !== "full_config") return undefined;
   if (scope === "agent_graph" && !harnessId) return undefined;
@@ -1246,6 +1231,7 @@ async function instanceHolds(ctx: Context, project: ProjectConfig, stored: Store
   });
   if (!exported || typeof exported !== "object" || Array.isArray(exported)) return undefined;
   const { schema } = await schemaFor(ctx, packageVersionOf(exported), false);
+  checkExport(exported, scope, schema);
   const planned = await writePackage(project.root, project.layout, exported, schema, { dryRun: true });
   return new Set(planned.unchanged);
 }
@@ -1317,7 +1303,8 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   const guarded = queries || stored.request[INCLUDE_TENANT_WIDE] === true || (stored.request.package.manifest as Record<string, unknown> | undefined)?.scope === "full_config";
   const acting = await actingTarget(ctx);
   const disk = await readPackage(project.root, project.layout);
-  const changed = await filesChangedSince(project, stored, disk);
+  const confirmed = stored.file_digests ? await fileDigests(project.root, sourceFiles(disk)) : {};
+  const changed = filesChangedSince(stored, confirmed);
   if (digest(disk.package) !== stored.package_digest) {
     if (!allowStale) {
       throw new CavelonError(ExitCode.conflict, {
@@ -1370,7 +1357,6 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       { preview_id: stored.preview_id, reason: "applied", at: now },
       ...others.map((p) => ({ preview_id: p.preview_id, reason: "superseded" as const, at: now, by: stored.preview_id })),
     ]);
-    await rememberImported(ctx, project, stored, disk, changed);
     // Remember the query definitions only once their import succeeded.
     const importedSchema = (await schemaFor(ctx, packageVersionOf(stored.request.package), false)).schema;
     await rememberQueries(project.root, stored.request.package, importedSchema, "apply", ctx.io.now());
@@ -1381,6 +1367,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
     const sharedSent = stored.request[INCLUDE_TENANT_WIDE] === true;
     const resultReport = tenantWideReport(result.tenant_wide);
     const sharedReport = resultReport ?? (sharedSent ? tenantWideReport((stored.preview as Preview).tenant_wide) : undefined);
+    await rememberImported(ctx, project, stored, disk, confirmed, importedSchema, resultReport ?? tenantWideReport(stored.preview.tenant_wide));
     const sharedImported = sharedReport ? sharedReport.imports : [];
     const sharedReaches = sharedReport?.reaches_active_solutions ?? [];
     const sharedText =

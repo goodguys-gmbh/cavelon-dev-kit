@@ -25,6 +25,10 @@ export function toYaml(value: unknown): string {
   return stringify(value, { lineWidth: 0, aliasDuplicateObjects: false });
 }
 
+export function itemContent(file: string, value: unknown): string {
+  return /\.json$/i.test(file) ? JSON.stringify(value, null, 2) + "\n" : toYaml(value);
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 /** A node with its local `$ref` followed, a few levels deep. */

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -25,6 +25,7 @@ type J = Record<string, any>;
 let server: FakeServer;
 let acceptFindingPreparation: (() => J) | undefined;
 let refuseNewStep = false;
+let duringSave: (() => void) | undefined;
 let sb: Sandbox;
 let tenant: string;
 let admin: string;
@@ -38,6 +39,7 @@ const AGENT_QUOTA_MESSAGE = "This tenant has reached its agent quota (1 of 1 in 
 
 beforeAll(async () => {
   server = await startFakeServer(request => {
+    if (request.method === "PUT" && request.path === `${PROFILES}/court/document`) duringSave?.();
     if (acceptFindingPreparation && request.method === "POST" && request.path === findingsPath + "/judge") {
       return { status: 202, body: acceptFindingPreparation() };
     }
@@ -54,6 +56,7 @@ afterAll(() => server.close());
 beforeEach(async () => {
   acceptFindingPreparation = undefined;
   refuseNewStep = false;
+  duringSave = undefined;
   server.state.kbOrders = kbOrderState();
   server.state.serveOpenapi = true;
   server.state.interruptions = [];
@@ -374,6 +377,37 @@ describe("kb-order profile create", () => {
 });
 
 describe("kb-order profile save", () => {
+  for (const change of ["yaml", "json", "delete", "redirect"]) {
+    it.skipIf(change === "redirect" && process.platform === "win32")(`preserves a concurrent snapshot change (${change}) after saving the profile`, async () => {
+      const before = await profile("court");
+      const file = change === "json" ? "court.json" : "court.yaml";
+      const full = path.join(sb.home, file);
+      expect((await run(["kb-order", "profile", "court", "--output", file])).code).toBe(0);
+      const original = readFileSync(full, "utf8");
+      const doc = parse(original) as J;
+      doc.profile.fetch.max_file_mb = 11;
+      const edited = change === "json" ? JSON.stringify(doc) : `${original.split("\n")[0]}\n${stringify(doc)}`;
+      writeFileSync(full, edited);
+      const next = change === "json" ? edited.replace('"max_file_mb":11', '"max_file_mb":13') : `${edited}# Local note\n`;
+      duringSave = () => {
+        if (change === "delete") rmSync(full);
+        else if (change === "redirect") {
+          writeFileSync(full + ".copy", edited);
+          rmSync(full);
+          symlinkSync(full + ".copy", full);
+        } else writeFileSync(full, next);
+      };
+      const result = await run(["kb-order", "profile", "save", "court", file, "--confirm"]);
+      expect(result.code, result.stdout).toBe(0);
+      const saved = await call("GET", `${PROFILES}/court/document`);
+      expect(saved.profile.fetch.max_file_mb).toBe(11);
+      expect(saved.version).not.toBe(before.version);
+      expect(result.json()).toMatchObject({ version: saved.version, sent: true, file_updated: false, file_conflict: true });
+      if (change === "delete") expect(existsSync(full)).toBe(false);
+      else expect(readFileSync(full, "utf8")).toBe(change === "redirect" ? edited : next);
+    });
+  }
+
   it.each([false, true])("preserves an agent quota refusal with confirm=%s", async confirm => {
     await profile("court");
     const file = await snapshot("court", doc => {
@@ -1292,6 +1326,20 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
 });
 
 describe("over MCP", () => {
+  it("reports a saved profile and a concurrent snapshot conflict together", async () => {
+    await profile("court");
+    const file = await snapshot("court", doc => { doc.profile.fetch.max_file_mb = 11; });
+    const { client, body } = await connect();
+    try {
+      const preview = await body("kb_order_profile_save", { slug: "court", file });
+      duringSave = () => writeFileSync(path.join(sb.home, file), "# New draft\n");
+      const result = await body("kb_order_profile_save", { slug: "court", file, confirm: preview.confirm_token });
+      const saved = await call("GET", `${PROFILES}/court/document`);
+      expect(result).toMatchObject({ sent: true, version: saved.version, file_updated: false, file_conflict: true });
+      expect(readFileSync(path.join(sb.home, file), "utf8")).toBe("# New draft\n");
+    } finally { await client.close(); }
+  });
+
   async function connect(person: "approves" | "cannot ask" = "approves") {
     const mcp = createMcpServer(
       {

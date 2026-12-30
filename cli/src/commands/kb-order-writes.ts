@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { parse as parseYaml } from "yaml";
@@ -7,7 +8,6 @@ import { confirmation, PERSON_CONFIRMS_HELP, type Confirmation } from "../confir
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { idempotencyKey, UUID_KEY_OPTION, withRetryKey } from "../features.js";
 import { keyValues, moreHint, table } from "../format.js";
-import { readTextFile } from "../fsutil.js";
 import { harnessNotFoundError, listHarnesses, lookupHarness } from "../harness-ref.js";
 import {
   callKbOrder,
@@ -32,7 +32,7 @@ import {
 } from "../kb-order-support.js";
 import { isGenerated } from "../markers.js";
 import { canonical } from "../package-format.js";
-import { confinedPath } from "../paths.js";
+import { confinedPath, realPath } from "../paths.js";
 import { cavelonCommand, fill, type Word } from "../printed.js";
 import { isUuid } from "../session.js";
 import { preparationNote, preparationProgress, type PreparationProgress } from "./kb-order-preparation.js";
@@ -372,11 +372,15 @@ export const kbOrderGuidePreview: CommandSpec = {
   },
 };
 
-async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile"): Promise<{ file: string; content: string; doc: J }> {
+async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile") {
   const guide = kind === "guide";
   const file = await confinedPath(ctx, raw, guide ? "The guide draft" : "The profile file", true);
-  const content = await readTextFile(file);
-  if (content === undefined) throw usageError(`${raw} does not exist.`, guide ? undefined : `Write it with ${cavelonCommand("kb-order", "profile", fill("slug"), "--output", raw)}.`);
+  const target = await realPath(file);
+  const bytes = await readFile(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    throw usageError(`${raw} does not exist.`, guide ? undefined : `Write it with ${cavelonCommand("kb-order", "profile", fill("slug"), "--output", raw)}.`);
+  });
+  const content = bytes.toString("utf8");
   let parsed: unknown;
   try {
     parsed = path.extname(file).toLowerCase() === ".json" ? JSON.parse(content) : parseYaml(content);
@@ -385,7 +389,7 @@ async function readOrderFile(ctx: Context, raw: string, kind: "guide" | "profile
   }
   const doc = obj(parsed);
   if (!guide && !Object.keys(obj(doc.profile)).length) throw usageError(`${raw} has no profile: it holds the document under profile, as kb-order profile --output writes it.`);
-  return { file, content, doc };
+  return { file, target, bytes, content, doc };
 }
 
 // --- profile save ---------------------------------------------------------
@@ -548,7 +552,8 @@ export const kbOrderProfileSave: CommandSpec = {
     "A renamed column, list or a list's field needs --rename old=new, or it counts as removed and added. At most one\n" +
     "reading list is the catch-all (catch_all: true, a list, not a single field): it takes what no other list does.\n" +
     "A profile changed since the file was read is refused; read it again. use.chat.harness_id may name the answering\n" +
-    "solution by its slug. After the save a snapshot file the kit wrote takes the new version.\n" +
+    "solution by its slug. A successful save updates the snapshot only if the local file is unchanged. On a local conflict,\n" +
+    "file_updated is false. Read the saved version into a new file to compare before editing again.\n" +
     "Where readable, the preview checks preparation for one example per open order state. This sample can miss collections.\n" +
     `${PROFILE_SAVE_GUIDANCE} ${MANAGED_HELP}\n` +
     `${TENANT_WIDE}`,
@@ -577,7 +582,7 @@ export const kbOrderProfileSave: CommandSpec = {
   async run(ctx, input) {
     const slug = positional(input, "slug")!;
     const raw = positional(input, "file")!;
-    const { content, doc, file } = await readOrderFile(ctx, raw, "profile");
+    const { content, doc, file, target, bytes } = await readOrderFile(ctx, raw, "profile");
     const fileSlug = text(doc.slug) ?? text(obj(doc.profile).slug);
     if (fileSlug && fileSlug !== slug) throw usageError(`${raw} holds profile ${fileSlug}, not ${slug}.`);
     const version = stringOption(input, "version") ?? text(doc.version);
@@ -690,12 +695,23 @@ export const kbOrderProfileSave: CommandSpec = {
     const guidance = profileSaveGuidance(support);
     const savedPrefix = plainNumberPrefix(saved.profile);
     let written = false;
-    if (isGenerated(content)) {
-      await writeSnapshot(ctx, { file, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, guidance);
-      written = true;
+    const snapshot = isGenerated(content);
+    if (snapshot) {
+      const check = async () => {
+        const current = await confinedPath(ctx, raw, "The profile file", true);
+        if (await realPath(current) !== target || !(await readFile(target)).equals(bytes)) throw new Error("Snapshot changed");
+      };
+      try {
+        await check();
+        await writeSnapshot(ctx, { file: target, json: path.extname(file).toLowerCase() === ".json" }, slug, saved, guidance, check);
+        written = true;
+      } catch {
+        // The PUT succeeded. A local conflict must never invite a second PUT.
+        ctx.warn(`Local snapshot conflict. ${raw} changed or could not be updated. Compare it with version ${saved.version} using ${cavelonCommand("kb-order", "profile", slug, "--output", fill("new-file"))}.`);
+      }
     }
     return {
-      data: { slug, version: saved.version, ...pointerData, prefix_plain_numbers: savedPrefix, ...profileWarnings(saved.limits), previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written },
+      data: { slug, version: saved.version, ...pointerData, prefix_plain_numbers: savedPrefix, ...profileWarnings(saved.limits), previous_version: version, impact: saved.impact, changed: saved.version !== version, sent: true, file_updated: written, ...(snapshot && !written ? { file_conflict: true } : {}) },
       text: [
         saved.version === version ? `Profile ${slug} already had these settings; nothing changed.` : `Saved KB order profile ${slug}: version ${short(version)} → ${short(saved.version)}.`,
         plainNumberPrefixLine(savedPrefix),

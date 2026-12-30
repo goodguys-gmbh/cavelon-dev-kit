@@ -37,7 +37,7 @@ export function withoutBom(text: string): string {
  * ever narrow: a new file gets `mode` less the umask, and a file that is
  * replaced keeps no more than both its own mode and `mode`.
  */
-export async function writeFileAtomic(file: string, content: string, mode = 0o644, dirMode = 0o755): Promise<void> {
+export async function writeFileAtomic(file: string, content: string, mode = 0o644, dirMode = 0o755, beforeReplace?: () => Promise<void>): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: dirMode });
   const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
@@ -50,6 +50,7 @@ export async function writeFileAtomic(file: string, content: string, mode = 0o64
     const existing = await fs.stat(file).then((st) => st.mode & 0o777, () => undefined);
     if (existing !== undefined) await fs.chmod(tmp, existing & mode).catch(() => undefined);
     for (let attempt = 0; ; attempt++) {
+      if (beforeReplace) await beforeReplace();
       try {
         await fs.rename(tmp, file);
         break;

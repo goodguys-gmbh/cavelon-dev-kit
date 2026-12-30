@@ -5,7 +5,7 @@ import type { PackageSchema } from "./contracts.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import { readTextFile, withoutBom, writeFileAtomic } from "./fsutil.js";
 import { realPath, solutionPaths, within } from "./file-boundary.js";
-import { canonical, MANIFEST_SECTION, PERSONA_SECTION, sameEntry, sameSectionValue, sectionContent, sectionFields, toYaml } from "./package-format.js";
+import { canonical, itemContent, MANIFEST_SECTION, PERSONA_SECTION, sameEntry, sameSectionValue, sectionContent, sectionFields, toYaml } from "./package-format.js";
 
 export { canonical, toYaml };
 
@@ -148,7 +148,7 @@ function rel(root: string, file: string): string {
  * a section kept elsewhere in the solution is neither dropped from validate
  * nor from apply; a link to a folder is not a file.
  */
-async function listFiles(dir: string): Promise<string[]> {
+export async function listFiles(dir: string): Promise<string[]> {
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     const names: string[] = [];
@@ -445,6 +445,11 @@ function itemFileName(item: unknown, index: number, taken: Set<string>): string 
 
 export interface WriteOptions {
   dryRun?: boolean;
+  guard?: {
+    preflight(files: string[], unchanged: string[], sections: Set<string>): Promise<void>;
+    check(file: string, target: string | undefined, completed: WriteReport): Promise<void>;
+    written(file: string, content: string): void;
+  };
   /** Sections not to write (tenant-wide ones in a solution's folder); a file of one already there is kept as it is. */
   skip?: Set<string>;
   /** Where the last pull put each entry of a one-file-per-entry section, for an entry its file no longer names. */
@@ -477,7 +482,11 @@ export async function writePackage(
   const known = new Set(schemaSections(schema));
   const dir = path.join(root, layout.package);
   const existing = new Map<string, string>();
-  for (const name of await listFiles(dir)) existing.set(name.replace(PACKAGE_FILE, ""), name);
+  for (const name of await listFiles(dir)) {
+    const section = name.replace(PACKAGE_FILE, "");
+    if (existing.has(section)) throw duplicateFiles([existing.get(section)!, name]);
+    existing.set(section, name);
+  }
 
   // A new export time alone keeps the manifest byte-stable, unless this pull changes another file.
   let timestampOnly = false;
@@ -493,7 +502,7 @@ export async function writePackage(
       report.tenant_wide.push(section);
       continue;
     }
-    if (section in layout.items && Array.isArray(value)) continue;
+    if (section in layout.items && Array.isArray(value) && !existing.has(section)) continue;
     // The export's keys come from the instance; none of them may name a path.
     if (!safeSectionName(section)) {
       report.refused.push(section);
@@ -518,6 +527,10 @@ export async function writePackage(
     if (!Array.isArray(value) || skip.has(section)) continue;
     const itemDir = path.join(root, folder);
     const names = await listFiles(itemDir);
+    if (existing.has(section)) {
+      if (names.length) throw duplicateFiles([path.join(layout.package, existing.get(section)!), folder]);
+      continue;
+    }
     const before = new Map<string, unknown>();
     for (const name of names) {
       const old = await readValue(root, path.join(itemDir, name));
@@ -545,17 +558,18 @@ export async function writePackage(
       // Only a plain file name in this folder that still exists: the record is local state, never a path to follow.
       return last && !taken.has(last) && names.includes(last) && !before.has(last) ? claim(last) : undefined;
     });
+    // Even names scheduled for removal are occupied until every write has finished.
+    const reserved = new Set(names.map(name => name.toLowerCase()));
     const placedHere: Record<string, string> = {};
     value.forEach((item, index) => {
-      const name = home[index] ?? itemFileName(item, index, taken);
+      const name = home[index] ?? itemFileName(item, index, reserved);
       const label = entryLabel(item);
       if (label !== undefined) placedHere[label] = name;
       if (holding[index]) same.push({ file: path.join(itemDir, name), section });
-      else plans.push({ file: path.join(itemDir, name), section, content: toYaml(item) });
+      else plans.push({ file: path.join(itemDir, name), section, content: itemContent(name, item) });
     });
     if (options.placed) options.placed[section] = placedHere;
     for (const name of before.keys()) if (!taken.has(name)) removals.push(path.join(itemDir, name));
-    if (!dryRun) await fs.mkdir(itemDir, { recursive: true });
   }
 
   for (const [section, name] of existing) {
@@ -591,18 +605,56 @@ export async function writePackage(
       details: { files: outside },
     });
   }
+  report.unchanged.push(...same.map((s) => rel(root, s.file)));
+  await checkPackagePaths(root, [
+    ...writes.map(w => rel(root, w.file)), ...removals.map(file => rel(root, file)), ...report.unchanged, ...report.kept,
+  ]);
+  const guard = options.guard;
+  const targets = [...writes.map(w => w.file), ...removals].map(file => rel(root, file));
+  await guard?.preflight(targets, report.unchanged, new Set(sections.map(([key]) => key).filter(key => !skip.has(key))));
+  if (!dryRun) {
+    for (const [section, folder] of Object.entries(layout.items)) {
+      if (Array.isArray(pkg[section]) && !skip.has(section) && !existing.has(section)) await fs.mkdir(path.join(root, folder), { recursive: true });
+    }
+  }
   for (const write of writes) {
-    if (!dryRun) await writeFileAtomic(write.target, write.content);
-    report.written.push(rel(root, write.file));
+    const file = rel(root, write.file);
+    if (!dryRun) {
+      await writeFileAtomic(write.target, write.content, undefined, undefined, guard && (() => guard.check(file, write.target, report)));
+      guard?.written(file, write.content);
+    }
+    report.written.push(file);
   }
   for (const file of removals) {
-    if (!dryRun) await fs.rm(file, { force: true });
+    if (!dryRun) {
+      await guard?.check(rel(root, file), undefined, report);
+      await fs.rm(file, { force: true });
+    }
     report.removed.push(rel(root, file));
   }
-  report.unchanged.push(...same.map((s) => rel(root, s.file)));
 
   for (const list of Object.values(report)) list.sort();
   return report;
+}
+
+/** Keep plans portable across case-sensitive and case-insensitive volumes, including linked folders. */
+export async function checkPackagePaths(root: string, files: string[]): Promise<void> {
+  const destinations = new Map<string, string>();
+  for (const file of files) {
+    const key = (await realPath(path.join(root, file))).toLowerCase();
+    const other = destinations.get(key);
+    if (other) throw duplicateFiles([other, file]);
+    destinations.set(key, file);
+  }
+}
+
+function duplicateFiles(files: string[]): CavelonError {
+  return new CavelonError(ExitCode.conflict, {
+    code: "package_file_duplicate",
+    message: `Conflicting package paths: ${files.join(", ")}. Nothing was written.`,
+    hint: "Keep one file per section or one folder of entries. Use names distinct even when case is ignored.",
+    details: { files },
+  });
 }
 
 /** `text` without leading and trailing `-` and `.`; a loop, not a regex anchored at the end. */

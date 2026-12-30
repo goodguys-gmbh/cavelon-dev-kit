@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse, stringify } from "yaml";
 import { shellWord } from "../src/shell.js";
 import * as localState from "../src/local-state.js";
+import * as fsutil from "../src/fsutil.js";
 import { archiveFrom } from "../src/tar.js";
 import { CONTRACTS, modelRow, startFakeServer, type FakeServer } from "./fake-server.js";
 import { cli, login, sandbox, type Sandbox } from "./helpers.js";
@@ -623,6 +624,179 @@ describe("init --from", () => {
 });
 
 describe("pull", () => {
+  it("accepts an older solution export without a published schema or optional manifest fields", async () => {
+    const cwd = await initSolution();
+    server.state.servePackageSchema = false;
+    try {
+      server.editConfig(tenant, pkg => {
+        const header = pkg.manifest as Record<string, unknown>;
+        header.package_version = "v2";
+        delete header.format_level;
+        delete header.left_out;
+      });
+      const result = await cli(sb, ["pull", "--json"], { cwd });
+      expect(result.code, result.stdout).toBe(0);
+      expect(result.json()).toMatchObject({ package_version: "v2" });
+    } finally {
+      server.state.servePackageSchema = true;
+    }
+  });
+
+  it("rejects incomplete or wrong-scope exports before removing files, even with force", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const agents = path.join(cwd, "package", "agents.yaml");
+    const original = read(agents);
+    const header = parse(read(path.join(cwd, "package", "manifest.yaml")));
+    const fetch = globalThis.fetch;
+    for (const fragment of [
+      {}, { manifest: { scope: "agent_graph", exported_at: header.exported_at } },
+      { manifest: header }, { manifest: { ...header, source_tenant_id: "" }, agents: [] },
+      { manifest: { ...header, scope: "full_config" }, agents: [] },
+    ]) {
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const response = await fetch(url, init);
+        return response.url.includes("/agent-graph/export") ? Response.json(fragment) : response;
+      });
+      try {
+        const result = await cli(sb, ["pull", "--force", "--json"], { cwd });
+        expect(result.code, result.stdout).toBe(8);
+        expect(result.json()).toMatchObject({ error: { code: "export_invalid" } });
+        expect(read(agents)).toBe(original);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+    // Older exports have neither format_level nor left_out. Optional sections may disappear.
+    server.editConfig(tenant, pkg => {
+      delete (pkg.manifest as Record<string, unknown>).format_level;
+      delete (pkg.manifest as Record<string, unknown>).left_out;
+      delete pkg.canvas_notes;
+    });
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    expect(existsSync(path.join(cwd, "package", "canvas_notes.yaml"))).toBe(false);
+  });
+
+  for (const rule of ["/tests/draft.yaml", "/tests/"]) {
+    it.runIf(gitAvailable())(`protects ignored suites under ${rule} without blocking on unrelated ignored files`, async () => {
+      const cwd = await initSolution();
+      gitIn(cwd, "init", "-q");
+      writeFileSync(path.join(cwd, ".gitignore"), `${rule}\n/package/notes.yaml\n`);
+      writeFileSync(path.join(cwd, "package", "notes.yaml"), "private: true\n");
+      expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+      const draft = path.join(cwd, "tests", "draft.yaml");
+      writeFileSync(draft, "name: Draft\n");
+      const refused = await cli(sb, ["pull", "--json"], { cwd });
+      expect(refused.code, refused.stdout).toBe(4);
+      expect(refused.json()).toMatchObject({ error: { details: { files: ["tests/draft.yaml"] } } });
+      expect(read(draft)).toBe("name: Draft\n");
+      expect((await cli(sb, ["pull", "--force"], { cwd })).code).toBe(0);
+      expect(existsSync(draft)).toBe(false);
+    });
+  }
+
+  it.runIf(gitAvailable())("protects staged edits and tracked deletions", async () => {
+    const cwd = await initSolution();
+    gitIn(cwd, "init", "-q");
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    gitIn(cwd, "add", "-A");
+    gitIn(cwd, "commit", "-qm", "base");
+    writeFileSync(path.join(cwd, "package", "agents.yaml"), "[]\n");
+    rmSync(path.join(cwd, "tests", "smoke.yaml"));
+    gitIn(cwd, "add", "-A");
+    const result = await cli(sb, ["pull", "--json"], { cwd });
+    expect(result.json()).toMatchObject({ error: { details: { files: ["package/agents.yaml", "tests/smoke.yaml"] } } });
+    gitIn(cwd, "commit", "-qm", "save changes");
+    const restored = await cli(sb, ["pull"], { cwd });
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(read(path.join(cwd, "package", "agents.yaml"))).toContain("temperature:");
+  });
+
+  for (const git of [false, true]) {
+    it.runIf(!git || gitAvailable())(`checks edits, additions and deletions during export before any write (git: ${git})`, async () => {
+      const cwd = await initSolution();
+      if (git) gitIn(cwd, "init", "-q");
+      expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+      const manifest = path.join(cwd, "package", "manifest.yaml");
+      const original = read(manifest);
+      const agents = path.join(cwd, "package", "agents.yaml");
+      // The export will suggest smoke.yaml again. The deleted local name is absent from that plan.
+      const smoke = path.join(cwd, "tests", "custom.json");
+      const originalName = path.join(cwd, "tests", "smoke.yaml");
+      writeFileSync(smoke, JSON.stringify(parse(read(originalName))));
+      rmSync(originalName);
+      expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+      const draft = path.join(cwd, "tests", "draft.yaml");
+      const fetch = globalThis.fetch;
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const response = await fetch(url, init);
+        if (response.url.includes("/agent-graph/export")) {
+          writeFileSync(agents, "[]\n");
+          rmSync(smoke);
+          writeFileSync(draft, "name: Draft\n");
+        }
+        return response;
+      });
+      try {
+        const result = await cli(sb, ["pull", "--json"], { cwd });
+        expect(result.code, result.stdout).toBe(4);
+        expect(result.json()).toMatchObject({ error: { details: { files: ["package/agents.yaml", "tests/custom.json", "tests/draft.yaml"] } } });
+        expect(read(manifest)).toBe(original);
+        expect(read(agents)).toBe("[]\n");
+        expect(existsSync(smoke)).toBe(false);
+        expect(existsSync(originalName)).toBe(false);
+        expect(read(draft)).toBe("name: Draft\n");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
+
+  it("checks a late write and records only bytes the pull actually wrote", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const agents = path.join(cwd, "package", "agents.yaml");
+    server.editConfig(tenant, pkg => { pkg.agents = []; });
+    const original = read(agents);
+    const write = fsutil.writeFileAtomic;
+    for (const timing of ["before", "after"]) {
+      writeFileSync(agents, original);
+      const spy = vi.spyOn(fsutil, "writeFileAtomic").mockImplementation(async (...args) => {
+        if (args[0].endsWith("agents.yaml") && timing === "before") writeFileSync(agents, "# Local\n");
+        await write(...args);
+        if (args[0].endsWith("agents.yaml") && timing === "after") writeFileSync(agents, "# Local\n");
+      });
+      try {
+        const result = await cli(sb, ["pull", "--json"], { cwd });
+        expect(result.code, result.stdout).toBe(timing === "before" ? 4 : 0);
+        expect(read(agents)).toBe("# Local\n");
+        expect((await localState.readPulledFiles(cwd))["package/agents.yaml"]).not.toBe(await localState.fileDigest(agents));
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  it("reports completed writes and stops before a late removal conflict", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const smoke = path.join(cwd, "tests", "smoke.yaml");
+    server.editConfig(tenant, pkg => { pkg.test_suites = []; });
+    const write = fsutil.writeFileAtomic;
+    const spy = vi.spyOn(fsutil, "writeFileAtomic").mockImplementation(async (...args) => {
+      await write(...args);
+      if (args[0].endsWith("manifest.yaml")) writeFileSync(smoke, "name: Local\n");
+    });
+    try {
+      const result = await cli(sb, ["pull", "--json"], { cwd });
+      expect(result.code, result.stdout).toBe(4);
+      expect(result.json()).toMatchObject({ error: { details: { files: ["tests/smoke.yaml"], written: ["package/manifest.yaml"], removed: ["tests/refusals.yaml"] } } });
+      expect(read(smoke)).toBe("name: Local\n");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("writes the package split along the schema's sections, the tests one file per suite, and the inventory", async () => {
     const dir = await initSolution();
     const result = await cli(sb, ["pull", "--json"], { cwd: dir });
@@ -752,6 +926,50 @@ describe("pull", () => {
     const later = await cli(sb, ["pull", "--json"], { cwd: dir });
     expect(later.code).toBe(4);
     expect(later.json<{ error: { details: { files: string[] } } }>().error.details.files).toEqual(["package/agents.yaml"]);
+  });
+
+  for (const git of [false, true]) {
+    it.runIf(!git || gitAvailable())(`apply preserves the last pulled digest of omitted tenant settings (git: ${git})`, async () => {
+      const dir = await initSolution();
+      if (git) gitIn(dir, "init", "-q");
+      const pull = () => cli(sb, ["pull", "--include-tenant-wide", "--json"], { cwd: dir });
+      expect((await pull()).code).toBe(0);
+      const settings = "package/tenant_settings.yaml";
+      const agents = "package/agents.yaml";
+      const base = await localState.readPulledFiles(dir);
+      writeFileSync(path.join(dir, settings), "inject_current_datetime: false\n");
+      writeFileSync(path.join(dir, agents), read(path.join(dir, agents)).replace("temperature: 0.2", "temperature: 0.6"));
+      const preview = (await cli(sb, ["apply", "--json"], { cwd: dir })).json<{ preview_id: string }>();
+      const result = await cli(sb, ["apply", "--confirm", preview.preview_id], { cwd: dir });
+      expect(result.code, result.stderr).toBe(0);
+      const applied = await localState.readPulledFiles(dir);
+      expect(applied[agents]).toBe(await localState.fileDigest(path.join(dir, agents)));
+      expect(applied[settings]).toBe(base[settings]);
+      expect((await pull()).code).toBe(4);
+      expect(read(path.join(dir, settings))).toBe("inject_current_datetime: false\n");
+    });
+  }
+
+  it("never records bytes edited during the import as confirmed", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const agents = path.join(cwd, "package", "agents.yaml");
+    const edited = read(agents).replace("temperature: 0.2", "temperature: 0.5");
+    writeFileSync(agents, edited);
+    const preview = (await cli(sb, ["apply", "--json"], { cwd })).json<{ preview_id: string }>();
+    const fetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const response = await fetch(url, init);
+      if (response.url.endsWith("/agent-graph/import")) writeFileSync(agents, "# New local note\n" + edited);
+      return response;
+    });
+    try {
+      const result = await cli(sb, ["apply", "--confirm", preview.preview_id], { cwd });
+      expect(result.code, result.stderr).toBe(0);
+      expect((await localState.readPulledFiles(cwd))["package/agents.yaml"]).not.toBe(await localState.fileDigest(agents));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("outside git, a file an apply imported counts as the instance's, so pull replaces it without --force", async () => {
