@@ -127,9 +127,26 @@ export interface Preparation {
   batch?: Status | null;
 }
 
+export function interruptedByOrder(run?: Status | null) {
+  return run?.reason?.code === "superseded_by_source_order" && (run.status === "stopping" || run.status === "stopped");
+}
+
+// Progress includes the live catalog message and hint. The code alone predates automatic continuation.
+function interruptionNote(message?: string) {
+  switch (message) {
+    case "A source order took priority. The preparation continues by itself after the order ends.":
+      return "Preparation continues automatically under a new run ID. Follow the collection and check the new reason if it stays stopped.";
+    case "A source order took priority. Resume after it finishes.":
+      return "After the order ends, preview a manual resume and get approval.";
+    default:
+      return "Follow the collection after the order ends. Supporting instances continue automatically under a new run ID. On older instances, preview a manual resume.";
+  }
+}
+
 // The worker keeps the same running ID across metadata slices. The API does
 // not say whether this particular run has crossed the admission deadline.
 export function preparationNote(run?: Status | null) {
+  if (interruptedByOrder(run)) return interruptionNote(run?.reason?.message);
   if (run?.status === "running" && run.step === "metadata") {
     return "After 45 minutes, metadata extraction can continue automatically from saved work on supporting instances if it made progress or is waiting for capacity. Keep following this run ID.";
   }
@@ -142,13 +159,15 @@ export function preparationNote(run?: Status | null) {
   }
 }
 
-export function statusLine(label: string, run: Status): string {
+export function statusLine(label: "Batch" | "Run" | "Previous run", run: Status): string {
   const { id, status, reason } = run;
+  // A batch can retain the old catalog hint across an upgrade. Only live progress tells us how to continue.
+  if (label === "Batch" && interruptedByOrder(run)) return `Batch ${id} ${status} — ${reason?.code}. Check current collection progress.`;
   const affected = reason?.count ? ` (${reason.count} affected documents)` : "";
   const note = preparationNote(run);
   const message = reason ? ` — ${reason.code}${affected} ${reason.message}` : "";
   const line = `${label} ${id} ${status}${message}`;
-  if (status !== "stopped") return note ? `${line} ${note}` : line;
+  if (status !== "stopped" || interruptedByOrder(run)) return note ? `${line} ${note}` : line;
   // Current stop messages already include the catalog hint.
   if (note && reason?.message) return line;
   return `${line} ${note ?? "Review the interrupted step in Admin before previewing a resume."}`;
@@ -207,12 +226,18 @@ export const kbOrderPreparations: CommandSpec = {
     const rows = await callKbOrder<Preparation[]>(ctx, "preparations.list", { params: { slug: [slug] } });
     const matching = rows.filter(matches);
     const page = pageOf(matching, limit, cursor);
+    if (operationId && !matching.length) {
+      const next = `Check the collection for a newer run with ${cavelonCommand("kb-order", "preparations", slug)}.`;
+      return { data: { profile_slug: slug, ...page, next }, text: `${missing} ${next}` };
+    }
     const support = await kbOrderSupport(ctx);
     const runningOnly = matching.length > 0 && matching.every(row => row.progress?.status === "running" && row.batch?.status !== "queued");
+    const interrupted = page.items.some(row => interruptedByOrder(row.progress ?? row.batch));
     const review = runningOnly ? "Check progress again with kb-order preparations." : [
-      matching.some(row => row.batch?.status === "stopped" || row.progress?.status === "stopped") && "Review the stopped step in Admin before resuming.",
-      reprepareHint(support, slug),
-      !operationId && !batchId && support.batchPreparation && matching.some(row => row.changed_steps.length) &&
+      interrupted && `Follow the affected collections with ${cavelonCommand("kb-order", "preparations", slug)}. Check the latest stop reason.`,
+      !interrupted && matching.some(row => row.batch?.status === "stopped" || row.progress?.status === "stopped") && "Review the stopped step in Admin before resuming.",
+      !interrupted && reprepareHint(support, slug),
+      !interrupted && !operationId && !batchId && support.batchPreparation && matching.some(row => row.changed_steps.length) &&
         `Preview all differences with ${cavelonCommand("kb-order", "reprepare-batch", slug)}.`,
       batchId && support.operations["preparations.cancel"] && matching.some(row => row.batch?.status === "queued") &&
         cancelHint(slug, batchId),
@@ -226,7 +251,9 @@ export const kbOrderPreparations: CommandSpec = {
     return {
       data: {
         profile_slug: slug, ...page,
-        items: page.items.map(row => ({ ...row, preparation_note: preparationNote(row.progress) ?? preparationNote(row.batch) })),
+        items: page.items.map(row => ({
+          ...row, preparation_note: preparationNote(row.progress) ?? (interruptedByOrder(row.batch) ? undefined : preparationNote(row.batch)),
+        })),
         ...(entries.length > 0 && { next: review }),
       },
       text: (`Profile ${slug}, ${page.total} collections with differences or preparation history\n\n` +
@@ -350,20 +377,22 @@ export async function pollPreparations(ctx: Context, slug: string, wait: number,
 
 export async function followRun(ctx: Context, slug: string, id: string, operationId: string, wait: number) {
   // Only the latest run is visible. A new source order or resume can supersede ours.
-  const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id && row.progress?.id === operationId);
+  const find = (rows: Preparation[]) => rows.find(row => row.knowledge_base_id === id);
   const { rows, timedOut, unavailable } = await pollPreparations(ctx, slug, wait, current => {
-    const status = find(current)?.progress?.status;
-    return status === "completed" || status === "stopped";
+    const progress = find(current)?.progress;
+    return !!progress && (progress.status === "completed" || progress.status === "stopped" || progress.id !== operationId);
   });
   const run = find(rows);
-  const progress = run?.progress;
+  const replaced = run?.progress && run.progress.id !== operationId;
+  const progress = replaced ? null : run?.progress;
   const stopped = progress?.status === "stopped";
-  const next = stopped && run ? `Review the stop reason and check ${cavelonCommand("kb-order", "status", run.external_ref)} and ${cavelonCommand("kb-order", "findings", run.external_ref)} before previewing a resume.`
+  const next = run && (replaced || interruptedByOrder(progress)) ? `Follow the collection with ${cavelonCommand("kb-order", "preparation", run.external_ref)}.`
+    : stopped && run ? `Review the stop reason and check ${cavelonCommand("kb-order", "status", run.external_ref)} and ${cavelonCommand("kb-order", "findings", run.external_ref)} before previewing a resume.`
     : progress?.status === "completed" ? undefined : `Check run ${operationId} with ${cavelonCommand("kb-order", "preparations", slug, "--operation-id", operationId)}.`;
   return {
     data: { operation_id: operationId, progress: progress ?? null, preparation_note: preparationNote(progress), timed_out: timedOut, next },
     text: [preparationProgress(progress) || "No matching progress available.", timedOut && PREPARATION_WAIT_LIMIT, next].filter(Boolean).join("\n"),
-    exitCode: timedOut ? ExitCode.timeout : stopped || unavailable ? ExitCode.needsAction : ExitCode.ok,
+    exitCode: timedOut ? ExitCode.timeout : stopped || unavailable || replaced ? ExitCode.needsAction : ExitCode.ok,
   };
 }
 

@@ -289,10 +289,11 @@ describe("cavelon limits", () => {
     const data = one.json<{ groups: Array<{ limits: LimitEntry[] }>; tenant_quotas: unknown; warnings?: string[] }>();
     expect(data.groups.flatMap((g) => g.limits).map((l) => l.key)).toEqual(["kb_upload_allowed_extensions"]);
     expect(data.tenant_quotas).toBeNull();
-    expect(one.stderr).toContain("no_such_limit is unknown here");
+    expect(one.stderr).toContain("no_such_limit is not published here");
+    expect(data.warnings).toContainEqual(expect.stringContaining("no_such_limit is not published here"));
     expect(one.stderr).not.toContain("does not bind");
     const licence = await cli(sb, ["limits", "--source", "licence"]);
-    expect(licence.stdout).toMatch(/No matching limit is known here/);
+    expect(licence.stdout).toContain("No matching limit is published here");
   });
 
   it("distinguishes Masterloop instance caps and defaults from package schema bounds", async () => {
@@ -314,7 +315,7 @@ describe("cavelon limits", () => {
     server.state.capsPatch.masterloop = undefined;
     const older = await cli(sb, ["limits", "--key", "max_deadline_seconds", "--json"]);
     expect(older.json()).toMatchObject({ published: false, masterloop: null });
-    expect(older.stderr).toContain("max_deadline_seconds is unknown here");
+    expect(older.stderr).toContain("max_deadline_seconds is not published here");
   });
 
   it("shows the limits it read when only the quota use cannot be read (exit 0)", async () => {

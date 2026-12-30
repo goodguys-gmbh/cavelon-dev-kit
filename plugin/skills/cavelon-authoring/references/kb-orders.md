@@ -135,6 +135,10 @@ guides published by the connected instance. Pass these page IDs to
    `error.details.order_code`, do not resend until the installation operator
    has resolved the tenant's capacity. Include the request ID.
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
+   Read `permanent` to decide whether a file has failed for good. On newer
+   instances `attempts` includes platform waits and can exceed six.
+   Even after `completed`, check `completeness.items[].reading` and current
+   findings for reading gaps.
    Where reported, `preparation_hold` names a gap in published preparation.
    Deliveries continue. For `ingestion_budget_exceeded`, the count covers
    distinct current documents identified in reading or summary gaps and can
@@ -152,6 +156,12 @@ guides published by the connected instance. Pass these page IDs to
    Where offered, use `kb-order preparation <external-ref>` for reading, condensing and
    index evidence for the accepted target and the comparison with the current
    profile. Continue with `--cursor` when the response gives a next cursor.
+
+On supporting instances, corrected source titles, numbers and document
+types reach existing documents and affected summaries after the delivery
+response. No further order or callback is needed. Rewriting summaries
+uses model budget. A summary cut off at the output limit counts as a
+failure (`condense_failed`) and the instance retries it.
 
 On instances that publish detail options, pass `--include documents` for source-attempt,
 conversion, ingestion, extraction, reading and summary-call evidence on
@@ -176,6 +186,16 @@ Use `kb-order preparation <external-ref> --include findings` for
 `knowledge_bases.view` or key scope `knowledge_bases.order`. A reader may
 see fewer findings and smaller counts. The instance may refresh and store
 derived findings while serving the list.
+
+A timestamp in `unchecked_since` marks the first failed check. Treat even
+an empty page as the last known, possibly incomplete list. The instance
+retries automatically. Show the warning in both judgement and preparation
+previews. A reader without access to the collection or any document in it
+always gets `null` where the field is offered.
+
+If a findings check returns HTTP 503 `service_unavailable`, completeness
+is unknown. Keep previous results, wait briefly and retry the same request.
+The instance applied no judgement and accepted no preparation.
 
 Read each `summary` for affected sections (`reading_incomplete`) or
 list continuations (`reading_list_cut`). Read `detail.reason_code` where
@@ -258,7 +278,7 @@ resume on the saved target and reconcile the document set.
 There is no retry key. Follow the returned
 `operation_id` with `kb-order preparations <slug> --operation-id <uuid>`.
 If the ID is absent, inspect `kb-order preparations <slug>` by reference.
-If the run stops, check the by-reference status and findings before a resume.
+If the run stops, check the latest reason and findings by reference.
 Never restart automatically. If the action is unavailable, use the single
 collection preview below where offered.
 
@@ -312,7 +332,18 @@ extraction closes admission to new calls. Admitted calls can finish. On
 supporting instances progress or a
 capacity wait allows automatic continuation from saved work. Follow the
 same `running` ID. Without progress or a capacity wait, the run can stop
-with `time_limit`. Check for `stopped` before previewing a resume.
+with `time_limit`. Check the reason before previewing a resume.
+
+For `superseded_by_source_order`, follow the collection with
+`kb-order preparation <external-ref>`. Where the instance reports automatic
+continuation, it starts a new run ID after the order ends. Drop the old
+`--operation-id` filter. Check the new reason if it stays stopped.
+After an upgrade even earlier interruptions can restart and spend budget.
+Older instances require a manual resume after the order ends. If the
+message is unclear, check `cavelon explain superseded_by_source_order`.
+
+For `output_cut_off` at metadata extraction, check the extractor and model
+endpoint output limits before retrying.
 For `cleanup_incomplete` wait for cleanup storage. For
 `acl_reconciliation_pending` wait for permission updates to finish.
 Check `cavelon explain <code>` and get fresh approval to resume the accepted
@@ -534,6 +565,8 @@ is missing, binding additions and replacements remain unverified. For
 a POST without `x-cavelon-read-only`, use the `api` operation
 `previewPreparedCollectionResearchGuide` with personal approval. If the
 route is absent, report that limitation. Check tool behavior in a test.
+The preview omits the runtime warning when the instance cannot check a
+collection's lists. A replacement guide skips that check.
 
 ## Answer and test
 

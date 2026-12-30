@@ -454,8 +454,10 @@ approve, including in YOLO mode.
   the person. For `terminal`, hand them the printed command. If the preview
   changed or a conflict occurred, review again. Never retry a conflict automatically.
   On acceptance, match `operation_id` to `progress.id` in `kb_order_preparations`.
-  The tool returns immediately. A stopped run needs a new preview and approval
-  to resume its original target. Older instances return `operation_unavailable`.
+  If a different run has already replaced it, check the collection by
+  reference. Its progress belongs to that new run.
+  The tool returns immediately. A manual resume needs a new preview and approval
+  for the original target. Older instances can return `operation_unavailable`.
 - Where supported, preview `kb_order_reprepare_batch` with just `slug`.
   Show the target, steps, previous usage, document counts and blockers for
   every collection. Follow `next_cursor` with `cursor`. Obtain explicit selection
@@ -489,6 +491,10 @@ approve, including in YOLO mode.
   under the same running ID after progress or a capacity wait. Keep polling.
   Without progress or a capacity wait, the run can stop with `time_limit`.
   Check for `stopped` before previewing a resume from saved work.
+  For `superseded_by_source_order`, follow the collection with
+  `kb_order_preparation` by external reference. Automatic continuation
+  after the order uses a new ID. Older instances require a manual resume.
+  For `output_cut_off`, check the extractor and model endpoint output limits.
   For `cleanup_incomplete` wait for cleanup storage. For
   `acl_reconciliation_pending` wait for permission updates to finish.
   Check `explain` for the instance's advice before a new approval.
@@ -528,6 +534,12 @@ approve, including in YOLO mode.
   UUID). Keep the filters and pass `next_cursor` as `cursor` for the next
   page (`limit` defaults to 100, maximum 500). Each finding includes its
   ID, kind, category, location, lifecycle, judgement and `updated_at`.
+  A timestamp in `unchecked_since` warns that the last known list may be
+  incomplete. The instance retries automatically. Check `warnings` on
+  `kb_order_judge` and `kb_order_reprepare_findings` previews too.
+  If a findings check returns HTTP 503 `service_unavailable`, keep previous
+  results, wait briefly and retry the same request. Completeness is unknown.
+  No judgement was applied and no preparation was accepted.
   An `item_unavailable` finding can include `counts.parts_failed`,
   `counts.parts_total` and `place.stored_parts`. A deleted record can
   contribute to the count without a part ID. Metadata findings can

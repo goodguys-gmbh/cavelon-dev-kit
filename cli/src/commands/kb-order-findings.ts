@@ -22,6 +22,11 @@ interface FindingResult {
 interface FindingsPage extends FindingResult {
   total: number;
   next_cursor?: string | null;
+  unchecked_since?: string | null;
+}
+
+function findingsWarning(since?: string | null) {
+  return since ? `Last known findings may be incomplete. Unchecked since ${since}. The instance retries automatically.` : undefined;
 }
 
 const REF = { name: "external-ref", description: "The collection's external reference.", required: true };
@@ -71,6 +76,7 @@ export const kbOrderFindings: CommandSpec = {
     const page = await callKbOrder<FindingsPage>(ctx, "findings.list", {
       params: { external_ref: [ref] }, query: { state, kind, document, after, limit },
     });
+    const warning = findingsWarning(page.unchecked_since);
     const summary = keyValues([
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
@@ -82,8 +88,9 @@ export const kbOrderFindings: CommandSpec = {
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
     return {
-      data: page,
-      text: [summary, rows || "No matching findings on this page.", fullText, findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].filter(Boolean).join("\n\n") + moreHint(page.next_cursor, command),
+      data: warning ? { ...page, warnings: [warning] } : page,
+      text: [warning, summary, rows || (!warning && "No matching findings on this page."), fullText,
+        findingCountHelp("counts"), judgementHint(support, ref), reprepareHint(support)].filter(Boolean).join("\n\n") + moreHint(page.next_cursor, command),
     };
   },
 };
@@ -180,6 +187,7 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
   const selected = new Map<string, ReturnType<typeof findingForReview>>();
   const wanted = new Set(ids);
   let kb: string | undefined;
+  let unchecked_since: string | null | undefined;
   for (let page = 0; page < 10; page++) {
     const current = await callKbOrder<FindingsPage>(ctx, "findings.list", {
       params: { external_ref: [ref] }, query: { state: "all", limit: 500, after },
@@ -188,13 +196,14 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
       throw new CavelonError(ExitCode.conflict, { code: "finding_changed", message: "The collection changed. Read the findings again." });
     }
     kb = current.knowledge_base_id;
+    unchecked_since ??= current.unchecked_since;
     for (const row of current.findings) {
       if (wanted.has(row.id)) selected.set(row.id, findingForReview(row, prepare));
     }
     if (selected.size === wanted.size || !current.next_cursor) break;
     after = current.next_cursor;
   }
-  return { knowledge_base_id: kb!, findings: ids.flatMap(id => selected.get(id) ?? []) };
+  return { knowledge_base_id: kb!, findings: ids.flatMap(id => selected.get(id) ?? []), unchecked_since };
 }
 
 async function judgementOffer(ctx: Context, ref: string, prepare: boolean) {
@@ -234,7 +243,8 @@ function selectedVersions(current: Awaited<ReturnType<typeof readSelection>>, co
     throw new CavelonError(ExitCode.conflict, {
       code: missing ? "finding_not_found" : inactive,
       message: missing ? "Some selected IDs were not visible within ten pages." : "Only active findings with updated_at can be selected.",
-      hint: `Review ${list}. For later pages, select with the corresponding cursor.`, details: { current, sent: false },
+      hint: [findingsWarning(current.unchecked_since), `Review ${list}. For later pages, select with the corresponding cursor.`].filter(Boolean).join(" "),
+      details: { current, sent: false },
     });
   }
   return Object.fromEntries(findings.map(f => [f.id, f.updated_at]));
@@ -272,7 +282,8 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   const body = { action, finding_ids: ids, expected_updated_at, ...(note && { note }) };
   const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body };
   const effect = findingEffect(action, note);
-  const what = `${ref} (${kb}). ${effect}`;
+  const warning = findingsWarning(current.unchecked_since);
+  const what = [warning, `${ref} (${kb}). ${effect}`].filter(Boolean).join(" ");
   const command = prepare ? "reprepare-findings" : "judge";
   const words = ["kb-order", command, ref, ...(prepare ? [] : [action]), ...ids.flatMap(id => ["--finding-id", id]),
     ...(cursor ? [`--cursor=${cursor}`] : []), ...(note ? [`--note=${note}`] : []), "--confirm"];
@@ -283,7 +294,8 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
     const confirm = gate.confirm(cavelonCommand(...words));
     const columns = findingColumns(["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"], findings);
     return {
-      data: { ...change, findings, effect, sent: false, changed: false, confirm, ...gate.fields },
+      data: { ...change, findings, unchecked_since: current.unchecked_since, ...(warning && { warnings: [warning] }),
+        effect, sent: false, changed: false, confirm, ...gate.fields },
       text: [what, table(findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
         `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
       exitCode: gate.exitCode,

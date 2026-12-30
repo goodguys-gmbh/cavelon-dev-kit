@@ -53,8 +53,10 @@ JSON and MCP keep `limit` for the current terms and add `applied_limit` and
 count agents from the editor, solutions with unpublished edits contribute
 their draft agents. Other solutions contribute their published agents.
 
-`limits` reads the instance's capabilities. A missing limit is unknown
-here. The instance may still enforce it. Ask the operator before relying on it.
+`limits` reads the instance's capabilities. The instance may still enforce
+limits it does not publish here. For example, the operator can see a time
+limit per findings check even when the tenant cannot. A request can need
+several checks. Ask the operator before relying on a missing limit.
 
 ### Masterloop
 
