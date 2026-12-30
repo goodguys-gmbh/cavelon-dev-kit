@@ -372,7 +372,7 @@ export interface FakeState {
     counts_for_readiness?: boolean;
     /** Its run profiles' keys; left out, the listing plays an instance older than run profiles. */
     profiles?: string[];
-    cases?: Node[];
+    cases?: ImportedCase[];
     operationSteps?: OpStatus[];
   }>;
   clientCertificates: Map<string, Array<{ name: string; allowed_hosts: string[]; expires_at: string; subject: string; issuer: string; serial_number: string; sha256_fingerprint: string }>>;
@@ -1645,6 +1645,9 @@ export async function startFakeServer(
       const asked = (body.json as { harness_id?: unknown } | undefined)?.harness_id;
       // Like the instance: the run's config answers the Experience choice, and its stamp records what the agents held.
       const experience = (body.json as { experience?: unknown } | undefined)?.experience;
+      if (suite.harness_id && typeof asked === "string" && asked !== suite.harness_id) {
+        return send(res, 404, { detail: `Suite ${suite.id} belongs to a different harness` });
+      }
       const harnessId = typeof asked === "string" ? asked : suite.harness_id;
       const passes = state.runBatchContract ? state.batchPasses : null;
       const configForPass = (stamp = state.runExperienceStamp) => ({
@@ -1716,7 +1719,11 @@ export async function startFakeServer(
       const run = state.runs.find((r) => r.tenant_id === tid && r.id === m![1]);
       // Like the instance: an unknown run's results are an empty list, not a 404.
       if (!run) return send(res, 200, []);
-      if (run.results) return send(res, 200, run.results);
+      if (run.results) {
+        const suite = state.suites.find(s => s.id === run.suite_id && s.tenant_id === tid);
+        const names = new Map(suite?.cases?.map(c => [c.id, c.name]));
+        return send(res, 200, run.results.map(r => ({ ...r, test_case_name: names.get(r.test_case_id) ?? null })));
+      }
       if (state.runResults) {
         return send(res, 200, state.runResults.map(({ name, status, ...fields }) => ({ ...resultView(run.id, name, status, null), ...fields })));
       }
@@ -2903,7 +2910,7 @@ export async function startFakeServer(
       if (typeof name !== "string") continue;
       const owner = harness ?? state.harnesses.find(h => h.tenant_id === tenant && h.slug === harness_slug)?.id ?? null;
       const suite = state.suites.find(s => s.tenant_id === tenant && s.harness_id === owner && s.name === name);
-      const cases = rows(test_cases);
+      const cases = importedCases(rows(test_cases), suite?.cases);
       if (suite) suite.cases = cases;
       else state.suites.push({ id: randomUUID(), tenant_id: tenant, harness_id: owner, name, archived_at: null, cases });
     }
@@ -3154,15 +3161,29 @@ function documentView(id: string, filename: string, size: number, operationId: s
 
 const rows = (items: unknown): Node[] => Array.isArray(items) ? items.filter(isNode) : [];
 
-// Keep the rows on the run so editing a suite cannot change an earlier trace.
-function syntheticResults(runId: string, cases: Node[]) {
+type ImportedCase = Node & { id: ReturnType<typeof randomUUID> };
+
+// Match names first. A rename can keep an unclaimed case of the same kind
+// and sort order, so earlier results resolve its new name through the case ID.
+function importedCases(incoming: Node[], previous: ImportedCase[] = []): ImportedCase[] {
+  const available = new Set(previous);
+  const claim = (item: Node, field: "name" | "sort_order") => {
+    const match = previous.find(c => available.has(c) && (c.type ?? "single") === (item.type ?? "single") &&
+      (c[field] ?? 0) === (item[field] ?? 0));
+    if (match) available.delete(match);
+    return match?.id;
+  };
+  const named = incoming.map(item => claim(item, "name"));
+  return incoming.map((item, index) => ({ ...item, id: named[index] ?? claim(item, "sort_order") ?? randomUUID() }));
+}
+
+function syntheticResults(runId: string, cases: ImportedCase[]) {
   const results = cases.flatMap(test => {
-    const caseId = randomUUID();
-    return rows(test.steps).map((step, index) => {
+    return rows(test.steps).map(step => {
       const evaluate = step.evaluate !== false;
       return {
         ...resultView(runId, String(test.name), evaluate ? "pass" : "not_evaluated", null),
-        test_case_id: caseId, step_order: index + 1, evaluate,
+        test_case_id: test.id, step_order: typeof step.step_order === "number" ? step.step_order : 1, evaluate,
       };
     });
   });

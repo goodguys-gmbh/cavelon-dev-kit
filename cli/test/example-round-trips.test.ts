@@ -54,9 +54,9 @@ async function install(slug: string) {
 
 async function checkRun(slug: string, id: string, file: string) {
   const suite = read(slug, file);
-  const cases = suite.test_cases as Array<{ name: string; steps: Array<{ evaluate?: boolean }> }>;
-  const steps = cases.flatMap(c => c.steps.map((step, index) => ({
-    case: c.name, step: index + 1, status: step.evaluate === false ? "not_evaluated" : "pass",
+  const cases = suite.test_cases as Array<{ name: string; steps: Array<{ evaluate?: boolean; step_order?: number }> }>;
+  const steps = cases.flatMap(c => c.steps.map(step => ({
+    case: c.name, step: step.step_order ?? 1, status: step.evaluate === false ? "not_evaluated" : "pass",
   })));
   const listed = await run(slug, "api", "list_suites", "harness_id=" + id);
   expect(listed).toMatchObject([{ name: suite.name, harness_id: id, case_count: cases.length }]);
@@ -75,12 +75,18 @@ it("uses the imported FAQ knowledge base, suite and case names through upload, r
   expect(upload.documents.map((d: { filename: string }) => d.filename).sort()).toEqual(readdirSync(path.join(dir(faq), "seeds/faq")).sort());
   const runId = await checkRun(faq, id, "tests/smoke.yaml");
   const suite = read(faq, "tests/smoke.yaml");
-  const original = suite.test_cases[0].name;
   suite.test_cases[0].name = "Updated question";
+  suite.test_cases.push({ name: "Additional question", sort_order: 4, steps: [{ step_order: 9, user_message: "Are you open on Sundays?" }] });
   writeFileSync(path.join(dir(faq), "tests/smoke.yaml"), stringify(suite));
   await apply(faq);
-  await checkRun(faq, id, "tests/smoke.yaml");
-  expect((await run(faq, "trace", runId, "--kind", "test")).results.items[0].case).toBe(original);
+  const secondId = await checkRun(faq, id, "tests/smoke.yaml");
+  expect(secondId).not.toBe(runId);
+  const earlier = await run(faq, "trace", runId, "--kind", "test");
+  expect(earlier.results.items).toHaveLength(4);
+  expect(earlier.results.items[0].case).toBe("Updated question");
+  const later = await run(faq, "trace", secondId, "--kind", "test");
+  expect(later.results.items).toHaveLength(5);
+  expect(later.results.items[4]).toMatchObject({ case: "Additional question", step: 9 });
 });
 
 it("pulls two distinct imports in one tenant via CLI and MCP and counts preparation steps separately", async () => {
@@ -104,6 +110,9 @@ it("pulls two distinct imports in one tenant via CLI and MCP and counts preparat
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
   } finally { await client.close(); }
   for (const slug of [faq, expense]) {
+    const files = readdirSync(path.join(dir(slug), "tests")).sort();
+    expect(readdirSync(path.join(dir("pull-" + slug), "tests")).filter(name => name !== ".gitkeep").sort()).toEqual(files);
+    for (const file of files) expect(read("pull-" + slug, "tests/" + file)).toMatchObject(read(slug, "tests/" + file));
     for (const file of ["harnesses", "agents", "knowledge_bases"]) {
       const section = "package/" + file + ".yaml";
       expect(read("pull-" + slug, section)).toMatchObject(read(slug, section));
