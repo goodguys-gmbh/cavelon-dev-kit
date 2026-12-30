@@ -48,11 +48,13 @@ beforeEach(async () => {
     if (route === "/api/v1/agent-graph/export") {
       if (exportFailure) return new Response('{"detail":"unavailable"}', { status: exportFailure });
       const response = await original(input, options);
-      return new Response((await response.text()).replaceAll(marker, exact).replaceAll("71717172", "1234567890123456790"), { headers: { "content-type": "application/json" } });
+      const json = (await response.text()).replaceAll(marker, exact).replaceAll("71717172", "1234567890123456790").replaceAll("71717173", rounded);
+      return new Response(json, { headers: { "content-type": "application/json" } });
     }
-    if (route.startsWith("/api/v1/agent-graph/import")) {
+    const importing = route.startsWith("/api/v1/agent-graph/import");
+    if (importing || route === "/api/v1/confirmations") {
       const body = String(options?.body);
-      requests.push(body);
+      if (importing) requests.push(body);
       return original(input, { ...options, body: body.replaceAll(":" + exact, ":" + marker).replaceAll("-" + exact, "-" + marker) });
     }
     return original(input, options);
@@ -421,13 +423,75 @@ it.each(["renamed", "reordered", "type changed"])("guards a %s test case without
   expect(confirmed.asked.join() + confirmed.text).not.toContain(exact);
 });
 
-it("flags extra rounded occurrences even when the target also contains that exact number", () => {
+it("warns only when the exact integer occurs fewer times, even if both forms exist on the target", () => {
   const values = [BigInt(rounded), BigInt(exact)];
   const disk = { package: {}, findings: [], empty: false, sources: {} };
-  expect(possibleRounding(disk, { a: BigInt(rounded) }, values)).toEqual([]);
+  expect(possibleRounding(disk, { a: BigInt(rounded) }, values)).toEqual([{ path: "a" }]);
+  expect(possibleRounding(disk, [...values, BigInt(rounded)], values)).toEqual([]);
   const hits = possibleRounding(disk, { a: BigInt(rounded), b: BigInt(rounded) }, values);
   expect(hits).toEqual([{ path: "a" }, { path: "b" }]);
 });
+
+it.each(["deleted field", "deleted file", "unmanaged nodes", "empty shared section", "negative", "two IDs", "unchanged"])(
+  "checks exact counts when the target also contains the rounded value (%s)", async scenario => {
+    const shared = scenario === "empty shared section" ? ["--include-tenant-wide"] : [];
+    const registry = "package/registry_entities.yaml";
+    const negative = scenario === "negative";
+    const both = scenario === "two IDs";
+    server.editConfig(tenant, pkg => {
+      const metadata: Record<string, number> = { order_id: negative ? -71717171 : 71717171 };
+      if (scenario === "deleted file" || scenario === "unmanaged nodes") {
+        pkg.registry_entities = { orchestration_nodes: [
+          { slug: "review", node_type: "approval", harness_slug: "support", config: { edit_schema: { previous: 71717173 } } },
+        ] };
+      } else if (shared.length) pkg.tenant_settings = { previous: 71717173 };
+      else metadata.previous = negative ? -71717173 : 71717173;
+      if (both) metadata.second_id = 71717172;
+      (pkg.test_suites as any[])[0].test_cases[0].metadata = metadata;
+    });
+    const pulled = await run("pull", ...shared);
+    expect(pulled.code, pulled.stdout).toBe(0);
+    const source = read(suite);
+    expect(source).toContain("order_id: " + (negative ? "-" : "") + exact);
+    if (scenario === "unchanged") {
+      expect(source).toContain("previous: " + rounded);
+      const preview = await run("apply");
+      expect(preview.stdout).not.toContain("possible_rounding");
+      const done = await run("apply", "--confirm", preview.json<any>().preview_id);
+      expect(done.code, done.stdout).toBe(0);
+      expect(requests[1]).toContain('"order_id":' + exact);
+      expect(requests[1]).toContain('"previous":' + rounded);
+      expect((await run("pull")).stdout).toContain('"written":[]');
+      return;
+    }
+    if (scenario === "deleted file" || scenario === "unmanaged nodes") {
+      expect(read(registry)).toContain(rounded);
+      if (scenario === "deleted file") unlinkSync(file(registry));
+      else writeFileSync(file("cavelon.yaml"), "\nunmanaged: [/registry_entities/orchestration_nodes]\n", { flag: "a" });
+    } else if (shared.length) {
+      expect(read("package/tenant_settings.yaml")).toContain(rounded);
+      writeFileSync(file("package/tenant_settings.yaml"), "{}\n");
+    }
+    // A previous kit rounded order_id. A separate edit removes the other copy.
+    const changed = source.replace(/^ *previous: .*\n/m, "").replace(both ? "1234567890123456790" : exact, rounded);
+    writeFileSync(file(suite), changed);
+    const preview = await run("apply", ...shared);
+    expect(preview.code, preview.stdout).toBe(0);
+    const { preview_id, possible_rounding } = preview.json<any>();
+    expect.soft(possible_rounding).toMatchObject([{ file: suite, path: expect.stringContaining(both ? "second_id" : "order_id") }]);
+    const refused = await cli(sb, ["apply", "--confirm", preview_id, "--json"], { env: { CI: "true" } });
+    expect.soft(refused.code).toBe(4);
+    expect.soft(requests).toHaveLength(1);
+    expect.soft((await run("apply", ...shared, "--yolo")).code).toBe(4);
+    expect.soft((await mcpApply(preview_id, undefined, false)).text).toContain('"exit_code":4');
+    expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(0);
+    const done = await mcpApply(preview_id, undefined, true);
+    expect(done.failed, done.text).toBeFalsy();
+    expect(done.asked.join()).toContain(both ? "second_id" : "order_id");
+    expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(1);
+    expect(requests.at(-1)).toContain((both ? '"second_id":' : '"order_id":') + (negative ? "-" : "") + rounded);
+  },
+);
 
 it.each(["terminal", "agent", "outage", "MCP"])("runs the printed %s confirmation as given in a personal terminal", async origin => {
   writeFileSync(file(agents), read(agents).replace(exact, rounded));

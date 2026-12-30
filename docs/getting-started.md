@@ -423,8 +423,9 @@ under `tests/`. Fractions and exponents still use floating-point numbers.
 A client reading JSON with ordinary JavaScript `JSON.parse` can round
 large integers again.
 
-An earlier kit may have rounded a number. During `apply`, the kit checks
-for extra copies of a rounded integer compared with the target export.
+An earlier kit may have rounded a number. During `apply`, the kit warns
+if an exact integer occurs fewer times locally than in the target export
+and its rounded form appears locally, even if both forms exist on the target.
 The comparison covers the solution and shared sections included in the
 import. It works even if you renamed or moved a test case. Review each
 flagged file and field. A match can be intentional, and the warning

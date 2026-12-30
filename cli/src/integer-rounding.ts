@@ -33,21 +33,23 @@ function integers(value: unknown, visit: (n: bigint, path: string) => void, path
  * target instead, including cases where it already contains both integers. */
 export function possibleRounding(disk: PackageOnDisk, sent: unknown, target: unknown): RoundingLocation[] {
   const counts = new Map<bigint, number>();
-  const suspect = new Set<bigint>();
-  integers(target, n => {
-    counts.set(n, (counts.get(n) ?? 0) + 1);
-    const old = rounded(n);
-    if (old !== undefined && old !== n) suspect.add(old);
-  });
+  integers(target, n => counts.set(n, (counts.get(n) ?? 0) + 1));
   const paths = new Map<bigint, string[]>();
   integers(sent, (n, pointer) => {
-    if (!suspect.has(n)) return;
     if (!paths.has(n)) paths.set(n, []);
     paths.get(n)!.push(pointer);
   });
+  // Removing a different field may hide an extra rounded copy. Look for
+  // missing exact values instead, even when several round to the same number.
+  const suspect = new Set<bigint>();
+  for (const [n, count] of counts) {
+    if ((paths.get(n)?.length ?? 0) >= count) continue;
+    const old = rounded(n);
+    if (old !== undefined && old !== n) suspect.add(old);
+  }
   const found: RoundingLocation[] = [];
   for (const [n, pointers] of paths) {
-    if (pointers.length <= (counts.get(n) ?? 0)) continue;
+    if (!suspect.has(n)) continue;
     // We cannot identify which copy was rounded. Show all candidates, never their values.
     for (const pointer of pointers) {
       const { file, path } = locate(disk, pointer);
