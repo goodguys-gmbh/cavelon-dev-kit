@@ -1,0 +1,4 @@
+harness: countdown
+runtime_bindings:
+  # Replace with the ID of countdown-step in this tenant.
+  harness-1: 00000000-0000-4000-8000-000000000001

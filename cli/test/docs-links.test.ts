@@ -16,6 +16,7 @@ const PAGES = [
   "SECURITY.md",
   "contracts/README.md",
   "examples/support-faq/README.md",
+  "examples/masterloop/README.md",
   "examples/manuals-order-profile/README.md",
   "plugin/skills/cavelon-authoring/SKILL.md",
   "plugin/skills/cavelon-authoring/references/kb-orders.md",

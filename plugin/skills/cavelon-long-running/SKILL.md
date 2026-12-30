@@ -44,6 +44,28 @@ Read the instance's own docs for the details: `cavelon docs search masterloop`,
 `cavelon docs search sandbox`. `cavelon sandbox list` shows the tenant's
 Sandboxes, their mode and what each mode offers.
 
+## Build a portable loop
+
+Use `harness_call` for one synchronous call. Use `masterloop` for durable,
+bounded iterations. Open the **masterloop** section with
+`cavelon docs get reference/nodes-and-edges --max-chars 120000` and follow
+any continuation. The dev-kit repository has a guide in `docs/masterloop.md`
+and a two-solution countdown with a trigger test in `examples/masterloop/`.
+
+In the parent's `package/registry_entities.yaml` set the Masterloop node's
+`config.iteration_harness_id` to `"{{runtime:harness-1}}"`. Declare
+`{key: harness-1, kind: harness, label: Iteration}` under `items` in
+`package/runtime_requirements.yaml`. Put the **iteration** UUID from
+`cavelon harness list --json` under `runtime_bindings.harness-1` in the
+parent's `env/test.yaml`. Before confirming `apply`, verify the preview's
+tenant, parent and each loop's resolved iteration UUID. In JSON, check
+`loop_budgets[].iteration_harness_id`. Stop if it is missing or differs.
+
+- No Sandbox uses `sandbox_binding: null`, an agent-free deterministic
+  iteration and `structured_contract` checks on its continuation.
+- An isolated container needs `runner_validation` and its validation profile.
+- A customer VM uses `agent_reported`. Check the files independently.
+
 ## The two modes
 
 | | `isolated_container` | `customer_vm` |
@@ -68,17 +90,17 @@ Do not work around it; use the other column.
    reference. Do not add starts to constrained native/pure iteration
    harnesses: preserve their required entrypoint rules. Saved
    demo input neither binds an execution identity nor starts a loop.
-2. **Bind the test Sandbox** in `env/test.yaml` (`runtime_bindings`), never the
+2. **With a Sandbox**, bind the test Sandbox in `env/test.yaml` (`runtime_bindings`), never the
    live one: a loop test needs a Sandbox of its own, because only one writer at a
    time may use it.
-3. **Check the Sandbox:** `cavelon sandbox validate <sandbox>` (exit 3 lists the
+3. **If bound, check the Sandbox** with `cavelon sandbox validate <sandbox>` (exit 3 lists the
    failing checks). A person enrols VMs, grants Sandbox Access and sets its
    policy in the Admin; you cannot, so ask.
 4. **A parent and its iteration solution** go in a fixed order: apply the
    iteration, apply the parent, run the parent's loop suite, activate the
    iteration, activate the parent (cavelon-loop skill, "A Masterloop parent and
    its iteration solution"). `activate` never forces.
-5. **Seed it.** Isolated container: `cavelon sandbox seed <sandbox> <folder>`
+5. **If needed, seed it.** Isolated container: `cavelon sandbox seed <sandbox> <folder>`
    shows what it would send and the confirm command that sends it: run that
    one (from your shell it carries the preview's token, `--confirm <token>`;
    a bare `--confirm` exits 5 and sends nothing). The archive **replaces

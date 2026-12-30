@@ -8,6 +8,7 @@ import { checkQueryTools, QUERY_CHANGED_CODE, QUERY_FIELDS_IGNORED_CODE, type Qu
 import { targetSolutionSkips, locate, schemaSections, tenantWideSections, type Finding, type PackageOnDisk } from "./package-files.js";
 import { MANIFEST_SECTION, PERSONA_SECTION, nodeConfigFields, sectionFields } from "./package-format.js";
 import { kitErrorEntry } from "./kit-codes.js";
+import { isUuid } from "./session.js";
 import { checkWorkflowQueries } from "./workflow-queries.js";
 import { checkEdges, checkTriggerStarts, OPEN_ENDPOINT } from "./graph-references.js";
 import { checkWritePaths } from "./database-write-paths.js";
@@ -225,6 +226,13 @@ export const KIT_CODES: CatalogEntry[] = [
     area: "package",
     message: "An active edge names an endpoint the package cannot resolve by kind, slug and solution.",
     hint: "Check both node references and harness_slug. Review the target export in the apply preview. The import may skip unresolved edges.",
+    docs: IMPORT_DOCS,
+  },
+  {
+    code: "masterloop_iteration_binding",
+    area: "package",
+    message: "The Masterloop iteration target needs a portable harness reference.",
+    hint: "Declare a harness key in runtime_requirements.items, use its {{runtime:harness-1}} form in the node and bind the target UUID in env/<name>.yaml.",
     docs: IMPORT_DOCS,
   },
   {
@@ -719,6 +727,7 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   const graph = disk.package.registry_entities && hasManagedFields(options.managed)
     ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
   findings.push(
+    ...checkIterationBindings(graph, options.schema),
     ...checkEdges(graph, { solution: options.solution, complete: options.completeNodeList, schemaErrors: findings }),
     ...checkTriggerStarts(graph, options.solution, findings),
     ...checkModels(disk, options.inventory),
@@ -988,6 +997,34 @@ function checkFilingAccess(disk: PackageOnDisk, schema: PackageSchema): Finding[
       };
     }
     if (problem) findings.push({ code: KB_FILING_CODE, severity: problem.certain ? "error" : "warning", ...locate(disk, problem.pointer), message: problem.message });
+  });
+  return findings;
+}
+
+function checkIterationBindings(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+  if (!schema.properties?.runtime_requirements || !nodeConfigFields(schema, "masterloop")?.iteration_harness_id) return [];
+  const items = asObject(disk.package.runtime_requirements)?.items;
+  const portable = Array.isArray(items) && items.length > 0;
+  const targets = new Set<string>();
+  eachRow(items, item => {
+    if (item.kind === "harness" && typeof item.key === "string") targets.add(`{{runtime:${item.key}}}`);
+  });
+  const findings: Finding[] = [];
+  eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
+    if (node.node_type !== "masterloop") return;
+    const ref = asObject(node.config)?.iteration_harness_id;
+    if (typeof ref !== "string" || targets.has(ref)) return;
+    const raw = isUuid(ref.trim());
+    if (!portable && !raw && !ref.includes("{{runtime:")) return;
+    // Local snapshots without portable requirements can legitimately carry the runtime UUID.
+    const local = raw && !portable;
+    findings.push({
+      code: "masterloop_iteration_binding", severity: local ? "notice" : "error",
+      ...locate(disk, `/registry_entities/orchestration_nodes/${i}/config/iteration_harness_id`),
+      message: `Masterloop "${node.slug}" ` + (raw
+        ? "uses an instance UUID. Portable packages need a harness placeholder declared in runtime_requirements.items."
+        : "needs an exact {{runtime:…}} token for a harness declared in runtime_requirements.items."),
+    });
   });
   return findings;
 }

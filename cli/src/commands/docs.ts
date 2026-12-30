@@ -397,7 +397,8 @@ export function searchIndex(entries: DocEntry[], query: string): Array<DocEntry 
   const fields = entries.map((entry) => ({
     entry,
     title: fieldWords(entry.title),
-    page: fieldWords(entry.page),
+    // The index names the node catalog but omits some of its section headings.
+    page: fieldWords(entry.page === "reference/nodes-and-edges" ? `${entry.page} masterloop` : entry.page),
     description: fieldWords(entry.description),
     section: fieldWords(entry.section),
   }));

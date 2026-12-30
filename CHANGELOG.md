@@ -47,6 +47,10 @@ CLI, the skills and the plugin.
   copying server messages.
 - Show Masterloop caps and defaults separately in `limits`. Missing limits
   remain unknown and may still apply.
+- Find the node reference with `docs search masterloop`. Check exact portable
+  iteration bindings in `validate` and review each resolved iteration ID in
+  the `apply` preview. Follow the new Masterloop guide and two-solution
+  countdown example to bind and test a loop without a Sandbox.
 
 ## [0.5.0] - 2026-12-29
 

@@ -1,0 +1,62 @@
+triggers:
+  - slug: start-countdown
+    harness_slug: countdown
+    name: Start countdown
+    trigger_type: webhook
+    config: {}
+    is_active: false
+
+orchestration_nodes:
+  - slug: start
+    harness_slug: countdown
+    name: Start countdown
+    node_type: trigger_start
+    config:
+      trigger_slug: start-countdown
+      demo_payload: {}
+    canvas_x: 0
+    canvas_y: 0
+  - slug: countdown
+    harness_slug: countdown
+    name: Count down from two
+    node_type: masterloop
+    config:
+      version: masterloop.v1
+      iteration_harness_id: "{{runtime:harness-1}}"
+      goal: Subtract one per iteration until the counter reaches zero.
+      sandbox_binding: null
+      initial_input: { steps_left: 2 }
+      completion_policy:
+        kind: structured_contract
+        checks:
+          - { path: $.next_input.steps_left, operator: eq, expected: 0 }
+      limits:
+        max_iterations: 2
+        max_no_progress_iterations: 2
+        deadline_seconds: 300
+        max_iteration_seconds: 60
+        max_model_requests: 0
+        max_input_tokens: 0
+        max_output_tokens: 0
+        max_command_seconds: 1
+    canvas_x: 320
+    canvas_y: 0
+  - slug: result
+    harness_slug: countdown
+    name: Record verified result
+    node_type: output
+    config: { mode: log_only, result_source: payload }
+    canvas_x: 640
+    canvas_y: 0
+
+graph_edges:
+  - harness_slug: countdown
+    from_node_ref: { kind: orchestration, slug: start }
+    to_node_ref: { kind: orchestration, slug: countdown }
+    edge_type: pipeline
+    config: { payload_mode: structured_json }
+  - harness_slug: countdown
+    from_node_ref: { kind: orchestration, slug: countdown }
+    to_node_ref: { kind: orchestration, slug: result }
+    edge_type: pipeline
+    config: { payload_mode: structured_json }
