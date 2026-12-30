@@ -1939,6 +1939,10 @@ export async function startFakeServer(
       const keptAsIs = [...sharedKept, ...solutionSkips];
       const kept = structuredClone(Object.fromEntries(Object.entries(b.package).filter(([k]) => k in schema.properties && !keptAsIs.includes(k) && !leftOut.includes(k))));
       for (const section of keptAsIs) if (section in config.pkg) kept[section] = config.pkg[section];
+      // An overwrite leaves omitted registry sections alone, including a completely omitted registry.
+      if (request.mode === "overwrite" && config.pkg.registry_entities) {
+        kept.registry_entities = { ...(config.pkg.registry_entities as object), ...(kept.registry_entities as object) };
+      }
       if (state.responseRules) {
         const persona = kept.persona as Record<string, unknown> | undefined;
         const previousPersona = config.pkg.persona as Record<string, unknown> | undefined;

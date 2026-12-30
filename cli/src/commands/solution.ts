@@ -1348,7 +1348,17 @@ function compareIntegers(
   } catch {
     return null;
   }
-  return possibleRounding(disk, sent, content(exported));
+  const target = content(exported);
+  if (request.mode === "overwrite") {
+    // Omitted sections survive overwrite. Each registry list is a separate
+    // section, even when its siblings are sent in the same file.
+    for (const key of Object.keys(target)) if (!Object.hasOwn(sent, key)) delete target[key];
+    const registry = target.registry_entities;
+    if (registry && typeof registry === "object") {
+      target.registry_entities = Object.fromEntries(Object.entries(registry).filter(([key]) => Object.hasOwn(sent.registry_entities ?? {}, key)));
+    }
+  }
+  return possibleRounding(disk, sent, target);
 }
 
 function roundingConflict(locations: RoundingCheck, hint: string, command?: string) {

@@ -493,6 +493,48 @@ it.each(["deleted field", "deleted file", "unmanaged nodes", "empty shared secti
   },
 );
 
+it.each(["unmanaged nodes", "omitted registry file"])("leaves %s intact across two unattended overwrite imports", async scenario => {
+  const registry = "package/registry_entities.yaml";
+  const unmanaged = scenario === "unmanaged nodes";
+  if (unmanaged) writeFileSync(file("cavelon.yaml"), "\nunmanaged: [/registry_entities/orchestration_nodes]\n", { flag: "a" });
+  const nodes = [{ slug: "review", node_type: "approval", harness_slug: "support", config: {
+    allow_edit: true, edit_schema: { type: "integer", default: 71717171 },
+  } }];
+  server.editConfig(tenant, pkg => {
+    pkg.registry_entities = { orchestration_nodes: nodes, triggers: [{ slug: "callback", trigger_type: "webhook", config: {} }] };
+    (pkg.test_suites as any[])[0].test_cases[0].metadata = { order_id: 71717173 };
+  });
+  for (let i = 0; i < 2; i++) {
+    const pull = await run("pull");
+    expect(pull.code, pull.stdout).toBe(0);
+    expect(read(suite)).toContain("order_id: " + rounded);
+    if (unmanaged) {
+      expect(read(registry)).not.toContain("orchestration_nodes");
+      expect(read(registry)).toContain("triggers");
+    } else {
+      expect(read(registry)).toContain("default: " + exact);
+      unlinkSync(file(registry));
+    }
+    const preview = await run("apply");
+    expect(preview.code, preview.stdout).toBe(0);
+    expect.soft(preview.stdout).not.toContain("possible_rounding");
+    const result = await cli(sb, ["apply", "--confirm", preview.json<any>().preview_id, "--json"], { env: { CI: "true" } });
+    expect(result.code, result.stdout).toBe(0);
+    expect(result.stdout).not.toContain("possible_rounding");
+    expect(requests.at(-1)).not.toContain('"orchestration_nodes"');
+    if (unmanaged) expect(requests.at(-1)).toContain('"triggers"');
+    else expect(requests.at(-1)).not.toContain('"registry_entities"');
+    expect(requests.at(-1)).toContain('"order_id":' + rounded);
+    expect(server.state.configs.get(tenant)!.pkg.registry_entities).toMatchObject({ orchestration_nodes: nodes });
+  }
+  expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(2);
+  const replace = await run("apply", "--mode", "replace");
+  expect(replace.json<any>().possible_rounding).toMatchObject([{ file: suite, path: expect.stringContaining("order_id") }]);
+  const refusal = await cli(sb, ["apply", "--confirm", replace.json<any>().preview_id, "--json"], { env: { CI: "true" } });
+  expect(refusal.code).toBe(4);
+  expect(requests.filter(body => body.includes('"preview_id"'))).toHaveLength(2);
+});
+
 it.each(["terminal", "agent", "outage", "MCP"])("runs the printed %s confirmation as given in a personal terminal", async origin => {
   writeFileSync(file(agents), read(agents).replace(exact, rounded));
   if (origin === "outage") exportFailure = 503;
