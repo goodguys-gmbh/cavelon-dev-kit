@@ -20,6 +20,7 @@ const PAGES = [
   "examples/manuals-order-profile/README.md",
   "plugin/skills/cavelon-authoring/SKILL.md",
   "plugin/skills/cavelon-authoring/references/kb-orders.md",
+  "plugin/skills/cavelon-authoring/references/document-processing.md",
   "plugin/skills/cavelon-loop/SKILL.md",
   "plugin/skills/cavelon-testing/SKILL.md",
   ...readdirSync(path.join(ROOT, "docs"))

@@ -128,14 +128,30 @@ describe("the offline bundle", () => {
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
   });
 
-  it("resolves both KB order references to the bundled document guide", () => {
-    const source = "plugin/skills/cavelon-authoring/references/kb-orders.md";
-    const links = [...file(source)!.content.toString().matchAll(/\]\(([^)#]+document-processing\.md)#([^)]+)\)/g)];
-    expect(links).toHaveLength(2);
-    for (const [, target, anchor] of links) {
-      const guide = path.posix.join(path.posix.dirname(source), target!);
-      expect(file(guide)?.content.toString()).toBe(readFileSync(path.join(ROOT, guide), "utf8"));
-      expect(file(guide)!.content.toString().toLowerCase().replaceAll(" ", "-")).toContain("#-" + anchor);
+  it("resolves both guide anchors inside each skill, including every separately unpacked archive", () => {
+    const source = "cavelon-authoring/references/kb-orders.md";
+    const canonical = readFileSync(path.join(ROOT, "docs/document-processing.md"), "utf8");
+    expect(file("docs/document-processing.md")?.content.toString()).toBe(canonical);
+    const check = (label: string, read: (name: string) => string | undefined) => {
+      const links = [...read(source)!.matchAll(/\]\(([^)#]*document-processing\.md)#([^)]+)\)/g)];
+      expect(links.map(link => link[2]), label).toEqual(["a-kb-order-document-has-a-missing-stored-part", "reader-access-on-kb-routes"]);
+      for (const [, target, anchor] of links) {
+        const name = path.posix.join(path.posix.dirname(source), target!);
+        expect(name, label).toBe("cavelon-authoring/references/document-processing.md");
+        const guide = read(name)!;
+        expect(guide, label).toContain(canonical.replace("../plugin/skills/cavelon-authoring/references/kb-orders.md", "kb-orders.md"));
+        const headings = [...guide.matchAll(/^#{1,6} (.+)$/gm)].map(m => m[1]!.toLowerCase().replaceAll(" ", "-"));
+        expect(headings, label).toContain(anchor);
+      }
+    };
+    for (const dir of ["plugin/skills", "cli/dist/skills"]) check(dir, name => readFileSync(path.join(ROOT, dir, name), "utf8"));
+    for (const dir of ["plugin/skills", "skills"]) check(dir, name => file(dir + "/" + name)?.content.toString());
+    const archives = entries.filter(e => e.name.endsWith(".tar.gz"));
+    expect(archives).toHaveLength(6);
+    for (const archive of archives) {
+      const unpacked = readTar(archive.content);
+      const dir = archive.name.endsWith("marketplace.tar.gz") ? "plugin/skills/" : "skills/";
+      check(archive.name, name => unpacked.find(e => e.name === dir + name)?.content.toString());
     }
   });
 

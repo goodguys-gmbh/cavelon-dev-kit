@@ -55,7 +55,7 @@ export async function pullGuard(root: string, layout: Layout, force: boolean) {
       code: "uncommitted_changes",
       message: `${what}: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}.${progress}`,
       hint: (files.some(file => typeof digests[file] === "string") ? "An older kit could not verify these files. " : "") +
-        PULL_RECOVERY,
+        (files.length > 5 ? "Repeat the same pull with --json for the full list in error.details.files. " : "") + PULL_RECOVERY,
       details: { files, written, removed },
     });
   }

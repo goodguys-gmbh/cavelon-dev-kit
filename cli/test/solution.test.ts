@@ -624,6 +624,22 @@ describe("init --from", () => {
 });
 
 describe("pull", () => {
+  it("points to the full JSON list only when pull abbreviates the conflicting paths", async () => {
+    const cwd = await initSolution();
+    expect((await cli(sb, ["pull"], { cwd })).code).toBe(0);
+    const files: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const file = "tests/local-" + i + ".yaml";
+      files.push(file);
+      writeFileSync(path.join(cwd, file), stringify({ name: "Local " + i, test_cases: [] }));
+      if (i === 5) expect((await cli(sb, ["pull"], { cwd })).stderr).not.toContain("error.details.files");
+    }
+    const result = await cli(sb, ["pull"], { cwd });
+    expect(result.code).toBe(4);
+    expect(result.stderr).toMatch(/and 1 more[\s\S]*--json.*error\.details\.files/);
+    expect((await cli(sb, ["pull", "--json"], { cwd })).json()).toMatchObject({ error: { details: { files } } });
+  });
+
   /** Older kits stored bare digests, including files an import left out. */
   async function legacyState(cwd: string) {
     const state = path.join(cwd, ".cavelon", "pulled-files.json");
