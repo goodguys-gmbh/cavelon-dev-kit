@@ -99,6 +99,7 @@ export interface WaitOptions {
   intervalMs: number;
   onChange?(op: Operation): void;
   inspect(op: Operation): Promise<OperationNote>;
+  details(op: Operation, report: OperationNote, deadline: number): Promise<void>;
 }
 
 /**
@@ -117,6 +118,9 @@ export async function waitFor(
   const latest = new Map<string, Operation>();
   const reports = new Map<string, OperationNote>();
   let interval = options.intervalMs;
+  // Leave part of the last interval for a final status and verdict read.
+  const reserve = Math.min(100, Math.floor(options.timeoutMs / 4));
+  let finalRound = options.timeoutMs === 0;
   await withRequestDeadline(deadline, async () => {
     try {
       for (;;) {
@@ -128,18 +132,25 @@ export async function waitFor(
           if (!previous || previous.status !== op.status || previous.progress?.current !== op.progress?.current) options.onChange?.(op);
           latest.set(id, op);
           // Read settled results while there is time, even if another ID never settles.
-          if (isSettled(op)) reports.set(id, await options.inspect(op));
+          if (isSettled(op) || finalRound) reports.set(id, await options.inspect(op));
         }
-        const open = [...latest.values()].filter(op => !isSettled(op));
-        if (!open.length) return;
-        // Inspect pending work before the last sleep. It may already have failed passes.
-        if (!options.timeoutMs || deadline - Date.now() <= interval) {
-          for (const op of open) reports.set(op.id, await options.inspect(op));
-          if (!options.timeoutMs) return;
+        const open = [...latest.values()].some(op => !isSettled(op));
+        if (!open || finalRound) {
+          // A slow optional read must never prevent another operation's verdict.
+          for (const op of latest.values()) {
+            if (Date.now() >= deadline) break;
+            await options.details(op, reports.get(op.id)!, deadline);
+          }
+          // A fast final read can leave a few milliseconds. Never report a timeout early.
+          if (open && options.timeoutMs) {
+            while (Date.now() < deadline) await ctx.io.sleep(deadline - Date.now());
+          }
+          return;
         }
         const left = deadline - Date.now();
         if (left <= 0) return;
-        await ctx.io.sleep(Math.min(interval, left));
+        finalRound = left <= interval + reserve;
+        if (left > reserve) await ctx.io.sleep(Math.min(interval, left - reserve));
         interval = Math.min(Math.round(interval * 1.5), 5000);
       }
     } catch (error) {

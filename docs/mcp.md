@@ -639,11 +639,15 @@ repeat them:
   `timeout`, waits until the operations settle or the timeout passes, at most
   50 seconds (a longer timeout is cut there, with a warning). Its answer says
   `waited_ms`, and `timed_out` is true only when it waited the whole timeout.
-  The IDs and linked reads share the timeout. The `pending` list and
+  The IDs and linked reads share the timeout. The last polling pause leaves
+  a quarter of a positive timeout, up to 100 ms, for a final check within
+  that deadline. Optional details follow all verdict checks. The `pending` list and
   `resume` call include IDs the tool could not check. A succeeded test
   operation can have an unreadable verdict. In that case the tool sets
   `isError` and returns `exit_code` and `unknown_results` alongside the
-  operations and any `failed_results`. Follow each unknown result's hint.
+  operations and any `failed_results`. This includes a run with only a case
+  total or a succeeded batch with fewer distinct verdicts than planned
+  (exit 1). Follow each unknown result's hint.
 - **What needs `confirm`.** `solution_publish`, `harness_discard_draft` and `harness_rollback` always preview and need the person's fresh approval. By default, `apply` returns a preview and imports
   only with `confirm` set to that preview's id. `tenant_create`, `variables_set` where
   it replaces another value, `loop_start`, `limits_set`, `models_set_limit`,

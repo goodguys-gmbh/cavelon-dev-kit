@@ -72,6 +72,7 @@ describe("wait", () => {
   it.each([
     { status: "running", summary: { passed: 1 } },
     { status: "completed", summary: {} },
+    { status: "completed", summary: { total: 1 } },
   ])("rejects a $status run without a final verdict for a succeeded operation", async ({ status, summary }) => {
     const id = crypto.randomUUID();
     server.state.runs.push({ id, tenant_id: tenant, suite_id: crypto.randomUUID(), status, summary });
@@ -116,6 +117,74 @@ describe("wait", () => {
       });
     } finally {
       server.state.interruptions = [];
+    }
+  });
+
+  it("allows future passes in a running batch and accepts older batches without a plan", async () => {
+    server.state.defaultSteps = ["running"];
+    server.state.batchPasses = [{ summary: { passed: 1 }, status: "completed" }, { summary: { passed: 1 } }];
+    try {
+      const start = await cli(sb, ["test", "run", "--suite", "smoke", "--json"]);
+      const id = start.json<{ operation_ids: string[] }>().operation_ids[0]!;
+      const batch = server.state.batches.at(-1)!;
+      batch.runs.pop();
+      const running = await cli(sb, ["wait", id, "--timeout", "0", "--json"]);
+      expect(running.code).toBe(6);
+      expect(running.json()).not.toHaveProperty("unknown_results");
+      server.state.operations.get(id)!.steps = ["succeeded"];
+      delete batch.repetitions;
+      const older = await cli(sb, ["wait", id, "--json"]);
+      expect(older.code).toBe(0);
+      expect(older.json()).not.toHaveProperty("unknown_results");
+      batch.planned = 2;
+      const withPlan = await cli(sb, ["wait", id, "--json"]);
+      expect(withPlan.code).toBe(1);
+      expect(withPlan.json()).toMatchObject({ unknown_results: [{ id: batch.id, verdict: "unknown" }] });
+    } finally {
+      server.state.batchPasses = null;
+    }
+  });
+
+  it("labels the start status when a direct wait runs out of time reading a verdict", async () => {
+    server.state.defaultSteps = ["succeeded"];
+    server.state.interruptions = [{ method: "GET", path: /\/test-runs\/[^/]+$/, mode: "stall" }];
+    try {
+      const args = ["test", "run", "--suite", "smoke", "--wait", "--timeout", "300ms"];
+      const result = await cli(sb, [...args, "--json"]);
+      expect(result.code).toBe(6);
+      expect(result.json()).toMatchObject({
+        operations: [{ status: "succeeded" }], timed_out: true, runs: [{ start_status: "pending" }],
+        unknown_results: [{ verdict: "unknown", exit_code: 6 }],
+      });
+      expect(result.json<{ runs: unknown[] }>().runs[0]).not.toHaveProperty("status");
+      const text = await cli(sb, args);
+      expect(text.stdout).toContain("Test verdict unknown");
+      expect(text.stdout).toContain("pending at start");
+      expect(text.stdout).not.toContain("the runs go on");
+      expect(text.stdout.match(/cavelon wait /g)).toHaveLength(1);
+    } finally {
+      server.state.interruptions = [];
+    }
+  });
+
+  it("bounds optional Experience reads by the direct wait deadline without losing a verdict", async () => {
+    server.state.defaultSteps = ["succeeded"];
+    server.state.batchPasses = [{ summary: { passed: 1 } }, { summary: { passed: 1 } }];
+    const path = /\/test-runs\/[^/]+$/;
+    server.state.interruptions = [{ method: "GET", path, mode: "stall" }];
+    const before = server.state.requests.length;
+    try {
+      const result = await cli(sb, ["test", "run", "--suite", "smoke", "--wait", "--timeout", "300ms", "--json"],
+        { env: { CAVELON_HTTP_TIMEOUT_MS: "1000" } });
+      expect(result.code).toBe(0);
+      expect(result.json()).toMatchObject({ settled: true, timed_out: false, runs: [{ status: "completed" }, { status: "completed" }] });
+      expect(server.state.requests.slice(before).filter(r => path.test(r.path))).toHaveLength(1);
+      const { waited_ms } = result.json<{ waited_ms: number }>();
+      expect(waited_ms).toBeGreaterThanOrEqual(250);
+      expect(waited_ms).toBeLessThan(950);
+    } finally {
+      server.state.interruptions = [];
+      server.state.batchPasses = null;
     }
   });
 

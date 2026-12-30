@@ -186,14 +186,15 @@ describe("waiting for run capacity", () => {
   it("wait on an older instance: a run operation queued past a normal start reads as waiting for capacity, and keeps waiting until the timeout (exit 6)", async () => {
     server.state.capsPatch = { limits: limitsWith(withOrigins) };
     const op = runOperation(olderRun("pending", ago(90_000)), "queued");
-    const text = await cli(sb, ["wait", op.id, "--timeout", "100ms"]);
+    // Allow time for both the linked run and the optional limits read after the last poll.
+    const text = await cli(sb, ["wait", op.id, "--timeout", "500ms"]);
     expect(text.code).toBe(6);
     expect(text.stdout).toMatch(/trigger_run {2}queued/);
     expect(text.stdout).toMatch(/waiting for run capacity \(queued 9\d s\).*not stuck/);
     expect(text.stdout).toMatch(/max_concurrent_agent_runs_per_tenant is 40, set by a platform setting/);
     expect(text.stdout).toMatch(new RegExp(`Waiting for run capacity after the timeout; resume with: cavelon wait ${op.id}`));
 
-    const json = await cli(sb, ["wait", op.id, "--timeout", "100ms", "--json"]);
+    const json = await cli(sb, ["wait", op.id, "--timeout", "500ms", "--json"]);
     expect(json.code).toBe(6);
     const data = json.json<{ settled: boolean; capacity_waits: Array<{ operation_id: string; waiting_for: string; caps: Array<{ key: string; origin: string | null }> }> }>();
     expect(data.settled).toBe(false);

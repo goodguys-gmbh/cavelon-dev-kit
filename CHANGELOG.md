@@ -32,9 +32,11 @@ CLI, the skills and the plugin.
 - After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
   where the published contract accepts it. Persona operations still use the
   folder's solution when called there without an explicit ID.
-- Keep unreadable test verdicts distinct from successful operations in
-  `wait`, `watch` and MCP. Share a wait's deadline across IDs and linked
-  reads, and include unchecked IDs in the resume command.
+- Report unknown test verdicts in `wait`, `watch` and MCP, including
+  completed batches missing a planned verdict. Keep known failures visible.
+  Reserve time for a final poll, check verdicts before optional details and
+  include unchecked IDs in the resume command. `test run --wait` shares
+  the deadline with Experience reads and labels a late verdict as unknown.
 - Count cancellations in KB preparation batches and report when every member
   was refused or cancelled. Explain known Framework delivery errors without
   copying server messages.

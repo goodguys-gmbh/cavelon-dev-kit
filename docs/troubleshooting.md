@@ -185,7 +185,12 @@ the token with `--token-stdin`.
 completion. If its result cannot be read, `wait` and MCP `operation_status`
 keep that status and list the read error in `unknown_results`. `watch`
 ends with an unknown verdict. A persistent HTTP 404 exits 1 and HTTP 503
-exits 8. Check the same operation again before accepting the result.
+exits 8. A total alone or fewer distinct finished runs with verdicts than
+the batch planned also gives an unknown verdict and exit 1. Running
+batches can still start more passes. If a direct `test run --wait`
+times out reading the verdict, `start_status` describes the earlier state
+and `resume` retries the check. Check the same operation again before
+accepting the result.
 
 **"waiting for run capacity".** Every run slot of the tenant or the instance is
 taken, so the run waits in the queue and starts when one is free. This is not

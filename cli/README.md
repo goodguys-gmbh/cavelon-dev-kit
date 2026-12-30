@@ -573,6 +573,10 @@ cavelon wait op_test_run_… --timeout 5m
 
 `wait` returns when every operation has finished or needs a person, or when the
 timeout passes. A positive timeout covers all IDs and their linked reads.
+The last polling pause leaves a quarter of that timeout, up to 100 ms,
+for another status and verdict check when time permits. The same deadline
+applies to that check. Optional case details and Experience reads use only
+time left after the verdict checks.
 Use `resume` to check pending IDs, including any without an observed state.
 `--timeout 0` reads each state once. `watch` streams each change.
 An operation only says that the work finished: for a test run, `wait`,
@@ -592,6 +596,12 @@ preserves the operation and reports `unknown_results` alongside any
 `failed_results`. `watch` prints a final result with `verdict: "unknown"`.
 Both exit nonzero (8 for HTTP 503). Retry the indicated check before
 accepting the run. Missing case details leave a known verdict intact.
+When the operation succeeded, a case total alone cannot establish a test
+verdict. A batch that reports a planned count needs that many distinct
+finished runs with verdicts. A missing verdict in either case exits 1.
+If `test run --wait` reaches its deadline reading a succeeded operation's
+verdict, it reports `unknown_results` with exit 6 and labels the earlier
+run state as `start_status`.
 
 A trigger or channel run that meets a full run cap stays `queued` and the
 instance retries it every 5–20 s. The run says so itself

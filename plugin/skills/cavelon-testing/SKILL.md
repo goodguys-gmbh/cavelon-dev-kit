@@ -176,16 +176,21 @@ cavelon test run --suite <suite>    # returns operation ids at once
 cavelon wait <operation-id> --timeout 90s
 ```
 
-`wait` shares one timeout across the IDs and their results. On exit 6,
+`wait` shares a positive timeout across IDs, results and optional details.
+It reserves a quarter of the timeout, up to 100 ms, for a final poll
+within that deadline. `--timeout 0` checks once. On exit 6,
 use `resume` for the pending IDs, including any it could not check.
 Even when the operation succeeded, `unknown_results` means the linked
-test verdict could not be read. Retry the indicated `wait` or MCP
+test verdict could not be established. A case total alone or too few
+distinct finished runs with verdicts for the published batch plan exits 1.
+Keep any known failures. Retry the indicated `wait` or MCP
 `operation_status` before accepting the result.
 
 `test run --wait --timeout 5m` does
 both in one call where your client allows long commands; when its wait ends
-first, its last line is the command that resumes, with the same timeout. Exit 1 after a run
-means a case failed, even though the run itself finished; the output names the
+first, its last line is the command that resumes, with the same timeout.
+If the operation succeeded but its verdict timed out, `start_status` is
+the earlier run state. Exit 1 can also mean a case failed. When available, the output names the
 cases that did not pass and why, and `cavelon trace <run>` shows each one.
 This case-result exit code is separate from the instance's readiness verdict,
 which can use a configured pass threshold, tag minimums and gate profile. Exit

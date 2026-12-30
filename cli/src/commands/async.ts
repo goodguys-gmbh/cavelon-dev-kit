@@ -2,7 +2,7 @@ import { capacityNotes, type CapacityNote } from "../capacity.js";
 import { stringOption, parseDuration, type CommandSpec, type Context } from "../command.js";
 import { CavelonError, ExitCode, usageError } from "../errors.js";
 import { combinedExitCode, describe, exitCodeFor, getOperation, TERMINAL, waitFor, type Operation } from "../operations.js";
-import { failureLines, readOperationTestResult, unknownLine, type TestRunState } from "../results.js";
+import { failureLines, readOperationTestResult, readResultDetails, unknownLine, type TestRunState } from "../results.js";
 import { cavelonCommand } from "../printed.js";
 import { readEvents } from "../sse.js";
 
@@ -56,7 +56,11 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
   const { operations, notes, pending, timedOut, waitedMs } = await waitFor(ctx, client, ids, {
     timeoutMs: timeout,
     intervalMs: intervalMs(ctx),
-    inspect: async op => ({ ...await note(op), test_result: await readOperationTestResult(ctx, op, starts?.get(op.id)) }),
+    inspect: async op => ({ test_result: await readOperationTestResult(ctx, op, starts?.get(op.id)) }),
+    details: async (op, report, deadline) => {
+      Object.assign(report, await note(op));
+      if (report.test_result) await readResultDetails(ctx, report.test_result, deadline, !!starts);
+    },
     onChange: progress ? (op) => ctx.io.stderr.write(`${ctx.style.dim(describe(op).split("\n")[0]!)}\n`) : undefined,
   });
   const resume = cavelonCommand("wait", ...pending);
@@ -80,15 +84,15 @@ export async function waitAndReport(ctx: Context, ids: string[], timeout: number
   const lines = operations.map((op, i) => describe(op, notes[i], includeFailureTrace));
   // `body` leaves out the resume line, for a caller that ends its own output with one.
   const body = lines.join("\n");
-  const why = operations.length < ids.length || unknownResults.some(r => r.exit_code === ExitCode.timeout)
-    ? "Checks pending" : waits.length === pending.length ? "Waiting for run capacity" : "Still running";
+  const checksPending = operations.length < ids.length || unknownResults.some(r => r.exit_code === ExitCode.timeout);
+  const why = checksPending ? "Checks pending" : waits.length === pending.length ? "Waiting for run capacity" : "Still running";
   if (pending.length) {
     lines.push(
       timeout === 0 ? `${why}. Wait with: ${resume}` : `${why} after the timeout; resume with: ${resume}`,
     );
   }
   const testResults = new Map(operations.map((op, i) => [op.id, notes[i]?.test_result]));
-  return { data, text: lines.join("\n"), exitCode, body, pending, why, testResults, ...(unknownResults.length && { isError: true as const }) };
+  return { data, text: lines.join("\n"), exitCode, body, pending, why, checksPending, testResults, ...(unknownResults.length && { isError: true as const }) };
 }
 
 export const wait: CommandSpec = {
@@ -97,10 +101,12 @@ export const wait: CommandSpec = {
   description:
     "Exit 0 when all succeeded, 1 when one failed or was cancelled, 5 when one needs a person,\n" +
     "6 when work or checks remain pending. A positive timeout covers all IDs and linked reads together.\n" +
+    "The final poll reserves a quarter of the timeout, up to 100 ms. Optional details follow all verdict checks.\n" +
     "Unobserved IDs stay in pending. --timeout 0 reads each state once without waiting.\n" +
     "A test run that finished with failed cases counts as failed, and its cases are named. A failed pass exits 1\n" +
     "even while the batch is running. The resume command includes every pending operation.\n" +
     "An unreadable linked test verdict appears in unknown_results and exits with the read error code.\n" +
+    "A succeeded batch missing a planned verdict also appears there and exits 1.\n" +
     "The state is printed in every case with waited_ms, and a second `wait` resumes. As the MCP tool operation_status it\n" +
     `returns the state at once unless given a timeout, and waits at most ${MCP_MAX_WAIT_MS / 1000} s.`,
   readOnly: true,
@@ -139,7 +145,8 @@ export const watch: CommandSpec = {
   mcpInstead: "wait",
   summary: "Stream an operation's changes until it ends (server-sent events).",
   description: "Prints one line per change (one JSON object per line with --json). A needs_action state is shown and the stream goes on. " +
-    "An unreadable test verdict ends the stream with an unknown result and the read error code.",
+    "An unreadable test verdict ends the stream with an unknown result and the read error code. " +
+    "A succeeded batch missing a planned verdict ends with an unknown result and exits 1.",
   readOnly: true,
   idempotent: true,
   mcpTool: false,
@@ -245,14 +252,15 @@ export const watch: CommandSpec = {
     const settled = TERMINAL.has(last.status);
     // A terminal pass can fail before the batch operation finishes.
     const result = await readOperationTestResult(ctx, last);
-    if (result?.unknown) {
-      if (!streamed) await emit(last);
-      const line = ctx.json ? JSON.stringify({ type: "result", operation_id: id, ...result.unknown }) : unknownLine(result.unknown);
-      ctx.io.stdout.write(`${line}\n`);
-    }
+    if (result) await readResultDetails(ctx, result);
+    if (!streamed && result?.unknown) await emit(last);
     for (const failure of result?.failures ?? []) {
       if (ctx.json) ctx.io.stdout.write(`${JSON.stringify({ type: "result", operation_id: id, result_failure: failure })}\n`);
       else ctx.io.stdout.write(`${failureLines(failure)}\n`);
+    }
+    if (result?.unknown) {
+      const line = ctx.json ? JSON.stringify({ type: "result", operation_id: id, ...result.unknown }) : unknownLine(result.unknown);
+      ctx.io.stdout.write(`${line}\n`);
     }
     if (!settled) {
       const wait = (await note(last))?.capacity_wait;
