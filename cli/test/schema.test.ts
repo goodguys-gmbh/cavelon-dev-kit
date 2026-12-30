@@ -21,6 +21,36 @@ afterAll(async () => {
 });
 
 describe("schema", () => {
+  it("links node types and aliases to their conditional config definitions in both directions", async () => {
+    const name = "registry_entities.orchestration_nodes";
+    const result = await cli(sb, ["schema", name, "--json"]);
+    expect(result.json()).toMatchObject({ node_types: expect.arrayContaining([
+      { node_type: "trigger_start", config: "NodeConfig_trigger_start" },
+      { node_type: "for_each_document", config: "NodeConfig_for_each_item" },
+    ]) });
+    expect((await cli(sb, ["schema", name])).stdout).toMatch(/trigger_start\s+cavelon schema NodeConfig_trigger_start/);
+    expect((await cli(sb, ["schema", "NodeConfig_trigger_start", "--json"])).json()).toMatchObject({
+      used_in: [name + ".config"], file: "package/registry_entities.yaml",
+    });
+  });
+
+  it("keeps the ordinary field list when an older schema has no conditional node configs", async () => {
+    const box = sandbox();
+    try {
+      await login(box, server.url, server.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
+      server.state.packageSchemaEdit = schema => {
+        const registry = schema.properties.registry_entities as { properties: { orchestration_nodes: { items: { allOf?: unknown } } } };
+        delete registry.properties.orchestration_nodes.items.allOf;
+      };
+      const result = await cli(box, ["schema", "registry_entities.orchestration_nodes", "--json"]);
+      expect(result.json()).toMatchObject({ example: [{ slug: "<slug>" }] });
+      expect(result.json()).not.toHaveProperty("node_types");
+    } finally {
+      server.state.packageSchemaEdit = null;
+      box.cleanup();
+    }
+  });
+
   it("shows nullable tool override fields and keeps local profile settings separate", async () => {
     for (const name of ["tool_bindings", "agents.tool_assignments", "skills.tool_assignments"]) {
       const result = await cli(sb, ["schema", name + ".config_overrides", "--json"]);

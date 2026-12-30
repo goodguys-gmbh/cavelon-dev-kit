@@ -46,6 +46,7 @@ import {
 } from "../local-state.js";
 import { catalogEntry, checkPackage, formatLevelProblem, hasLocalPointers, LOCAL_POINTER_NOTE, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
+import { checkEdges, nodeInventoryDigest, OPEN_ENDPOINT } from "../graph-references.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
 import { cliFix, similarCodes } from "../code-hints.js";
@@ -60,7 +61,8 @@ import { liveFields, previewLiveFields, ruleFields, rulesChange, rulesChangeLine
 import type { ProjectConfig } from "../project.js";
 import { CASE_STATUSES, caseStatus, TESTING_PAGE, type CaseStatus } from "../results.js";
 import { KNOWLEDGE_OUTCOME_AREA, KNOWLEDGE_OUTCOME_PAGE, KNOWLEDGE_OUTCOMES, knowledgeOutcome, type KnowledgeOutcome } from "../trace-view.js";
-import { isUuid, requireInstance, type Session } from "../session.js";
+import { ApiClient } from "../http.js";
+import { isUuid, knownTenantId, requireInstance, type Session } from "../session.js";
 import { listedPages } from "./docs.js";
 import { readInventory, readInventoryKinds, writeInventory, type InventoryKind } from "./inventory.js";
 import { checkedBy, MODEL_UNKNOWN_CODE, missingInventory, REFERENCE_UNKNOWN_CODE } from "../package-references.js";
@@ -163,13 +165,21 @@ async function cachedFirst<T>(
   }
 }
 
+// Even constructing the online client can look up a tenant slug or check an API key.
+async function validationContracts(ctx: Context, offline: boolean) {
+  if (!offline) return ctx.contracts();
+  const session = await ctx.session();
+  const target = { url: requireInstance(session), token: session.token, tenantId: knownTenantId(session, ctx.io.now()) };
+  return new Contracts(new ApiClient(target, ctx.io.env), ctx.io.env, ctx.io.now);
+}
+
 /**
  * The package schema for a version: cached, else from the instance unless
  * offline. A development build keeps its version while its schema changes, so
  * its copy is read again once past the time-to-live.
  */
 export async function schemaFor(ctx: Context, version: string | undefined, offline: boolean, verifyRelease = false) {
-  const contracts = await ctx.contracts();
+  const contracts = await validationContracts(ctx, offline);
   // Online, the capabilities TTL determines which release owns the cached schema.
   const caps = offline
     ? (await contracts.cachedOnly<Capabilities>("capabilities.json"))?.value
@@ -203,7 +213,7 @@ export async function schemaFor(ctx: Context, version: string | undefined, offli
 
 /** The instance's error catalog: the cached one first, else fetched; null when it publishes none. */
 export async function catalogFor(ctx: Context, offline: boolean): Promise<ErrorCatalog | null> {
-  const contracts = await ctx.contracts();
+  const contracts = await validationContracts(ctx, offline);
   const cached = await contracts.cachedOnly<ErrorCatalog>("error-catalog.json");
   return (await cachedFirst(ctx, "error catalog", cached, offline, () => contracts.errorCatalog()).catch(() => ({ value: null }))).value;
 }
@@ -214,7 +224,7 @@ const BLOCKING_WARNINGS = new Set([REFERENCE_UNKNOWN_CODE, MODEL_UNKNOWN_CODE, "
 function findingLine(f: Finding): string {
   const where = f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "";
   const at = f.path ? ` ${f.path}` : "";
-  return `${f.severity === "error" ? "error" : "warning"} ${f.code}  ${where}${at}: ${f.message}`;
+  return `${f.severity} ${f.code}  ${where}${at}: ${f.message}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -481,6 +491,7 @@ export const pull: CommandSpec = {
 
     const inventory = await writeInventory(ctx, project.root, ctx.io.now());
     const record: PullRecord = {
+      node_inventory_digest: harness && formatLevel === undefined ? nodeInventoryDigest(exported, harness.slug) : undefined,
       at: ctx.io.now().toISOString(),
       instance: url,
       tenant_id: client.target.tenantId ?? null,
@@ -588,6 +599,18 @@ async function inventoryFor(ctx: Context, project: ProjectConfig, disk: PackageO
   return { inventory, skipped };
 }
 
+async function hasCompleteNodeList(ctx: Context, project: ProjectConfig, disk: PackageOnDisk, offline: boolean) {
+  const session = await ctx.session();
+  const solution = session.envFile?.harness ?? project.harness;
+  if (!solution) return false;
+  const inventory = nodeInventoryDigest(disk.package, solution);
+  if (!inventory) return false;
+  const pull = await readPull(project.root);
+  if (!pull?.tenant_id || pull.instance !== session.url || pull.harness?.slug !== solution || pull.node_inventory_digest !== inventory) return false;
+  const tenant = offline ? knownTenantId(session, ctx.io.now()) : (await ctx.optionalClient()).target.tenantId;
+  return pull.tenant_id === tenant;
+}
+
 export async function validatePackage(
   ctx: Context,
   project: ProjectConfig,
@@ -628,6 +651,7 @@ export async function validatePackage(
   const advisoryCaps = caps ?? cachedCaps?.value;
   const versions = advisoryCaps?.contracts?.package_versions;
   const findings = checkPackage(disk, {
+    completeNodeList: !forImport && await hasCompleteNodeList(ctx, project, disk, offline),
     schema,
     catalog,
     accepted: versions?.accepted,
@@ -699,6 +723,7 @@ export const validate: CommandSpec = {
     "check that cannot be made is named (`skipped` in --json). A reference that is in neither is a warning, as it may be created\n" +
     "on the instance before the import; the import preview blocks it otherwise, so validate does not say \"Valid\" then, and\n" +
     "--strict fails on every warning (exit 3).\n" +
+    "Even --strict cannot prove that every edge resolves. The apply preview checks open endpoints against the target export.\n" +
     "Checks outbound client certificate names against tenant metadata unless --offline. A missing name identifies the Admin setup step.\n" +
     "For write queries, reads connections now unless --offline and warns only on explicit allows_writes: false; an\n" +
     "omitted flag or unreadable list stays unknown. Warns when a direct query node requires confirmation it cannot collect.\n" +
@@ -706,13 +731,13 @@ export const validate: CommandSpec = {
     "With --json, `warnings` is always a list of `{code, message}` objects: the warning findings (at most --limit), then the\n" +
     "warnings about the run, such as a stale copy of the schema, with code null. `warning_count` counts them all and\n" +
     "`error_count` the errors (`errors` is the same number); `findings` has each finding's file, line and hint; `blocking_count`\n" +
-    "counts the warnings the import preview blocks on.",
+    "counts the warnings the import preview blocks on. notice_count counts advisory findings that never fail validation.",
   readOnly: true,
   idempotent: true,
   mcpTool: "validate",
   options: {
     offline: { type: "boolean", description: "Never contact the instance, even when nothing is cached." },
-    limit: { type: "string", value: "<n>", description: "Print at most n findings (default 50)." },
+    limit: { type: "string", value: "<n>", description: "Print at most n findings (default 50). When truncated, show errors first, then warnings and notices." },
     verbose: { type: "boolean", description: "Also say which copy of the package schema was used: cached or read now, when, and its hash." },
     strict: { type: "boolean", description: "Fail (exit 3) on warnings too, such as a reference the import preview will block unless it exists by then." },
   },
@@ -727,23 +752,25 @@ export const validate: CommandSpec = {
       const warnings = ctx.warnings.map(message => ({ code: null, message }));
       return {
         data: { valid: true, framework, strict, warnings, warning_count: warnings.length, error_count: 0,
-          errors: 0, blocking_count: 0, findings: [], more: 0, skipped: [] },
+          errors: 0, blocking_count: 0, notice_count: 0, findings: [], more: 0, skipped: [] },
         text: frameworkLine,
       };
     }
     const project = requireSolution(session);
     requireInstance(session);
-    const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, boolOption(input, "offline"));
+    const offline = boolOption(input, "offline");
+    const { disk, findings, schemaVersion, used, skipped } = await validatePackage(ctx, project, offline);
     const pointerNote = hasPointerOverride(disk.package)
       ? "Where supported, max_results on each search binding caps the effective max_pointer_results. A higher pointer limit adds no result slots."
       : undefined;
     const errors = findings.filter((f) => f.severity === "error");
     const warnings = findings.filter((f) => f.severity === "warning");
+    const notices = findings.filter((f) => f.severity === "notice");
     const blocking = warnings.filter((f) => BLOCKING_WARNINGS.has(f.code));
     const failed = errors.length > 0 || (strict && warnings.length > 0);
     if (disk.empty) ctx.warn(`No package files in ${project.layout.package}/ yet; \`cavelon pull\` brings an existing solution.`);
-    const contracts = await ctx.contracts();
-    const shown = findings.slice(0, limit);
+    const contracts = await validationContracts(ctx, offline);
+    const shown = findings.length > limit ? [...errors, ...warnings, ...notices].slice(0, limit) : findings;
     // One shape whether or not a warning about the run fires: the package's warnings with their codes, then the run's.
     const listed: WarningEntry[] = [
       ...warnings.slice(0, limit).map((f) => ({ code: f.code, message: f.message })),
@@ -759,6 +786,7 @@ export const validate: CommandSpec = {
       sections: Object.keys(disk.package).length,
       error_count: errors.length,
       warning_count: warnings.length + ctx.warnings.length,
+      notice_count: notices.length,
       blocking_count: blocking.length,
       // Kept for readers written before error_count.
       errors: errors.length,
@@ -782,6 +810,7 @@ export const validate: CommandSpec = {
       ...shown.map(findingLine),
       ...(data.more ? [`… and ${data.more} more (--limit).`] : []),
       ...skipped.map((s) => `Not checked: ${s.check} (${s.reason}).`),
+      ...(notices.length ? [`${notices.length} graph notice${notices.length === 1 ? "" : "s"}. Check the references before importing.`] : []),
       ...(framework ? [frameworkLine] : []),
       verdict,
     ].join("\n");
@@ -1613,6 +1642,7 @@ export const apply: CommandSpec = {
   summary: "Preview the package files against the instance and print a preview id; --confirm <id> imports exactly that preview.",
   description:
     "Without --confirm, shows a preview. With --yolo, an eligible routine draft is previewed and imported in one call.\n" +
+    "For unresolved graph edges, the preview reads the target export once. Review any notices before confirming.\n" +
     "An active solution qualifies only where the instance explicitly reports an isolated graph draft; publish stays a separate person-reviewed step.\n" +
     "The preview shows what changes, which active solutions it reaches, what the target\n" +
     "still needs (secrets and variables with the command that sets each, client certificates with their Admin setup step, grants, runtime bindings, trigger identities), loop\n" +
@@ -1760,6 +1790,17 @@ export const apply: CommandSpec = {
     // Where the import would go, also for a tenant API key, whose tenant only the instance knows.
     const acting = await actingTarget(ctx);
     const data: Record<string, unknown> = { previewed: true, ...preview, env: envFile?.name ?? null, harness: target, target: acting };
+    // Keep this advisory read out of the stored request and the instance's confirmation.
+    const notices: Finding[] = [];
+    if (findings.some(f => f.code === OPEN_ENDPOINT)) {
+      const exported = await callStable<Record<string, unknown>>(ctx, "GET", EXPORT_ROUTE, "checking graph endpoints", {
+        query: solutionImport ? { scope: "agent_graph", harness_id: harness!.id } : { scope },
+        timeoutMs: Math.min(Number(ctx.io.env.CAVELON_HTTP_TIMEOUT_MS) || 10_000, 10_000),
+      }).catch(() => undefined);
+      notices.push(...checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported, replace: mode === "replace" }));
+      data.notice_count = notices.length;
+      data.notices = notices.slice(0, 50);
+    }
     if (hasManagedFields(project.managed)) data.managed = { left_out: sent.left_out, kinds: sent.kinds };
     if (skipped.length) data.target_solution_skips = { sections: skipped, files: sectionFiles(disk, skipped), sent: false };
     // Persona widget fields reach visitors at once: as the instance reports them, else as its diff names live fields.
@@ -1828,7 +1869,11 @@ export const apply: CommandSpec = {
     const commands = setCommands(preview, undefined, secretsInAdminOnly(access?.principal) === true);
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, harness: harness?.slug, access, live: livePointers, rules };
-    const describePreview = async () => previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings));
+    const describePreview = async () => [
+      previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings)),
+      ...notices.slice(0, 20).map(findingLine),
+      ...(notices.length > 20 ? [`… and ${notices.length - 20} more graph notices.`] : []),
+    ].join("\n");
     Object.assign(data, previewReport(preview, context));
     ctx.changePreview = { status: "Preview — nothing was imported." };
     // A blocked preview has no id on recent instances: its blockers come first, never a call to update the instance.
@@ -1870,6 +1915,9 @@ export const apply: CommandSpec = {
     if (changesNothing(preview)) {
       data.nothing_to_import = true;
       delete data.preview_id;
+      const unchanged = sharedLeftOut.length || skipped.length
+        ? "Nothing to import. The sections included in the preview already match the instance. No preview was stored."
+        : "Nothing to import: the instance already holds what the package files say. No preview was stored.";
       return {
         data,
         text: [
@@ -1877,9 +1925,7 @@ export const apply: CommandSpec = {
           await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
-          sharedLeftOut.length || skipped.length
-            ? "Nothing to import. The sections included in the preview already match the instance. No preview was stored."
-            : "Nothing to import: the instance already holds what the package files say. No preview was stored.",
+          notices.length ? "The preview lists no changes. Check the unresolved edges. No preview was stored." : unchanged,
         ].join("\n"),
       };
     }
@@ -1918,8 +1964,8 @@ export const apply: CommandSpec = {
       ctx.changePreview = undefined;
       return {
         ...applied,
-        data: { ...applied.data, approval: { source: "yolo", reason: "routine draft import" } },
-        text: `${applied.text}\nYOLO: validated and previewed the routine draft change.`,
+        data: { ...applied.data, ...(notices.length && { notices: data.notices, notice_count: notices.length }), approval: { source: "yolo", reason: "routine draft import" } },
+        text: [...notices.slice(0, 20).map(findingLine), applied.text, "YOLO: validated and previewed the routine draft change."].join("\n"),
       };
     }
     data.show_to_person = Boolean(reason || refusal);

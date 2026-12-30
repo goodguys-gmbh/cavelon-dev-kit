@@ -122,6 +122,7 @@ interface Reference {
   target: Target;
   /** How the entry names it, for the message: "hands off to", "checks answered_by". */
   how?: string;
+  handoffSolution?: string;
 }
 
 /**
@@ -141,9 +142,9 @@ const ASSERTION_TARGETS: Record<string, { target: Target; field: string }> = {
 /** Every reference the package makes, from agents, skills and test steps' assertions, as the package schema names the fields. */
 function references(pkg: Record<string, unknown>): Reference[] {
   const found: Reference[] = [];
-  const add = (pointer: string, from: string, value: unknown, target: Target, how?: string) => {
+  const add = (pointer: string, from: string, value: unknown, target: Target, how?: string, handoffSolution?: string) => {
     const name = text(value);
-    if (name) found.push({ pointer, from, name, target, ...(how ? { how } : {}) });
+    if (name) found.push({ pointer, from, name, target, how, handoffSolution });
   };
   list(pkg.agents).forEach((agent, i) => {
     if (!agent) return;
@@ -151,7 +152,7 @@ function references(pkg: Record<string, unknown>): Reference[] {
     add(`/agents/${i}/harness_slug`, from, agent.harness_slug, SOLUTION);
     list(agent.skill_assignments).forEach((a, j) => add(`/agents/${i}/skill_assignments/${j}/skill_slug`, from, a?.skill_slug, SKILL));
     list(agent.tool_assignments).forEach((a, j) => add(`/agents/${i}/tool_assignments/${j}/tool_slug`, from, a?.tool_slug, TOOL));
-    list(agent.handoffs).forEach((h, j) => add(`/agents/${i}/handoffs/${j}/to_agent_slug`, from, h?.to_agent_slug, AGENT));
+    list(agent.handoffs).forEach((h, j) => add(`/agents/${i}/handoffs/${j}/to_agent_slug`, from, h?.to_agent_slug, AGENT, undefined, text(agent.harness_slug)));
   });
   list(pkg.skills).forEach((skill, i) => {
     if (!skill) return;
@@ -182,6 +183,12 @@ function keysIn(pkg: Record<string, unknown>, target: Target): string[] {
   return list(pkg[target.section]).flatMap((e) => (text(e?.[target.key]) ? [e![target.key] as string] : []));
 }
 
+// An unscoped agent may still resolve when importing into one solution.
+function handoffInOtherSolution(pkg: Record<string, unknown>, ref: Reference) {
+  return ref.handoffSolution && !list(pkg.agents).some(agent => agent?.slug === ref.name &&
+    (!text(agent.harness_slug) || agent.harness_slug === ref.handoffSolution));
+}
+
 function pulledAt(inventory: TenantInventory, kind: InventoryKind): string {
   return inventory.refreshed_at?.[kind] ?? inventory.written_at;
 }
@@ -204,9 +211,10 @@ export function checkReferences(disk: PackageOnDisk, inventory: TenantInventory 
     list(pkg[target.section]).forEach((entry, i) => {
       const key = text(entry?.[target.key]);
       if (!key) return;
-      const first = seen.get(key);
+      const identity = target === AGENT ? JSON.stringify([entry?.harness_slug, key]) : key;
+      const first = seen.get(identity);
       if (first === undefined) {
-        seen.set(key, i);
+        seen.set(identity, i);
         return;
       }
       const earlier = locate(disk, `/${target.section}/${first}/${target.key}`);
@@ -223,7 +231,15 @@ export function checkReferences(disk: PackageOnDisk, inventory: TenantInventory 
     const { target } = ref;
     if (unreadable.has(target.section)) continue;
     const inPackage = keysIn(pkg, target);
-    if (inPackage.includes(ref.name) || target.builtin?.has(ref.name)) continue;
+    if (inPackage.includes(ref.name) || target.builtin?.has(ref.name)) {
+      if (handoffInOtherSolution(pkg, ref)) {
+        findings.push({
+          code: REFERENCE_MISSING_CODE, severity: "error", ...locate(disk, ref.pointer),
+          message: `${ref.from} hands off to the agent "${ref.name}", which is only in another solution. Choose an agent in "${ref.handoffSolution}".`,
+        });
+      }
+      continue;
+    }
     const tenant = target.inventory ? inventory?.names[target.inventory] : undefined;
     if (target === AGENT) {
       // A package without agents (tests kept apart from the solution) cannot say which agents there are.

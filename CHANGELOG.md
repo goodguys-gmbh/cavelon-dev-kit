@@ -16,6 +16,12 @@ CLI, the skills and the plugin.
   before writing. Keep JSON test files and existing single-file suite lists.
   A successful KB order profile save now preserves concurrent snapshot edits
   and uses a link target's format.
+- Check active graph edges, Trigger Start bindings and handoff solutions in
+  `validate`. Verify node lists against the selected instance, tenant and
+  solution. Prioritize errors in truncated output. The `apply` preview flags
+  endpoints the import may skip or remove in replace mode and respects shorter
+  HTTP timeouts for this check. `schema` links orchestration node types to
+  their published config schemas.
 - Show which solutions an API key can use in `whoami` when the instance
   publishes the restriction. A filtered solution list leaves an unseen default
   route unknown. Solution lookups explain access ambiguity without assuming a

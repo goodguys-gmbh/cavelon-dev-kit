@@ -80,18 +80,25 @@ function branches(schema: PackageSchema, node: SchemaNode, depth = 0): SchemaNod
 
 const propertiesOf = (node: SchemaNode | undefined) => (isObject(node?.properties) ? (node.properties as Record<string, unknown>) : undefined);
 
-/** The fields a workflow node's conditional config schema publishes for its type. */
-export function nodeConfigFields(schema: PackageSchema, type: string): SchemaNode | undefined {
+/** A conditional config can cover several names for the same node type. */
+export function* nodeConfigs(schema: PackageSchema) {
   const registry = resolve(schema, schema.properties?.registry_entities);
   const nodes = resolve(schema, propertiesOf(registry)?.orchestration_nodes);
   const entry = resolve(schema, nodes?.items);
-  if (!Array.isArray(entry?.allOf)) return undefined;
+  if (!Array.isArray(entry?.allOf)) return;
   for (const branch of entry.allOf) {
     if (!isObject(branch)) continue;
     const types = resolve(schema, propertiesOf(resolve(schema, branch.if))?.node_type)?.enum;
-    if (Array.isArray(types) && types.includes(type)) {
-      return propertiesOf(resolve(schema, propertiesOf(resolve(schema, branch.then))?.config));
-    }
+    const config = propertiesOf(resolve(schema, branch.then))?.config;
+    if (!Array.isArray(types) || !isObject(config)) continue;
+    for (const type of types) if (typeof type === "string") yield { type, config };
+  }
+}
+
+/** The fields a workflow node's conditional config schema publishes for its type. */
+export function nodeConfigFields(schema: PackageSchema, type: string): SchemaNode | undefined {
+  for (const node of nodeConfigs(schema)) {
+    if (node.type === type) return propertiesOf(resolve(schema, node.config));
   }
   return undefined;
 }

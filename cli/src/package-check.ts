@@ -9,10 +9,13 @@ import { targetSolutionSkips, locate, schemaSections, tenantWideSections, type F
 import { MANIFEST_SECTION, PERSONA_SECTION, nodeConfigFields, sectionFields } from "./package-format.js";
 import { kitErrorEntry } from "./kit-codes.js";
 import { checkWorkflowQueries } from "./workflow-queries.js";
+import { checkEdges, checkTriggerStarts, OPEN_ENDPOINT } from "./graph-references.js";
 import { checkWritePaths } from "./database-write-paths.js";
 import { ATTACHED_DOCUMENTS_CODES, checkAttachedDocuments, inAttachedDocuments } from "./attached-documents.js";
 import {
   checkManagedFields,
+  hasManagedFields,
+  packageToSend,
   kindedList,
   managedKindSelection,
   MANAGED_KINDS_LEFT_OUT_CODE,
@@ -218,9 +221,37 @@ export const KIT_CODES: CatalogEntry[] = [
     docs: IMPORT_DOCS,
   },
   {
+    code: OPEN_ENDPOINT,
+    area: "package",
+    message: "An active edge names an endpoint the package cannot resolve by kind, slug and solution.",
+    hint: "Check both node references and harness_slug. Review the target export in the apply preview. The import may skip unresolved edges.",
+    docs: IMPORT_DOCS,
+  },
+  {
+    code: "graph_trigger_invalid",
+    area: "package",
+    message: "An active Trigger Start has no selection or names an unknown trigger.",
+    hint: "Set config.trigger_slug to a trigger of this solution or add the trigger to registry_entities.triggers.",
+    docs: IMPORT_DOCS,
+  },
+  {
+    code: "graph_trigger_duplicate",
+    area: "package",
+    message: "Two active Trigger Starts in one solution select the same trigger.",
+    hint: "Keep one active start for that trigger or select a different trigger.",
+    docs: IMPORT_DOCS,
+  },
+  {
+    code: "graph_trigger_unchecked",
+    area: "package",
+    message: "The trigger binding needs verification on the server. Channel triggers stay on the instance.",
+    hint: "Review the apply preview for conflicts across solutions. Check channel bindings on the target.",
+    docs: IMPORT_DOCS,
+  },
+  {
     code: REFERENCE_MISSING_CODE,
     area: "package",
-    message: "An agent hands off to an agent that is not in the package, or a test step's assertion (answered_by, handoff_to) names one.",
+    message: "A handoff lacks a target agent in its solution, or a test assertion (answered_by, handoff_to) names an agent outside the package.",
     hint: "Fix the to_agent_slug or the assertion's value (the finding suggests the closest slug), or add the agent to package/agents.yaml.",
     docs: PACKAGE_DOCS,
   },
@@ -494,6 +525,7 @@ export interface CheckOptions {
   inventory?: TenantInventory;
   /** The solution cavelon.yaml names (slug or id), to check the package names the same. */
   solution?: string;
+  completeNodeList?: boolean;
   /** The query tools as the last pull or apply left them, to name the ones the package changes; none names none. */
   queryBaseline?: QueryBaseline;
   /** Current connection status when it could be read; omission never means writes are disallowed. */
@@ -684,7 +716,13 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkAttachedDocuments(disk, options.schema));
   findings.push(...checkUnknownFields(disk, options.schema, findings));
   findings.push(...checkReferences(disk, options.inventory));
-  findings.push(...checkModels(disk, options.inventory));
+  const graph = disk.package.registry_entities && hasManagedFields(options.managed)
+    ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
+  findings.push(
+    ...checkEdges(graph, { solution: options.solution, complete: options.completeNodeList, schemaErrors: findings }),
+    ...checkTriggerStarts(graph, options.solution, findings),
+    ...checkModels(disk, options.inventory),
+  );
   findings.push(...checkPersonaMessages(disk, options.schema));
   findings.push(...checkUncheckedAssertions(disk, options.schema));
   findings.push(...checkSolutionSlug(disk, options.solution));
