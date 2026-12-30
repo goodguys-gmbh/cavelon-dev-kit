@@ -16,7 +16,7 @@ const generated = "<!-- Generated from docs/document-processing.md by npm run bu
   readFileSync(path.resolve(cli, "..", "docs", "document-processing.md"), "utf8")
     .replaceAll(`../plugin/skills/${references}/kb-orders.md`, "kb-orders.md");
 if (!existsSync(guide) || readFileSync(guide, "utf8") !== generated) {
-  if (process.env.CI) throw new Error("Run npm run build in cli/ and commit the generated document guide.");
+  if (process.env.CI) throw new Error(`plugin/skills/${references}/document-processing.md differs from docs/document-processing.md. Run npm run build locally in cli/ and commit the generated guide.`);
   writeFileSync(guide, generated);
 }
 rmSync(target, { recursive: true, force: true });

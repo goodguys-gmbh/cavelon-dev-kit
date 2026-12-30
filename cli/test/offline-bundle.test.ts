@@ -100,6 +100,20 @@ describe("the offline bundle", () => {
   const top = `cavelon-bundle-${VERSION}`;
   const file = (relative: string) => entries.find((e) => e.name === `${top}/${relative}`);
 
+  it("names the source and stale plugin guide when CI asks for a local rebuild", () => {
+    const root = sourceTree("stale-guide");
+    const copy = "plugin/skills/cavelon-authoring/references/document-processing.md";
+    const script = "cli/scripts/copy-skills.mjs";
+    cpSync(path.join(ROOT, script), path.join(root, script));
+    writeFileSync(path.join(root, copy), "old");
+    const result = spawnSync(process.execPath, [script], { cwd: root, env: { ...process.env, CI: "true" }, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(copy);
+    expect(result.stderr).toContain("docs/document-processing.md");
+    expect(result.stderr).toContain("locally");
+    expect(readFileSync(path.join(root, copy), "utf8")).toBe("old");
+  });
+
   it("is the same bytes for the same inputs, and differs when an input does", () => {
     expect(buildBundle(options).tarball.equals(bundle.tarball)).toBe(true);
     const commit = buildBundle({ ...options, commit: "0".repeat(40) });

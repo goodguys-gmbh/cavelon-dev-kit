@@ -920,6 +920,20 @@ describe("cavelon mcp", () => {
     }
   });
 
+  it("points to the conflict list in the MCP response without requesting a second pull", async () => {
+    const files = Array.from({ length: 6 }, (_, index) => "tests/local-" + index + ".yaml");
+    try {
+      for (const file of files) writeFileSync(path.join(sb.home, file), "name: Draft\n");
+      const result = await client.callTool({ name: "pull", arguments: {} });
+      expect(payload(result).error).toMatchObject({
+        code: "uncommitted_changes", details: { files }, hint: expect.stringMatching(/error\.details\.files in this response.*same scope without --force/),
+      });
+      expect(payload(result).error.hint).not.toContain("--json");
+    } finally {
+      for (const file of files) rmSync(path.join(sb.home, file), { force: true });
+    }
+  });
+
   it("pull and apply take include_tenant_wide; apply returns the preview's tenant_wide report, and tenant_wide is still taken", async () => {
     // The folder the repository loop above set up for the solution support.
     const tool = (await client.listTools()).tools.find((t) => t.name === "apply")!;

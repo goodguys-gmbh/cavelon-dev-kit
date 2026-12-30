@@ -19,7 +19,8 @@ CLI, the skills and the plugin.
   A successful KB order profile save now preserves concurrent snapshot edits
   and uses a link target's format.
 - Include the document processing guide beside the KB order skill in each
-  distribution. When pull abbreviates a conflict list, show how to read all paths.
+  distribution. When pull abbreviates a conflict list, show how to read all paths
+  without forcing a second pull. JSON and MCP point to the list in the error.
 - Check active graph edges, Trigger Start bindings and handoff solutions in
   `validate`. Verify node lists against the selected instance, tenant and
   solution. Prioritize errors in truncated output. The `apply` preview flags

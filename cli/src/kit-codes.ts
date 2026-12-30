@@ -1,7 +1,7 @@
 import type { CatalogEntry } from "./contracts.js";
 import { printMode } from "./printed.js";
 
-export const PULL_RECOVERY = "Commit the listed files in Git. Without Git, move each file to a backup outside the solution (copying alone leaves the conflict), retry pull with the same scope and compare with the backup. Use --force only to discard local changes.";
+export const PULL_RECOVERY = "Commit the listed files in Git. Without Git, move each file to a backup outside the solution (copying alone leaves the conflict). Retry pull with the same scope without --force and compare with the backup.";
 
 /**
  * The codes `cavelon` itself answers with, beside the instance's catalog: an
@@ -85,7 +85,7 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "project_file_invalid", area: "cli", message: "cavelon.yaml is not a valid YAML mapping.", hint: "Fix the file at the place the message names." },
   { code: "project_file_has_secret", area: "cli", message: "cavelon.yaml holds a credential; solution files never do.", hint: "Remove it, revoke the token, and use `cavelon login` or CAVELON_TOKEN instead." },
   { code: "env_file_invalid", area: "cli", message: "An env/<name>.yaml file is invalid (not a mapping, a runtime binding that is not a resource id, or an unknown mode).", hint: "Fix the field the message names." },
-  { code: "uncommitted_changes", area: "cli", message: "Pull checks each file before replacing or removing it. An older kit may have left unverified files even if only the instance changed.", hint: PULL_RECOVERY },
+  { code: "uncommitted_changes", area: "cli", message: "Pull checks each file before replacing or removing it. An older kit may have left unverified files even if only the instance changed.", hint: "See error.details.files in the JSON or MCP response. For a shortened text list, repeat pull with the same scope without --force and add --json. " + PULL_RECOVERY },
   { code: "package_files_differ", area: "cli", message: "init --from would change or remove package files that hold something else; nothing was written.", hint: "Commit or compare them first, then pass --force to replace them." },
   { code: "package_file_outside", area: "cli", message: "A package file is a link to a file outside the solution folder; nothing was written.", hint: "Move the file into the solution folder and link to it there, or replace the link with the file." },
   { code: "package_import_invalid", area: "cli", message: "The file given to init --from is not a package export.", hint: "Pass a JSON or YAML file with one key per section (manifest, harnesses, agents, …)." },

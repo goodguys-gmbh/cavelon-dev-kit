@@ -1077,7 +1077,10 @@ an older file against the bytes it would generate from the export, keeping
 the manifest's previous export time for comparison. On a first pull it can
 also recognize the exact manifest and persona templates from `init`.
 An older digest alone cannot authorize replacement. If you see a conflict, review the listed
-files and commit them or move them to a backup before retrying.
+files and commit them or move them to a backup before retrying with the
+same scope without `--force`. JSON and MCP include all paths in
+`error.details.files`. For a shortened text list, repeat the same scope
+without `--force` and add `--json`.
 
 Avoid saving files during a pull. The kit checks the plan after the export
 and checks each target again just before replacing or removing it. A late

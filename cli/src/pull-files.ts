@@ -12,7 +12,7 @@ interface FileState {
 }
 
 /** Capture the files and the destinations of as yet missing files before asking for the export. */
-export async function pullGuard(root: string, layout: Layout, force: boolean) {
+export async function pullGuard(root: string, layout: Layout, force: boolean, json: boolean) {
   const digests = await readFileRecords(root);
   const known = verifiedDigests(digests);
   const folders = [layout.package, ...Object.values(layout.items)];
@@ -51,11 +51,13 @@ export async function pullGuard(root: string, layout: Layout, force: boolean) {
     const removed = completed?.removed ?? [];
     const progress = written.length || removed.length
       ? ` Already wrote ${written.length} and removed ${removed.length} files. Review these changes before retrying.` : "";
+    const list = json ? "See error.details.files in this response for the full list. "
+      : files.length > 5 ? "Repeat pull with the same scope without --force and add --json for the full list in error.details.files. " : "";
     throw new CavelonError(ExitCode.conflict, {
       code: "uncommitted_changes",
       message: `${what}: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}.${progress}`,
       hint: (files.some(file => typeof digests[file] === "string") ? "An older kit could not verify these files. " : "") +
-        (files.length > 5 ? "Repeat the same pull with --json for the full list in error.details.files. " : "") + PULL_RECOVERY,
+        list + PULL_RECOVERY,
       details: { files, written, removed },
     });
   }
