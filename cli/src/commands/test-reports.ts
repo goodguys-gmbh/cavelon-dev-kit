@@ -51,7 +51,7 @@ interface Run {
   id: string;
   status: string;
   config?: unknown;
-  summary?: { regressions?: { against_baseline?: boolean } };
+  summary?: Record<string, unknown> & { regressions?: { against_baseline?: boolean } };
 }
 
 interface Pair {
@@ -78,17 +78,33 @@ interface Comparison {
 
 function runView(run: Run) {
   const measured = runExperience(run.config)?.measured ?? null;
-  return { id: run.id, status: label(run.status), experience_measurement: measured, release_vote: measured ? false : null };
+  // Only passes and failures count as evaluated behavior. Older summaries omit their sum.
+  const summary = run.summary;
+  const evaluated = summary?.behavior_evaluated === undefined
+    ? (count(summary?.passed) ?? 0) + (count(summary?.failed) ?? 0)
+    : count(summary.behavior_evaluated);
+  return { id: run.id, status: label(run.status), has_evaluated_results: Boolean(evaluated),
+    experience_measurement: measured, release_vote: measured ? false : null };
+}
+
+// A blocker settles the question even before both runs finish. Absence of blockers alone proves nothing.
+function comparisonDecision(blockers: ReturnType<typeof reasons>, server: boolean | null, missing: string | null) {
+  if (blockers?.length || server === false) return { comparable: false, comparison_reason: null };
+  if (missing) return { comparable: null, comparison_reason: missing };
+  if (server === null) return { comparable: null, comparison_reason: "Instance did not report comparability." };
+  return { comparable: true, comparison_reason: null };
 }
 
 function runLine(side: string, run: ReturnType<typeof runView>) {
-  return `${side} ${run.id} (${run.status ?? "unknown"})` + (run.experience_measurement ? ` — ${measuredText(run.experience_measurement)}.` : "");
+  return `${side} ${run.id} (${run.status ?? "unknown"})` + (run.has_evaluated_results ? "" : " — no evaluated results") +
+    (run.experience_measurement ? ` — ${measuredText(run.experience_measurement)}.` : "");
 }
 
 export const testCompare: CommandSpec = {
   name: "test compare",
   summary: "Compare two runs of the same suite, earlier run first.",
-  description: "Shows the instance's comparability, reasons and change counts by case, step and attempt.\n" +
+  description: "Check provisional first, then the kit's comparable. Only two completed runs with evaluated results can be comparable.\n" +
+    "server_comparable is the instance's raw comparable field. Missing results can leave counts and changes unknown.\n" +
     "A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown.\n" +
     "Wait for both runs to finish before interpreting a provisional comparison. Score changes can occur without a status change.\n" +
     "Unchanged failures are listed as still_failing. Answers and prompts are omitted. " + NOTICE,
@@ -119,10 +135,19 @@ export const testCompare: CommandSpec = {
     // A named comparison can supply the regression reference when no baseline was approved.
     const baseline = reference === true ? flag(result.run_b.summary?.regressions?.against_baseline) : reference;
     // The instance can return true while both summaries are still empty.
-    const provisional = [result.run_a, result.run_b].some(run => !["completed", "degraded", "failed", "cancelled"].includes(run.status));
+    const runs = [result.run_a, result.run_b];
+    const provisional = runs.some(run => !["completed", "degraded", "failed", "cancelled"].includes(run.status));
     const server_comparable = flag(result.comparable);
-    const comparable = provisional ? null : server_comparable;
-    const why = reasons(result.non_comparable_reasons);
+    // Older responses may carry the blockers only on the individual summaries.
+    const pairReasons = reasons(result.non_comparable_reasons);
+    const ownReasons = runs.flatMap(run => reasons(run.summary?.non_comparable_reasons) ?? []);
+    const why = pairReasons?.length || !ownReasons.length ? pairReasons : reasons([...new Set(ownReasons)]);
+    const evaluated = run_a.has_evaluated_results && run_b.has_evaluated_results;
+    const missing = !evaluated ? "One or both runs have no evaluated results." :
+      run_a.status !== "completed" || run_b.status !== "completed" ? "Both runs must have status completed." : null;
+    const decision = comparisonDecision(why, runs.some(run => run.summary?.comparable === false) ? false : server_comparable, missing);
+    // A matched pair can still diagnose a technical error even when no step got a verdict.
+    const showChanges = evaluated || result.pairs.some(pair => pair.a && pair.b);
     const keys = ["regressed", "improved", "newly_erroring", "case_changed", "new", "missing", "unchanged", "score_up", "score_down"];
     const counts = Object.fromEntries(keys.map(key => [key, count(result[key])]));
     let still = 0;
@@ -142,16 +167,21 @@ export const testCompare: CommandSpec = {
     });
     counts.still_failing = classified ? still : null;
     const changes = pageOf(rows, limit, stringOption(input, "cursor"));
-    const data = { notice: NOTICE, suite_id: label(result.suite_id), run_a, run_b, provisional, server_comparable, comparable, non_comparable_reasons: why,
-      a_is_b_reference: reference, a_is_b_baseline: baseline, counts, changes };
+    const data = { notice: NOTICE, suite_id: label(result.suite_id), run_a, run_b, provisional, server_comparable, ...decision, non_comparable_reasons: why,
+      a_is_b_reference: reference, a_is_b_baseline: baseline, counts: showChanges ? counts : null, changes: showChanges ? changes : null };
+    const verdict = decision.comparable === null ? `Comparability unknown — ${decision.comparison_reason}` :
+      decision.comparable ? "Comparable" : "Not comparable";
     const text = [
       NOTICE, runLine("A", run_a), runLine("B", run_b),
-      (provisional ? "Provisional comparison. Check again when both runs finish." :
-        comparable === null ? "Comparability unknown" : comparable ? "Comparable" : "Not comparable") + reasonText(why),
+      ...(provisional ? ["Provisional comparison. Check again when both runs finish."] : []),
+      verdict + reasonText(why),
+      `Raw server_comparable: ${server_comparable ?? "unknown"}`,
       `A is B's regression reference: ${reference ?? "unknown"}. In B's approved baseline: ${baseline ?? "unknown"}.`,
-      "Step attempts: " + Object.entries(counts).map(([key, n]) => `${key} ${n ?? "?"}`).join(", "),
-      table(changes.items, ["change", "case", "case_id", "step", "attempt", "before", "after", "score_change", "delta"]),
-    ].join("\n").trimEnd() + moreHint(changes.next_cursor, cavelonCommand("test", "compare", a, b));
+      ...(showChanges ? [
+        "Step attempts: " + Object.entries(counts).map(([key, n]) => `${key} ${n ?? "?"}`).join(", "),
+        table(changes.items, ["change", "case", "case_id", "step", "attempt", "before", "after", "score_change", "delta"]),
+      ] : ["Step changes unavailable."]),
+    ].join("\n").trimEnd() + moreHint(data.changes?.next_cursor, cavelonCommand("test", "compare", a, b));
     return { data, text };
   },
 };
@@ -176,19 +206,20 @@ function reportView(value: unknown, id: string) {
   const ref = report.baseline?.compared_run_id;
   const compared_run_id = typeof ref === "string" && isUuid(ref) ? ref : null;
   const blockers = reasons(report.baseline?.non_comparable_reasons);
-  // The instance also returns an empty list when there is no reference.
-  const comparable = blockers?.length ? false :
-    compared_run_id && blockers && run_evaluable && report.run.status === "completed" ? true : null;
+  const decision = comparisonDecision(blockers, null, compared_run_id
+    ? "Reference status and results are unknown." : "No reference ID reported.");
+  const next_command = compared_run_id && decision.comparable === null ? cavelonCommand("test", "compare", compared_run_id, id) : undefined;
   const counts = Object.fromEntries(["passed", "failed", "errors", "not_run"].map(key => [key, count(steps?.[key])]));
   return { status: label(report.run.status), suite_id: label(report.run.suite_id), content_included: flag(report.content_included),
     gate, experience_measurement: measured, counts, run_evaluable, run_non_comparable_reasons: reasons(steps?.non_comparable_reasons),
-    reference: { compared_run_id, comparable, non_comparable_reasons: blockers } };
+    reference: { compared_run_id, ...decision, non_comparable_reasons: blockers, next_command } };
 }
 
 export const testReport: CommandSpec = {
   name: "test report",
   summary: "Read a run's acceptance report or save the instance's original file.",
   description: "Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows.\n" +
+    "The report cannot verify the reference run's status. Use test compare with the reference first to check both runs.\n" +
     "Run evaluation, comparison with the reference and the gate are separate. A run can meet the gate without a release vote. " + NOTICE,
   readOnly: false,
   mcpEffect: "Read-only on the instance. With output, creates a new local file.",
@@ -222,6 +253,8 @@ export const testReport: CommandSpec = {
       const { gate, counts, reference } = view;
       lines.push(`Status: ${view.status ?? "unknown"}. Run evaluable: ${view.run_evaluable ?? "unknown"}` + reasonText(view.run_non_comparable_reasons),
         `Comparable with reference ${reference.compared_run_id ?? "(unknown)"}: ${reference.comparable ?? "unknown"}` + reasonText(reference.non_comparable_reasons),
+        ...(reference.comparison_reason ? [reference.comparison_reason] : []),
+        ...(reference.next_command ? [reference.next_command] : []),
         "Steps: " + Object.entries(counts).map(([key, n]) => `${key} ${n ?? "?"}`).join(", "),
         view.experience_measurement ? "Measurement only — no release vote." :
           gate.applies === false ? "This run has no release vote." :

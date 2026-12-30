@@ -820,7 +820,7 @@ Compare two runs of the same suite, earlier run first.
 cavelon test compare <run> <other-run> [options]
 ```
 
-Shows the instance's comparability, reasons and change counts by case, step and attempt. A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown. Wait for both runs to finish before interpreting a provisional comparison. Score changes can occur without a status change. Unchanged failures are listed as still_failing. Answers and prompts are omitted. No release verdict. Exit 0 means the read succeeded.
+Check provisional first, then the kit's comparable. Only two completed runs with evaluated results can be comparable. server_comparable is the instance's raw comparable field. Missing results can leave counts and changes unknown. A regression reference can be a named run or part of an approved baseline. Missing evidence stays unknown. Wait for both runs to finish before interpreting a provisional comparison. Score changes can occur without a status change. Unchanged failures are listed as still_failing. Answers and prompts are omitted. No release verdict. Exit 0 means the read succeeded.
 
 | Argument | Description |
 |---|---|
@@ -848,7 +848,7 @@ Read a run's acceptance report or save the instance's original file.
 cavelon test report <run> [options]
 ```
 
-Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows. Run evaluation, comparison with the reference and the gate are separate. A run can meet the gate without a release vote. No release verdict. Exit 0 means the read succeeded.
+Returns a bounded JSON or text summary. Use --output for the full report with the content your access allows. The report cannot verify the reference run's status. Use test compare with the reference first to check both runs. Run evaluation, comparison with the reference and the gate are separate. A run can meet the gate without a release vote. No release verdict. Exit 0 means the read succeeded.
 
 | Argument | Description |
 |---|---|

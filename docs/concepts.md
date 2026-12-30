@@ -1332,10 +1332,16 @@ cavelon test report "$B" --format pdf --output acceptance.pdf
 The comparison counts step attempts, so a case can appear more than once.
 `still_failing` is the subset of `unchanged` that failed both times.
 The list includes `score_change` and `delta` even when only the score moved
-enough to count. While either run is active, `provisional` is true and
-`comparable` stays `null` even if the instance returns `server_comparable`
-as true. Wait for both runs to finish, then check `comparable` and
-`non_comparable_reasons` before interpreting changes.
+enough to count. Read `provisional` first. If true, wait for both runs to
+finish and compare again. Then check the kit's `comparable`. It is true
+only for two completed runs with evaluated results and no reported blocker.
+A blocker gives false, even during a provisional comparison. Otherwise
+missing evidence gives `null` with a short `comparison_reason`. Check
+`non_comparable_reasons` for blockers. The kit copies the instance's raw
+`comparable` field to `server_comparable`, which can be true even for
+two cancelled runs. Without results or matched attempts, `counts` and
+`changes` are `null`.
+
 `a_is_b_reference` says whether B counts regressions against A.
 `a_is_b_baseline` says whether A belonged to the approved baseline used
 for B, which may have been a batch. A named reference alone proves no
@@ -1343,10 +1349,14 @@ approval. Unknown values stay `null`.
 
 In the report, `run_evaluable` describes the run on its own. Check
 `reference.compared_run_id`, `reference.comparable` and
-`reference.non_comparable_reasons` separately. A run can meet its gate
-even when the judge changed or the run has no release vote (`gate.applies`
-is false). Both commands exit 0 on a successful read. Neither approves a
-run or decides readiness. Use `test run --wait` to check outcomes.
+`reference.non_comparable_reasons` separately. A report can show blockers
+but cannot establish that the reference finished. With no blockers,
+`reference.comparable` stays `null`. Use `reference.next_command` to compare
+the reference and the reported run when the reference ID is known.
+A run can meet its gate even when the judge changed or the run has no
+release vote (`gate.applies` is false). Both commands exit 0 on a successful
+read. Neither approves a run or decides readiness. Use `test run --wait` to
+check outcomes.
 
 The summaries omit answer text and reasoning. `content_included` describes
 access to result details such as failure reasons. It does not guarantee

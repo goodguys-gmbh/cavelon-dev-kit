@@ -24,6 +24,25 @@ const pair = (change: string, before: string, after: string) => ({
   case_id: randomUUID(), test_case_name: change, step_order: 0, attempt: 2, change, user_message: "private",
   a: side(before), b: side(after), delta: null,
 });
+async function connectMcp() {
+  const io = { cwd: sb.home, env: sb.env, stdout: { write: () => true }, stderr: { write: () => true },
+    stdin: Readable.from([]) as unknown as InStream, now: () => new Date(), sleep: async () => {} };
+  const mcp = createMcpServer(io, COMMANDS);
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  const client = askingClient();
+  await mcp.connect(right);
+  await client.connect(left);
+  return client;
+}
+
+let reader: ReturnType<typeof askingClient>;
+async function mcpSummary(name: "test_report" | "test_compare") {
+  const args = name === "test_report" ? { run: b } : { run: a, other_run: b };
+  const result = await reader.callTool({ name, arguments: args });
+  expect(result.isError).toBeFalsy();
+  return JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+}
+
 beforeAll(async () => {
   server = await startFakeServer(req => {
     if (req.path === `/api/v1/test-runs/${a}/compare/${b}`) return { status, body: comparison };
@@ -33,8 +52,9 @@ beforeAll(async () => {
   const tenant = server.addTenant("acme");
   const second = server.addTenant("second");
   await login(sb, server.url, server.addToken({ kind: "pat", tenantIds: [tenant, second], defaultTenant: tenant }));
+  reader = await connectMcp();
 });
-afterAll(async () => { sb.cleanup(); await server.close(); });
+afterAll(async () => { await reader.close(); sb.cleanup(); await server.close(); });
 beforeEach(() => {
   status = 200;
   const run = { created_at: null, config: {}, status: "completed", summary: { pass_rate: 0.3333, passed: 1, failed: 2 } };
@@ -66,23 +86,82 @@ it("separates a named reference from an approved baseline and pages step attempt
   expect(schemaErrors(doc, op.responses["200"]!.content!["application/json"]!.schema!, comparison)).toEqual([]);
 });
 
-it.each([["pending", "running"], ["completed", "running"], ["running", "completed"]])("treats %s vs %s as provisional until both finish", async (first, second) => {
+const states = ["pending", "running", "completed", "cancelled", "failed", "degraded"];
+const runs = states.flatMap(status => [false, true].map(empty => ({ status, empty })));
+const matrix = runs.flatMap(first => runs.map(second => ({ first, second })));
+it.each(matrix)("checks $first vs $second in text, JSON and MCP", async ({ first, second }) => {
   for (const [run, state] of [[comparison.run_a, first], [comparison.run_b, second]]) {
-    run.status = state;
-    if (state !== "completed") run.summary = {};
+    run.status = state.status;
+    run.summary = state.empty ? {} : { behavior_evaluated: 3, passed: 1, failed: 2, pass_rate: 0.3333, comparable: true };
   }
-  comparison.pairs = [];
-  comparison.regressed = comparison.improved = comparison.unchanged = 0;
-  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ provisional: true, server_comparable: true, comparable: null });
+  const empty = first.empty || second.empty;
+  // With results on only one side the instance can still return new or missing rows.
+  comparison.pairs = first.empty && second.empty ? [] :
+    first.empty ? [{ ...pair("new", "pass", "pass"), a: null }] :
+    second.empty ? [{ ...pair("missing", "pass", "pass"), b: null }] : [pair("unchanged", "fail", "fail")];
+  comparison.regressed = comparison.improved = 0;
+  comparison.unchanged = empty ? 0 : 1;
+  const provisional = [first, second].some(run => ["pending", "running"].includes(run.status));
+  const comparable = !empty && first.status === "completed" && second.status === "completed" ? true : null;
+  const expected = { provisional, server_comparable: true, comparable,
+    comparison_reason: comparable ? null : expect.any(String), ...(empty && { counts: null, changes: null }) };
+  const summary = (await cli(sb, [...compare, "--json"])).json();
+  expect(summary).toMatchObject(expected);
+  expect(await mcpSummary("test_compare")).toEqual(summary);
   const text = (await cli(sb, compare)).stdout;
-  expect(text).toContain("Provisional");
-  expect(text).not.toMatch(/^Comparable/m);
-  comparison.run_a.status = comparison.run_b.status = "completed";
-  comparison.run_a.summary = comparison.run_b.summary = { passed: 1 };
-  comparison.pairs = [pair("unchanged", "pass", "pass")];
-  comparison.unchanged = 1;
-  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ provisional: false, server_comparable: true, comparable: true });
-  expect((await cli(sb, compare)).stdout).toMatch(/^Comparable/m);
+  expect(text.includes("Provisional")).toBe(provisional);
+  expect(text).toContain(comparable ? "\nComparable" : "Comparability unknown");
+  expect(text).toContain("Raw server_comparable: true");
+  if (empty) {
+    expect(text).toContain("no evaluated results");
+    expect(text).not.toContain("Step attempts:");
+  }
+});
+
+it.each(states)("keeps a blocker decisive with a %s run", async state => {
+  comparison.run_b.status = state;
+  comparison.run_b.summary = {};
+  comparison.comparable = false;
+  comparison.non_comparable_reasons = ["judge_changed"];
+  const summary = (await cli(sb, [...compare, "--json"])).json();
+  expect(summary).toMatchObject({ server_comparable: false, comparable: false, non_comparable_reasons: ["judge_changed"] });
+  expect(await mcpSummary("test_compare")).toEqual(summary);
+  expect((await cli(sb, compare)).stdout).toMatch(/Not comparable.*judge_changed/);
+});
+
+it("requires measured outcomes even when an older summary has no behavior count", async () => {
+  comparison.run_a.summary = { passed: 1 };
+  comparison.run_b.summary = { failed: 1 };
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ comparable: true });
+  for (const summary of [{ comparable: true }, { behavior_evaluated: 0, passed: 1 }, { executed_steps: 1 }, { passed: 0, failed: 0 }]) {
+    comparison.run_a.summary = summary;
+    expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({ comparable: null, comparison_reason: expect.any(String) });
+  }
+});
+
+it("keeps a run's blockers even when the pair omits them and preserves the raw flag", async () => {
+  comparison.run_b.summary = { passed: 1, comparable: false, non_comparable_reasons: ["technical_errors"] };
+  const blocked = (await cli(sb, [...compare, "--json"])).json();
+  expect(blocked).toMatchObject({ server_comparable: true, comparable: false, non_comparable_reasons: ["technical_errors"] });
+  expect(await mcpSummary("test_compare")).toEqual(blocked);
+  comparison.run_b.summary = { passed: 1 };
+  delete comparison.comparable;
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({
+    server_comparable: null, comparable: null, comparison_reason: expect.any(String),
+  });
+});
+
+it("retains diagnostic errors when the instance reports only technical failures", async () => {
+  comparison.run_b.status = "degraded";
+  comparison.run_b.summary = { behavior_evaluated: 0, errors: 1, comparable: false, non_comparable_reasons: ["technical_errors"] };
+  comparison.comparable = false;
+  comparison.non_comparable_reasons = ["technical_errors"];
+  comparison.pairs = [pair("newly_erroring", "pass", "error")];
+  comparison.newly_erroring = 1;
+  expect((await cli(sb, [...compare, "--json"])).json()).toMatchObject({
+    comparable: false, counts: { newly_erroring: 1 }, changes: { items: [{ change: "newly_erroring" }] },
+  });
+  expect((await cli(sb, compare)).stdout).toContain("newly_erroring");
 });
 
 it("lists score movements independently of status, using the instance threshold", async () => {
@@ -186,7 +265,19 @@ it("separates run evaluation, reference blockers and the gate", async () => {
   expect(text).toContain(`Comparable with reference ${a}: false — judge_changed`);
   expect(text).toContain("Gate applies. Met: true");
   acceptance.baseline.non_comparable_reasons = [];
-  expect((await cli(sb, [...report, "--json"])).json()).toMatchObject({ reference: { comparable: true } });
+  const before = server.state.requests.length;
+  const command = `cavelon test compare ${a} ${b}`;
+  expect((await cli(sb, [...report, "--json"])).json()).toMatchObject({
+    reference: { comparable: null, comparison_reason: expect.any(String), next_command: command },
+  });
+  const unknown = (await cli(sb, report)).stdout;
+  expect(unknown).toContain(`Comparable with reference ${a}: unknown`);
+  expect(unknown).toContain(command);
+  expect(await mcpSummary("test_report")).toMatchObject({
+    reference: { comparable: null, comparison_reason: expect.any(String), next_command: expect.stringContaining("test_compare") },
+  });
+  expect(server.state.requests.slice(before).filter(r => r.path.includes("/test-runs/")).map(r => r.path))
+    .toEqual(Array(3).fill(`/api/v1/test-runs/${b}/report`));
   for (const baseline of [null, { compared_run_id: null, non_comparable_reasons: [] }, { compared_run_id: a }]) {
     acceptance.baseline = baseline;
     expect((await cli(sb, [...report, "--json"])).json()).toMatchObject({ reference: { comparable: null } });
@@ -238,13 +329,7 @@ it("refuses an unsafe destination, missing output or a response in another forma
 });
 
 it("marks only comparison read-only in MCP and preserves CLI summaries and file boundaries", async () => {
-  const io = { cwd: sb.home, env: sb.env, stdout: { write: () => true }, stderr: { write: () => true },
-    stdin: Readable.from([]) as unknown as InStream, now: () => new Date(), sleep: async () => {} };
-  const mcp = createMcpServer(io, COMMANDS);
-  const [left, right] = InMemoryTransport.createLinkedPair();
-  const client = askingClient();
-  await mcp.connect(right);
-  await client.connect(left);
+  const client = await connectMcp();
   try {
     const tools = (await client.listTools()).tools;
     expect(tools.find(t => t.name === "test_compare")?.annotations?.readOnlyHint).toBe(true);
