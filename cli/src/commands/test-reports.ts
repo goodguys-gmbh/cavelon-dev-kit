@@ -76,39 +76,30 @@ interface Comparison {
   pairs: Pair[];
 }
 
-const SHARED_CHANGES = ["regressed", "improved", "newly_erroring", "case_changed", "unchanged"];
-const UNSCORED = new Set(["not_evaluated", "error", "pending_review", "calibration_required", "skip", "not_run"]);
-
-function stepEvidence(pairs: Pair[], side: "a" | "b", expected: number): boolean | null {
-  // Check all attempts before paging. A partial list can prove a verdict exists, never its absence.
-  let visible = 0;
-  let known = true;
+function stepEvidence(pairs: Pair[], side: "a" | "b"): boolean | null {
+  // The comparison returns all stored steps. A cancelled run can have fewer than planned.
+  let result: boolean | null = null;
   for (const pair of pairs) {
     const step = pair[side];
-    if (step === null) continue;
-    if (step?.status === "pass" || step?.status === "fail") return true;
-    if (!step || !UNSCORED.has(step.status)) known = false;
-    visible++;
+    if (!step) continue;
+    if (step.status === "pass" || step.status === "fail") return true;
+    result = false;
   }
-  return known && expected > 0 && visible >= expected ? false : null;
+  return result;
 }
 
-function runView(run: Run, side: "a" | "b", pairs: Pair[], counts: Record<string, number | null>) {
+function runView(run: Run, steps: boolean | null) {
   const summary = run.summary;
   const passed = count(summary?.passed), failed = count(summary?.failed);
   const legacy = (passed ?? 0) + (failed ?? 0);
   const scored = count(summary?.behavior_evaluated) ?? (legacy > 0 || (passed === 0 && failed === 0) ? legacy : null);
   const counted = scored === null ? null : scored > 0;
-  // Only missing attempts belong to A alone, only new ones to B. Score moves overlap these buckets.
-  const buckets = [...SHARED_CHANGES, side === "a" ? "missing" : "new"];
-  const expected = buckets.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
-  const total = Math.max(expected, count(summary?.total_steps) ?? 0, count(summary?.total) ?? 0,
-    count(summary?.executed_steps) ?? 0, (scored ?? 0) + (count(summary?.unevaluated_steps) ?? 0));
   // The instance corrects old preparation steps when reading them, but keeps the stored counts.
-  const has_evaluated_results = stepEvidence(pairs, side, total) ?? counted;
+  const has_evaluated_results = steps ?? counted;
+  const evaluation_source = steps !== null ? "steps" : counted !== null ? "summary" : null;
   const evaluation_note = counted !== null && counted !== has_evaluated_results ? "Step results disagree with the stored summary." : null;
   const measured = runExperience(run.config)?.measured ?? null;
-  return { id: run.id, status: label(run.status), has_evaluated_results, evaluation_note,
+  return { id: run.id, status: label(run.status), has_evaluated_results, evaluation_source, evaluation_note,
     experience_measurement: measured, release_vote: measured ? false : null };
 }
 
@@ -122,7 +113,8 @@ function comparisonDecision(blockers: ReturnType<typeof reasons>, server: boolea
 
 function runLine(side: string, run: ReturnType<typeof runView>) {
   const evidence = run.has_evaluated_results === null ? "evaluated results unknown" : run.has_evaluated_results ? "has evaluated results" : "no evaluated results";
-  return `${side} ${run.id} (${run.status ?? "unknown"}) — ${evidence}` + (run.evaluation_note ? `. ${run.evaluation_note}` : "") +
+  const source = run.evaluation_source === "steps" ? "returned steps" : run.evaluation_source === "summary" ? "stored summary" : "no steps or conclusive counts";
+  return `${side} ${run.id} (${run.status ?? "unknown"}) — ${evidence} (${source})` + (run.evaluation_note ? `. ${run.evaluation_note}` : "") +
     (run.experience_measurement ? ` — ${measuredText(run.experience_measurement)}.` : "");
 }
 
@@ -156,9 +148,10 @@ export const testCompare: CommandSpec = {
         hint: "Check that both runs exist in this tenant and belong to the same suite." });
     });
     if (result?.run_a?.id !== a || result.run_b?.id !== b || !Array.isArray(result.pairs)) invalid("test comparison");
-    const keys = [...SHARED_CHANGES, "new", "missing", "score_up", "score_down"];
+    const keys = ["regressed", "improved", "newly_erroring", "case_changed", "unchanged", "new", "missing", "score_up", "score_down"];
     const counts = Object.fromEntries(keys.map(key => [key, count(result[key])]));
-    const run_a = runView(result.run_a, "a", result.pairs, counts), run_b = runView(result.run_b, "b", result.pairs, counts);
+    const run_a = runView(result.run_a, stepEvidence(result.pairs, "a"));
+    const run_b = runView(result.run_b, stepEvidence(result.pairs, "b"));
     const reference = flag(result.a_is_b_reference);
     // A named comparison can supply the regression reference when no baseline was approved.
     const baseline = reference === true ? flag(result.run_b.summary?.regressions?.against_baseline) : reference;

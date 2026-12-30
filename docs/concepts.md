@@ -1342,12 +1342,14 @@ missing evidence gives `null` with a short `comparison_reason`. Check
 two cancelled runs. Without results or matched attempts, `counts` and
 `changes` are `null`.
 
-For each run, `has_evaluated_results` is true if any step passed or failed,
-even before the run records its summary. A complete list of unscored steps
-gives false. If the steps contradict the stored counts, `evaluation_note`
-explains the discrepancy. When the list is incomplete and no pass or fail
-is visible, the kit uses the summary counts or returns `null` if unknown.
-It checks both sides before paging the changes.
+The kit checks all returned steps for each run before paging the changes.
+If the instance returns steps for that run, `has_evaluated_results` is true
+when at least one passed or failed, and false otherwise. A running or
+cancelled run may have returned only preparation steps. `evaluation_note`
+flags a conflict with stored counts. Only when the instance returns no
+steps for a run does the kit use its summary counts, for example after
+case deletion. `evaluation_source` identifies `steps` or `summary`. With
+neither source, both fields are `null`.
 
 `a_is_b_reference` says whether B counts regressions against A.
 `a_is_b_baseline` says whether A belonged to the approved baseline used

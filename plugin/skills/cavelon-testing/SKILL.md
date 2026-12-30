@@ -493,8 +493,9 @@ Run `cavelon test compare "$A" "$B"` (`test_compare`), then
 compare again after both runs finish. Then check the kit's `comparable`
 and its reasons. `server_comparable` is the raw instance flag and can be
 true for cancelled runs. Check each run's `has_evaluated_results` and any
-`evaluation_note` about conflicting counts. Review new and continuing
-failures, improvements, score changes and changed cases.
+`evaluation_note` about conflicting counts. Returned steps take precedence.
+The kit uses counts only when that run has no returned steps. Review new
+and continuing failures, improvements, score changes and changed cases.
 In the report, check `reference.compared_run_id`, `reference.comparable`
 and its reasons separately from `run_evaluable` and the gate. Follow
 `reference.next_command` to check both runs when comparability is unknown.
