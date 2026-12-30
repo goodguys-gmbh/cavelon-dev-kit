@@ -14,10 +14,10 @@ import { privateDirs, confinedPath, realPath, within } from "../paths.js";
 import { solutionPath, solutionPaths } from "../file-boundary.js";
 import { readTextFile, withoutBom, writeFileAtomic } from "../fsutil.js";
 import { git } from "../git.js";
-import { checkStatePaths, ensureStateDir, fileDigests, rememberAppliedFiles, STATE_DIR } from "../local-state.js";
+import { checkStatePaths, contentDigest, ensureStateDir, rememberFiles, STATE_DIR } from "../local-state.js";
 import { isGenerated, upsertBlock, upsertJsonEntry, type BlockResult, type CommentStyle } from "../markers.js";
 import { packageVersionOf } from "../package-check.js";
-import { MANIFEST_SECTION, PERSONA_SECTION, personaYaml, requiredFields, sectionFields } from "../package-format.js";
+import { initialManifest, MANIFEST_SECTION, PERSONA_SECTION, personaYaml, requiredFields, sectionFields } from "../package-format.js";
 import { defaultLayoutFor, placeholdersOnly, safeSectionName, schemaSections, toYaml, writePackage, type WriteReport } from "../package-files.js";
 import { readPrincipal, readTenantless } from "../principal.js";
 import { ENV_DIR, parseProject, PROJECT_FILE, type ProjectConfig } from "../project.js";
@@ -25,7 +25,6 @@ import { canAsk, readLine } from "../prompt.js";
 import { pick } from "../choose.js";
 import { harnessNotFoundError, hasFullSolutionVisibility, listHarnesses, lookupHarness, SLUG, slugFromName, type HarnessLookup, type HarnessSummary } from "../harness-ref.js";
 import { isUuid, lookupTenantId, normalizeUrl, requireInstance, requireToken, tenantRequiredError, type Session } from "../session.js";
-import type { PackageSchema } from "../contracts.js";
 import { cavelonCommand, fill, folderCommand } from "../printed.js";
 import { chooseTenant, listsTenants, noTenantError, tenantOpenError, tenantRef, tenantTitle } from "../tenant-choice.js";
 import { createHarness, NEW_HARNESS_AUTHORING_HINT } from "./tenants.js";
@@ -115,8 +114,9 @@ async function personaPlaceholders(ctx: Context, project: ProjectConfig): Promis
   const fields = sectionFields(schema, PERSONA_SECTION);
   if (!fields) return undefined;
   const relative = `${project.layout.package}/${PERSONA_SECTION}.yaml`;
-  const action = await ownFile(project.root, relative, personaYaml(null, fields));
-  if (action.action === "created") await rememberAppliedFiles(project.root, await fileDigests(project.root, [relative]));
+  const content = personaYaml(null, fields);
+  const action = await ownFile(project.root, relative, content);
+  if (action.action === "created") await rememberFiles(project.root, "init", { [relative]: contentDigest(content) });
   return action;
 }
 
@@ -146,27 +146,6 @@ async function manifestTenant(ctx: Context, session: Session, chosen: InitTenant
   }
 }
 
-/**
- * A new solution's manifest, so `validate` passes before the first pull: each
- * field the package schema requires, from its `const`, what init knows (the
- * package format, the tenant, the time) or its default. Undefined when the
- * schema requires a field none of these gives.
- */
-function manifestFor(schema: PackageSchema | null, known: Record<string, unknown>): Record<string, unknown> | undefined {
-  const required = requiredFields(schema, MANIFEST_SECTION);
-  const fields = sectionFields(schema, MANIFEST_SECTION);
-  if (!required || !fields) return undefined;
-  const manifest: Record<string, unknown> = {};
-  // In the schema's order, as an export writes it.
-  for (const name of Object.keys(fields).filter((f) => required.includes(f))) {
-    const field = fields[name]!;
-    const value = field.const !== undefined ? field.const : known[name] !== undefined ? known[name] : field.default ?? undefined;
-    if (value === undefined || value === null) return undefined;
-    manifest[name] = value;
-  }
-  return required.every((name) => name in manifest) ? manifest : undefined;
-}
-
 /** Whether the package folder has a manifest file, in any of the forms a section file takes. */
 async function hasManifest(root: string, dir: string): Promise<boolean> {
   const names = await fs.readdir(path.join(root, dir)).catch(() => [] as string[]);
@@ -185,17 +164,16 @@ async function manifestFile(ctx: Context, session: Session, project: ProjectConf
   const tenant = await manifestTenant(ctx, session, chosen);
   if (!tenant) return undefined;
   const version = project.packageVersion ?? (typeof schema?.["x-package-version"] === "string" ? schema["x-package-version"] : undefined);
-  const manifest = manifestFor(schema, {
+  const content = initialManifest(schema, {
     package_version: version,
     source_tenant_id: tenant.id,
     source_tenant_slug: tenant.slug,
     exported_at: ctx.io.now().toISOString(),
   });
-  if (!manifest) return undefined;
+  if (!content) return undefined;
   const relative = `${project.layout.package}/${MANIFEST_SECTION}.yaml`;
-  const content = ["# The package format and the tenant this package is for, written by `cavelon init`; `cavelon pull` replaces it.", toYaml(manifest).trimEnd(), ""].join("\n");
   const action = await ownFile(project.root, relative, content);
-  if (action.action === "created") await rememberAppliedFiles(project.root, await fileDigests(project.root, [relative]));
+  if (action.action === "created") await rememberFiles(project.root, "init", { [relative]: contentDigest(content) });
   return action;
 }
 

@@ -9,6 +9,13 @@ CLI, the skills and the plugin.
 
 ### Fixed
 
+- Protect local package edits during `pull`, including ignored files,
+  local comments and sections omitted by `apply`. Files recorded by 0.5.0
+  or earlier may need a one-time review when their contents cannot be
+  verified. Check export headers and file name collisions
+  before writing. Keep JSON test files and existing single-file suite lists.
+  A successful KB order profile save now preserves concurrent snapshot edits
+  and uses a link target's format.
 - Show which solutions an API key can use in `whoami` when the instance
   publishes the restriction. A filtered solution list leaves an unseen default
   route unknown. Solution lookups explain access ambiguity without assuming a

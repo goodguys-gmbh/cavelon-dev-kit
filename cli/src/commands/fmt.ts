@@ -1,14 +1,13 @@
 import path from "node:path";
-import { Lexer } from "yaml";
 import { boolOption, type CommandSpec } from "../command.js";
 import { CavelonError, ExitCode } from "../errors.js";
 import { readTextFile, writeFileAtomic } from "../fsutil.js";
 import { uncommitted } from "../git.js";
-import { fileDigest, fileDigests, readPulledFiles, rememberAppliedFiles } from "../local-state.js";
+import { contentDigest, fileDigest, readPulledFiles, rememberFiles } from "../local-state.js";
 import { packageVersionOf } from "../package-check.js";
-import { canonical, contentPath, readPackage } from "../package-files.js";
+import { canonical, checkPackagePaths, contentPath, readPackage } from "../package-files.js";
 import { cavelonCommand } from "../printed.js";
-import { exportForm, sectionContent, toYaml } from "../package-format.js";
+import { exportForm, itemContent, sectionContent, yamlComments } from "../package-format.js";
 import { requireInstance } from "../session.js";
 import { requireSolution, schemaFor } from "./solution.js";
 
@@ -20,18 +19,11 @@ import { requireSolution, schemaFor } from "./solution.js";
  * changed on the instance.
  */
 
-/** The comments of a YAML text, each as written; the lexer tells a comment from a `#` inside a value. */
-function comments(text: string): string[] {
-  const found: string[] = [];
-  for (const token of new Lexer().lex(text)) if (token.startsWith("#")) found.push(token.trim());
-  return found;
-}
-
 /** How many of the comments in `before` the rewritten text no longer holds. */
 function droppedComments(before: string, after: string): number {
-  const left = comments(after);
+  const left = yamlComments(after);
   let dropped = 0;
-  for (const comment of comments(before)) {
+  for (const comment of yamlComments(before)) {
     const at = left.indexOf(comment);
     if (at >= 0) left.splice(at, 1);
     else dropped++;
@@ -78,6 +70,7 @@ export const fmt: CommandSpec = {
         hint: `Fix them first (\`${cavelonCommand("validate")}\` names each); fmt changes nothing until then.`,
       });
     }
+    await checkPackagePaths(project.root, Object.values(disk.sources).flat().map(source => source.file));
     const version = packageVersionOf(disk.package) ?? project.packageVersion;
     const { schema } = await schemaFor(ctx, version, boolOption(input, "offline"));
     if (!schema) {
@@ -100,14 +93,14 @@ export const fmt: CommandSpec = {
           const item = items[i];
           const formed = (exportForm(schema, node, [item]) as unknown[])[0];
           if (canonical(item) === canonical(formed)) unchanged++;
-          else changes.push({ file: s.file, content: toYaml(formed) });
+          else changes.push({ file: s.file, content: itemContent(formed, !!s.json) });
         });
         continue;
       }
       const value = disk.package[section];
       const formed = exportForm(schema, node, value);
       if (canonical(value ?? null) === canonical(formed ?? null)) unchanged++;
-      else changes.push({ file: source.file, content: sectionContent(section, formed, schema, /\.json$/i.test(source.file)) });
+      else changes.push({ file: source.file, content: sectionContent(section, formed, schema, !!source.json) });
     }
 
     // What a rewrite loses: the example files explain their fields in comments.
@@ -125,19 +118,19 @@ export const fmt: CommandSpec = {
     const written: string[] = [];
     if (!check && changes.length) {
       const known = await readPulledFiles(project.root);
-      const wasKnown: string[] = [];
+      const wasKnown: Record<string, string> = {};
       for (const change of changes) {
         const file = path.join(project.root, change.file);
         // A file behind a link is written there, so the link stays a link; never outside the solution.
         const target = await contentPath(project.root, file);
         if (target === undefined) continue;
         if ((await readTextFile(target)) === change.content) continue;
-        if (known[change.file] !== undefined && known[change.file] === (await fileDigest(file))) wasKnown.push(change.file);
+        if (known[change.file] !== undefined && known[change.file] === (await fileDigest(file))) wasKnown[change.file] = contentDigest(change.content);
         await writeFileAtomic(target, change.content);
         written.push(change.file);
       }
       // A file pull or apply left holds the same value in its new spelling; a later pull may replace it as before.
-      if (wasKnown.length) await rememberAppliedFiles(project.root, await fileDigests(project.root, wasKnown));
+      if (Object.keys(wasKnown).length) await rememberFiles(project.root, "fmt", wasKnown);
     }
     const files = changes.map((c) => c.file).sort((a, b) => a.localeCompare(b, "en"));
     const lost = check ? dropped : dropped.filter((d) => written.includes(d.file));

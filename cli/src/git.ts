@@ -62,7 +62,7 @@ export async function git(args: string[], cwd: string): Promise<string | undefin
  * with spaces or quotes as they are.
  */
 export async function uncommitted(cwd: string, paths: string[]): Promise<string[] | undefined> {
-  const out = await git(["status", "--porcelain", "-z", "--untracked-files=all", "--", ...paths], cwd);
+  const out = await git(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...paths], cwd);
   if (out === undefined) return undefined;
   const prefix = ((await git(["rev-parse", "--show-prefix"], cwd)) ?? "").trim();
   const entries = out.split("\0");
@@ -70,8 +70,6 @@ export async function uncommitted(cwd: string, paths: string[]): Promise<string[
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
     if (entry.length < 4) continue;
-    // A rename or copy is followed by the name it had before, as an entry of its own.
-    if ("RC".includes(entry[0]!) || "RC".includes(entry[1]!)) i++;
     const file = entry.slice(3);
     files.push(prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file);
   }

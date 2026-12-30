@@ -242,11 +242,13 @@ in a pinned recovery snapshot and clears the draft when the confirmed request
 succeeds. The instance may reject a confirmed rollback on solution scope.
 Report the confirmed result and its warnings.
 
-1. **Pull** the instance's editable package: `cavelon pull`. It refuses when `package/` has
-   uncommitted changes (outside git: files changed since the last pull);
-   commit or apply them first. A file as the last pull or confirmed apply left
-   it counts as unchanged, so a pull right after an apply goes ahead without a
-   commit. `git diff` then shows what someone changed in the Admin. A test
+1. **Pull** the instance's editable package with `cavelon pull`. It protects
+   local edits, including ignored tests and sections omitted by `apply`.
+   Digests from 0.5.0 and earlier can include omitted edits. On upgrade,
+   review any conflict and commit or back up the files the kit cannot verify.
+   If a concurrent edit or write error stops a pull, review completed writes
+   and removals before retrying.
+   `git diff` then shows what someone changed in the Admin. A test
    suite goes back to the file it came from, whatever its name. A solution's
    pull leaves the tenant-wide sections (the tenant's settings, its model
    list) out of the folder, and `apply` leaves them out of the solution's

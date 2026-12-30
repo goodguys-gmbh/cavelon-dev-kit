@@ -194,6 +194,12 @@ describe("cavelon.yaml's unmanaged fields and managed kinds", () => {
     expect(sent).toEqual({ engagement_rules: [STARTERS], engagement_rules_kinds: ["starters"] });
     expect(preview.json<{ managed: { left_out: string[] } }>().managed.left_out).toEqual(["/persona/widget_title"]);
     expect(preview.stderr).toContain("winter-offer");
+    const confirmed = await cli(sb, ["apply", "--confirm", preview.json<{ preview_id: string }>().preview_id], { cwd: dir });
+    expect(confirmed.code, confirmed.stderr).toBe(0);
+    const pulled = await cli(sb, ["pull", "--json"], { cwd: dir });
+    expect(pulled.code, pulled.stdout).toBe(4);
+    expect(pulled.json()).toMatchObject({ error: { details: { files: ["package/persona.yaml"] } } });
+    expect(readFileSync(path.join(dir, "package", "persona.yaml"), "utf8")).toContain("winter-offer");
   });
 
   it("on an older instance, apply leaves the rules out and the solution keeps all of them", async () => {

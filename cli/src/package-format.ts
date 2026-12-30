@@ -1,4 +1,4 @@
-import { stringify } from "yaml";
+import { Lexer, stringify } from "yaml";
 import type { PackageSchema } from "./contracts.js";
 
 /**
@@ -23,6 +23,39 @@ export const MANIFEST_SECTION = "manifest";
 
 export function toYaml(value: unknown): string {
   return stringify(value, { lineWidth: 0, aliasDuplicateObjects: false });
+}
+
+/**
+ * A new solution's manifest, so `validate` passes before the first pull: each
+ * field the package schema requires, from its `const`, what init knows (the
+ * package format, the tenant, the time) or its default. Undefined when the
+ * schema requires a field none of these gives.
+ */
+export function initialManifest(schema: PackageSchema | null, known: Record<string, unknown>): string | undefined {
+  const required = requiredFields(schema, MANIFEST_SECTION);
+  const fields = sectionFields(schema, MANIFEST_SECTION);
+  if (!required || !fields) return undefined;
+  const manifest: Record<string, unknown> = {};
+  // In the schema's order, as an export writes it.
+  for (const name of Object.keys(fields).filter((f) => required.includes(f))) {
+    const field = fields[name]!;
+    const value = field.const !== undefined ? field.const : known[name] !== undefined ? known[name] : field.default ?? undefined;
+    if (value === undefined || value === null) return undefined;
+    manifest[name] = value;
+  }
+  if (!required.every((name) => name in manifest)) return undefined;
+  return ["# The package format and the tenant this package is for, written by `cavelon init`; `cavelon pull` replaces it.", toYaml(manifest).trimEnd(), ""].join("\n");
+}
+
+/** The lexer tells a comment from a `#` inside a value. */
+export function yamlComments(text: string): string[] {
+  const found: string[] = [];
+  for (const token of new Lexer().lex(text)) if (token.startsWith("#")) found.push(token.trim());
+  return found;
+}
+
+export function itemContent(value: unknown, json: boolean): string {
+  return json ? JSON.stringify(value, null, 2) + "\n" : toYaml(value);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);

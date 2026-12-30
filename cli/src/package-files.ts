@@ -5,7 +5,7 @@ import type { PackageSchema } from "./contracts.js";
 import { CavelonError, ExitCode } from "./errors.js";
 import { readTextFile, withoutBom, writeFileAtomic } from "./fsutil.js";
 import { realPath, solutionPaths, within } from "./file-boundary.js";
-import { canonical, MANIFEST_SECTION, PERSONA_SECTION, sameEntry, sameSectionValue, sectionContent, sectionFields, toYaml } from "./package-format.js";
+import { canonical, initialManifest, itemContent, MANIFEST_SECTION, PERSONA_SECTION, sameEntry, sameSectionValue, sectionContent, sectionFields, toYaml } from "./package-format.js";
 
 export { canonical, toYaml };
 
@@ -123,6 +123,7 @@ export interface Finding {
 
 interface Source {
   file: string;
+  json?: boolean;
   doc?: Document;
   lines?: LineCounter;
 }
@@ -148,7 +149,7 @@ function rel(root: string, file: string): string {
  * a section kept elsewhere in the solution is neither dropped from validate
  * nor from apply; a link to a folder is not a file.
  */
-async function listFiles(dir: string): Promise<string[]> {
+export async function listFiles(dir: string): Promise<string[]> {
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     const names: string[] = [];
@@ -175,8 +176,13 @@ export async function contentPath(root: string, file: string): Promise<string | 
   return within(await realPath(root), real) ? real : undefined;
 }
 
+/** JSON is readable through either name when a package link and its target disagree. */
+function usesJson(file: string, target?: string): boolean {
+  return /\.json$/i.test(file) || /\.json$/i.test(target ?? "");
+}
+
 /** A package file's text through its link, or the finding that it cannot be read. */
-async function readSource(root: string, file: string): Promise<{ text: string } | { finding: Finding }> {
+async function readSource(root: string, file: string): Promise<{ text: string; json: boolean } | { finding: Finding }> {
   const relative = rel(root, file);
   const target = await contentPath(root, file);
   const invalid = (message: string, hint: string): { finding: Finding } => ({
@@ -187,7 +193,7 @@ async function readSource(root: string, file: string): Promise<{ text: string } 
   }
   const text = await readTextFile(target);
   if (text === undefined) return invalid("It is a link to a file that does not exist.", "Point the link at an existing file, or remove it.");
-  return { text: withoutBom(text) };
+  return { text: withoutBom(text), json: usesJson(file, target) };
 }
 
 async function exists(dir: string): Promise<boolean> {
@@ -223,11 +229,11 @@ function errorLine(text: string, error: YAMLError, lines: LineCounter): number |
   return start === undefined ? at : lines.linePos(start).line;
 }
 
-function parseFile(root: string, file: string, text: string): { value?: unknown; source: Source; finding?: Finding } {
+function parseFile(root: string, file: string, { text, json }: { text: string; json: boolean }): { value?: unknown; source: Source; finding?: Finding } {
   const relative = rel(root, file);
-  if (/\.json$/i.test(file)) {
+  if (json) {
     try {
-      return { value: JSON.parse(text), source: { file: relative } };
+      return { value: JSON.parse(text), source: { file: relative, json } };
     } catch (error) {
       return {
         source: { file: relative },
@@ -282,7 +288,7 @@ export async function readPackage(root: string, layout: Layout): Promise<Package
       empty = false;
       continue;
     }
-    const parsed = parseFile(root, file, read.text);
+    const parsed = parseFile(root, file, read);
     sources[section] = parsed.source;
     // The persona file of placeholders only (as init writes it) sets nothing, so it sends nothing and is no package yet.
     if (!parsed.finding && section === PERSONA_SECTION && (parsed.value === null || parsed.value === undefined)) continue;
@@ -324,7 +330,7 @@ export async function readPackage(root: string, layout: Layout): Promise<Package
         unreadable.add(section);
         continue;
       }
-      const parsed = parseFile(root, file, read.text);
+      const parsed = parseFile(root, file, read);
       if (parsed.finding) {
         findings.push(parsed.finding);
         unreadable.add(section);
@@ -400,16 +406,17 @@ export function safeSectionName(section: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(section) && !section.includes("..");
 }
 
-async function readValue(root: string, file: string): Promise<{ value?: unknown; ok: boolean }> {
+async function readValue(root: string, file: string): Promise<{ value?: unknown; ok: boolean; json: boolean }> {
   const target = await contentPath(root, file);
+  const json = usesJson(file, target);
   const text = target === undefined ? undefined : await readTextFile(target);
-  if (text === undefined) return { ok: false };
+  if (text === undefined) return { ok: false, json };
   try {
     const plain = withoutBom(text);
-    const value = /\.json$/i.test(file) ? JSON.parse(plain) : parseDocument(plain, { uniqueKeys: true }).toJS({ maxAliasCount: 1000 });
-    return { value, ok: true };
+    const value = json ? JSON.parse(plain) : parseDocument(plain, { uniqueKeys: true }).toJS({ maxAliasCount: 1000 });
+    return { value, ok: true, json };
   } catch {
-    return { ok: false };
+    return { ok: false, json };
   }
 }
 
@@ -445,6 +452,15 @@ function itemFileName(item: unknown, index: number, taken: Set<string>): string 
 
 export interface WriteOptions {
   dryRun?: boolean;
+  /** Reproduce the original init template on a legacy project's first pull. */
+  initTenantId?: string;
+  guard?: {
+    verifyLegacy(file: string, render: () => string | undefined, source?: "init" | "export"): void;
+    preflight(files: string[], unchanged: string[], sections: Set<string>): Promise<void>;
+    check(file: string, target: string | undefined, completed: WriteReport): Promise<void>;
+    written(file: string, content: string): void;
+    failed(file: string, error: unknown, completed: WriteReport): Promise<never>;
+  };
   /** Sections not to write (tenant-wide ones in a solution's folder); a file of one already there is kept as it is. */
   skip?: Set<string>;
   /** Where the last pull put each entry of a one-file-per-entry section, for an entry its file no longer names. */
@@ -477,7 +493,11 @@ export async function writePackage(
   const known = new Set(schemaSections(schema));
   const dir = path.join(root, layout.package);
   const existing = new Map<string, string>();
-  for (const name of await listFiles(dir)) existing.set(name.replace(PACKAGE_FILE, ""), name);
+  for (const name of await listFiles(dir)) {
+    const section = name.replace(PACKAGE_FILE, "");
+    if (existing.has(section)) throw duplicateFiles([existing.get(section)!, name]);
+    existing.set(section, name);
+  }
 
   // A new export time alone keeps the manifest byte-stable, unless this pull changes another file.
   let timestampOnly = false;
@@ -493,7 +513,7 @@ export async function writePackage(
       report.tenant_wide.push(section);
       continue;
     }
-    if (section in layout.items && Array.isArray(value)) continue;
+    if (section in layout.items && Array.isArray(value) && !existing.has(section)) continue;
     // The export's keys come from the instance; none of them may name a path.
     if (!safeSectionName(section)) {
       report.refused.push(section);
@@ -502,14 +522,29 @@ export async function writePackage(
     const current = existing.get(section);
     const file = path.join(dir, current ?? `${section}.yaml`);
     const old = await readValue(root, file);
-    if (old.ok && sameSectionValue(section, old.value, value, schema)) same.push({ file, section });
-    else {
+    const render = (data: unknown) => sectionContent(section, data, schema, old.json);
+    if (options.initTenantId && current === "persona.yaml" && !old.json && sectionFields(schema, PERSONA_SECTION)) {
+      options.guard?.verifyLegacy(rel(root, file), () => render(null), "init");
+    }
+    if (old.ok && sameSectionValue(section, old.value, value, schema)) {
+      options.guard?.verifyLegacy(rel(root, file), () => render(value));
+      same.push({ file, section });
+    } else {
       if (section === MANIFEST_SECTION && old.ok && old.value && typeof old.value === "object" && value && typeof value === "object") {
         const previous = old.value as Record<string, unknown>;
         const currentTime = (value as Record<string, unknown>).exported_at;
         timestampOnly = typeof previous.exported_at === "string" && typeof currentTime === "string" && sameSectionValue(section, { ...previous, exported_at: currentTime }, value, schema);
+        const time = typeof previous.exported_at === "string" ? new Date(previous.exported_at).toJSON() : null;
+        if (timestampOnly && time) options.guard?.verifyLegacy(rel(root, file), () => render({ ...value, exported_at: previous.exported_at }));
+        if (options.initTenantId && current === "manifest.yaml" && time && time === previous.exported_at) {
+          const exported = value as Record<string, unknown>;
+          options.guard?.verifyLegacy(rel(root, file), () => initialManifest(schema, {
+            package_version: exported.package_version, source_tenant_id: options.initTenantId,
+            source_tenant_slug: exported.source_tenant_slug, exported_at: previous.exported_at,
+          }), "init");
+        }
       }
-      plans.push({ file, section, content: sectionContent(section, value, schema, /\.json$/i.test(file)) });
+      plans.push({ file, section, content: render(value) });
     }
   }
 
@@ -518,9 +553,15 @@ export async function writePackage(
     if (!Array.isArray(value) || skip.has(section)) continue;
     const itemDir = path.join(root, folder);
     const names = await listFiles(itemDir);
+    if (existing.has(section)) {
+      if (names.length) throw duplicateFiles([path.join(layout.package, existing.get(section)!), folder]);
+      continue;
+    }
     const before = new Map<string, unknown>();
+    const json = new Set<string>();
     for (const name of names) {
       const old = await readValue(root, path.join(itemDir, name));
+      if (old.json) json.add(name);
       if (old.ok) before.set(name, old.value);
     }
     const taken = new Set<string>();
@@ -545,17 +586,21 @@ export async function writePackage(
       // Only a plain file name in this folder that still exists: the record is local state, never a path to follow.
       return last && !taken.has(last) && names.includes(last) && !before.has(last) ? claim(last) : undefined;
     });
+    // Even names scheduled for removal are occupied until every write has finished.
+    const reserved = new Set(names.map(name => name.toLowerCase()));
     const placedHere: Record<string, string> = {};
     value.forEach((item, index) => {
-      const name = home[index] ?? itemFileName(item, index, taken);
+      const name = home[index] ?? itemFileName(item, index, reserved);
       const label = entryLabel(item);
       if (label !== undefined) placedHere[label] = name;
-      if (holding[index]) same.push({ file: path.join(itemDir, name), section });
-      else plans.push({ file: path.join(itemDir, name), section, content: toYaml(item) });
+      const file = path.join(itemDir, name);
+      if (holding[index]) {
+        options.guard?.verifyLegacy(rel(root, file), () => itemContent(item, json.has(name)));
+        same.push({ file, section });
+      } else plans.push({ file, section, content: itemContent(item, json.has(name)) });
     });
     if (options.placed) options.placed[section] = placedHere;
     for (const name of before.keys()) if (!taken.has(name)) removals.push(path.join(itemDir, name));
-    if (!dryRun) await fs.mkdir(itemDir, { recursive: true });
   }
 
   for (const [section, name] of existing) {
@@ -591,18 +636,63 @@ export async function writePackage(
       details: { files: outside },
     });
   }
-  for (const write of writes) {
-    if (!dryRun) await writeFileAtomic(write.target, write.content);
-    report.written.push(rel(root, write.file));
-  }
-  for (const file of removals) {
-    if (!dryRun) await fs.rm(file, { force: true });
-    report.removed.push(rel(root, file));
-  }
   report.unchanged.push(...same.map((s) => rel(root, s.file)));
+  await checkPackagePaths(root, [
+    ...writes.map(w => rel(root, w.file)), ...removals.map(file => rel(root, file)), ...report.unchanged, ...report.kept,
+  ]);
+  const guard = options.guard;
+  const targets = [...writes.map(w => w.file), ...removals].map(file => rel(root, file));
+  await guard?.preflight(targets, report.unchanged, new Set(sections.map(([key]) => key).filter(key => !skip.has(key))));
+  if (!dryRun) {
+    for (const [section, folder] of Object.entries(layout.items)) {
+      if (Array.isArray(pkg[section]) && !skip.has(section) && !existing.has(section)) await fs.mkdir(path.join(root, folder), { recursive: true });
+    }
+  }
+  let current = "";
+  try {
+    for (const write of writes) {
+      current = rel(root, write.file);
+      if (!dryRun) {
+        await writeFileAtomic(write.target, write.content, undefined, undefined, guard && (() => guard.check(current, write.target, report)));
+        guard?.written(current, write.content);
+      }
+      report.written.push(current);
+    }
+    for (const file of removals) {
+      current = rel(root, file);
+      if (!dryRun) {
+        await guard?.check(current, undefined, report);
+        await fs.rm(file, { force: true });
+      }
+      report.removed.push(current);
+    }
+  } catch (error) {
+    if (guard) return guard.failed(current, error, report);
+    throw error;
+  }
 
   for (const list of Object.values(report)) list.sort();
   return report;
+}
+
+/** Keep plans portable across case-sensitive and case-insensitive volumes, including linked folders. */
+export async function checkPackagePaths(root: string, files: string[]): Promise<void> {
+  const destinations = new Map<string, string>();
+  for (const file of files) {
+    const key = (await realPath(path.join(root, file))).toLowerCase();
+    const other = destinations.get(key);
+    if (other) throw duplicateFiles([other, file]);
+    destinations.set(key, file);
+  }
+}
+
+function duplicateFiles(files: string[]): CavelonError {
+  return new CavelonError(ExitCode.conflict, {
+    code: "package_file_duplicate",
+    message: `Conflicting package paths: ${files.join(", ")}. Nothing was written.`,
+    hint: "Keep one file per section or one folder of entries. Use names distinct even when case is ignored.",
+    details: { files },
+  });
 }
 
 /** `text` without leading and trailing `-` and `.`; a loop, not a regex anchored at the end. */

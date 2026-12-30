@@ -87,6 +87,9 @@ guides published by the connected instance. Pass these page IDs to
 4. Have a person confirm the save. Every profile, settings and gate change
    needs a person, including in YOLO mode. Use the MCP client's approval
    or give the person the CLI confirmation command from the preview.
+   If `file_conflict` is true after success, the instance saved the reported
+   version and the local snapshot was left alone. Read a fresh snapshot
+   under a new name and compare before proposing another save.
    A solution's `apply` leaves KB order profiles out, including when
    `--include-tenant-wide` is used. Use `profile save` with the snapshot.
 5. Review the tenant with `cavelon kb-order settings show`. Use

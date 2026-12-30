@@ -176,6 +176,13 @@ shows what the kit would send. Specify `--rename old=new` for renamed
 columns or lists and `--rename list.old_field=new_field` for a renamed
 field. The version guard requires a fresh read on conflict.
 
+If you edit, move or delete the snapshot during a confirmed save, the
+instance can still save the earlier edit. The command reports the saved
+`version`, `file_updated: false` and `file_conflict: true`. Read the profile
+with `--output` under a new name and compare the files before saving again.
+When saving through a link inside the solution, the target file's extension
+determines the snapshot format for both reading and writing.
+
 On instances with **Prefix plain document numbers**, set
 `profile.fetch.prefix_plain_numbers` to `true` for `ON 5` or `false` for
 `5` when the source delivers the bare number `5`. Leaving it out of a

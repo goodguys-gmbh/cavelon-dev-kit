@@ -130,9 +130,13 @@ the files and `apply` them; `pull` again shows any change made in the Admin as a
 `apply --confirm` imports exactly the preview you saw. If the solution changed
 on the instance after your preview, the import is refused (exit 4) and nothing
 is imported; preview again to see the current difference. To bring the Admin's
-changes into your files, run `pull` (it refuses to overwrite uncommitted
-changes, and outside a git repository files changed since the last pull; a file
-as the last pull or confirmed apply left it is not refused).
+changes into your files, run `pull`. It checks for a clean tracked copy or
+verified file contents before replacing or removing a file. Even a successful
+`apply` can leave a file unverified if the target export was unavailable or
+the import omitted a setting. Local comments also stay protected. After
+upgrading from 0.5.0 or earlier, you may need to review old files once.
+Commit or back them up before retrying. See [how pull protects your
+files](concepts.md#the-solution-folder).
 
 ### Can `apply` delete things?
 

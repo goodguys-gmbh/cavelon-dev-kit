@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -80,6 +80,88 @@ async function olderInstance(): Promise<Sandbox> {
 }
 
 describe("the export's form", () => {
+  for (const command of ["fmt", "pull"]) {
+    it.skipIf(process.platform === "win32")(`${command} preserves a JSON target behind a YAML suite link`, async () => {
+      const cwd = await pulled();
+      const file = path.join(cwd, "shared.json");
+      writeFileSync(file, JSON.stringify({ name: "Linked", harness_slug: "support", test_cases: [] }));
+      symlinkSync(file, path.join(cwd, "tests", "linked.yaml"));
+      if (command === "pull") {
+        await applied(cwd);
+        suites().find(s => s.name === "Linked")!.description = "Changed";
+      }
+      const result = await cli(sb, [command], { cwd });
+      expect(result.code, result.stderr).toBe(0);
+      expect(JSON.parse(read(file))).toMatchObject(command === "fmt" ? { tags: [] } : { description: "Changed" });
+      expect((await cli(sb, ["validate", "--offline"], { cwd })).code).toBe(0);
+    });
+  }
+
+  it.each(["fmt", "pull"])("%s preserves JSON for an individual test suite", async command => {
+    const cwd = await pulled();
+    const file = path.join(cwd, "tests", "new.json");
+    writeFileSync(file, JSON.stringify({ name: "New", harness_slug: "support", test_cases: [] }));
+    if (command === "pull") {
+      await applied(cwd);
+      suites().find(s => s.name === "New")!.description = "Changed";
+    }
+    const result = await cli(sb, [command], { cwd });
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(read(file))).toMatchObject(command === "fmt" ? { tags: [] } : { description: "Changed" });
+    const validated = await cli(sb, ["validate", "--offline"], { cwd });
+    expect(validated.code, validated.stdout).toBe(0);
+  });
+
+  it.each([true, false])("keeps a single suite list with an empty or missing item folder (exists: %s)", async exists => {
+    const cwd = await pulled();
+    const dir = path.join(cwd, "tests");
+    rmSync(dir, { recursive: true });
+    if (exists) mkdirSync(dir);
+    const file = path.join(cwd, "package", "test_suites.json");
+    writeFileSync(file, JSON.stringify(suites()));
+    suites().push({ name: "Another", harness_slug: "support", test_cases: [] });
+    const result = await cli(sb, ["pull", "--force"], { cwd });
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(read(file))).toContainEqual(expect.objectContaining({ name: "Another" }));
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+    expect((await cli(sb, ["fmt"], { cwd })).code).toBe(0);
+    expect((await cli(sb, ["validate", "--offline"], { cwd })).code).toBe(0);
+  });
+
+  it("reserves the names of removed suites even with different casing", async () => {
+    const cwd = await pulled();
+    writeFileSync(path.join(cwd, "tests", "Own.yaml"), "name: Old\n");
+    suites().push({ name: "Own", harness_slug: "support", test_cases: [] });
+    const result = await cli(sb, ["pull", "--force", "--json"], { cwd });
+    expect(result.code, result.stdout).toBe(0);
+    const { files } = result.json<{ files: { written: string[]; removed: string[] } }>();
+    expect(files.written.map(file => file.toLowerCase())).not.toContain("tests/own.yaml");
+    expect(files.removed).toContain("tests/Own.yaml");
+    expect(parse(read(path.join(cwd, "tests", "own-2.yaml")))).toMatchObject({ name: "Own" });
+    expect((await cli(sb, ["validate", "--offline"], { cwd })).code).toBe(0);
+  });
+
+  it("refuses case aliases of section files before the first write", async () => {
+    const cwd = await pulled();
+    const manifest = path.join(cwd, "package", "manifest.yaml");
+    const original = read(manifest);
+    server.editConfig(tenant, pkg => { pkg.Agents = []; });
+    const result = await cli(sb, ["pull", "--force", "--json"], { cwd });
+    expect(result.code, result.stdout).toBe(4);
+    expect(read(manifest)).toBe(original);
+  });
+
+  it.skipIf(process.platform !== "linux")("fmt checks case aliases before rewriting the first file", async () => {
+    const cwd = await pulled();
+    const file = path.join(cwd, "tests", "Own.yaml");
+    const short = "name: Own\ntest_cases: []\n";
+    writeFileSync(file, short);
+    writeFileSync(path.join(cwd, "tests", "own.yaml"), "name: Another\ntest_cases: []\n");
+    const result = await cli(sb, ["fmt"], { cwd });
+    expect(result.code, result.stderr).toBe(4);
+    expect(read(file)).toBe(short);
+  });
+
   it("fmt fills an empty list or object where the schema publishes no default, and each entry's order from its position", () => {
     const agent = (exportForm(schema, schema.properties.agents, [{ slug: "a" }]) as Array<Record<string, unknown>>)[0]!;
     expect(agent).toMatchObject({ tool_assignments: [], handoffs: [], trigger_inject_paths: [] });
