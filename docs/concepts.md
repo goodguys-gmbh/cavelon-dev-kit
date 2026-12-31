@@ -396,9 +396,17 @@ short, errors come first, followed by warnings and then notices.
 Review the `cavelon apply` preview even after a successful strict check.
 Only when an endpoint is unresolved does the kit read a target export to
 check it. This read waits up to ten seconds or the shorter timeout set by
-`CAVELON_HTTP_TIMEOUT_MS`. The import can silently skip an edge it cannot
-resolve. A solution export omits inactive agents. If the export is unavailable
-or omits the relevant list, check the endpoint on the target before confirming.
+`CAVELON_HTTP_TIMEOUT_MS`. A solution export omits inactive agents. If the
+export is unavailable or omits the relevant list, check the endpoint on the
+target before confirming.
+
+Check the warnings in both the preview and the import result. Newer instances
+report skipped connections in `left_out_edges`, even when the preview is ready
+or the import succeeds. JSON and MCP retain that list on the preview and in
+`result.left_out_edges` after import, and include each message in `warnings`.
+Check the source, target, type and solution, correct the package and preview
+again. Older instances can skip an edge silently. An ambiguous reference may
+still bind, so use `harness_slug` to distinguish nodes with the same slug.
 
 With `--mode replace`, an endpoint found only in the export may disappear
 when its list is replaced. Include the endpoint in the list or use

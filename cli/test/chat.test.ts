@@ -97,6 +97,10 @@ describe("chat", () => {
       const result = await cli(sb, ["chat", "Prices?", "--json"]);
       expect(result.json()).toMatchObject({ response: server.state.chatResponse, reading_pointer_note: expect.stringContaining("read_document") });
       expect((await cli(sb, ["chat", "Prices?"])).stdout).toContain("before using or citing a fact");
+      server.state.chatResponse = "The reading pointers are missing for this search because ranking them timed out.";
+      expect((await cli(sb, ["chat", "Prices?", "--json"])).json()).toMatchObject({
+        response: server.state.chatResponse, reading_pointer_note: expect.stringMatching(/ranking them timed out.*Retry/),
+      });
     } finally {
       delete server.state.chatResponse;
     }

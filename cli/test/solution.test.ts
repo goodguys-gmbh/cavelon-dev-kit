@@ -2819,6 +2819,27 @@ describe("apply", () => {
     return file!;
   }
 
+  it.each([true, false])("warns about each left-out edge in preview and result (JSON %s)", async json => {
+    const dir = await pulled();
+    const prefix = "registry_entities.graph_edges[0] left out (agent:start -> agent:end, handoff) — ";
+    const previewEdge = prefix + "target endpoint not found. Correct the kind or slug, add the node, or remove the edge.";
+    const importedEdge = prefix + "solution 'test' not found. Correct harness_slug.";
+    server.state.previewExtras = { left_out_edges: [previewEdge], warnings: ["Other warning"] };
+    const args = json ? ["apply", "--json"] : ["apply"];
+    const preview = await cli(sb, args, { cwd: dir });
+    expect(preview.code, preview.stdout).toBe(0);
+    const id = json ? preview.json<{ preview_id: string }>().preview_id : preview.stdout.match(/preview id: (pv_\w+)/)![1]!;
+    server.state.previewExtras = { left_out_edges: [importedEdge] };
+    const confirmed = await cli(sb, [...args, "--confirm", id], { cwd: dir });
+    expect(confirmed.code, confirmed.stdout).toBe(0);
+    for (const [result, edge] of [[preview, previewEdge], [confirmed, importedEdge]] as const) {
+      if (json) expect(result.json()).toMatchObject({ warnings: expect.arrayContaining([edge]) });
+      else expect(result.stdout).toContain(edge);
+    }
+    expect(preview.stdout).toContain("Other warning");
+    expect(confirmed.stdout).not.toContain(previewEdge);
+  });
+
   it.skipIf(process.platform === "win32")("keeps full preview and import warnings in the private cache and out of a whole-solution seed", async () => {
     const dir = await pulled();
     const warnings = [filingWarning, ...Array.from({ length: 9 }, (_, i) => `Additional warning ${i + 1}.`)];

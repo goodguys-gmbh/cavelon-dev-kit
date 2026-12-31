@@ -70,6 +70,7 @@ it("checks only the iteration binding and preserves local snapshots without port
   }
   rmSync(path.join(cwd, requirements));
   expect((await check("{{runtime:harness-1}}")).code).toBe(3);
+  expect((await check("bad-ref")).code).toBe(3);
   const snapshot = await check(uuid);
   expect(snapshot.code, snapshot.stdout).toBe(0);
   expect(snapshot.json()).toMatchObject({ findings: [expect.objectContaining({ severity: "notice" })] });
@@ -80,6 +81,52 @@ it("checks only the iteration binding and preserves local snapshots without port
   const unmanaged = await check("{{runtime:harness-2}}");
   expect(unmanaged.json()).toMatchObject({ error_count: 0, warnings: [expect.objectContaining({ code: "unmanaged_field_set" })] });
   expect(unmanaged.stdout).not.toContain("masterloop_iteration_binding");
+});
+
+it("requires a Sandbox declaration for inherited portable bindings and matches each token to its own key", async () => {
+  const cwd = path.join(sb.home, "bindings");
+  cpSync(path.join(example, "parent"), cwd, { recursive: true });
+  const graph = read(`parent/${registry}`);
+  const config = graph.orchestration_nodes[1].config;
+  config.completion_policy = { kind: "runner_validation", validation_profile_id: "checks-v1" };
+  async function check(binding: unknown) {
+    config.sandbox_binding = binding;
+    writeFileSync(path.join(cwd, registry), stringify(graph));
+    return validate(cwd);
+  }
+  expect((await check({ mode: "inherit" })).code).toBe(3);
+  const items = read(`parent/${requirements}`).items;
+  items.push({
+    key: "sandbox-1", kind: "sandbox", label: "Worker", profile_id: "python-v1",
+    runner_group: "runner-1", validation_profile_ids: ["checks-v1"],
+  });
+  writeFileSync(path.join(cwd, requirements), stringify({ items }));
+  for (const mode of ["fixed", "runtime"]) {
+    const binding = (key: string) => mode === "fixed" ? { mode, sandbox_id: key } : { mode, input_path: "$.sandbox", allowed_sandbox_ids: [key] };
+    const unknown = await check(binding("{{runtime:sandbox-2}}"));
+    expect(unknown.code).toBe(3);
+    expect(unknown.json()).toMatchObject({ findings: [expect.objectContaining({ code: "masterloop_sandbox_binding" })] });
+    const valid = await check(binding("{{runtime:sandbox-1}}"));
+    expect(valid.code, valid.stdout).toBe(0);
+  }
+  expect((await check({ mode: "inherit" })).code).toBe(0);
+});
+
+it("checks exact iteration keys even when the previous schema shows only the resolved UUID", async () => {
+  const cwd = path.join(sb.home, "previous");
+  cpSync(path.join(example, "parent"), cwd, { recursive: true });
+  server.state.kbOrders.release = "2026.12.10";
+  const env = { CAVELON_CACHE_DIR: path.join(sb.home, "previous-cache") };
+  const check = () => cli(sb, ["validate", "--strict", "--json", "--instance", server.url], { cwd, env });
+  try {
+    expect((await check()).code).toBe(0);
+    const graph = read(`parent/${registry}`);
+    graph.orchestration_nodes[1].config.iteration_harness_id = "{{runtime:harness-2}}";
+    writeFileSync(path.join(cwd, registry), stringify(graph));
+    expect((await check()).json()).toMatchObject({
+      valid: false, findings: [expect.objectContaining({ code: "masterloop_iteration_binding" })],
+    });
+  } finally { server.state.kbOrders.release = "main"; }
 });
 
 it("keeps a legacy snapshot valid when the schema predates portable requirements", async () => {
@@ -212,9 +259,14 @@ it("reports the undeclared key in the selected MCP solution and offers the same 
     });
     cpSync(path.join(example, "parent", requirements), path.join(cwd, "parent", requirements));
     const binding = { node_slug: "countdown", iteration_harness_id: id("other-step") };
-    server.state.previewExtras = { loop_budgets: [binding] };
-    expect(await call("apply", { solution_dir: "parent", env: "test" })).toMatchObject({
-      ready: true, harness: { slug: "countdown" }, loop_budgets: [binding],
+    const edge = "registry_entities.graph_edges[1] left out (agent:x -> agent:y, ?) — edge type missing. Set edge_type.";
+    server.state.previewExtras = { loop_budgets: [binding], left_out_edges: [edge] };
+    const preview = await call("apply", { solution_dir: "parent", env: "test" });
+    expect(preview).toMatchObject({
+      ready: true, harness: { slug: "countdown" }, loop_budgets: [binding], warnings: expect.arrayContaining([edge]),
+    });
+    expect(await call("apply", { solution_dir: "parent", env: "test", confirm: preview.preview_id })).toMatchObject({
+      applied: true, warnings: expect.arrayContaining([edge]), result: { left_out_edges: [edge] },
     });
   } finally { server.state.previewExtras = {}; await client.close(); }
 });

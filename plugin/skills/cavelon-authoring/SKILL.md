@@ -61,7 +61,10 @@ preview for conflicts. Check channel trigger bindings on the target.
 Read `validate`'s graph notices even when `--strict` passes. Only trust a
 complete node list pulled from the same instance, tenant and solution.
 Review unresolved endpoints in the `apply` preview before confirming.
-The import may skip an edge, and the solution export hides inactive agents.
+Check `warnings` and `left_out_edges` before confirming and check the import
+result again. Fix skipped endpoints or edge types and preview again. Older
+instances may skip an edge silently. Use `harness_slug` for ambiguous names.
+The solution export hides inactive agents.
 In replace mode include each endpoint in any list you replace, even when
 the target export already contains it. Confirmation skips the graph check.
 

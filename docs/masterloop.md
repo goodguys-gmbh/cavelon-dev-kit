@@ -58,8 +58,12 @@ file changes when the target UUID changes.
 
 `cavelon validate --strict` checks the declared key locally where the
 schema supports it. Portable packages must use the exact declared harness
-token. A local snapshot from an older instance can contain a raw UUID
-without portable requirements. The kit reports a notice for that case.
+token. For a fixed Sandbox, use a declared token such as
+`"{{runtime:sandbox-1}}"` in `sandbox_binding.sandbox_id`. In runtime mode
+use distinct declared Sandbox tokens in `allowed_sandbox_ids`. Inherit mode
+also needs a Sandbox declaration. Set `sandbox_binding: null` for no Sandbox.
+A local snapshot without portable requirements can contain raw UUIDs.
+The kit reports a notice for a local iteration UUID.
 Exit 0 from `validate` does not establish that the instance will accept
 the import. For a Masterloop, supply the portable requirements even for
 a full configuration.

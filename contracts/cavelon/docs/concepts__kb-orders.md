@@ -500,8 +500,12 @@ the sentences that remain unverified. Their coverage verdicts still
 describe the evidence the checker saw.
 
 Group and collection summaries use published documents and may be partial,
-missing or behind the current readings. An answer without any text counts
-as a failed summary and is retried. In the tool output, check gaps,
+missing or behind the current readings. An answer without any text, or one
+cut off at the model's output limit, counts as a failed summary and is
+retried. The same holds for the summary of a single document. When a source
+corrects a number, title or document type, the group summaries over that
+document and the collection summary read as outdated until they are written
+again. In the tool output, check gaps,
 freshness and coverage. Documents in scope, documents used as input and
 documents named by the surviving sentences are different counts. A
 completed order or a current profile comparison does not imply complete
@@ -749,7 +753,9 @@ Metadata extraction stops admitting new calls after 45 minutes. Calls already ad
 
 When the tenant's monthly ingestion token budget stops reading or condensing, **Collections and findings** names the budget in the affected reading and summary findings. The collection card names it beside documents that could not be read completely. The order status can report a `preparation_hold` while the collection is already available in chat. Raising the budget, or its monthly reset, starts nothing by itself, and the findings stay until the stopped work is done. Choose **Prepare collection again** to resume it. Later processing of the same collection, such as a new delivery, can also take up stopped work while budget is available.
 
-In **Collections and findings**, choose **Prepare collection again** on one or more findings to request preparation. The same permission and input checks apply. The audit log records the accepted action. Findings stay open until the underlying gaps are resolved. Reconciliation waits while preparation runs or while a profile preparation is stopped.
+If the platform cannot check a collection's findings, **Collections and findings** keeps the last known list and says since when it could not be checked. Answers that use the collection's tools say that completeness is uncertain. The check repeats by itself, and the note disappears after the next successful one.
+
+In **Collections and findings**, choose **Prepare collection again** on one or more findings to request preparation. The same permission and input checks apply. The audit log records the accepted action. Findings stay open until the underlying gaps are resolved. Reconciliation waits while preparation runs or while a profile preparation is stopped. After a preparation that continued by itself and then stopped for another reason, it goes on.
 
 With the current preparation profile, select findings for failed reading sections, list windows left open by a timeout, or reading and summaries that stopped at the monthly ingestion token budget. A repair keeps confirmed entries and resumes the selected work. A group or collection summary uses its current inputs. A separate list gap from an ordinary failure, or one whose historical coverage cannot be confirmed, stays visible after the known timeout windows finish.
 
@@ -757,7 +763,7 @@ When a changed profile starts a new preparation, the run starts at the earliest 
 
 A batch prepares one collection at a time. A stopped or refused collection leaves the others free to proceed. **Cancel queued collections** affects only those still waiting. If the profile changes after confirmation, queued collections keep their previous preparation and show a refusal. Preview them again to see what the newer profile would require.
 
-An open source order or ongoing document work prevents a new preparation. A source order arriving later takes priority. Resume the stopped preparation after the order and its workers finish. Source order history and callbacks continue as usual. If reconversion needs a missing original, the preview lists the first 25 affected documents and lets you page through the rest. Changing the privacy mode requires switching through a new collection. An anonymizing target also requires a new collection when mappings to original names would otherwise remain.
+An open source order or ongoing document work prevents a new preparation. A source order arriving later takes priority: the preparation stops and continues by itself once the order has ended, whatever the result. It then works against the collection as the order left it, keeps the documents and steps that are still current, and uses the same token budget as before. Another order in between makes it wait again. If it cannot start because documents are still being processed, it tries again for up to the no-progress window of an order. After that, or when the cause does not end by itself, for example a missing original or a document held for review, it stays stopped and names the reason. Source order history and callbacks continue as usual. If reconversion needs a missing original, the preview lists the first 25 affected documents and lets you page through the rest. Changing the privacy mode requires switching through a new collection. An anonymizing target also requires a new collection when mappings to original names would otherwise remain.
 
 While a preparation runs or is stopped, source-order polling, status requests and the order list and detail keep the last reported preparation outcome of completed orders. A document withdrawal or deletion makes those reports live. A redaction releases the saved outcome once it verifies the document version, before it writes the change. The reports stay live if that write later fails. A redaction declined because the document version changed leaves the saved outcome in place. After completion the reports describe the new preparation. Permissions, the privacy register and the explicit preparation view remain live throughout.
 
@@ -765,6 +771,8 @@ While a preparation runs or is stopped, source-order polling, status requests an
 ### Research guidance in the answering solution
 
 Open **Solutions → Agents → Prompt** on the answering agent. Assigning its first collection overview or index lookup enables the standard guide. Existing assignments and imported packages without guide settings keep their previous prompt. The guide uses the configured tool names and the menu for the opened, readable collection. A collection whose reading is switched off gets no menu, and the guide sends nobody to a lookup there. Where no collection is read, the guide names no overview card either. Add local instructions below the standard guide or supply a replacement. The preview can use any profile that names the solution.
+
+If the access check times out or fails, the guide omits the affected menu and asks the assistant to say that the answer may be incomplete, even with solution additions. A completed denial omits the menu silently, and a replacement guide skips the check because it has no platform menu.
 
 The overview card shows known pages, documents, groups, available summary levels and search signposts, and incomplete readings. A small collection has at most 300 known pages by default. A medium collection has at most 2,000. The remaining collections are large. Set both limits in the solution. A small collection permits reading relevant documents in full. For a medium one, narrow the selection before opening documents. For a large one, follow the group, document and page references and state the coverage. Only original passages can support citations.
 

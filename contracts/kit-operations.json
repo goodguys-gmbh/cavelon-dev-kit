@@ -8,6 +8,8 @@
     "GET /api/v1/agent-graph/export",
     "POST /api/v1/agent-graph/import",
     "POST /api/v1/agent-graph/import/preview",
+    "POST /api/v1/agent-graph/import/runtime-options",
+    "POST /api/v1/agent-graph/validate",
     "PATCH /api/v1/agents/{agent_id}",
     "GET /api/v1/agents/{agent_id}",
     "POST /api/v1/agents",

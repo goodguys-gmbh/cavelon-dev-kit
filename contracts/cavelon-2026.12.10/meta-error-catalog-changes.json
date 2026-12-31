@@ -1,0 +1,11 @@
+{
+  "superseded_by_source_order": {
+    "code": "superseded_by_source_order",
+    "area": "knowledge_base",
+    "message": "A source order took priority.",
+    "hint": "Resume after it finishes.",
+    "docs": "/docs/reference/api-endpoints#errors-and-retries"
+  },
+  "portable_iteration_harness_requirement_missing": null,
+  "output_cut_off": null
+}

@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  */
 
 type J = Record<string, any>;
-export type KbOrderRelease = "main" | "8597" | "2026.12.8" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
-const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "2026.12.8", "8597", "main"];
+export type KbOrderRelease = "main" | "2026.12.10" | "8597" | "2026.12.8" | "bfa7c7ada" | "e4fd4f90c" | "d3172d898" | "238f049ae" | "m5" | "m4" | "m3" | "m2" | "m1" | "m0";
+const RELEASES: KbOrderRelease[] = ["m0", "m1", "m2", "m3", "m4", "m5", "238f049ae", "d3172d898", "e4fd4f90c", "bfa7c7ada", "2026.12.8", "8597", "2026.12.10", "main"];
 /** Whether the fake plays `release` or a later one. */
 export const since = (state: { release: KbOrderRelease }, release: KbOrderRelease) => RELEASES.indexOf(state.release) >= RELEASES.indexOf(release);
 export type ProfileStep = "metadata" | "reading" | "condensing" | "merging";
@@ -166,10 +166,19 @@ export interface KbOrderRoute {
 
 const CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts/cavelon/meta-error-catalog.json");
 const catalog = (JSON.parse(readFileSync(CATALOG, "utf8")).api_error_codes as J[]);
-export const preBudgetCurrentProfile = JSON.parse(readFileSync(
+const preBudgetCurrentProfile = JSON.parse(readFileSync(
   new URL("../../contracts/cavelon-2026.12.8/collection-profile-current.json", import.meta.url), "utf8",
 )) as { code: string; message: string; hint: string; docs: string };
-function codedBody(code: string, detail?: unknown): J {
+const previousCodes = JSON.parse(readFileSync(
+  new URL("../../contracts/cavelon-2026.12.10/meta-error-catalog-changes.json", import.meta.url), "utf8",
+)) as Record<string, J | null>;
+
+export function releaseCode(entry: J, release: KbOrderRelease) {
+  if (!since({ release }, "2026.12.10") && entry.code === preBudgetCurrentProfile.code) return preBudgetCurrentProfile;
+  return release !== "main" && Object.hasOwn(previousCodes, entry.code) ? previousCodes[entry.code] : entry;
+}
+
+export function codedBody(code: string, detail?: unknown): J {
   const entry = catalog.find((e) => e.code === code);
   const message = typeof detail === "string" ? detail : entry?.message ?? "The request failed.";
   return { detail: detail ?? message, code, message, hint: entry?.hint ?? null, docs: entry?.docs ?? "/docs/reference/api-endpoints#errors-and-retries" };
@@ -377,7 +386,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
   const doc: J = {
     slug: profile.slug,
     name: kb?.name ?? profile.slug,
-    fetch: state.release === "main" ? { ...body.fetch, prefix_plain_numbers: entry.prefix_plain_numbers !== false } : body.fetch,
+    fetch: since(state, "2026.12.10") ? { ...body.fetch, prefix_plain_numbers: entry.prefix_plain_numbers !== false } : body.fetch,
     convert: body.convert,
     tables: body.tables,
     images: body.images,
@@ -566,7 +575,7 @@ function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
   const stored = groups.length ? { mode: access.mode, groups } : { mode: access.mode };
   const template = { id: randomUUID(), tenant_id: rc.tenantId, name: cleanName };
   let entry: J = { template: template.id, access: stored };
-  if (state.release === "main") entry.prefix_plain_numbers = false;
+  if (since(state, "2026.12.10")) entry.prefix_plain_numbers = false;
   const profile: FakeProfile = { tenantId: rc.tenantId, slug, templateKbId: template.id, body: emptyBody(), extractorHarnessId: null };
   // From m3 an empty profile starts with the catch-all list preset; reading stays off.
   if (since(state, "m3")) profile.body.reading.lists = [catchAllList()];
@@ -580,7 +589,7 @@ function createProfile(rc: KbOrderRoute, state: KbOrderState): J {
     }
     profile.body = clone(from.body);
     entry = { ...clone(entries(state, rc.tenantId)[source]!), template: template.id, access: stored };
-    if (state.release === "main") entry.prefix_plain_numbers = entry.prefix_plain_numbers !== false;
+    if (since(state, "2026.12.10")) entry.prefix_plain_numbers = entry.prefix_plain_numbers !== false;
     // Only the steps the source owns are cloned; a shared or custom step keeps pointing at the same harness.
     const bound = bindings(state, from);
     const cloned: Partial<Record<ProfileStep, string>> = {};
@@ -746,7 +755,7 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   const entry = clone(entries(state, rc.tenantId)[slug]!);
   const { prefix_plain_numbers: prefix, ...fetch } = next.fetch;
   if (Object.hasOwn(next.fetch, "prefix_plain_numbers")) {
-    if (state.release !== "main") throw invalid("fetch.prefix_plain_numbers is not a setting here", "profile_unknown_field");
+    if (!since(state, "2026.12.10")) throw invalid("fetch.prefix_plain_numbers is not a setting here", "profile_unknown_field");
     if (typeof prefix !== "boolean") throw validationRefusal("profile.fetch.prefix_plain_numbers", "Input should be a valid boolean");
     if (prefix !== old.fetch.prefix_plain_numbers) entry.prefix_plain_numbers = prefix;
   }
@@ -1030,9 +1039,9 @@ function orderSettingsForWrite(rc: KbOrderRoute, state: KbOrderState, stored: J 
   for (const [slug, raw] of Object.entries(profiles)) {
     const previous = (typeof live[slug] === "object" ? live[slug] : {}) as J;
     const supplied = { ...(typeof raw === "object" && raw ? (raw as J) : { template: raw }) };
-    const preserved = state.release === "main" ? ["reading", "access", "prefix_plain_numbers"] : ["reading", "access"];
+    const preserved = since(state, "2026.12.10") ? ["reading", "access", "prefix_plain_numbers"] : ["reading", "access"];
     for (const field of preserved) if (!(field in supplied) && previous[field] != null) supplied[field] = previous[field];
-    if (state.release === "main" && !Object.hasOwn(live, slug) && !Object.hasOwn(supplied, "prefix_plain_numbers")) supplied.prefix_plain_numbers = false;
+    if (since(state, "2026.12.10") && !Object.hasOwn(live, slug) && !Object.hasOwn(supplied, "prefix_plain_numbers")) supplied.prefix_plain_numbers = false;
     if ("reading" in supplied && supplied.reading === null) delete supplied.reading;
     if ("access" in supplied) {
       try {
@@ -1041,7 +1050,7 @@ function orderSettingsForWrite(rc: KbOrderRoute, state: KbOrderState, stored: J 
         throw error instanceof Refusal ? detailRefusal(422, error.body.error.message, error.reason && `order_settings_${error.reason.replace(/^profile_/, "")}`) : error;
       }
     }
-    kept[slug] = state.release === "main" && typeof raw === "string" && Object.keys(supplied).length === 1 ? raw : supplied;
+    kept[slug] = since(state, "2026.12.10") && typeof raw === "string" && Object.keys(supplied).length === 1 ? raw : supplied;
     if (!state.profiles.has(key(rc.tenantId, slug))) {
       state.profiles.set(key(rc.tenantId, slug), { tenantId: rc.tenantId, slug, templateKbId: String(supplied.template), body: emptyBody(), extractorHarnessId: null });
     }
@@ -1252,7 +1261,7 @@ function byRef(rc: KbOrderRoute, state: KbOrderState, ref: string): J {
     throw new Refusal(404, orderError("unknown_knowledge_base", `No knowledge base with external reference '${ref}' for this tenant.`));
   }
   const hold = collectionOf(state, latest)?.preparationHold;
-  return { ...report(state, latest), ...(state.release === "main" && hold && { preparation_hold: hold }) };
+  return { ...report(state, latest), ...(since(state, "2026.12.10") && hold && { preparation_hold: hold }) };
 }
 
 function binding(rc: KbOrderRoute, state: KbOrderState, kbId: string): J {
@@ -1296,7 +1305,7 @@ export function seedKbOrder(
   }
   if (since(state, "m5") && collection.progress && ["running", "stopping"].includes(collection.progress.status)) {
     collection.progress.status = "stopped";
-    collection.progress.reason = reasonFor("superseded_by_source_order");
+    collection.progress.reason = reasonFor("superseded_by_source_order", [], state.release);
     if (collection.batch?.status === "running") collection.batch.status = "stopped";
   }
   const finished = (init.state ?? "completed") === "completed";
@@ -1703,7 +1712,8 @@ function lockedWrite(rc: KbOrderRoute, state: KbOrderState): Refusal | undefined
 
 /** The served OpenAPI of an older release. */
 export function withKbOrderRelease(doc: J, release: KbOrderRelease, framework = since({ release }, "2026.12.8")): void {
-  if (release !== "main") restoreOpenApi(doc, "cavelon-2026.12.8");
+  if (release !== "main") restoreOpenApi(doc, "cavelon-2026.12.10");
+  if (!since({ release }, "2026.12.10")) restoreOpenApi(doc, "cavelon-2026.12.8");
   if (!framework) {
     // Framework publication is independent of the order status evidence.
     const hold = doc.components.schemas.OrderReport.properties.preparation_hold;
@@ -1800,7 +1810,10 @@ const ORDER_SETTINGS = "/api/v1/knowledge-bases/order-settings";
 const PREPARATION = /^\/api\/v1\/knowledge-bases\/by-ref\/([^/]+)\/preparation$/;
 export function restoreSchema(schema: J, folder: string, name: string) {
   const { $defs, ...fields } = JSON.parse(readFileSync(new URL(`../../contracts/${folder}/${name}-changes.json`, import.meta.url), "utf8"));
-  Object.assign(schema, fields);
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null) delete schema[key];
+    else schema[key] = value;
+  }
   for (const [key, value] of Object.entries($defs ?? {})) {
     if (value === null) delete schema.$defs[key];
     else schema.$defs[key] = value;
@@ -1811,6 +1824,8 @@ export function kbOrderProfileSchema(release: KbOrderRelease): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
   if (contract === "cavelon" && release !== "main") {
+    restoreSchema(schema, "cavelon-2026.12.10", "order-profile-schema");
+    if (release === "2026.12.10") return schema;
     // Both cuts published the same profile schema.
     const revision = release === "e4fd4f90c" ? "d3172d898" : release;
     restoreSchema(schema, `cavelon-${revision}`, "order-profile-schema");
@@ -1874,7 +1889,7 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
       effective[key] = [overrides.description_replacement || standard, overrides.description_addition].filter(Boolean).join("\n\n");
     }
     return [200, { profile, profiles, guide, descriptions, new_wording: {}, labels: {}, label_overrides: {}, mixed_labels: false,
-      ...(state.release === "main" && { effective_descriptions: effective }) }];
+      ...(since(state, "2026.12.10") && { effective_descriptions: effective }) }];
   }
   const tenant = TENANT.exec(rc.path);
   if (tenant && method === "PATCH") return [200, patchTenant(rc, state, tenant[1]!)];
@@ -1902,7 +1917,7 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
     if (administration) return administer(rc, state, administration);
     if (findings && method === (findings[2] ? "POST" : "GET")) {
       const ref = decodeURIComponent(findings[1]!);
-      return findings[2] ? judge(rc, state, ref) : [200, listFindings(rc, byReference(rc, state, ref))];
+      return findings[2] ? judge(rc, state, ref) : [200, listFindings(rc, byReference(rc, state, ref), state.release)];
     }
     return [405, { detail: "Method Not Allowed" }];
   }
@@ -2080,10 +2095,9 @@ function sortedDocuments(documents: Array<{ id: string; name: string }>) {
   return documents.toSorted((a, b) => a.id < b.id ? -1 : 1);
 }
 
-function reasonFor(code: string, documents: Array<{ id: string; name: string }> = [], release: KbOrderRelease = "main") {
-  const entry = release !== "main" && code === preBudgetCurrentProfile.code
-    ? preBudgetCurrentProfile
-    : catalog.find((e) => e.code === code) ?? catalog.find((e) => e.code === "preparation_failed")!;
+export function reasonFor(code: string, documents: Array<{ id: string; name: string }> = [], release: KbOrderRelease = "main") {
+  const found = catalog.find(e => e.code === code);
+  const entry = (found && releaseCode(found, release)) ?? catalog.find(e => e.code === "preparation_failed")!;
   return { code: entry.code as string, message: [entry.message, entry.hint].filter(Boolean).join(" "), count: documents.length, documents: sortedDocuments(documents).slice(0, 25) };
 }
 
@@ -2289,7 +2303,7 @@ function decodeCursor(cursor: string): string[] {
   findingError("finding_cursor_invalid", "The pagination cursor is invalid.");
 }
 
-function listFindings(rc: KbOrderRoute, c: FakeCollection) {
+function listFindings(rc: KbOrderRoute, c: FakeCollection, release: KbOrderRelease) {
   const q = rc.url.searchParams;
   const state = (q.get("state") || "active").trim().toLowerCase();
   const kind = q.get("kind");
@@ -2311,7 +2325,7 @@ function listFindings(rc: KbOrderRoute, c: FakeCollection) {
   const rest = after ? matches.filter((f) => compareKeys(cursorKey(f), after) > 0) : matches;
   const page = rest.slice(0, limit);
   const next = rest.length > limit ? Buffer.from(JSON.stringify(cursorKey(page.at(-1)!))).toString("base64url") : null;
-  return { ...findingResult(c, page, visible), total: matches.length, next_cursor: next, unchecked_since: c.uncheckedSince };
+  return { ...findingResult(c, page, visible), total: matches.length, next_cursor: next, ...(release === "main" && { unchecked_since: c.uncheckedSince ?? null }) };
 }
 
 function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {

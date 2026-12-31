@@ -221,7 +221,10 @@ renewal and recovery. Retain older bytes longer if your integration can
 resubmit those targets. Source `401` and `403` responses permit credential
 refresh, `404` is permanent, and `429` and `5xx` responses use bounded retries.
 The source retry budget is six attempts with exponential backoff. A later
-`Retry-After` on a transient response extends the wait.
+`Retry-After` on a transient response extends the wait. Only failures of the
+source count: a wait for a renewed credential, for storage or for the
+instance's own recovery uses up none of the six. While no order has supplied a
+source address, each try counts.
 Fetch failures appear under `failed_items` as `unreachable`.
 A file that arrives but cannot be converted is fetched again while its order is
 open, at most six more times. A new order that still names it starts over. This
@@ -295,8 +298,15 @@ preparation is finished. `manifest_version` does not decide ordering.
 
 Titles, paths, source labels, folders and page counts are outside the hash.
 Their stored manifest values follow the latest delivery, even at the same
-fingerprint. To make a content or metadata change appear in prepared documents,
-raise the item's `version`. A path correction alone can update a later fetch
+fingerprint. A corrected number, title, document type, folder or page count of
+an unchanged document is carried on after the response, or after the order ends
+for a new target: to the name shown in citations and lists, to the metadata
+fields that take it from the source, and to the group and collection summaries
+that can name it. Nothing is fetched, converted or read again, but rewriting
+summaries uses model tokens. The response reports the target, not this
+follow-up. Until a summary is written again, its status says that it is older
+than the collection. Fields an editor set by hand stay. For a change of the
+content itself, raise the item's `version`. A path correction alone can update a later fetch
 without causing reprocessing; replaying an older manifest can restore its old
 non-fingerprint values.
 
@@ -601,6 +611,7 @@ for every enforced numeric cap, see
 | 422 | `profile_required`, `profile_unknown`, `profile_invalid`, `profile_extractor_unavailable`, `profile_vision_model_unavailable`, `profile_answer_harness_unavailable` | Correct the profile and its active dependencies |
 | 415 / 422 | `unsupported_media_type` / `checksum_mismatch` | Direct-item delivery format or byte checksum is invalid |
 | 429 / 503 | `rate_limited` or `RATE_LIMIT_EXCEEDED` / `not_accepting` | **Not accepted**. Resend after the `Retry-After` header |
+| 503 | `service_unavailable` on a preparation report | The server could not finish the findings check in time or could not establish access. The order is unchanged and completeness is unknown. Wait briefly and request the report again. |
 | 500 | `internal_error` | Escalate to the instance operator and retry with the same target identity |
 
 A `202` with `retry_after_seconds` is already accepted; poll it. A `429` or

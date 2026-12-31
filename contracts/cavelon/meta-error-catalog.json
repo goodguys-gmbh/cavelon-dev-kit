@@ -2098,6 +2098,13 @@
       "docs": "/docs/concepts/harnesses#import-export-and-backup"
     },
     {
+      "code": "portable_iteration_harness_requirement_missing",
+      "area": "package",
+      "message": "A portable Masterloop needs a harness token in config.iteration_harness_id.",
+      "hint": "Use a harness key from runtime_requirements.items, for example {{runtime:harness-1}}.",
+      "docs": "/docs/reference/nodes-and-edges#masterloop"
+    },
+    {
       "code": "runtime_binding_check_limit",
       "area": "package",
       "message": "The package binds more loop and Sandbox pairs than one check may compare (100).",
@@ -2826,6 +2833,13 @@
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {
+      "code": "output_cut_off",
+      "area": "knowledge_base",
+      "message": "The model reached its output limit before completing the metadata answer.",
+      "hint": "Check the output limits of the extractor and the model endpoint. Raise the lower limit if possible, then retry preparation.",
+      "docs": "/docs/reference/api-endpoints#errors-and-retries"
+    },
+    {
       "code": "package_import_blocked",
       "area": "package",
       "message": "The import preview has blockers.",
@@ -3326,7 +3340,7 @@
       "code": "superseded_by_source_order",
       "area": "knowledge_base",
       "message": "A source order took priority.",
-      "hint": "Resume after it finishes.",
+      "hint": "The preparation continues by itself after the order ends.",
       "docs": "/docs/reference/api-endpoints#errors-and-retries"
     },
     {

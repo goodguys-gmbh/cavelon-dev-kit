@@ -832,6 +832,7 @@ interface Preview {
   mode?: string;
   summary?: { creates?: Record<string, number>; updates?: Record<string, number>; deletes?: Record<string, number>; references?: Record<string, number> };
   warnings?: string[];
+  left_out_edges?: string[];
   blockers?: string[];
   /** Recent instances: each blocker with its code, package path and hint. */
   blocker_details?: unknown;
@@ -1012,6 +1013,11 @@ async function saveImportWarnings(ctx: Context, root: string, warnings: string[]
   const file = path.join(dir, `${randomUUID()}.json`);
   await writeFile(file, stringifyJson(warnings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   return file;
+}
+
+// The instance reports skipped connections separately, even on a successful import.
+function skippedEdges(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((edge): edge is string => typeof edge === "string") : [];
 }
 
 async function humanImportWarnings(ctx: Context, root: string, warnings?: string[]): Promise<string | undefined> {
@@ -1511,6 +1517,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
           (sharedImported.length || !resultReport ? ", for every solution of the tenant" : "") +
           (sharedReaches.length ? ` (active: ${list(sharedReaches, 10)})` : "")
         : undefined;
+    const edges = skippedEdges(result.left_out_edges);
     const text = keyValues([
       ["applied", `preview ${stored.preview_id}${stored.harness ? ` to ${stored.harness.slug}` : ""}${stored.env ? ` (env ${stored.env})` : ""}`],
       ["acted on", targetText(acting)],
@@ -1519,11 +1526,12 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       ["created", counts(summary?.creates) || undefined],
       ["updated", counts(summary?.updates) || undefined],
       ["deleted", counts(summary?.deletes) || undefined],
-      ["warnings", await humanImportWarnings(ctx, project.root, Array.isArray(result.warnings) ? result.warnings : undefined)],
+      ["warnings", await humanImportWarnings(ctx, project.root, [...edges, ...(Array.isArray(result.warnings) ? result.warnings : [])])],
       ["set secrets", still.secrets.length ? indented(still.secrets) + "\n  (a person runs these; never the agent)" : undefined],
       ["set variables", still.variables.length ? indented(still.variables) : undefined],
     ]);
     const data: Record<string, unknown> = { applied: true, preview_id: stored.preview_id, env: stored.env, harness: stored.harness, target: acting, result };
+    if (edges.length) data.warnings = edges;
     if (sharedSent || sharedImported.length) {
       data.tenant_wide = {
         applied: resultReport ? resultReport.applied : true,
@@ -1884,6 +1892,8 @@ export const apply: CommandSpec = {
     // Where the import would go, also for a tenant API key, whose tenant only the instance knows.
     const acting = await actingTarget(ctx);
     const data: Record<string, unknown> = { previewed: true, ...preview, env: envFile?.name ?? null, harness: target, target: acting };
+    const edges = skippedEdges(preview.left_out_edges);
+    if (edges.length) data.warnings = [...edges, ...(preview.warnings ?? [])];
     // Keep this advisory read out of the stored request and the instance's confirmation.
     const notices: Finding[] = [];
     const openEdges = findings.some(f => f.code === OPEN_ENDPOINT);
@@ -1970,7 +1980,7 @@ export const apply: CommandSpec = {
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, sent, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => [
-      previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings)),
+      previewText(preview, context, await humanImportWarnings(ctx, project.root, [...edges, ...(preview.warnings ?? [])])),
       ...notices.slice(0, 20).map(findingLine),
       ...(notices.length > 20 ? [`… and ${notices.length - 20} more graph notices.`] : []),
     ].join("\n");

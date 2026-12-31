@@ -345,9 +345,9 @@ A retail support bot using the hub-and-spoke pattern:
 ```mermaid
 flowchart TB
     User([Customer]) --> Triage[Triage agent<br/>gpt-5-nano]
-    Triage -->|product questions| Product[Product specialist<br/>gpt-4.1-mini]
-    Triage -->|order issues| Order[Order support<br/>gpt-4.1-mini]
-    Triage -->|returns and refunds| Returns[Returns agent<br/>gpt-4.1-mini]
+    Triage -->|product questions| Product[Product specialist<br/>gpt-6-luna]
+    Triage -->|order issues| Order[Order support<br/>gpt-6-luna]
+    Triage -->|returns and refunds| Returns[Returns agent<br/>gpt-6-luna]
     Product --> KB1[search_kb<br/>Product catalog]
     Order --> WH1[webhook<br/>Order API]
     Returns --> WH2[webhook<br/>Returns API]
@@ -410,10 +410,14 @@ The graph on this page can be built with an `admin`-scoped API key, agent by age
 | `POST /api/v1/agents/{agent_id}/skills` | Assign a skill |
 | `POST /api/v1/agents/{agent_id}/guardrails` | Assign a guardrail |
 | `POST /api/v1/agent-graph/edges` | Connect agents and workflow nodes by node reference, see [Automate it](/docs/reference/nodes-and-edges#automate-it) |
-| `POST /api/v1/agent-graph/validate?harness_id={harness_id}` | Run Graph Check |
+| `POST /api/v1/agent-graph/validate?harness_id={harness_id}` | Run Graph Check, optionally with a proposed edge, without saving it |
+| `POST /api/v1/agent-graph/import/runtime-options?requirement_key={key}` | List possible destinations for one runtime requirement. Preview checks compatibility |
 | `GET /api/v1/agent-graph/export?harness_id={harness_id}` | Export the harness as a solution package; `include_tenant_wide=true` adds the [tenant-wide sections](#what-a-solutions-package-may-change); `format_level=<n>` writes it for [an instance on an older version](#moving-a-package-to-an-instance-on-another-version) |
 | `POST /api/v1/agent-graph/import/preview` | Check a package against this tenant without writing |
 | `POST /api/v1/agent-graph/import` | Install a package. Needs a dashboard session or a personal access token; a tenant API key is refused with `403` |
+
+Graph Check and the runtime options query declare `x-cavelon-read-only: true` in OpenAPI.
+Both accept structured input by POST. Neither saves a connection or starts a run.
 
 A preview that is `ready` returns a `preview_id`. Send it as `preview_id` with the import to install exactly
 what the preview showed: if the tenant's configuration changed in between, the import is refused
@@ -429,6 +433,13 @@ with blockers returns `preview_id: null`: there is nothing to confirm until they
 
 The import's result lists every warning the preview listed, then any the import itself found, and
 its `summary.warnings` counts that list.
+
+Check `left_out_edges` even when the preview is ready or the import succeeded. When an import skips
+a connection, this separate list gives its position in `registry_entities.graph_edges`, source,
+target, edge type, reason and suggested fix. It adds nothing to `summary.warnings` and is absent
+when no edge was skipped. Check both endpoint kinds and slugs, add missing nodes or remove stale
+connections. Set `harness_slug` when several solutions use the same slug. An ambiguous reference
+can still bind to a node during import even if Graph Check could not resolve it in the package.
 
 `blockers` lists each blocker as a sentence. `blocker_details` lists the same blockers, in the same
 order, as `{code, message, path, hint}`: `path` points into the package as `ignored.fields` does

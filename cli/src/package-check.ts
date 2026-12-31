@@ -231,6 +231,13 @@ export const KIT_CODES: CatalogEntry[] = [
     docs: IMPORT_DOCS,
   },
   {
+    code: "masterloop_sandbox_binding",
+    area: "package",
+    message: "A portable Masterloop names a Sandbox without its declared runtime token.",
+    hint: "Declare a sandbox key in runtime_requirements.items and use the matching token, for example {{runtime:sandbox-1}}.",
+    docs: IMPORT_DOCS,
+  },
+  {
     code: "masterloop_iteration_binding",
     area: "package",
     message: "The Masterloop iteration target needs a portable harness reference.",
@@ -681,6 +688,11 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
     });
   }
 
+  const graph = disk.package.registry_entities && hasManagedFields(options.managed)
+    ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
+  const bindings = checkMasterloopBindings(graph, options.schema);
+  const nodesOmitted = graph !== disk && !asObject(graph.package.registry_entities)?.orchestration_nodes;
+  const bindingErrors = new Set(bindings.filter(f => f.severity === "error").map(f => f.path));
   const validate = compile(options.schema);
   // Current numeric bounds are small and uniqueItems applies to strings. Revisit
   // this projection for large enum values or bounds and exact multipleOf checks.
@@ -709,13 +721,18 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
       if (inAttachedDocuments(options.schema, error.instancePath)) continue;
       // A section whose file could not be read is missing here; its file's finding says why.
       if (error.keyword === "required" && error.instancePath === "" && unreadable.has(String((error.params as Record<string, unknown>).missingProperty))) continue;
+      // A package-level binding condition cannot apply to a node list excluded from the import.
+      if (nodesOmitted && error.schemaPath.startsWith("#/allOf/") && error.instancePath.startsWith("/registry_entities/orchestration_nodes/")) continue;
       const { pointer, message } = describe(error);
       const key = `${pointer} ${message}`;
       if (seen.has(key)) continue;
       seen.add(key);
       // A missing manifest is the export's, not something to write by hand from the schema.
       const manifest = error.keyword === "required" && pointer === "" && (error.params as Record<string, unknown>).missingProperty === MANIFEST_SECTION;
-      findings.push({ code: SCHEMA_CODE, severity: "error", ...locate(disk, pointer), message, hint: manifest ? manifestHint() : schemaHint(disk.package, pointer) });
+      const at = locate(disk, pointer);
+      // A binding finding already explains the declaration needed at this exact path.
+      if (bindingErrors.has(at.path)) continue;
+      findings.push({ code: SCHEMA_CODE, severity: "error", ...at, message, hint: manifest ? manifestHint() : schemaHint(disk.package, pointer) });
     }
   }
 
@@ -729,10 +746,8 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   findings.push(...checkAttachedDocuments(disk, options.schema));
   findings.push(...checkUnknownFields(disk, options.schema, findings));
   findings.push(...checkReferences(disk, options.inventory));
-  const graph = disk.package.registry_entities && hasManagedFields(options.managed)
-    ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
   findings.push(
-    ...checkIterationBindings(graph, options.schema),
+    ...bindings,
     ...checkEdges(graph, { solution: options.solution, complete: options.completeNodeList, schemaErrors: findings }),
     ...checkTriggerStarts(graph, options.solution, findings),
     ...checkModels(disk, options.inventory),
@@ -1006,18 +1021,33 @@ function checkFilingAccess(disk: PackageOnDisk, schema: PackageSchema): Finding[
   return findings;
 }
 
-function checkIterationBindings(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
+function checkMasterloopBindings(disk: PackageOnDisk, schema: PackageSchema): Finding[] {
   if (!schema.properties?.runtime_requirements || !nodeConfigFields(schema, "masterloop")?.iteration_harness_id) return [];
   const items = asObject(disk.package.runtime_requirements)?.items;
-  const portable = Array.isArray(items) && items.length > 0;
+  const portable = !!asObject(disk.package.runtime_requirements);
   const targets = new Set<string>();
+  const sandboxes = new Set<string>();
   eachRow(items, item => {
+    if (item.kind === "sandbox" && typeof item.key === "string") sandboxes.add(`{{runtime:${item.key}}}`);
     if (item.kind === "harness" && typeof item.key === "string") targets.add(`{{runtime:${item.key}}}`);
   });
   const findings: Finding[] = [];
   eachRow(asObject(disk.package.registry_entities)?.orchestration_nodes, (node, i) => {
     if (node.node_type !== "masterloop") return;
-    const ref = asObject(node.config)?.iteration_harness_id;
+    const config = asObject(node.config);
+    const binding = asObject(config?.sandbox_binding);
+    // The schema checks the token shape, but only the package knows the declared keys.
+    if (portable && binding) {
+      const refs = binding.mode === "fixed" ? [binding.sandbox_id] : binding.allowed_sandbox_ids;
+      if (Array.isArray(refs) && refs.some(ref => typeof ref === "string" && !sandboxes.has(ref))) {
+        findings.push({
+          code: "masterloop_sandbox_binding", severity: "error",
+          ...locate(disk, `/registry_entities/orchestration_nodes/${i}/config/sandbox_binding`),
+          message: `Masterloop "${node.slug}" needs exact {{runtime:…}} tokens for Sandboxes declared in runtime_requirements.items.`,
+        });
+      }
+    }
+    const ref = config?.iteration_harness_id;
     if (typeof ref !== "string" || targets.has(ref)) return;
     const raw = isUuid(ref.trim());
     if (!portable && !raw && !ref.includes("{{runtime:")) return;

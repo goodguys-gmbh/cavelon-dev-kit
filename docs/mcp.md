@@ -336,7 +336,9 @@ approve, including in YOLO mode.
   `reading_pointer_note`. Open the original with `read_document` before
   citing it. In `trace`, check a retrieval span's `search_pointers` and
   `retrieval.search_pointers` in the detail for optional `ranked`, `shown`
-  and `incomplete`. Missing counts are unknown.
+  and `incomplete`. Missing counts are unknown. If `reading_pointer_note`
+  reports that searching or ranking pointers timed out, retry the search.
+  The retrieval span alone can miss this timeout even with status `ok`.
 - `kb_order_orders`, `kb_order_order` (with `manifest`, the body the order
   sent, its retrieval token replaced) and `kb_order_binding` read order
   history and bindings with `knowledge_bases.view` (API-key scope

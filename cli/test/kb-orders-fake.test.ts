@@ -403,11 +403,11 @@ describe("orders", () => {
   });
 });
 
-describe("older releases", () => {
-  async function served(): Promise<OpenApiDoc> {
-    return (await (await fetch(`${server.url}/openapi.json`)).json()) as OpenApiDoc;
-  }
+async function served(): Promise<OpenApiDoc> {
+  return (await (await fetch(`${server.url}/openapi.json`)).json()) as OpenApiDoc;
+}
 
+describe("older releases", () => {
   it("publishes the read marker and required guide fields only on the latest preview", async () => {
     const path = "/api/v1/agents/{agent_id}/research-guide/preview";
     const draft = { settings: {}, bindings: [] };
@@ -632,6 +632,37 @@ describe("M5 contracts", () => {
     return { id: randomUUID(), finding_key: kind, kind, category, document_id, document_label: document_id, lifecycle: "active", judgement: "unjudged",
       title: "Check reading", summary: "Check pages", short_place: "Page 1", detected_at: now, updated_at: now };
   }
+
+  it.each(["main", "2026.12.10"] as const)("serves the findings check and import contracts on %s", async release => {
+    server.state.kbOrders.release = release;
+    const current = release === "main";
+    const schema = (await call("GET", PROFILES + "/schema")).data;
+    const caps = (await call("GET", "/api/v1/meta/capabilities")).data;
+    expect(caps.kb_order_profiles.schema_version).toBe(schema["x-schema-version"]);
+    expect("service_unavailable" in schema["x-reason-codes"]).toBe(current);
+    const contract = await served();
+    const shapes = contract.components!.schemas as J;
+    for (const name of ["GraphPackageImportPreviewResponse", "GraphPackageImportResponse"]) {
+      expect("left_out_edges" in shapes[name].properties).toBe(current);
+    }
+    const catalog = (await call("GET", "/api/v1/meta/error-catalog")).data;
+    for (const code of ["output_cut_off", "portable_iteration_harness_requirement_missing"]) {
+      expect(catalog.api_error_codes.some((entry: J) => entry.code === code)).toBe(current);
+    }
+    const c = collection();
+    const since = "2026-12-29T11:00:00Z";
+    for (const value of [null, since]) {
+      c.uncheckedSince = value;
+      const result = await call("GET", findings);
+      check("GET", byRef + "/findings", 200, result.data, contract);
+      expect("unchecked_since" in result.data).toBe(current);
+      if (current) expect(result.data.unchecked_since).toBe(value);
+    }
+    for (const [method, path] of [["GET", byRef + "/findings"], ["POST", byRef + "/findings/judge"],
+      ["GET", byRef + "/preparation"], ["GET", PROFILES], ["GET", PROFILES + "/{slug}/collections"]] as const) {
+      expect("503" in operationAt(contract, method, path)!.responses).toBe(current);
+    }
+  });
 
   it("counts disclosed gaps separately and filters and pages findings without changing the summary", async () => {
     const c = collection();

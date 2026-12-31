@@ -264,6 +264,24 @@ describe("test results and traces", () => {
     expect(tool.json()).toMatchObject({ collection_note: expect.stringMatching(/ON 17.*this run with cursor pc_ab12/) });
   });
 
+  it.each([
+    ["ranking", "Results from the originals are complete and ranked. "],
+    ["searching", "Results from the originals are complete. "],
+    ["ranking", ""],
+    ["searching", ""],
+  ])("reports a reading pointer timeout while %s with prefix '%s'", async (stage, prefix) => {
+    const trace = traceFixture(traceId, conversation, { retrievalAttributes: {}, failedSearch: false });
+    const output_preview = prefix + `The reading pointers are missing for this search because ${stage} them timed out.`;
+    Object.assign(trace.spans[2]!, { output_json: { output_preview } });
+    server.state.traces.set(`conversation:${conversation}`, [trace]);
+    const args = ["trace", conversation, "--kind", "conversation", "--trace", traceId, "--span", `${traceId}-span-3`];
+    const note = (await cli(sb, [...args, "--json"])).json<{ reading_pointer_note: string }>().reading_pointer_note;
+    expect(note).toContain(`${stage} them timed out`);
+    expect(note).toContain("Retry");
+    expect(note).not.toContain("index is incomplete");
+    expect((await cli(sb, args)).stdout).toContain(note);
+  });
+
   it("summarizes the tool preview separately from the original passages", async () => {
     const trace = traceFixture(traceId, conversation, { retrievalAttributes: { source_count: 0 }, failedSearch: false });
     Object.assign(trace.spans[2]!, { output_json: { output_preview:

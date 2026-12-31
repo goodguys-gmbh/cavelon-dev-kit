@@ -9,8 +9,8 @@ import { COMMANDS } from "../src/commands/index.js";
 import { renamesFrom } from "../src/commands/kb-order-writes.js";
 import type { InStream } from "../src/io.js";
 import { createMcpServer } from "../src/mcp.js";
-import { kbOrderState, seedKbOrder } from "./fake-kb-orders.js";
-import { startFakeServer, type FakeServer } from "./fake-server.js";
+import { codedBody, kbOrderProfileSchema, kbOrderState, reasonFor, seedKbOrder } from "./fake-kb-orders.js";
+import { CONTRACTS, startFakeServer, type FakeServer } from "./fake-server.js";
 import { changeCommand } from "./change-command.js";
 import { askingClient, cli, login, sandbox, type Sandbox } from "./helpers.js";
 
@@ -24,7 +24,9 @@ type J = Record<string, any>;
 
 let server: FakeServer;
 let unavailablePath: string | undefined;
-const unavailableMessage = "Findings could not be checked. Completeness is uncertain.";
+// The catalog has the general 503 hint. The findings-specific message is published in the guide.
+const guide = readFileSync(path.join(CONTRACTS, "docs/reference__kb-management-api.md"), "utf8");
+const unavailableMessage = /service_unavailable` and the message\s+“([^”]+)”/.exec(guide)![1]!;
 let acceptFindingPreparation: (() => J) | undefined;
 let beforePreparationRead: (() => void) | undefined;
 let refuseNewStep = false;
@@ -43,9 +45,9 @@ const AGENT_QUOTA_MESSAGE = "This tenant has reached its agent quota (1 of 1 in 
 beforeAll(async () => {
   server = await startFakeServer(request => {
     if (request.path === unavailablePath) {
-      const code = "service_unavailable";
+      const { code, http_status } = kbOrderProfileSchema("main")["x-reason-codes"].service_unavailable;
       const message = unavailableMessage;
-      return { status: 503, body: { code, message, detail: message, error: { code, message, reason_code: code } } };
+      return { status: http_status[0], body: { ...codedBody(code, message), error: { code, message, reason_code: code } } };
     }
     if (request.method === "PUT" && request.path === `${PROFILES}/court/document`) duringSave?.();
     if (request.method === "GET" && request.path === PROFILES + "/court/preparations") beforePreparationRead?.();
@@ -934,8 +936,8 @@ describe("kb-order judge and reprepare-findings", () => {
   it("warns about unchecked findings even on an empty page and keeps older responses unchanged", async () => {
     const collection = await staleCollection();
     const args = ["kb-order", "findings", "AZ-1"];
-    for (const unchecked of [undefined, null]) {
-      collection.uncheckedSince = unchecked;
+    for (const release of ["2026.12.10", "main"] as const) {
+      server.state.kbOrders.release = release;
       expect((await cli(sb, args)).stdout).toContain("No matching findings on this page.");
       expect((await run(args)).json()).not.toHaveProperty("warnings");
     }
@@ -1153,15 +1155,15 @@ describe("kb-order reprepare", () => {
   const starts = () => sent("POST", PROFILES + "/court/preparations").filter(r => (r.body as J).confirmation);
 
   it.each([
-    ["The preparation continues by itself after the order ends.", /automatically.*new run ID/i],
-    ["Resume after it finishes.", /preview a manual resume/i],
+    ["main", /automatically.*new run ID/i],
+    ["2026.12.10", /preview a manual resume/i],
     ["", /automatically.*older instances.*manual resume/i],
-  ] as const)("follows a source interruption using the published advice '%s'", async (hint, advice) => {
+  ] as const)("follows a source interruption using the published advice '%s'", async (release, advice) => {
     const c = await staleCollection();
     const args = ["kb-order", "reprepare", "court", c.knowledgeBaseId];
     const preview = (await run(args)).json<J>();
     beforePreparationRead = () => Object.assign(c.progress!, {
-      status: "stopped", reason: { code: "superseded_by_source_order", ...(hint && { message: "A source order took priority. " + hint }), count: 0 },
+      status: "stopped", reason: release ? reasonFor("superseded_by_source_order", [], release) : { code: "superseded_by_source_order", count: 0 },
     });
     const accepted = await run([...args, "--confirm", preview.confirm_token, "--wait"]);
     expect(accepted.code).toBe(5);
@@ -1170,8 +1172,8 @@ describe("kb-order reprepare", () => {
       const output = (await cli(sb, ["kb-order", ...command])).stdout;
       expect(output).toMatch(advice);
       expect(output).not.toContain("superseded_by_source_order undefined");
-      if (hint.startsWith("The preparation")) expect(output).not.toMatch(/resume|kb-order reprepare|--operation-id/i);
-      if (hint.startsWith("Resume")) expect(output).not.toMatch(/automatically|new run ID/);
+      if (release === "main") expect(output).not.toMatch(/resume|kb-order reprepare|--operation-id/i);
+      if (release === "2026.12.10") expect(output).not.toMatch(/automatically|new run ID/);
     }
   });
 
@@ -1337,9 +1339,9 @@ describe("kb-order reprepare-batch and cancel-batch", () => {
     const preview = (await run(all)).json<J>();
     const code = "superseded_by_source_order";
     beforePreparationRead = () => {
-      Object.assign(c.batch!, { status: "stopped", reason: { code, message: "A source order took priority. Resume after it finishes." } });
+      Object.assign(c.batch!, { status: "stopped", reason: reasonFor(code, [], "2026.12.10") });
       c.progress = { id: crypto.randomUUID(), status: "stopped",
-        reason: { code, message: "A source order took priority. The preparation continues by itself after the order ends." } };
+        reason: reasonFor(code) };
     };
     const result = await run([...all, "--confirm", preview.confirm_token, "--wait"]);
     expect(result.code).toBe(5);

@@ -126,6 +126,8 @@ export function spanAttributes(value: unknown): Record<string, unknown> | undefi
 // pointer count from the number of blocks left in the preview.
 export function readingPointerNote(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
+  const timeout = /The reading pointers are missing for this search because (?:ranking|searching) them timed out\./.exec(value);
+  if (timeout) return timeout[0] + " Retry the search.";
   const incomplete = value.includes("reading pointer index is incomplete.");
   const ranked = /ranked passages and (\d{1,9}) of \d{1,9} ranked reading pointers\./.exec(value);
   const marker = /(?:^|\n)Reading pointer \((document|group|collection|catch_all)\):/.exec(value);

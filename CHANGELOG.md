@@ -9,6 +9,12 @@ CLI, the skills and the plugin.
 
 ### Added
 
+- Show skipped graph connections as warnings in both the `apply` preview
+  and the import result, including the endpoints, reason and suggested fix.
+- Refresh the contract snapshots and offline Framework examples for
+  Cavelon 2026.12.13. Cover Graph Check and runtime options as read-only
+  POSTs in `api` when the instance marks them that way.
+
 - Compare test runs and save acceptance reports with `test compare` and
   `test report` or the MCP tools `test_compare` and `test_report`. Both read
   the instance. `test_report` can create a new local file. Only two
@@ -17,6 +23,11 @@ CLI, the skills and the plugin.
   A successful read gives no release verdict.
 
 ### Fixed
+
+- Check portable Masterloop harness and Sandbox tokens against their
+  declarations. Keep local snapshots with UUIDs valid.
+- Explain reading pointer search and ranking timeouts in `chat` and `trace`
+  and suggest retrying the search.
 
 - Keep integer digits through init, pull, fmt, validation, saved previews
   and imports in YAML and JSON, including test suites. Reject colliding

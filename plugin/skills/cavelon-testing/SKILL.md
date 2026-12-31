@@ -477,6 +477,11 @@ or the retrieval span alone can omit this evidence. An incomplete pointer
 index can still return leads. Check preparation before interpreting a miss.
 Compare broad questions with passage-only searches and exact quotes.
 
+When searching or ranking reading pointers times out, `retrieval_incomplete`
+can appear alongside `retrieval_status: ok`. Check the tool span or chat for
+`reading_pointer_note`. The retrieval view alone can miss this. Retry the
+run before drawing conclusions about an empty collection or incomplete index.
+
 A knowledge search's retrieval span (`--span <span-id>`) shows the query, its
 `knowledge_outcome` and the hits as a table (rank, title, score, whether it
 may be cited, document id); `retrieval` in `--json`. Its tool span shows the
@@ -568,7 +573,9 @@ processing-step cap apply); `--draft` answers with its pending draft as a
 Playground run instead (a personal access token holding `playground.use`;
 never an API key). A `chat_turn_timeout` means the turn goes on and its answer is stored:
 never send the message again (it would run twice); read the conversation the
-error names. A `cancelled` status is a turn stored without an answer. `cavelon api chat` with `harness_id` in
+error names. A `cancelled` status is a turn stored without an answer.
+A provider cancellation can stop the run after earlier actions took effect.
+Check the trace before starting another run. `cavelon api chat` with `harness_id` in
 the body does the same, but needs the id and a confirm. `cavelon deactivate
 --harness <solution>` takes an active solution out of live traffic again; it
 previews first and is the person's decision: show the preview; over MCP the
