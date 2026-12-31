@@ -7,9 +7,8 @@ CLI, the skills and the plugin.
 
 ## [0.6.0] - YYYY-MM-DD
 
-The full feature set targets the ChatFlow 2026.12.13 source at
-`9ba5201bf2510ef62416ffc6fc5e8832ef544a4b`. The kit checks the contracts
-published by each instance.
+The full feature set targets ChatFlow 2026.12.13. The kit checks the
+contracts published by each instance.
 
 ### Upgrading from 0.5.0
 

@@ -34,8 +34,7 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Version 0.6.0** targets the ChatFlow 2026.12.13 source
-> (`9ba5201bf2510ef62416ffc6fc5e8832ef544a4b`). See the
+> **Version 0.6.0** targets ChatFlow 2026.12.13. See the
 > [upgrade notes](CHANGELOG.md#upgrading-from-050) before importing older
 > projects. Update the CLI and MCP server together and check large integers
 > that an earlier kit may have rounded.
