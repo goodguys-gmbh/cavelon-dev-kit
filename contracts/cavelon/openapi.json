@@ -447,6 +447,133 @@
         }
       }
     },
+    "/api/v1/agent-graph/import/runtime-options": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Graph Runtime Options",
+        "operationId": "graph_runtime_options_api_v1_agent_graph_import_runtime_options_post",
+        "parameters": [
+          {
+            "name": "requirement_key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "title": "Requirement Key"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentGraphPackageImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {}
+        },
+        "x-cavelon-read-only": true
+      }
+    },
+    "/api/v1/agent-graph/validate": {
+      "post": {
+        "tags": [
+          "agent-graph-rules"
+        ],
+        "summary": "Validate Agent Graph",
+        "operationId": "validate_agent_graph_api_v1_agent_graph_validate_post",
+        "parameters": [
+          {
+            "name": "harness_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Harness Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValidateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Validate Agent Graph Api V1 Agent Graph Validate Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-cavelon-read-only": true
+      }
+    },
     "/api/v1/agents": {
       "get": {
         "tags": [
@@ -4550,6 +4677,15 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
+                }
+              }
+            }
           }
         }
       }
@@ -4643,6 +4779,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
                 }
               }
             }
@@ -5270,6 +5415,15 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
+                }
+              }
+            }
           }
         }
       }
@@ -5318,6 +5472,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
                 }
               }
             }
@@ -5603,6 +5766,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderProfileValidationRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderProfileHttpRefusal"
                 }
               }
             }
@@ -16721,6 +16893,18 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "unchecked_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unchecked Since"
           }
         },
         "additionalProperties": false,
@@ -24704,6 +24888,13 @@
       },
       "GraphPackageImportPreviewResponse": {
         "properties": {
+          "left_out_edges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Left Out Edges"
+          },
           "changed_order_profiles": {
             "items": {
               "type": "string"
@@ -24748,6 +24939,13 @@
       },
       "GraphPackageImportResponse": {
         "properties": {
+          "left_out_edges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Left Out Edges"
+          },
           "changed_order_profiles": {
             "items": {
               "type": "string"
@@ -35441,6 +35639,70 @@
         "type": "object",
         "title": "ProgressReport"
       },
+      "ProposedEdgePayload": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "edge_type": {
+            "type": "string",
+            "title": "Edge Type"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "payload_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Kind"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "promote_pipeline_siblings": {
+            "type": "boolean",
+            "title": "Promote Pipeline Siblings",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "edge_type",
+          "source_id",
+          "target_id"
+        ],
+        "title": "ProposedEdgePayload"
+      },
       "PublicationChange": {
         "properties": {
           "entity": {
@@ -44264,6 +44526,22 @@
           "created_at"
         ],
         "title": "UserResponse"
+      },
+      "ValidateRequest": {
+        "properties": {
+          "proposed_edge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposedEdgePayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ValidateRequest"
       },
       "ValidationError": {
         "properties": {

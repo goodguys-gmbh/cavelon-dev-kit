@@ -396,17 +396,29 @@ short, errors come first, followed by warnings and then notices.
 Review the `cavelon apply` preview even after a successful strict check.
 Only when an endpoint is unresolved does the kit read a target export to
 check it. This read waits up to ten seconds or the shorter timeout set by
-`CAVELON_HTTP_TIMEOUT_MS`. The import can silently skip an edge it cannot
-resolve. A solution export omits inactive agents. If the export is unavailable
-or omits the relevant list, check the endpoint on the target before confirming.
+`CAVELON_HTTP_TIMEOUT_MS`. A solution export omits inactive agents. If the
+export is unavailable or omits the relevant list, check the endpoint on the
+target before confirming.
+
+Check the warnings in both the preview and the import result. Newer instances
+report skipped connections in `left_out_edges`, even when the preview is ready
+or the import succeeds. JSON and MCP retain that list on the preview and in
+`result.left_out_edges` after import, and include each message in `warnings`.
+Check the source, target, type and solution, correct the package and preview
+again. Older instances can skip an edge silently. An ambiguous reference may
+still bind, so use `harness_slug` to distinguish nodes with the same slug.
 
 With `--mode replace`, an endpoint found only in the export may disappear
 when its list is replaced. Include the endpoint in the list or use
 `--mode overwrite`. Omitting the entire list leaves it untouched.
 
-The preview reports `notices` and `notice_count` separately from the instance's
-blockers and warnings. The graph check leaves the preview ID unchanged and
-does not run again on `apply --confirm`. A separate safeguard may export
+In previews and automatic imports, a skipped connection that matches one
+local endpoint notice includes the file and line. A spelling suggestion
+requires a readable target export and a report from the instance that this
+endpoint is missing. The preview lists remaining notices in `notices` and
+`notice_count`. The target check leaves the preview ID unchanged.
+`apply --confirm` shows only the instance's messages for skipped connections.
+A separate safeguard may export
 after import to verify files against the target. This includes edits made
 before preview and comments added afterwards. With `--allow-stale`, the kit
 imports the saved preview and still checks changed files.

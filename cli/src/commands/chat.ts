@@ -473,7 +473,7 @@ export const chat: CommandSpec = {
     const limit = answer.limit_error ? `\nlimit: ${clip(stringifyJson(answer.limit_error), 300)}` : "";
     const ended = statusLine(answer, who);
     const collection = collectionNote(answer.response) ?? collectionNote(answer.retrieval_warning);
-    const pointers = readingPointerNote(answer.response) ?? readingPointerNote(answer.retrieval_warning);
+    const pointers = readingPointerNote(answer.response, answer.retrieval_warning);
     const cancelled = answer.status === "cancelled";
     // Present and null: a recent instance's turn that failed or was refused. Absent: an older instance's answered turn.
     const incomplete = "status" in answer && answer.status === null;

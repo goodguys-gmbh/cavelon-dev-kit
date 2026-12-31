@@ -171,7 +171,8 @@ directly in `GET /api/v1/knowledge-bases/order-profiles/schema`.
 | No-progress order timer | 24 hours | Timer (`KB_ORDER_NO_PROGRESS_HOURS`) | The sweep first tries to settle what is already complete and fails only an otherwise unfinishable open target past the threshold |
 | Declared pages per document (pre-fetch) | 500 pages (`0` = off) | Platform env (`KB_ORDER_MAX_ITEM_PAGES`) | Applies to source fetch only (not `POST …/items`) and checks only the manifest's declared `pages` integer (not actual PDF page count). Over-cap items are recorded in `failed_items` as permanent `too_large` |
 | Per-document file size | Smaller of profile `fetch.max_file_mb` (1–100 MiB), tenant upload limit (default 25 MiB), and hard 100 MiB cap (`1024 * 1024` bytes per MiB) | Profile / tenant / fixed 100 MiB ceiling | Streamed download aborts as permanent `too_large` (or `413 payload_too_large` on direct handover `POST …/items`) |
-| Source fetch timeout and retries | 120 s HTTP client timeout; 6 attempts, local exponential backoff 30 s to 15 min (or longer if source sends `Retry-After`) | Fixed timer & retry budget | After 6 failed attempts on transient `429`/`5xx`, item becomes permanent `unreachable` (`404` is immediately permanent). The 120 s value is an HTTP client timeout, not a hard total transfer deadline; credential-expiry and platform errors are exempt from the 6-attempt budget. A file that arrives but cannot be converted is fetched at most 6 more times within one order, counted separately from the 6 attempts |
+| Source fetch timeout and retries | 120 s HTTP client timeout; 6 attempts, local exponential backoff 30 s to 15 min (or longer if source sends `Retry-After`) | Fixed timer & retry budget | After 6 failed attempts on transient `429`/`5xx`, item becomes permanent `unreachable` (`404` is immediately permanent). The 120 s value is an HTTP client timeout, not a hard total transfer deadline; an expired retrieval credential and platform errors use up none of the 6 attempts, also when the source fails afterwards. The `attempts` of a fetch counts them as well, so it can be higher than 6. An order whose source has no address yet does use them up. A file that arrives but cannot be converted is fetched at most 6 more times within one order, counted separately from the 6 attempts. A Platform Owner finds both numbers on the Limits page as **Attempts to fetch a file of an order** and **Repeats of a file that cannot be converted** |
+| Findings check | 2 s allowed per check; one request can need several | Fixed timer | Reading or judging findings, the preparation report, and the profile list and collections return `503` with "Findings could not be checked. Completeness is uncertain."; try again. An assistant can continue; its tool result carries the same sentence. A Platform Owner finds the number on the Limits page as **Time to check the findings of a collection** |
 | Fetch record retention | 90 days (`0` = forever) | Timer (`KB_ORDER_FETCH_RECORD_RETENTION_DAYS`) | Successful fetch records older than the window are pruned during convergence; failed items are never pruned while still reported |
 | Callback delivery timeout and retries | 10 s HTTP client timeout; first attempt due immediately + **8 retry intervals** starting at **2 min** (2 min, 10 min, 30 min, 1 h, 2 h, 4 h, 8 h, 8 h — **9 total attempts** over **23 h 42 min** of scheduled waits) | Fixed timer & retry schedule | Abandoned after the last attempt (`outcome="abandoned"`); missing target or signing secret is recorded as `outcome="unroutable"` with no retries. Polling remains authoritative |
 | Order list / preparation page size | Orders: default 50, max 200; Preparation: default 100, max 500 | Query parameter `limit` | Bounded page with `next_cursor` |
@@ -403,6 +404,15 @@ Separate from per-minute rate limits, the platform caps how many agent runs exec
 | `ORCHESTRATION_MAX_STAGES` | 500 | Hard ceiling on pipeline stages per run (cycle backstop) |
 
 How these limits fit together, and how to plan them for a model server of your own: [Capacity and Concurrency](/docs/concepts/capacity-and-concurrency) and [Plan Capacity for a Self-Hosted Model](/docs/tutorials/plan-model-capacity).
+
+### Limits of the servers
+
+The servers the platform runs on have limits of their own, which no tenant setting changes: open files, memory maps and connections. When one is reached, that server refuses work for every tenant. A Platform Owner or Platform Admin sees how full the most important ones are in Platform mode under **Operate › Limits**, in [Hardware and operations](/docs/administration/operations#hardware-and-operations).
+
+| Limit | What the platform needs |
+|---|---|
+| Open files of a server (Qdrant, the databases, nginx, the API, the workers, the model gateway) | 65,536 |
+| Memory maps, `vm.max_map_count` of the server Qdrant runs on | At least 262,144; 1,048,576 with many tenants |
 
 ### Tool binding rate limits
 

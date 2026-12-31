@@ -1,0 +1,145 @@
+{
+  "administration__api-keys-and-auth.md": [
+    [
+      100,
+      10,
+      ""
+    ]
+  ],
+  "administration__dev-kit.md": [
+    [
+      197,
+      2,
+      ""
+    ]
+  ],
+  "concepts__agent-graph.md": [
+    [
+      435,
+      7,
+      ""
+    ],
+    [
+      417,
+      3,
+      ""
+    ],
+    [
+      412,
+      2,
+      "| `POST /api/v1/agent-graph/validate?harness_id={harness_id}` | Run Graph Check |\n"
+    ],
+    [
+      347,
+      3,
+      "    Triage -->|product questions| Product[Product specialist<br/>gpt-4.1-mini]\n    Triage -->|order issues| Order[Order support<br/>gpt-4.1-mini]\n    Triage -->|returns and refunds| Returns[Returns agent<br/>gpt-4.1-mini]\n"
+    ]
+  ],
+  "concepts__kb-orders.md": [
+    [
+      773,
+      2,
+      ""
+    ],
+    [
+      765,
+      1,
+      "An open source order or ongoing document work prevents a new preparation. A source order arriving later takes priority. Resume the stopped preparation after the order and its workers finish. Source order history and callbacks continue as usual. If reconversion needs a missing original, the preview lists the first 25 affected documents and lets you page through the rest. Changing the privacy mode requires switching through a new collection. An anonymizing target also requires a new collection when mappings to original names would otherwise remain.\n"
+    ],
+    [
+      755,
+      3,
+      "In **Collections and findings**, choose **Prepare collection again** on one or more findings to request preparation. The same permission and input checks apply. The audit log records the accepted action. Findings stay open until the underlying gaps are resolved. Reconciliation waits while preparation runs or while a profile preparation is stopped.\n"
+    ],
+    [
+      502,
+      6,
+      "missing or behind the current readings. An answer without any text counts\nas a failed summary and is retried. In the tool output, check gaps,\n"
+    ]
+  ],
+  "reference__builtin-tools.md": [
+    [
+      433,
+      2,
+      ""
+    ]
+  ],
+  "reference__configuration.md": [
+    [
+      352,
+      1,
+      "| `TTS_OPENAI_SPEED` | `1.0` | OpenAI TTS speed (0.25–4.0) |\n"
+    ],
+    [
+      350,
+      1,
+      "| `TTS_OPENAI_MODEL` | `gpt-4o-mini-tts` | OpenAI TTS model |\n"
+    ],
+    [
+      144,
+      2,
+      "| `STATUS_HINTS_MODEL` | `gpt-4o-mini` | Model used to generate live status hints during a run |\n| `SUGGESTIONS_MODEL` | `gpt-4o-mini` | Model used to generate follow-up suggestions |\n"
+    ]
+  ],
+  "reference__kb-management-api.md": [
+    [
+      1932,
+      7,
+      ""
+    ],
+    [
+      1373,
+      2,
+      "  `unknown_knowledge_base`), and `RATE_LIMIT_EXCEEDED` (`429`).\n"
+    ],
+    [
+      1369,
+      1,
+      "- **Bad request, auth, not found, and rate-limit (`400` / `401` / `403` / `404` / `429`):**\n"
+    ],
+    [
+      1308,
+      7,
+      ""
+    ],
+    [
+      1300,
+      3,
+      "  progress or batch status.\n"
+    ],
+    [
+      1094,
+      3,
+      "  item metadata, reference selections and retrieval credentials.\n"
+    ]
+  ],
+  "reference__kb-order-roundtrip.md": [
+    [
+      613,
+      1,
+      ""
+    ],
+    [
+      300,
+      9,
+      "fingerprint. To make a content or metadata change appear in prepared documents,\nraise the item's `version`. A path correction alone can update a later fetch\n"
+    ],
+    [
+      223,
+      4,
+      "`Retry-After` on a transient response extends the wait.\n"
+    ]
+  ],
+  "reference__limits-and-quotas.md": [
+    [
+      407,
+      9,
+      ""
+    ],
+    [
+      173,
+      2,
+      "| Source fetch timeout and retries | 120 s HTTP client timeout; 6 attempts, local exponential backoff 30 s to 15 min (or longer if source sends `Retry-After`) | Fixed timer & retry budget | After 6 failed attempts on transient `429`/`5xx`, item becomes permanent `unreachable` (`404` is immediately permanent). The 120 s value is an HTTP client timeout, not a hard total transfer deadline; credential-expiry and platform errors are exempt from the 6-attempt budget. A file that arrives but cannot be converted is fetched at most 6 more times within one order, counted separately from the 6 attempts |\n"
+    ]
+  ]
+}

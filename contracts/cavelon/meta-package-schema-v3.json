@@ -7051,9 +7051,24 @@
           "type": "string"
         },
         "sandbox_id": {
-          "format": "uuid",
           "title": "Sandbox Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+              "not": {
+                "pattern": "\\s"
+              }
+            },
+            {
+              "type": "string",
+              "pattern": "^\\{\\{runtime:sandbox-[1-9][0-9]{0,2}\\}\\}$",
+              "not": {
+                "pattern": "\\s"
+              }
+            }
+          ]
         }
       },
       "required": [
@@ -7196,13 +7211,29 @@
         },
         "allowed_sandbox_ids": {
           "items": {
-            "format": "uuid",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+                "not": {
+                  "pattern": "\\s"
+                }
+              },
+              {
+                "type": "string",
+                "pattern": "^\\{\\{runtime:sandbox-[1-9][0-9]{0,2}\\}\\}$",
+                "not": {
+                  "pattern": "\\s"
+                }
+              }
+            ]
           },
           "maxItems": 100,
           "minItems": 1,
           "title": "Allowed Sandbox Ids",
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -8064,9 +8095,28 @@
           "type": "string"
         },
         "iteration_harness_id": {
-          "format": "uuid",
           "title": "Iteration Harness Id",
-          "type": "string"
+          "description": "A local snapshot stores a UUID. For transfer, use the whole token for a harness key declared in runtime_requirements.items and select the destination in runtime_bindings.",
+          "examples": [
+            "{{runtime:harness-1}}"
+          ],
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+              "not": {
+                "pattern": "\\s"
+              }
+            },
+            {
+              "type": "string",
+              "pattern": "^\\{\\{runtime:harness-[1-9][0-9]{0,2}\\}\\}$",
+              "not": {
+                "pattern": "\\s"
+              }
+            }
+          ]
         },
         "goal": {
           "maxLength": 8192,
@@ -8175,7 +8225,8 @@
         "Input and output mappings use ordinary expressions; output projection cannot change trusted evidence.",
         "Empty input_mapping produces an empty input; literal initial_input must then be empty.",
         "Runtime Sandbox selection must stay within the configured allowlist and current root authority.",
-        "Deployment limits and current permissions are checked at admission and before execution."
+        "Deployment limits and current permissions are checked at admission and before execution.",
+        "Each runtime token must match a key of the same kind in runtime_requirements.items."
       ]
     },
     "NodeConfig_mcp_tool_call": {
@@ -13353,6 +13404,256 @@
     "manifest"
   ],
   "type": "object",
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "runtime_requirements"
+        ],
+        "properties": {
+          "runtime_requirements": {
+            "type": "object"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "registry_entities": {
+            "properties": {
+              "orchestration_nodes": {
+                "items": {
+                  "if": {
+                    "properties": {
+                      "node_type": {
+                        "const": "masterloop"
+                      }
+                    },
+                    "required": [
+                      "node_type"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "config": {
+                        "properties": {
+                          "iteration_harness_id": {
+                            "type": "string",
+                            "pattern": "^\\{\\{runtime:harness-[1-9][0-9]{0,2}\\}\\}$",
+                            "not": {
+                              "pattern": "\\s"
+                            }
+                          },
+                          "sandbox_binding": {
+                            "properties": {
+                              "sandbox_id": {
+                                "type": "string",
+                                "pattern": "^\\{\\{runtime:sandbox-[1-9][0-9]{0,2}\\}\\}$",
+                                "not": {
+                                  "pattern": "\\s"
+                                }
+                              },
+                              "allowed_sandbox_ids": {
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^\\{\\{runtime:sandbox-[1-9][0-9]{0,2}\\}\\}$",
+                                  "not": {
+                                    "pattern": "\\s"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "registry_entities"
+              ],
+              "properties": {
+                "registry_entities": {
+                  "required": [
+                    "orchestration_nodes"
+                  ],
+                  "properties": {
+                    "orchestration_nodes": {
+                      "contains": {
+                        "properties": {
+                          "node_type": {
+                            "const": "masterloop"
+                          }
+                        },
+                        "required": [
+                          "node_type"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "runtime_requirements": {
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "contains": {
+                        "properties": {
+                          "kind": {
+                            "const": "harness"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "registry_entities"
+              ],
+              "properties": {
+                "registry_entities": {
+                  "required": [
+                    "orchestration_nodes"
+                  ],
+                  "properties": {
+                    "orchestration_nodes": {
+                      "contains": {
+                        "allOf": [
+                          {
+                            "properties": {
+                              "node_type": {
+                                "const": "masterloop"
+                              }
+                            },
+                            "required": [
+                              "node_type"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "config"
+                            ],
+                            "properties": {
+                              "config": {
+                                "required": [
+                                  "sandbox_binding"
+                                ],
+                                "properties": {
+                                  "sandbox_binding": {
+                                    "type": "object"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "runtime_requirements": {
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "contains": {
+                        "properties": {
+                          "kind": {
+                            "const": "sandbox"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "registry_entities": {
+            "properties": {
+              "orchestration_nodes": {
+                "items": {
+                  "if": {
+                    "properties": {
+                      "node_type": {
+                        "const": "masterloop"
+                      }
+                    },
+                    "required": [
+                      "node_type"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "config": {
+                        "properties": {
+                          "iteration_harness_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+                            "not": {
+                              "pattern": "\\s"
+                            }
+                          },
+                          "sandbox_binding": {
+                            "properties": {
+                              "sandbox_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+                                "not": {
+                                  "pattern": "\\s"
+                                }
+                              },
+                              "allowed_sandbox_ids": {
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+                                  "not": {
+                                    "pattern": "\\s"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "x-package-version": "v3",
   "x-current-package-version": "v3",
   "x-accepted-package-versions": [
@@ -13361,5 +13662,5 @@
     "v3"
   ],
   "x-format-level": 12,
-  "x-schema-version": "e0a18a7613d764ee2b99cc80d07559815c9a277a769b58524bcfb2b20d8ba2f7"
+  "x-schema-version": "cd3726cd210752efe7f352a4defa1e5f9590429ec74f557bf1654dcac6108637"
 }

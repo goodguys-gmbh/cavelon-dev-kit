@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { handleLongRunning, longRunningState, type LiveView, type LongRunningState } from "./fake-long-running.js";
 import { adminImport, databaseState, exportQueries, handleDatabase, queryBlockers, queryWrites, type DatabaseState } from "./fake-database.js";
-import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, preBudgetCurrentProfile, restoreSchema, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
+import { handleKbOrders, harnessProfileOwner, hiddenHarness, hiddenKnowledgeBase, kbOrderProfileSchema, kbOrderState, kbOrderTenantFields, mayReadProfiles, releaseCode, restoreSchema, since, withKbOrderRelease, type KbOrderRoute, type KbOrderState } from "./fake-kb-orders.js";
 import { targetSolutionSkips, tenantWideSections } from "../src/package-files.js";
 import type { PackageSchema } from "../src/contracts.js";
 
@@ -879,8 +879,16 @@ export async function startFakeServer(
       const absent = since(state.kbOrders, "bfa7c7ada") ? [] : ["time_limit", "cleanup_incomplete", "acl_reconciliation_pending"];
       if (!since(state.kbOrders, "d3172d898")) absent.push("search_pointer_index_incomplete");
       catalog.api_error_codes = catalog.api_error_codes.filter((entry: { code: string }) => !absent.includes(entry.code))
-        .map((entry: { code: string }) => entry.code === preBudgetCurrentProfile.code ? preBudgetCurrentProfile : entry);
+        .map((entry: { code: string }) => releaseCode(entry, state.kbOrders.release)).filter(Boolean);
       return JSON.stringify(catalog);
+    }
+    if (name.startsWith("docs/") && state.kbOrders.release !== "main" && since(state.kbOrders, "m5")) {
+      const changes = JSON.parse(readFileSync(path.join(CONTRACTS, "../cavelon-2026.12.10/docs-changes.json"), "utf8"));
+      const lines = readContract(name).split("\n");
+      for (const [start, count, text] of changes[path.basename(name)] ?? []) {
+        lines.splice(start, count, ...text.split("\n").slice(0, -1));
+      }
+      return lines.join("\n");
     }
     const previous = path.join(CONTRACTS, "../cavelon-m4", name);
     return !since(state.kbOrders, "m5") && existsSync(previous) ? readFileSync(previous, "utf8") : readContract(name);
@@ -1986,7 +1994,7 @@ export async function startFakeServer(
               },
             }
           : {};
-      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: rows(kept.agents).map(a => a.slug).sort(), warnings: state.importWarnings, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
+      return send(res, 200, { applied: true, mode: request.mode, summary: preview.summary, imported_agents: rows(kept.agents).map(a => a.slug).sort(), warnings: state.importWarnings, left_out_edges: state.previewExtras.left_out_edges, ...(state.previewExtras.publication ? { publication: state.previewExtras.publication } : {}), ...importedShared });
     }
 
     if (p === "/api/v1/operations" && state.serveOperations) {
@@ -2223,7 +2231,7 @@ export async function startFakeServer(
   /** The capabilities snapshot with the test's patch, and the tenant's own limit values in its limits. */
   function capabilitiesFor(tenantId: string, info?: TokenInfo): Record<string, unknown> {
     const caps = JSON.parse(releaseContract("meta-capabilities.json"));
-    if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
+    if (since(state.kbOrders, "m5") && !since(state.kbOrders, "2026.12.10")) {
       const { package_versions, limit_values } = JSON.parse(readFileSync(path.join(CONTRACTS, "../cavelon-2026.12.8/meta-capabilities-changes.json"), "utf8"));
       caps.contracts.package_versions = package_versions;
       caps.limits.values = caps.limits.values.flatMap((entry: { key: string }) => {
@@ -2825,7 +2833,8 @@ export async function startFakeServer(
   function packageSchema(): { properties: Record<string, unknown> } {
     const schema = JSON.parse(releaseContract("meta-package-schema-v3.json")) as { properties: Record<string, unknown> };
     if (since(state.kbOrders, "m5") && state.kbOrders.release !== "main") {
-      restoreSchema(schema, "cavelon-2026.12.8", "meta-package-schema-v3");
+      restoreSchema(schema, "cavelon-2026.12.10", "meta-package-schema-v3");
+      if (!since(state.kbOrders, "2026.12.10")) restoreSchema(schema, "cavelon-2026.12.8", "meta-package-schema-v3");
     }
     if (since(state.kbOrders, "m5") && !since(state.kbOrders, "bfa7c7ada")) {
       const previous = schema as Record<string, any>;

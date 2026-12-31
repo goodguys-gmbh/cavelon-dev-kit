@@ -124,22 +124,35 @@ export function spanAttributes(value: unknown): Record<string, unknown> | undefi
 
 // The trace can retain just the beginning of a tool result. Never infer a
 // pointer count from the number of blocks left in the preview.
-export function readingPointerNote(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const incomplete = value.includes("reading pointer index is incomplete.");
-  const ranked = /ranked passages and (\d{1,9}) of \d{1,9} ranked reading pointers\./.exec(value);
-  const marker = /(?:^|\n)Reading pointer \((document|group|collection|catch_all)\):/.exec(value);
-  if (!incomplete && !ranked && !marker) return undefined;
+export function readingPointerNote(header: unknown, warning: unknown, preview = header): string | undefined {
+  const text = typeof header === "string" ? header : "";
+  const notice = typeof warning === "string" ? warning : "";
+  const timeout = /^(?:Results from the originals are complete(?: and ranked)?\. )?(The reading pointers are missing for this search because (?:ranking|searching) them timed out\.)$/m.exec(notice);
+  const incomplete = /^(?:Results from the originals are complete and the|The) reading pointer index is incomplete\.$/m.test(notice);
+  const ranked = /^Showing \d{1,9} of \d{1,9} ranked passages and (\d{1,9}) of \d{1,9} ranked reading pointers\.$/m.exec(text);
+  const marker = typeof preview === "string" && /^Reading pointer \((document|group|collection|catch_all)\):/m.test(preview);
+  if (!timeout && !incomplete && !ranked && !marker) return undefined;
   return [
     ...(ranked ? [`Reading pointers shown: ${ranked[1]}.`] : []),
+    ...(timeout ? [timeout[1] + " Retry the search."] : []),
     ...(incomplete ? ["The reading pointer index is incomplete."] : []),
-    "Reading pointers lead to checked summaries or verified catch-all entries. Open the original with read_document before using or citing a fact.",
+    ...(!timeout || marker ? ["Reading pointers lead to checked summaries or verified catch-all entries. Open the original with read_document before using or citing a fact."] : []),
   ].join(" ");
 }
 
-export function toolPointerNote(output: unknown): string | undefined {
+export function toolPointerNote(output: unknown, search: boolean): string | undefined {
   const result = record(output);
-  return readingPointerNote(result?.output_preview) ?? readingPointerNote(record(result?.output_data)?.preview);
+  const data = record(result?.output_data);
+  const warning = result?.retrieval_warning ?? data?.retrieval_warning;
+  if (!search) return readingPointerNote(undefined, warning);
+  for (const preview of [result?.output_preview, data?.preview]) {
+    if (typeof preview !== "string") continue;
+    // Search notices precede the first cited or uncited passage. A passage can quote the same text.
+    const header = preview.split(/^(?:\[\d+\] |Uncited passage |Reading pointer \()/m, 1)[0];
+    const note = readingPointerNote(header, warning ?? header, preview);
+    if (note) return note;
+  }
+  return readingPointerNote(undefined, warning);
 }
 
 /** Only describe explicit tool fields. A preview can end mid-page, after a complete card. */

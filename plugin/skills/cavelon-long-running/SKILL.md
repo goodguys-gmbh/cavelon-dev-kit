@@ -61,6 +61,10 @@ parent's `env/test.yaml`. Before confirming `apply`, verify the preview's
 tenant, parent and each loop's resolved iteration UUID. In JSON, check
 `loop_budgets[].iteration_harness_id`. Stop if it is missing or differs.
 
+For transfer, declare each Sandbox under `runtime_requirements.items`, even
+in inherit mode. Use its exact token in `sandbox_id` for fixed mode or
+distinct declared tokens in `allowed_sandbox_ids` for runtime mode.
+
 - No Sandbox uses `sandbox_binding: null`, an agent-free deterministic
   iteration and `structured_contract` checks on its continuation.
 - An isolated container needs `runner_validation` and its validation profile.

@@ -50,7 +50,7 @@ import {
 } from "../local-state.js";
 import { catalogEntry, checkPackage, formatLevelProblem, hasLocalPointers, LOCAL_POINTER_NOTE, hasReasoningMarker, KIT_CODES, requiredPackageLevel, packageVersionOf, SCHEMA_CODE } from "../package-check.js";
 import { WRITE_PATH_HINT } from "../database-write-paths.js";
-import { checkEdges, nodeInventoryDigest, OPEN_ENDPOINT } from "../graph-references.js";
+import { checkEdges, edgeWarnings, nodeInventoryDigest, OPEN_ENDPOINT } from "../graph-references.js";
 import { applyQueryNotes, connectorOffer, importWritesQueries, NEEDS_SUPERADMIN_CODE, queryBlockedHint, queryChanges, queryTools, readQueryBaseline, rememberQueries, schemaKnowsWrites, type QueryConnection } from "../database-queries.js";
 import { yoloAllows } from "../automation-policy.js";
 import { cliFix, similarCodes } from "../code-hints.js";
@@ -832,6 +832,7 @@ interface Preview {
   mode?: string;
   summary?: { creates?: Record<string, number>; updates?: Record<string, number>; deletes?: Record<string, number>; references?: Record<string, number> };
   warnings?: string[];
+  left_out_edges?: string[];
   blockers?: string[];
   /** Recent instances: each blocker with its code, package path and hint. */
   blocker_details?: unknown;
@@ -1370,7 +1371,7 @@ function roundingConflict(locations: RoundingCheck, hint: string, command?: stri
   });
 }
 
-async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: string, allowStale: boolean, automatic = false) {
+async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: string, allowStale: boolean, automatic?: { notices: Finding[] }) {
   const stored = await loadPreview(project.root, previewId);
   const session = await ctx.session();
   if (!stored) {
@@ -1511,6 +1512,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
           (sharedImported.length || !resultReport ? ", for every solution of the tenant" : "") +
           (sharedReaches.length ? ` (active: ${list(sharedReaches, 10)})` : "")
         : undefined;
+    const { edges, notices } = edgeWarnings(result.left_out_edges, automatic?.notices ?? [], stored.request.package);
     const text = keyValues([
       ["applied", `preview ${stored.preview_id}${stored.harness ? ` to ${stored.harness.slug}` : ""}${stored.env ? ` (env ${stored.env})` : ""}`],
       ["acted on", targetText(acting)],
@@ -1519,11 +1521,16 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       ["created", counts(summary?.creates) || undefined],
       ["updated", counts(summary?.updates) || undefined],
       ["deleted", counts(summary?.deletes) || undefined],
-      ["warnings", await humanImportWarnings(ctx, project.root, Array.isArray(result.warnings) ? result.warnings : undefined)],
+      ["warnings", await humanImportWarnings(ctx, project.root, [...edges, ...(Array.isArray(result.warnings) ? result.warnings : [])])],
       ["set secrets", still.secrets.length ? indented(still.secrets) + "\n  (a person runs these; never the agent)" : undefined],
       ["set variables", still.variables.length ? indented(still.variables) : undefined],
     ]);
     const data: Record<string, unknown> = { applied: true, preview_id: stored.preview_id, env: stored.env, harness: stored.harness, target: acting, result };
+    if (edges.length) data.warnings = edges;
+    if (automatic && notices.length) {
+      data.notices = notices.slice(0, 50);
+      data.notice_count = notices.length;
+    }
     if (sharedSent || sharedImported.length) {
       data.tenant_wide = {
         applied: resultReport ? resultReport.applied : true,
@@ -1535,7 +1542,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
       };
     }
     if (still.secrets.length || still.variables.length) data.set_commands = still;
-    return { data, text };
+    return { data, text: automatic ? [...notices.slice(0, 20).map(findingLine), text].join("\n") : text };
   } catch (error) {
     if (error instanceof CavelonError && error.code === REQUIREMENTS_CHANGED && (error.blockers?.length || error.blockerDetails?.length)) {
       await retire("stale");
@@ -1885,7 +1892,6 @@ export const apply: CommandSpec = {
     const acting = await actingTarget(ctx);
     const data: Record<string, unknown> = { previewed: true, ...preview, env: envFile?.name ?? null, harness: target, target: acting };
     // Keep this advisory read out of the stored request and the instance's confirmation.
-    const notices: Finding[] = [];
     const openEdges = findings.some(f => f.code === OPEN_ENDPOINT);
     const checkIntegers = mayBeRounded(sent.package);
     const exported = openEdges || checkIntegers ? await previewTarget(ctx, request) : undefined;
@@ -1896,8 +1902,10 @@ export const apply: CommandSpec = {
       data.possible_rounding = rounding;
       ctx.warn(warning + " " + roundingHint(project, destination, acting, rounding));
     }
+    const local = openEdges ? checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported, replace: mode === "replace" }) : [];
+    const { edges, notices } = edgeWarnings(preview.left_out_edges, local, sent.package);
+    if (edges.length) data.warnings = [...edges, ...(preview.warnings ?? [])];
     if (openEdges) {
-      notices.push(...checkEdges({ ...disk, package: sent.package }, { solution: harness?.slug, target: exported, replace: mode === "replace" }));
       data.notice_count = notices.length;
       data.notices = notices.slice(0, 50);
     }
@@ -1970,7 +1978,7 @@ export const apply: CommandSpec = {
     if (commands.secrets.length || commands.variables.length) data.set_commands = commands;
     const context: PreviewContext = { disk, sent, harness: harness?.slug, access, live: livePointers, rules };
     const describePreview = async () => [
-      previewText(preview, context, await humanImportWarnings(ctx, project.root, preview.warnings)),
+      previewText(preview, context, await humanImportWarnings(ctx, project.root, [...edges, ...(preview.warnings ?? [])])),
       ...notices.slice(0, 20).map(findingLine),
       ...(notices.length > 20 ? [`… and ${notices.length - 20} more graph notices.`] : []),
     ].join("\n");
@@ -2025,7 +2033,7 @@ export const apply: CommandSpec = {
           await describePreview(),
           ...(sharedLine ? [sharedLine] : []),
           "",
-          notices.length ? "The preview lists no changes. Check the unresolved edges. No preview was stored." : unchanged,
+          edges.length || notices.length ? "The preview lists no changes. Check the unresolved edges. No preview was stored." : unchanged,
         ].join("\n"),
       };
     }
@@ -2064,12 +2072,12 @@ export const apply: CommandSpec = {
     if (preview.preview_id && !needsPerson && !refusal && (harness?.status === "draft" || graphDraftTarget(preview, harness)) &&
         scope === "agent_graph" && queryEffectsKnown && preview.summary && Array.isArray(preview.impact?.active_harnesses) &&
         await yoloAllows(ctx, harness)) {
-      const applied = await confirmPreview(ctx, project, preview.preview_id, false, true);
+      const applied = await confirmPreview(ctx, project, preview.preview_id, false, { notices: local });
       ctx.changePreview = undefined;
       return {
         ...applied,
-        data: { ...applied.data, ...(notices.length && { notices: data.notices, notice_count: notices.length }), approval: { source: "yolo", reason: "routine draft import" } },
-        text: [...notices.slice(0, 20).map(findingLine), applied.text, "YOLO: validated and previewed the routine draft change."].join("\n"),
+        data: { ...applied.data, approval: { source: "yolo", reason: "routine draft import" } },
+        text: applied.text + "\nYOLO: validated and previewed the routine draft change.",
       };
     }
     data.show_to_person = Boolean(needsPerson || refusal);

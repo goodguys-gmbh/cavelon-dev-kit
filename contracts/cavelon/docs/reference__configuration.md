@@ -142,8 +142,8 @@ Test dashboard sign-in and the [Framework reader checks](/docs/reference/framewo
 | `HISTORY_TOKEN_BUDGET` | `8000` | Token budget for conversation history loaded into a run |
 | `HISTORY_MAX_MESSAGES` | `50` | Maximum prior messages loaded for history |
 | `CHAT_MESSAGE_MAX_LENGTH` | `32000` | Maximum length (characters) of a single user message |
-| `STATUS_HINTS_MODEL` | `gpt-4o-mini` | Model used to generate live status hints during a run |
-| `SUGGESTIONS_MODEL` | `gpt-4o-mini` | Model used to generate follow-up suggestions |
+| `STATUS_HINTS_MODEL` | `gpt-6-luna` | OpenAI fallback for utility calls, including live status hints and follow-up suggestions |
+| `SUGGESTIONS_MODEL` | `gpt-6-luna` | Legacy setting. Follow-up suggestions use the `utility_fast` role |
 
 ## Concurrency, rate limits, and circuit breaker
 
@@ -348,9 +348,9 @@ Used by the built-in web search tool when the selected model endpoint has no nat
 | `ASR_LANGUAGE` | `auto` | Transcription language (`auto` or a language name) |
 | `ASR_TIMEOUT` | `120.0` | Transcription timeout (seconds; generous for first-time model download) |
 | `TTS_BACKEND` | `openai` | Text-to-speech backend: `openai` (cloud) or `self_hosted` |
-| `TTS_OPENAI_MODEL` | `gpt-4o-mini-tts` | OpenAI TTS model |
+| `TTS_OPENAI_MODEL` | `gpt-realtime-2.1-mini` | OpenAI Realtime model used for speech generation |
 | `TTS_OPENAI_VOICE` | `cedar` | OpenAI TTS voice |
-| `TTS_OPENAI_SPEED` | `1.0` | OpenAI TTS speed (0.25–4.0) |
+| `TTS_OPENAI_SPEED` | `1.0` | Playback speed multiplier (0.25–1.5 for OpenAI Realtime) |
 | `TTS_SERVICE_URL` | `http://localhost:8005` | Self-hosted TTS service endpoint |
 | `TTS_SELF_HOSTED_MODEL` | `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit` | Self-hosted TTS model identifier |
 | `TTS_SELF_HOSTED_VOICE` | `Serena` | Self-hosted TTS voice |

@@ -1,0 +1,185 @@
+{
+  "x-schema-version": "e0a18a7613d764ee2b99cc80d07559815c9a277a769b58524bcfb2b20d8ba2f7",
+  "allOf": null,
+  "$defs": {
+    "FixedBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "fixed",
+          "title": "Mode",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "format": "uuid",
+          "title": "Sandbox Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "sandbox_id"
+      ],
+      "title": "FixedBinding",
+      "type": "object"
+    },
+    "RuntimeBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "runtime",
+          "title": "Mode",
+          "type": "string"
+        },
+        "input_path": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Input Path",
+          "type": "string"
+        },
+        "allowed_sandbox_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Allowed Sandbox Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "input_path",
+        "allowed_sandbox_ids"
+      ],
+      "title": "RuntimeBinding",
+      "type": "object"
+    },
+    "NodeConfig_masterloop": {
+      "type": "object",
+      "title": "MasterloopNodeConfig",
+      "description": "Bounded durable iterations in a trigger-backed workflow, with verified terminal completion.",
+      "properties": {
+        "version": {
+          "const": "masterloop.v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "iteration_harness_id": {
+          "format": "uuid",
+          "title": "Iteration Harness Id",
+          "type": "string"
+        },
+        "goal": {
+          "maxLength": 8192,
+          "minLength": 1,
+          "title": "Goal",
+          "type": "string"
+        },
+        "sandbox_binding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InheritBinding"
+            },
+            {
+              "$ref": "#/$defs/FixedBinding"
+            },
+            {
+              "$ref": "#/$defs/RuntimeBinding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sandbox Binding"
+        },
+        "initial_input": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "maxProperties": 100,
+          "title": "Initial Input",
+          "type": "object"
+        },
+        "completion_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerValidation"
+            },
+            {
+              "$ref": "#/$defs/StructuredContract"
+            },
+            {
+              "$ref": "#/$defs/AgentReported"
+            }
+          ],
+          "title": "Completion Policy"
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "config_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Config Version",
+          "type": "integer"
+        },
+        "input_mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "maxProperties": 100,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Mapping"
+        },
+        "output_mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "maxProperties": 100,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Mapping"
+        },
+        "goal_expression": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "iteration_harness_id",
+        "goal",
+        "sandbox_binding",
+        "initial_input",
+        "completion_policy",
+        "limits"
+      ],
+      "x-rules": [
+        "Requires an eligible same-tenant iteration harness and the original root execution identity.",
+        "Only trigger-backed single-visit DAGs are supported; no nesting, chat, sync call or parallel body.",
+        "Input and output mappings use ordinary expressions; output projection cannot change trusted evidence.",
+        "Empty input_mapping produces an empty input; literal initial_input must then be empty.",
+        "Runtime Sandbox selection must stay within the configured allowlist and current root authority.",
+        "Deployment limits and current permissions are checked at admission and before execution."
+      ]
+    }
+  }
+}

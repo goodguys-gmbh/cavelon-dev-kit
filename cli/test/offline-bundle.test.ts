@@ -80,7 +80,7 @@ const guides = [
   ["Cavelon-Framework-Developer-Guide.pdf", "4025ede082554ed1e676d06a68d52ed32e9e99cdf6772b41397d0bbae37048a9"],
   ["Cavelon-Framework-Visual-Guide.pdf", "ebc56e17ab5750fbfc016fb0be738c103fdb984cdd499bdbf0c61379ee1534d1"],
 ] as const;
-const examplesZip = ["framework-examples.zip", "77283b8c445642484ef85335ee1bfdbc4bd5c5c00761d026d845c18134b3ebab"] as const;
+const examplesZip = ["framework-examples.zip", "c91997e81b958b759b29c1f4ac50b95943937f89fea5789b662ac320859d464d"] as const;
 
 /** A copy of what the builder reads from the repository, to change without touching it. */
 function sourceTree(name: string): string {

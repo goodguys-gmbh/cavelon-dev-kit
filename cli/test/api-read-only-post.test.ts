@@ -37,6 +37,10 @@ beforeAll(async () => {
   fake = await startFakeServer(); tenant = fake.addTenant("acme", "Acme");
   proxy = http.createServer(async (req, res) => {
     const pathname = new URL(req.url!, "http://localhost").pathname;
+    if (req.method === "POST" && pathname.startsWith("/api/v1/agent-graph/")) {
+      req.resume(); res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ visited: pathname })); return;
+    }
     if (req.method === "POST" && pathname === "/api/v1/knowledge-bases/notes/search") {
       searches++; req.resume(); res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ chunks: [], query: "hello" })); return;
@@ -57,6 +61,29 @@ beforeAll(async () => {
   url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
 });
 afterAll(async () => { await new Promise<void>(resolve => proxy.close(() => resolve())); await fake.close(); });
+
+const graphReads = [
+  ["validate", "validate_agent_graph_api_v1_agent_graph_validate_post", "{}", []],
+  ["import/runtime-options", "graph_runtime_options_api_v1_agent_graph_import_runtime_options_post", '{"package":{}}', ["requirement_key=harness-1"]],
+] as const;
+
+it.each(graphReads)("sends the graph POST %s immediately only when published as read-only", async (path, operation, body, params) => {
+  for (const release of ["main", "2026.12.10"] as const) {
+    const sb = sandbox();
+    try {
+      fake.state.kbOrders.release = release;
+      await login(sb, url, fake.addToken({ kind: "pat", tenantIds: [tenant], defaultTenant: tenant }));
+      const result = await cli(sb, ["api", operation, ...params, "--body", body, "--json"], { env: { CLAUDECODE: "1" } });
+      if (release === "main") {
+        expect(result.code, result.stdout).toBe(0);
+        expect(result.json()).toMatchObject({ visited: `/api/v1/agent-graph/${path}` });
+      } else {
+        expect(result.stdout).not.toContain("visited");
+        expect(result.json()).toMatchObject({ sent: false, confirm: expect.any(String) });
+      }
+    } finally { fake.state.kbOrders.release = "main"; sb.cleanup(); }
+  }
+});
 
 it("describes and executes a published read-only POST through CLI and MCP without approval, while refusing stale confirms", async () => {
   const sb = sandbox();
@@ -81,6 +108,11 @@ it("describes and executes a published read-only POST through CLI and MCP withou
     const result = await client.callTool({ name: "api", arguments: input });
     expect(result.isError).not.toBe(true);
     expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ chunks: [] });
+    for (const [path, operation, body, params] of graphReads) {
+      const read = await client.callTool({ name: "api", arguments: { operation, body, params } });
+      expect(read.isError).not.toBe(true);
+      expect(JSON.parse((read.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ visited: `/api/v1/agent-graph/${path}` });
+    }
     expect(client.asked).toEqual([]); expect(searches).toBe(2);
     const stale = await client.callTool({ name: "api", arguments: { ...input, confirm: "000000000000" } });
     expect(JSON.parse((stale.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ token_mismatch: true, sent: false });

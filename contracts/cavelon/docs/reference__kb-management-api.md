@@ -1092,7 +1092,9 @@ That one value does three jobs, which is why the rules read the way they do:
 
 - **Idempotency.** A `full` order whose fingerprint already *is* the current
   target reuses the order and returns its report. The resend can still update
-  item metadata, reference selections and retrieval credentials.
+  item metadata, reference selections and retrieval credentials. Corrected
+  item metadata reaches shown names, source fields and summaries shortly after
+  the response, without a new order or callback.
 - **Compare-and-swap.** An `increment` names `base_fingerprint` and is accepted
   only against the last *accepted* target — not the one currently answering. A
   changed `full` order on a known corpus must name `expected_fingerprint`.
@@ -1296,12 +1298,21 @@ present.
 - Find the complete catalogue of preparation stop reasons, including
   `superseded_by_source_order`, in `api_error_codes` from
   `GET /api/v1/meta/error-catalog`. Read the reason code from preparation
-  progress or batch status.
+  progress or batch status. A preparation stopped with that reason continues by
+  itself after the source order ends, under a new run id. If it cannot, the
+  reason changes to the one that prevents it.
 - **Framework errors.** On profile-interface routes, including order settings
   and preparation, normalized framework errors include top-level `detail`,
   `code`, and `message` plus the nested `error` object. Order and handover
   validation refusals use the nested order envelope. Authentication and
   rate-limit failures can follow the framework response shape.
+- **Findings check unavailable.** The findings list, judgement, preparation
+  report, profile list and profile collections routes can return HTTP `503`
+  with `error.reason_code` set to `service_unavailable` and the message
+  “Findings could not be checked. Completeness is uncertain.” The server
+  could not finish the check in time or could not establish access. Treat
+  completeness as unknown. The request changed no judgement and started
+  no preparation. Wait briefly and try the same request again.
 - **Feature-flag vs unknown reference.** On `GET /by-ref/{external_ref}/preparation`,
   a disabled feature flag returns `404` (`code: "unknown_knowledge_base"`,
   `reason_code: "order_resource_disabled"`), while an unknown `external_ref`
@@ -1356,11 +1367,12 @@ categories include:
   `error.reason_code: order_settings_secret_conflict` when the same secret name
   appears in `secret_replacements` and `remove_secret_keys`. The response also
   carries the original top-level `detail`.
-- **Bad request, auth, not found, and rate-limit (`400` / `401` / `403` / `404` / `429`):**
+- **Bad request, auth, not found, rate limit and service unavailable (`400` / `401` / `403` / `404` / `429` / `503`):**
   `idempotency_key_invalid` (`400`), `request_invalid` (`400` / `422`),
   `unauthenticated` (`401`), `forbidden` (`403`),
   `not_found` (`404`), `order_resource_disabled` (`404`, wire code
-  `unknown_knowledge_base`), and `RATE_LIMIT_EXCEEDED` (`429`).
+  `unknown_knowledge_base`), `RATE_LIMIT_EXCEEDED` (`429`), and
+  `service_unavailable` (`503`).
 - **Conflicts (`409`):** `profile_conflict`, `profile_copy_source_version_conflict`
   (wire code `profile_conflict`), `order_settings_version_conflict`,
   `profile_template_binding_changed`, `profile_no_longer_resolves`,
@@ -1918,6 +1930,13 @@ stored in several parts; a finding about one of them stands at the document, and
 `place.stored_part` names the part. An `item_unavailable` finding about lost
 parts lists them in `place.stored_parts`; a part whose record is gone is only
 counted, in `counts.parts_failed`.
+When the check that refreshes the findings fails, the page still returns the last
+known list, and `unchecked_since` holds the time of the first failed check. Treat
+that list as possibly incomplete. The check repeats every minute, and
+`unchecked_since` is `null` again after one that succeeds. A reader who may read
+neither the collection nor a document in it always gets `null`. Tools that read the
+collection add "Findings could not be checked. Completeness is uncertain." to
+their result during that time.
 When the monthly ingestion token budget stopped reading or condensing, the
 affected `reading_incomplete` or `summary_incomplete` finding includes
 `detail.reason_code: "ingestion_budget_exceeded"` and names the cause in `summary`.

@@ -7,11 +7,11 @@ and the fake server in `cli/test/` serves them.
 ## Framework API
 
 The kit snapshots and Framework API 1.0.0-beta.1 downloads come from the
-ChatFlow 2026.12.10 source at
-[`78498ad556c2e01fa2285d0e4f23e8cd34bda668`](https://github.com/goodguys-gmbh/ChatFlow/tree/78498ad556c2e01fa2285d0e4f23e8cd34bda668).
-The full catalog has 1,348 operations and 1,681 schemas. The Framework catalog
-has 10 operations and 42 schemas. The kit trim contains 190 operations and
-452 schemas. To reproduce the trim, export that revision to a folder and
+ChatFlow 2026.12.13 source at
+[`9ba5201bf2510ef62416ffc6fc5e8832ef544a4b`](https://github.com/goodguys-gmbh/ChatFlow/tree/9ba5201bf2510ef62416ffc6fc5e8832ef544a4b).
+The full catalog has 1,352 operations and 1,692 schemas. The Framework catalog
+has 10 operations and 42 schemas. The kit trim contains 192 operations and
+454 schemas. To reproduce the trim, export that revision to a folder and
 set the variable below to its path. Run from the kit root:
 
 ```sh
@@ -29,8 +29,8 @@ The converters publish optional page diagnostics. Variable PUT publishes
 Solution user header. Shared order routes carry personal and delivery variants.
 
 The offline package `docs/framework-examples.zip` has SHA-256
-`77283b8c445642484ef85335ee1bfdbc4bd5c5c00761d026d845c18134b3ebab`.
-It refreshes the API Keys and Auth and KB Order Round-trip chapters, the
+`c91997e81b958b759b29c1f4ac50b95943937f89fea5789b662ac320859d464d`.
+It refreshes the API Keys and Auth, Dev Kit and KB Order Round-trip chapters, the
 HTML handbook and the inventory. Both PDF guides and the Framework OpenAPI
 are byte-identical to their copies at the previous kit revision. Generate
 the ZIP from the clean export using Python 3.11.16 on Linux x86_64, the locked
@@ -56,7 +56,17 @@ warnings and the optional `fetch.prefix_plain_numbers` field. The package
 schema places this choice directly under `kb_orders.profiles.<name>`.
 The database connector instance document also publishes `maximums`.
 
-The fake server restores earlier shapes from `cavelon-2026.12.8/` and the
+The package schema distinguishes local Masterloop UUIDs from portable
+harness and Sandbox tokens. The OpenAPI includes read-only Graph Check
+and runtime options, skipped import edges, unchecked findings and the
+five findings check refusals. The profile schema publishes the 503 reason.
+
+The fake server first restores `cavelon-2026.12.10/` for older instances.
+Its OpenAPI includes the two graph POSTs without the read marker.
+Catalog entries and schema fields set to null are absent in the older
+snapshot. For each changed page, `docs-changes.json` lists edits in reverse
+line order as [zero-based start, number of lines to remove, previous text].
+The fake then restores earlier shapes from `cavelon-2026.12.8/` and the
 profile schema at ChatFlow #8597 from `cavelon-8597/`. Profile schema
 replacements for the earlier December cuts live alongside their OpenAPI
 replacements. The pre-Framework scenario restores the 2026.12.8 OpenAPI
@@ -64,14 +74,14 @@ replacements before `cavelon-pre-framework/openapi-changes.json`.
 
 | Snapshot | SHA-256 |
 | --- | --- |
-| `openapi.json` | `4c39c11b505b680edbfcfc72178d8192bf1b2e67b9c7ec0d1f70949497b86464` |
-| `meta-error-catalog.json` | `27537d3b33d4f555e012810da5c43ddf374b8815f5c72273b1b698ec7571fd5a` |
-| `meta-package-schema-v3.json` | `7477f572a217c980b51c512dc40d08e6ca89b01f0e8351ad69b13055f220ff23` |
-| `order-profile-schema.json` | `740c2d2927c82592de385d6b0127125b05f28e3f44114a114ef921b4441e885a` |
-| `meta-capabilities.json` | `f24410bc14b4d8e8bce64b3027e77c8107a4989f5f078674a2de55fb4b0279cb` |
+| `openapi.json` | `999299ae29a596f7f7ec5af6959281fe8b650ed948d4a93e2d5b95d39a02e668` |
+| `meta-error-catalog.json` | `6871ecd0f2eb7b419c153a29c7e38abfc2a029c6783d9fe471439128e91112c2` |
+| `meta-package-schema-v3.json` | `bf135cbddce5a6cddb791bab02d33127d128453dbfca8d5bc2e703121fed8e41` |
+| `order-profile-schema.json` | `7214c0d197a8b60d1e27cf700b56cb78f69137fe4f5961832580b6240a4c0ead` |
+| `meta-capabilities.json` | `7f0211699ade9eaa49a394c638d012591c22bca512a77012878074f3b6f28168` |
 
 From `contracts/cavelon/`, the following command gives
-`b7d92d3340a5a89825b686470e31737cfe99c18b722ea83cd8e7106af1a9d2c0`.
+`db1c0e6a5865d4f56f5e01958d3c3fa117bb780f705be448e02da658bbfbd3b9`.
 
 ```sh
 sha256sum openapi.json meta-error-catalog.json meta-package-schema-v3.json order-profile-schema.json | sha256sum

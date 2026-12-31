@@ -1,0 +1,918 @@
+{
+  "x-reason-codes": {
+    "RATE_LIMIT_EXCEEDED": {
+      "code": "RATE_LIMIT_EXCEEDED",
+      "http_status": [
+        429
+      ]
+    },
+    "collection_has_no_preparation_pin": {
+      "code": "collection_has_no_preparation_pin",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_busy": {
+      "code": "collection_preparation_busy",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_preparation_running": {
+      "code": "collection_preparation_running",
+      "http_status": [
+        409
+      ]
+    },
+    "collection_profile_current": {
+      "code": "collection_profile_current",
+      "http_status": [
+        409
+      ]
+    },
+    "document_processing_failed": {
+      "code": "document_processing_failed",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_changed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_closed": {
+      "code": "conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "finding_cursor_invalid": {
+      "code": "malformed_request",
+      "http_status": [
+        400
+      ]
+    },
+    "finding_filter_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_judgement_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "finding_not_found": {
+      "code": "not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "forbidden": {
+      "code": "forbidden",
+      "http_status": [
+        403
+      ]
+    },
+    "idempotency_conflict": {
+      "code": "idempotency_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "idempotency_key_invalid": {
+      "code": "idempotency_key_invalid",
+      "http_status": [
+        400
+      ]
+    },
+    "idempotency_request_in_progress": {
+      "code": "idempotency_request_in_progress",
+      "http_status": [
+        409
+      ]
+    },
+    "kb_order_profile_not_found": {
+      "code": "profile_unknown",
+      "http_status": [
+        404
+      ]
+    },
+    "kb_order_profile_unknown": {
+      "code": "profile_unknown",
+      "http_status": [
+        422
+      ]
+    },
+    "knowledge_base_exists": {
+      "code": "knowledge_base_exists",
+      "http_status": [
+        409
+      ]
+    },
+    "malformed_request": {
+      "code": "malformed_request",
+      "http_status": [
+        400
+      ]
+    },
+    "mfa_enrollment_required": {
+      "code": "mfa_enrollment_required",
+      "http_status": [
+        403
+      ]
+    },
+    "not_found": {
+      "code": "not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "order_resource_disabled": {
+      "code": "unknown_knowledge_base",
+      "http_status": [
+        404
+      ]
+    },
+    "order_settings_access_mode_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_answer_is_evaluator": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_answer_is_managed": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_callback_target_unknown": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_claim_path_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_column_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_group_by_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_levels_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_outline_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_condensing_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_default_slug_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_default_unknown": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_destination_name_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_destination_url_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_gate_access_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_group_names_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_groups_disallowed": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_groups_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_index_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_reserved_group": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_is_ciphertext": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_name_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_secret_value_invalid": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_sign_in_claim_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_source_sign_in_required": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_step_in_sandbox": {
+      "code": "order_settings_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "order_settings_version_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "ordered_collection_not_found": {
+      "code": "ordered_collection_not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "password_change_required": {
+      "code": "password_change_required",
+      "http_status": [
+        403
+      ]
+    },
+    "preparation_batch_active": {
+      "code": "preparation_batch_active",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_batch_not_found": {
+      "code": "preparation_batch_not_found",
+      "http_status": [
+        404
+      ]
+    },
+    "preparation_collection_changed": {
+      "code": "preparation_collection_changed",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_collection_queued": {
+      "code": "preparation_collection_queued",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_incompatible": {
+      "code": "preparation_incompatible",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_outside_profile": {
+      "code": "preparation_original_outside_profile",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unavailable": {
+      "code": "preparation_original_unavailable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_original_unverifiable": {
+      "code": "preparation_original_unverifiable",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mappings_would_remain": {
+      "code": "preparation_privacy_mappings_would_remain",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_privacy_mode_switch_required": {
+      "code": "preparation_privacy_mode_switch_required",
+      "http_status": [
+        409
+      ]
+    },
+    "preparation_profile_changed": {
+      "code": "preparation_profile_changed",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_access_choice_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_access_mode_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_answer_harness_unavailable": {
+      "code": "profile_answer_harness_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_budget_exceeded": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_multiple": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_requires_list": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_catch_all_type_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_chat_binding_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_claim_path_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_list_mismatch": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_name_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_column_order_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_group_by_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_levels_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_outline_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_condensing_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_copy_source_version_conflict": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_custom_step": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_default_slug_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_default_unknown": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_destination_name_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_destination_url_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_document_type_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_document_type_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_exists": {
+      "code": "profile_exists",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_extractor_unavailable": {
+      "code": "profile_extractor_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_group_names_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_groups_disallowed": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_groups_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_in_use": {
+      "code": "profile_in_use",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_index_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_no_longer_resolves": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_privacy_mode_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_privacy_scope_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_processing_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_reading_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_readonly_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_source_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_target_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_rename_target_repeated": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_required": {
+      "code": "profile_required",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_required_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_reserved_group": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_retrieval_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_setting_duplicated": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_settings_tenant_gone": {
+      "code": "profile_unknown",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_shared_step_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_sign_in_claim_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_source_sign_in_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_agent_settings_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_busy": {
+      "code": "profile_step_busy",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_step_configuration_ineffective": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_disable_and_edit": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_instruction_required": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_model_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_sandbox_binding": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_step_tool_unavailable": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_binding_changed": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_template_binding_invalid": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_in_use": {
+      "code": "profile_conflict",
+      "http_status": [
+        409
+      ]
+    },
+    "profile_template_inactive": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_missing": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_name_in_use": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_template_wrong_type": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_unknown_field": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_upload_owner_conflict": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_uploads_disabled": {
+      "code": "profile_invalid",
+      "http_status": [
+        422
+      ]
+    },
+    "profile_vision_model_unavailable": {
+      "code": "profile_vision_model_unavailable",
+      "http_status": [
+        422
+      ]
+    },
+    "request_invalid": {
+      "code": "request_invalid",
+      "http_status": [
+        400,
+        422
+      ]
+    },
+    "restored_work_held": {
+      "code": "restored_work_held",
+      "http_status": [
+        409
+      ]
+    },
+    "restored_work_review_required": {
+      "code": "restored_work_review_required",
+      "http_status": [
+        409
+      ]
+    },
+    "sign_in_method_not_allowed": {
+      "code": "sign_in_method_not_allowed",
+      "http_status": [
+        403
+      ]
+    },
+    "source_order_running": {
+      "code": "source_order_running",
+      "http_status": [
+        409
+      ]
+    },
+    "sso_mfa_required": {
+      "code": "sso_mfa_required",
+      "http_status": [
+        403
+      ]
+    },
+    "sso_session_other_tenant": {
+      "code": "sso_session_other_tenant",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_capacity_exhausted": {
+      "code": "tenant_capacity_exhausted",
+      "http_status": [
+        409
+      ]
+    },
+    "tenant_inactive": {
+      "code": "tenant_inactive",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_not_selected": {
+      "code": "tenant_not_selected",
+      "http_status": [
+        400
+      ]
+    },
+    "tenant_requires_sso": {
+      "code": "tenant_requires_sso",
+      "http_status": [
+        403
+      ]
+    },
+    "tenant_suspended": {
+      "code": "tenant_suspended",
+      "http_status": [
+        403
+      ]
+    },
+    "unauthenticated": {
+      "code": "unauthenticated",
+      "http_status": [
+        401
+      ]
+    },
+    "unknown_knowledge_base": {
+      "code": "unknown_knowledge_base",
+      "http_status": [
+        404
+      ]
+    }
+  },
+  "x-schema-version": "77c7b8693ab968056c986817a97355c4d81374f471429ba5a6f86959a61468f1"
+}

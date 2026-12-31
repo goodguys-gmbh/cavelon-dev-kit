@@ -432,6 +432,8 @@ Every answer has one of five outcomes:
 | `unsupported` | The configuration or model cannot serve the request; nothing was sent | `null` |
 | `provider_failure` | The model failed, timed out (`error: timeout`) or kept answering outside the allowed values (`error: invalid_answer`) | `null` |
 
+If the provider confirms cancellation, the tool stops the enclosing agent or workflow run as `cancelled`. It returns no decision to the agent and skips retries and fallback models. The standalone API reports cancellation for the entire evaluation.
+
 An answer outside the allowed values is never passed on: the tool asks the model again for that question only (`max_retries`, default 1), and reports `provider_failure` if it still does not fit.
 
 ### Images
