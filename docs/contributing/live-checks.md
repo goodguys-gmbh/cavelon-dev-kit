@@ -112,7 +112,7 @@ Agree the model budget, retention and restoration plan first. Keep other
 fixtures idle. Record the kit commit and served contracts with each result.
 
 - [ ] Verify the level-12 ceiling in capabilities, the package schema and
-  the export query on the 0.5.0 target. The manifest states the level the
+  the export query on the 0.6.0 target. The manifest states the level the
   exported content needs. Pull a baseline. Check for `reading.search_pointers`
   and the binding, agent and skill assignment schemas for
   `config_overrides.max_pointer_results`. Validate 0 and 50 and check that

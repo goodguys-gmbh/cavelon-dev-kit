@@ -34,11 +34,11 @@ Solution-owned files and directory links must stay inside the solution, separate
 from the kit's login and cache; see [local file safety](docs/security.md#files-on-your-machine).
 
 > [!NOTE]
-> **Version 0.5.0** adds standalone and mixed Framework projects and aligns
-> CLI and MCP with the ChatFlow 2026.12.10 source for the full feature set
-> (`78498ad556c2e01fa2285d0e4f23e8cd34bda668`). See the
-> [upgrade notes](CHANGELOG.md#upgrading-from-040) for changes to confirmation
-> tokens, exit codes, JSON output and how `init` checks the existing target.
+> **Version 0.6.0** targets the ChatFlow 2026.12.13 source
+> (`9ba5201bf2510ef62416ffc6fc5e8832ef544a4b`). See the
+> [upgrade notes](CHANGELOG.md#upgrading-from-050) before importing older
+> projects. Update the CLI and MCP server together and check large integers
+> that an earlier kit may have rounded.
 >
 > **Updating an existing install?** Run the installer below again and answer
 > **yes** to updating Cavelon plugins and skills. At the YOLO question, Enter
@@ -76,7 +76,7 @@ for an overview of the architecture or the
 [Developer Guide (PDF)](docs/Cavelon-Framework-Developer-Guide.pdf?raw=1)
 for integration instructions and examples.
 
-With the 0.5.0 CLI installed, try ten synthetic invoices in an empty folder.
+With the CLI installed, try ten synthetic invoices in an empty folder.
 The standalone example runs offline and needs no login.
 
 ```sh
@@ -222,7 +222,7 @@ methods, run `cavelon setup --update` after updating the CLI. It also offers the
 YOLO choice in your terminal. On first installation, `cavelon setup` offers it after
 guided login. If run inside a solution,
 this also refreshes its generated setup and copied skills; other repositories
-need their own `cavelon init --update`. The 0.5 release uses a new MCP pin.
+need their own `cavelon init --update`. Version 0.6.0 changes the MCP pin.
 Update custom pins and CI ranges separately. See
 [Moving to a new minor version](docs/installation.md#moving-to-a-new-minor-version).
 

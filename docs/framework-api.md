@@ -1,6 +1,6 @@
 # Framework API
 
-Version 0.5.0 targets the ChatFlow 2026.12.10 source for the full feature set. On older
+Version 0.6.0 targets the ChatFlow 2026.12.13 source for the full feature set. On older
 instances, the kit uses the published contracts and reports unavailable
 operations.
 
