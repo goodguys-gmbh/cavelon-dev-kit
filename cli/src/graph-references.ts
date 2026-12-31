@@ -137,6 +137,40 @@ export function checkEdges(disk: PackageOnDisk, options: EdgeCheck): Finding[] {
   return findings;
 }
 
+/** Keep both reports unless one server message and one local endpoint identify the same edge. */
+export function edgeWarnings(reported: unknown, local: Finding[], pkg: Row) {
+  const edges = Array.isArray(reported) ? reported.filter((edge): edge is string => typeof edge === "string") : [];
+  if (!edges.length || !local.length) return { edges, notices: local };
+  const sent = rows(object(pkg.registry_entities)?.graph_edges);
+  const positions = new Map<string, number | null>();
+  edges.forEach((message, i) => {
+    const index = /^registry_entities\.graph_edges\[(\d+)\] left out \(/.exec(message)?.[1];
+    if (index) positions.set(index, positions.has(index) ? null : i);
+  });
+  const matches = new Map<number, Finding | null>();
+  for (const finding of local) {
+    const index = /^registry_entities\.graph_edges\[(\d+)\]\./.exec(finding.path ?? "")?.[1];
+    if (!index) continue;
+    const pos = positions.get(index);
+    if (pos == null) continue;
+    const edge = sent[Number(index)];
+    const from = object(edge?.from_node_ref);
+    const to = object(edge?.to_node_ref);
+    if (!from || !to) continue;
+    const pair = `${from.kind}:${from.slug} -> ${to.kind}:${to.slug}`;
+    if (!edges[pos]!.startsWith(`registry_entities.graph_edges[${index}] left out (${pair}, `)) continue;
+    matches.set(pos, matches.has(pos) ? null : finding);
+  }
+  const merged = new Set<Finding>();
+  for (const [pos, finding] of matches) {
+    if (!finding?.file || !finding.line) continue;
+    const fix = finding.suggestion ? ` Did you mean "${finding.suggestion}"?` : "";
+    edges[pos] = `${finding.file}:${finding.line} ${edges[pos]}${fix}`;
+    merged.add(finding);
+  }
+  return { edges, notices: local.filter(finding => !merged.has(finding)) };
+}
+
 function uncheckedBinding(registry: Row | undefined, binding: string, otherSolution: boolean) {
   if (!Array.isArray(registry?.triggers)) return "The package omits the trigger list.";
   // A solution keeps its channel triggers. They are never copied with the package.

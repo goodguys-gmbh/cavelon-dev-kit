@@ -66,7 +66,7 @@ result again. Fix skipped endpoints or edge types and preview again. Older
 instances may skip an edge silently. Use `harness_slug` for ambiguous names.
 The solution export hides inactive agents.
 In replace mode include each endpoint in any list you replace, even when
-the target export already contains it. Confirmation skips the graph check.
+the target export already contains it. Confirmation skips the target graph check.
 
 ## Before you plan: the instance's limits
 

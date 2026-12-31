@@ -51,6 +51,7 @@ beforeAll(async () => {
 afterAll(async () => { sb.cleanup(); await server.close(); });
 beforeEach(async () => {
   denyExport = false;
+  server.state.previewExtras = {};
   server.state.configs.set(tenant, { pkg: { ...samplePackage(), registry_entities: graph }, version: 1 });
   cwd = path.join(sb.home, `solution-${++count}`);
   mkdirSync(cwd);
@@ -182,6 +183,55 @@ it("only reads one scoped export for open ends and leaves the preview and confir
   // Only the file safeguard reads again, after importing the edited graph.
   const calls = server.state.requests.filter(r => r.path.endsWith("/agent-graph/import") || r.path.endsWith("/agent-graph/export"));
   expect(calls.map(r => r.method)).toEqual(["GET", "POST", "GET"]);
+});
+
+const skipped = "registry_entities.graph_edges[0] left out (orchestration:route -> agent:helpr, pipeline) — target endpoint not found. Correct the kind or slug, add the node, or remove the edge.";
+
+it("avoids a match claim when a skipped connection leaves all counters at zero", async () => {
+  write({ ...graph, graph_edges: [{ ...edge(), edge_type: "" }] });
+  const message = "registry_entities.graph_edges[0] left out (orchestration:route -> agent:helper, ?) — edge type missing. Set edge_type.";
+  server.state.previewExtras = { left_out_edges: [message], summary: { creates: {}, updates: {}, deletes: {} } };
+  const result = await run("apply");
+  expect(result.code, result.stdout).toBe(0);
+  expect(result.stdout).toContain(message);
+  expect(result.stdout).not.toMatch(/already holds|already match|--confirm/);
+  expect((await run("apply", "--json")).json()).toMatchObject({ nothing_to_import: true, warnings: [message] });
+});
+
+it("combines a skipped connection with the matching local line and suggestion across CLI, MCP and automatic import", async () => {
+  write({ ...graph, graph_edges: [edge("route", "helpr")] });
+  server.state.previewExtras = { left_out_edges: [skipped] };
+  const text = await run("apply");
+  expect(text.stdout).toContain(skipped);
+  expect(text.stdout).toMatch(/registry_entities.yaml:\d+.*Did you mean "helper"/);
+  expect(text.stdout).not.toMatch(/may skip|Check the slug before confirming/);
+  const warning = expect.stringMatching(/registry_entities.yaml:\d+.*Did you mean "helper"/);
+  const json = (await run("apply", "--json")).json();
+  expect(json).toMatchObject({ warnings: [warning], notice_count: 0, left_out_edges: [skipped] });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  await createMcpServer({
+    stdout: { write: () => true }, stderr: { write: () => true }, stdin: Readable.from([]) as unknown as InStream,
+    env: sb.env, cwd, now: () => new Date(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  }, COMMANDS).connect(right);
+  const client = askingClient();
+  await client.connect(left);
+  try {
+    const preview = await client.callTool({ name: "apply", arguments: {} });
+    expect(JSON.parse((preview.content as Array<{ text: string }>)[0]!.text)).toMatchObject({
+      warnings: [warning], notice_count: 0, left_out_edges: [skipped],
+    });
+  } finally { await client.close(); }
+  const applied = await run("apply", "--yolo", "--json");
+  expect(applied.json()).toMatchObject({ applied: true, warnings: [warning], result: { left_out_edges: [skipped] } });
+  expect(applied.stdout).not.toContain("may skip");
+});
+
+it("keeps local notices when a skipped connection does not identify a unique edge", async () => {
+  write({ ...graph, graph_edges: [edge("route", "helpr")] });
+  for (const warnings of [[skipped, skipped], [skipped.replace("[0]", "[1]")], [skipped.replace("helpr", "other")], ["A connection was left out."]]) {
+    server.state.previewExtras = { left_out_edges: warnings };
+    expect((await run("apply", "--json")).json()).toMatchObject({ warnings, notice_count: 1, notices: [{ suggestion: "helper" }] });
+  }
 });
 
 it("reports an unavailable export without blocking or losing the preview id", async () => {

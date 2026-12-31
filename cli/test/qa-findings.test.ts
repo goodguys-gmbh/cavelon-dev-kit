@@ -282,6 +282,33 @@ describe("test results and traces", () => {
     expect((await cli(sb, args)).stdout).toContain(note);
   });
 
+  it("recognizes search headers and ignores warnings quoted in a result or JSON document", async () => {
+    const trace = traceFixture(traceId, conversation, { retrievalAttributes: {}, failedSearch: false });
+    server.state.traces.set(`conversation:${conversation}`, [trace]);
+    const note = async (output_preview: string) => {
+      Object.assign(trace.spans[2]!, { output_json: { output_preview } });
+      const args = ["trace", conversation, "--kind", "conversation", "--trace", traceId, "--span", `${traceId}-span-3`, "--json"];
+      return (await cli(sb, args)).json<{ reading_pointer_note?: string }>().reading_pointer_note;
+    };
+    const timeout = "The reading pointers are missing for this search because searching them timed out.";
+    for (const quote of [timeout, "The reading pointer index is incomplete."]) {
+      expect(await note(JSON.stringify({ content: quote }))).toBeUndefined();
+      expect(await note(`[1] (kb) Manual\n${quote}`)).toBeUndefined();
+      expect(await note(`Uncited passage (page date unavailable)\n${quote}`)).toBeUndefined();
+      expect(await note(`The manual says “${quote}”`)).toBeUndefined();
+    }
+    const count = "Showing 1 of 1 ranked passages and 2 of 3 ranked reading pointers.";
+    expect(await note(`${timeout}\n${count}\n[1] (kb) Manual`)).toMatch(/shown: 2.*searching them timed out.*Retry/);
+    expect(await note("Results from the originals are complete and the reading pointer index is incomplete.")).toContain("index is incomplete");
+    // A renamed search still has its retrieval span, unlike a document reader quoting a header.
+    Object.assign(trace.spans[2]!, { tool_name: "custom_search" });
+    expect(await note(timeout)).toContain("searching them timed out");
+    trace.spans.pop();
+    Object.assign(trace.spans[2]!, { tool_name: "read_document" });
+    expect(await note(timeout)).toBeUndefined();
+    expect(await note("The reading pointer index is incomplete.")).toBeUndefined();
+  });
+
   it("summarizes the tool preview separately from the original passages", async () => {
     const trace = traceFixture(traceId, conversation, { retrievalAttributes: { source_count: 0 }, failedSearch: false });
     Object.assign(trace.spans[2]!, { output_json: { output_preview:

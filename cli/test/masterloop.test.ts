@@ -83,6 +83,37 @@ it("checks only the iteration binding and preserves local snapshots without port
   expect(unmanaged.stdout).not.toContain("masterloop_iteration_binding");
 });
 
+it.each([
+  "unmanaged: [/registry_entities/orchestration_nodes]",
+  "managed_kinds:\n  /registry_entities/orchestration_nodes: [router]",
+])("checks package binding conditions on the nodes sent with %s", async selection => {
+  const cwd = path.join(sb.home, selection.split(":")[0]!);
+  cpSync(path.join(example, "parent"), cwd, { recursive: true });
+  const graph = read(`parent/${registry}`);
+  graph.graph_edges = [];
+  graph.orchestration_nodes[1].config.sandbox_binding = { mode: "inherit" };
+  graph.orchestration_nodes[1].config.completion_policy = { kind: "runner_validation", validation_profile_id: "checks-v1" };
+  writeFileSync(path.join(cwd, registry), stringify(graph));
+  const env = read("parent/env/test.yaml");
+  env.runtime_bindings["harness-1"] = id("countdown-step");
+  writeFileSync(path.join(cwd, "env/test.yaml"), stringify(env));
+  const check = (command: string) => cli(sb, [command, ...(command === "apply" ? ["--env", "test"] : []), "--instance", server.url, "--json"], { cwd });
+  for (const command of ["validate", "apply"]) {
+    const invalid = await check(command);
+    expect(invalid.code, invalid.stdout).toBe(3);
+    expect(invalid.json()).toMatchObject({ findings: expect.arrayContaining([
+      expect.objectContaining({ file: requirements, line: expect.any(Number), message: expect.stringContaining("sandbox") }),
+    ]) });
+  }
+  writeFileSync(path.join(cwd, "cavelon.yaml"), `\n${selection}\n`, { flag: "a" });
+  for (const command of ["validate", "apply"]) {
+    const valid = await check(command);
+    expect(valid.code, valid.stdout).toBe(0);
+  }
+  const sent = server.state.requests.filter(r => r.path.endsWith("/agent-graph/import/preview")).at(-1)!.body;
+  expect(sent).not.toHaveProperty("package.registry_entities.orchestration_nodes");
+});
+
 it("requires a Sandbox declaration for inherited portable bindings and matches each token to its own key", async () => {
   const cwd = path.join(sb.home, "bindings");
   cpSync(path.join(example, "parent"), cwd, { recursive: true });

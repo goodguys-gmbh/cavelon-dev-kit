@@ -691,14 +691,20 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
   const graph = disk.package.registry_entities && hasManagedFields(options.managed)
     ? { ...disk, package: packageToSend(disk.package, options.managed, options.schema).package } : disk;
   const bindings = checkMasterloopBindings(graph, options.schema);
-  const nodesOmitted = graph !== disk && !asObject(graph.package.registry_entities)?.orchestration_nodes;
   const bindingErrors = new Set(bindings.filter(f => f.severity === "error").map(f => f.path));
   const validate = compile(options.schema);
   // Current numeric bounds are small and uniqueItems applies to strings. Revisit
   // this projection for large enum values or bounds and exact multipleOf checks.
-  if (!validate(validationNumbers(disk.package))) {
+  validate(validationNumbers(disk.package));
+  let errors = validate.errors ?? [];
+  if (graph !== disk && Array.isArray(options.schema.allOf)) {
+    // Check file shapes on disk, but cross-section conditions on what the import actually sends.
+    const condition = (error: ErrorObject) => error.schemaPath.startsWith("#/allOf/");
+    validate(validationNumbers(graph.package));
+    errors = [...errors.filter(error => !condition(error)), ...(validate.errors ?? []).filter(condition)];
+  }
+  if (errors.length) {
     const seen = new Set<string>();
-    const errors = validate.errors ?? [];
     // A value of a union whose `type` names none of its shapes: one finding with the type it comes closest to, not one per shape.
     const misnamed = misnamedVariants(options.schema, disk.package).filter((m) => errors.some((e) => within(e.instancePath, m.pointer)));
     for (const m of misnamed) {
@@ -721,8 +727,6 @@ export function checkPackage(disk: PackageOnDisk, options: CheckOptions): Findin
       if (inAttachedDocuments(options.schema, error.instancePath)) continue;
       // A section whose file could not be read is missing here; its file's finding says why.
       if (error.keyword === "required" && error.instancePath === "" && unreadable.has(String((error.params as Record<string, unknown>).missingProperty))) continue;
-      // A package-level binding condition cannot apply to a node list excluded from the import.
-      if (nodesOmitted && error.schemaPath.startsWith("#/allOf/") && error.instancePath.startsWith("/registry_entities/orchestration_nodes/")) continue;
       const { pointer, message } = describe(error);
       const key = `${pointer} ${message}`;
       if (seen.has(key)) continue;

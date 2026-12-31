@@ -97,13 +97,24 @@ describe("chat", () => {
       const result = await cli(sb, ["chat", "Prices?", "--json"]);
       expect(result.json()).toMatchObject({ response: server.state.chatResponse, reading_pointer_note: expect.stringContaining("read_document") });
       expect((await cli(sb, ["chat", "Prices?"])).stdout).toContain("before using or citing a fact");
-      server.state.chatResponse = "The reading pointers are missing for this search because ranking them timed out.";
-      expect((await cli(sb, ["chat", "Prices?", "--json"])).json()).toMatchObject({
-        response: server.state.chatResponse, reading_pointer_note: expect.stringMatching(/ranking them timed out.*Retry/),
-      });
+      for (const quote of ["The reading pointers are missing for this search because ranking them timed out.",
+        "The reading pointer index is incomplete."]) {
+        server.state.chatResponse = quote;
+        expect((await cli(sb, ["chat", "Prices?", "--json"])).json()).not.toHaveProperty("reading_pointer_note");
+      }
     } finally {
       delete server.state.chatResponse;
     }
+  });
+
+  it("combines a pointer count with a structured timeout and keeps the original response", async () => {
+    server.state.chatResponse = "Showing 1 of 1 ranked passages and 2 of 3 ranked reading pointers.";
+    server.state.chatRetrievalWarning = "The reading pointers are missing for this search because ranking them timed out.";
+    try {
+      expect((await cli(sb, ["chat", "Prices?", "--json"])).json()).toMatchObject({
+        response: server.state.chatResponse, reading_pointer_note: expect.stringMatching(/shown: 2.*ranking them timed out.*Retry/),
+      });
+    } finally { delete server.state.chatResponse; delete server.state.chatRetrievalWarning; }
   });
 
   it("keeps the document ref and reads the cited passage only on request", async () => {

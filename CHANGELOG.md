@@ -26,8 +26,8 @@ CLI, the skills and the plugin.
 
 - Check portable Masterloop harness and Sandbox tokens against their
   declarations. Keep local snapshots with UUIDs valid.
-- Explain reading pointer search and ranking timeouts in `chat` and `trace`
-  and suggest retrying the search.
+- Explain reading pointer timeouts from search tool headers and retrieval
+  warnings in `trace` and `chat`. Ignore quoted messages in chat answers.
 
 - Keep integer digits through init, pull, fmt, validation, saved previews
   and imports in YAML and JSON, including test suites. Reject colliding

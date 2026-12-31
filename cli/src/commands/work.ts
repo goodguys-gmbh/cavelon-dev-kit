@@ -1542,12 +1542,13 @@ function knowledgeOutcomes(spans: Span[]): Map<string, string> {
   return out;
 }
 
-function summarizeSpan(s: Span, outcomes?: Map<string, string>) {
+function summarizeSpan(s: Span, outcomes: Map<string, string>, searches: ReadonlySet<string | null | undefined>) {
   const error = s.error_json ? clip(typeof s.error_json === "string" ? s.error_json : stringifyJson(s.error_json), 200) : null;
   const code = queryErrorCode(s);
   const collection = s.span_type === "tool" ? toolCollectionNote(s.output_json) : undefined;
   const stats = s.span_type === "retrieval" ? searchPointers(spanAttributes(s.attributes_json)) : undefined;
-  const pointers = s.span_type === "tool" ? toolPointerNote(s.output_json) : undefined;
+  const search = (s.tool_name ?? s.name) === "search_documents" || searches.has(s.id);
+  const pointers = s.span_type === "tool" ? toolPointerNote(s.output_json, search) : undefined;
   return {
     span_id: s.id,
     ...(stats && { search_pointers: stats }),
@@ -1559,7 +1560,7 @@ function summarizeSpan(s: Span, outcomes?: Map<string, string>) {
     agent: s.agent_slug ?? null,
     status: s.status ?? null,
     duration_ms: s.duration_ms ?? null,
-    knowledge_outcome: outcomeOf(s) ?? outcomes?.get(s.id) ?? null,
+    knowledge_outcome: outcomeOf(s) ?? outcomes.get(s.id) ?? null,
     ...(s.tool_type ? { tool_type: s.tool_type } : {}),
     ...(code ? { error_code: code } : {}),
     error,
@@ -1865,6 +1866,8 @@ export const trace: CommandSpec = {
       }
       const spans = (detail.spans ?? []).slice().sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
       const outcomes = knowledgeOutcomes(spans);
+      // A custom search tool name can still be identified by its retrieval child.
+      const searches = new Set(spans.filter(s => s.span_type === "retrieval").map(s => s.parent_span_id));
       if (spanId) {
         const span = spans.find((s) => s.id === spanId);
         if (!span) throw new CavelonError(ExitCode.failure, { code: "span_not_found", message: `No span ${spanId} in trace ${traceId}.` });
@@ -1873,7 +1876,7 @@ export const trace: CommandSpec = {
         const attributes = spanAttributes(span.attributes_json) ?? span.attributes_json;
         const retrieval = span.span_type === "retrieval" ? retrievalView(spanAttributes(span.attributes_json)) : undefined;
         const data = {
-          ...summarizeSpan(span, outcomes),
+          ...summarizeSpan(span, outcomes, searches),
           model: span.model ?? null,
           parent_span_id: span.parent_span_id ?? null,
           input: detailOf(span.input_json, full),
@@ -1888,7 +1891,7 @@ export const trace: CommandSpec = {
         return { data, text: retrieval ? retrievalText(data, retrieval) : stringifyJson(data, null, 2) + meaning };
       }
       const page = pageOf(
-        spans.map((s) => summarizeSpan(s, outcomes)),
+        spans.map((s) => summarizeSpan(s, outcomes, searches)),
         limit,
         cursor,
       );

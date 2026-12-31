@@ -478,8 +478,9 @@ index can still return leads. Check preparation before interpreting a miss.
 Compare broad questions with passage-only searches and exact quotes.
 
 When searching or ranking reading pointers times out, `retrieval_incomplete`
-can appear alongside `retrieval_status: ok`. Check the tool span or chat for
-`reading_pointer_note`. The retrieval view alone can miss this. Retry the
+can appear alongside `retrieval_status: ok`. Check the search tool span for
+`reading_pointer_note` and the chat's retrieval warning. A quoted warning in
+the answer is not evidence of a timeout. The retrieval view alone can miss it. Retry the
 run before drawing conclusions about an empty collection or incomplete index.
 
 A knowledge search's retrieval span (`--span <span-id>`) shows the query, its
