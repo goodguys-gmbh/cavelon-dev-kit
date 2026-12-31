@@ -1419,8 +1419,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
   const disk = await readPackage(project.root, project.layout);
   const confirmed = stored.file_digests ? await fileDigests(project.root, sourceFiles(disk)) : {};
   const changed = filesChangedSince(stored, confirmed);
-  const stale = digest(disk.package) !== stored.package_digest;
-  if (stale) {
+  if (digest(disk.package) !== stored.package_digest) {
     if (!allowStale) {
       throw new CavelonError(ExitCode.conflict, {
         code: "preview_files_changed",
@@ -1513,9 +1512,7 @@ async function confirmPreview(ctx: Context, project: ProjectConfig, previewId: s
           (sharedImported.length || !resultReport ? ", for every solution of the tenant" : "") +
           (sharedReaches.length ? ` (active: ${list(sharedReaches, 10)})` : "")
         : undefined;
-    const local = automatic?.notices ?? (stale || !Array.isArray(result.left_out_edges) ? []
-      : checkEdges({ ...disk, package: stored.request.package }, { solution: stored.harness?.slug }));
-    const { edges, notices } = edgeWarnings(result.left_out_edges, local, stored.request.package);
+    const { edges, notices } = edgeWarnings(result.left_out_edges, automatic?.notices ?? [], stored.request.package);
     const text = keyValues([
       ["applied", `preview ${stored.preview_id}${stored.harness ? ` to ${stored.harness.slug}` : ""}${stored.env ? ` (env ${stored.env})` : ""}`],
       ["acted on", targetText(acting)],

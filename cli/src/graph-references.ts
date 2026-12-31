@@ -128,7 +128,7 @@ export function checkEdges(disk: PackageOnDisk, options: EdgeCheck): Finding[] {
         code: OPEN_ENDPOINT,
         severity: warn ? "warning" : "notice",
         ...locate(disk, at + "/slug"),
-        ...withSuggestion(`${label} ${reason}`, suggestion(slug, local[kind].keys())),
+        ...withSuggestion(`${label} ${reason}`, preview && !visible[kind] ? undefined : suggestion(slug, local[kind].keys())),
       });
     };
     check("from");
@@ -147,9 +147,9 @@ export function edgeWarnings(reported: unknown, local: Finding[], pkg: Row) {
     const index = /^registry_entities\.graph_edges\[(\d+)\] left out \(/.exec(message)?.[1];
     if (index) positions.set(index, positions.has(index) ? null : i);
   });
-  const matches = new Map<number, Finding | null>();
+  const matches = new Map<number, { finding: Finding; missing: boolean } | null>();
   for (const finding of local) {
-    const index = /^registry_entities\.graph_edges\[(\d+)\]\./.exec(finding.path ?? "")?.[1];
+    const [, index, side] = /^registry_entities\.graph_edges\[(\d+)\]\.(from|to)_node_ref\.slug$/.exec(finding.path ?? "") ?? [];
     if (!index) continue;
     const pos = positions.get(index);
     if (pos == null) continue;
@@ -158,13 +158,19 @@ export function edgeWarnings(reported: unknown, local: Finding[], pkg: Row) {
     const to = object(edge?.to_node_ref);
     if (!from || !to) continue;
     const pair = `${from.kind}:${from.slug} -> ${to.kind}:${to.slug}`;
-    if (!edges[pos]!.startsWith(`registry_entities.graph_edges[${index}] left out (${pair}, `)) continue;
-    matches.set(pos, matches.has(pos) ? null : finding);
+    const type = name(edge?.edge_type)?.trim() || "?";
+    const prefix = `registry_entities.graph_edges[${index}] left out (${pair}, ${type}) — `;
+    if (!edges[pos]!.startsWith(prefix)) continue;
+    const reason = edges[pos]!.slice(prefix.length);
+    const endpoint = side === "from" ? "source" : "target";
+    const missing = reason.startsWith(`${endpoint} endpoint not found.`) || reason.startsWith("source and target endpoint not found.");
+    matches.set(pos, matches.has(pos) ? null : { finding, missing });
   }
   const merged = new Set<Finding>();
-  for (const [pos, finding] of matches) {
-    if (!finding?.file || !finding.line) continue;
-    const fix = finding.suggestion ? ` Did you mean "${finding.suggestion}"?` : "";
+  for (const [pos, match] of matches) {
+    if (!match?.finding.file || !match.finding.line) continue;
+    const { finding, missing } = match;
+    const fix = missing && finding.suggestion ? ` Did you mean "${finding.suggestion}"?` : "";
     edges[pos] = `${finding.file}:${finding.line} ${edges[pos]}${fix}`;
     merged.add(finding);
   }

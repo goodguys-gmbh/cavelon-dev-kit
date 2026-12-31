@@ -412,10 +412,12 @@ With `--mode replace`, an endpoint found only in the export may disappear
 when its list is replaced. Include the endpoint in the list or use
 `--mode overwrite`. Omitting the entire list leaves it untouched.
 
-When a skipped connection matches one local endpoint notice, its warning
-includes the file, line and any spelling suggestion. The preview lists
-remaining notices in `notices` and `notice_count`. The target check leaves
-the preview ID unchanged and does not run again on `apply --confirm`.
+In previews and automatic imports, a skipped connection that matches one
+local endpoint notice includes the file and line. A spelling suggestion
+requires a readable target export and a report from the instance that this
+endpoint is missing. The preview lists remaining notices in `notices` and
+`notice_count`. The target check leaves the preview ID unchanged.
+`apply --confirm` shows only the instance's messages for skipped connections.
 A separate safeguard may export
 after import to verify files against the target. This includes edits made
 before preview and comments added afterwards. With `--allow-stale`, the kit

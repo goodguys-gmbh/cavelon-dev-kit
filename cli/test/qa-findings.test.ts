@@ -298,6 +298,9 @@ describe("test results and traces", () => {
       expect(await note(`The manual says “${quote}”`)).toBeUndefined();
     }
     const count = "Showing 1 of 1 ranked passages and 2 of 3 ranked reading pointers.";
+    expect(await note(`[1] (kb) Manual\n${count}`)).toBeUndefined();
+    expect(await note(`Uncited passage (page date unavailable)\n${count}`)).toBeUndefined();
+    expect(await note(`${timeout}\n[1] (kb) Manual\n${count}`)).not.toContain("shown");
     expect(await note(`${timeout}\n${count}\n[1] (kb) Manual`)).toMatch(/shown: 2.*searching them timed out.*Retry/);
     expect(await note("Results from the originals are complete and the reading pointer index is incomplete.")).toContain("index is incomplete");
     // A renamed search still has its retrieval span, unlike a document reader quoting a header.

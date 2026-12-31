@@ -124,13 +124,13 @@ export function spanAttributes(value: unknown): Record<string, unknown> | undefi
 
 // The trace can retain just the beginning of a tool result. Never infer a
 // pointer count from the number of blocks left in the preview.
-export function readingPointerNote(value: unknown, warning: unknown): string | undefined {
-  const text = typeof value === "string" ? value : "";
+export function readingPointerNote(header: unknown, warning: unknown, preview = header): string | undefined {
+  const text = typeof header === "string" ? header : "";
   const notice = typeof warning === "string" ? warning : "";
   const timeout = /^(?:Results from the originals are complete(?: and ranked)?\. )?(The reading pointers are missing for this search because (?:ranking|searching) them timed out\.)$/m.exec(notice);
   const incomplete = /^(?:Results from the originals are complete and the|The) reading pointer index is incomplete\.$/m.test(notice);
   const ranked = /^Showing \d{1,9} of \d{1,9} ranked passages and (\d{1,9}) of \d{1,9} ranked reading pointers\.$/m.exec(text);
-  const marker = /^Reading pointer \((document|group|collection|catch_all)\):/m.test(text);
+  const marker = typeof preview === "string" && /^Reading pointer \((document|group|collection|catch_all)\):/m.test(preview);
   if (!timeout && !incomplete && !ranked && !marker) return undefined;
   return [
     ...(ranked ? [`Reading pointers shown: ${ranked[1]}.`] : []),
@@ -149,7 +149,7 @@ export function toolPointerNote(output: unknown, search: boolean): string | unde
     if (typeof preview !== "string") continue;
     // Search notices precede the first cited or uncited passage. A passage can quote the same text.
     const header = preview.split(/^(?:\[\d+\] |Uncited passage |Reading pointer \()/m, 1)[0];
-    const note = readingPointerNote(preview, warning ?? header);
+    const note = readingPointerNote(header, warning ?? header, preview);
     if (note) return note;
   }
   return readingPointerNote(undefined, warning);
