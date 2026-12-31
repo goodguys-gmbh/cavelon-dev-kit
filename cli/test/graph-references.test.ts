@@ -187,6 +187,18 @@ it("only reads one scoped export for open ends and leaves the preview and confir
 
 const skipped = "registry_entities.graph_edges[0] left out (orchestration:route -> agent:helpr, pipeline) — target endpoint not found. Correct the kind or slug, add the node, or remove the edge.";
 
+it("keeps both endpoint hints useful after an automatic import skips the edge", async () => {
+  write({ ...graph, graph_edges: [edge("rout", "helpr")] });
+  const message = skipped.replace("route ->", "rout ->").replace("target endpoint", "source and target endpoint");
+  server.state.previewExtras = { left_out_edges: [message] };
+  const applied = await run("apply", "--yolo");
+  expect(applied.code, applied.stdout).toBe(0);
+  expect(applied.stdout).toContain(message);
+  expect(applied.stdout).toContain('Did you mean "route"');
+  expect(applied.stdout).toContain('Did you mean "helper"');
+  expect(applied.stdout).not.toContain("before confirming");
+});
+
 it("avoids a match claim when a skipped connection leaves all counters at zero", async () => {
   write({ ...graph, graph_edges: [{ ...edge(), edge_type: "" }] });
   const message = "registry_entities.graph_edges[0] left out (orchestration:route -> agent:helper, ?) — edge type missing. Set edge_type.";
@@ -237,7 +249,7 @@ for (const message of [missingType, skipped]) {
     setup();
     const preview = await run("apply");
     expect(preview.stdout).toContain(message);
-    expect(preview.stdout).not.toMatch(/may skip|Check the slug before confirming/);
+    expect(preview.stdout).not.toMatch(/may skip|Check the slug/);
     if (message === skipped) expect(preview.stdout).toMatch(hint);
     else expect(preview.stdout).not.toContain("Did you mean");
     const id = /preview id: (pv_\S+)/.exec(preview.stdout)![1]!;

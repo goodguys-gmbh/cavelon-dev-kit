@@ -69,14 +69,14 @@ function targetIndex(value: unknown) {
 }
 
 function targetProblem(visible: ReturnType<typeof targetIndex>, kind: string, slug: string, replacing: boolean, harness?: string) {
-  if (!visible) return "is unverified. Could not check the target export. Verify the endpoint before confirming.";
+  if (!visible) return "is unverified. Could not check the target export. Verify the endpoint.";
   const matches = visible.get(slug);
   if (resolves(matches, harness)) {
     return replacing ? "exists only in the target export. Replace mode may remove it and skip this edge. Include the endpoint or use overwrite." : undefined;
   }
   if (matches) return "is ambiguous in the target export. Check harness_slug.";
   const inactive = kind === "agent" ? " The agent may be inactive on the instance." : "";
-  return `was not found in the target export. The import may skip this edge.${inactive} Check the slug before confirming.`;
+  return `was not found in the target export. The import may skip this edge.${inactive} Check the slug.`;
 }
 
 function describeInvalidRef(errors: Finding[], path: string, label: string) {
