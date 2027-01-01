@@ -5,7 +5,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/): one version for the
 CLI, the skills and the plugin.
 
-## [0.6.0] - YYYY-MM-DD
+## [0.6.0] - 2027-01-01
 
 The full feature set targets ChatFlow 2026.12.13. The kit checks the
 contracts published by each instance.
