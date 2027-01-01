@@ -4,7 +4,7 @@
 test Cavelon solutions from a repository instead of the Admin. It is generic: it
 learns each instance's API, features and docs from what the instance publishes
 (its OpenAPI, `/api/v1/meta/capabilities`, `/api/v1/meta/error-catalog` and
-`/llms.txt`). Version 0.5.0 targets ChatFlow 2026.12.8 for the full feature
+`/llms.txt`). Version 0.6.0 targets ChatFlow 2026.12.13 for the full feature
 set. On older instances, the kit uses the published contracts and reports
 unavailable operations.
 
@@ -937,7 +937,7 @@ tools; a person runs them.
 ```json
 {
   "mcpServers": {
-    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.5", "mcp"] }
+    "cavelon": { "command": "npx", "args": ["-y", "@cavelon/cli@0.6", "mcp"] }
   }
 }
 ```

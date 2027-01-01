@@ -142,7 +142,7 @@ the environment variable before the line:
 
 | macOS, Linux | Windows | What |
 |---|---|---|
-| `--version 0.5.0` | `$env:CAVELON_VERSION = '0.5.0'` | that release instead of the latest |
+| `--version 0.6.0` | `$env:CAVELON_VERSION = '0.6.0'` | that release instead of the latest |
 | `--dir <folder>` | `$env:CAVELON_INSTALL_DIR = '<folder>'` | another folder |
 | `--no-modify-path` | `$env:CAVELON_NO_MODIFY_PATH = '1'` | change no startup file or `PATH`; it tells you what to add |
 | `--update-agents` / `--skip-agent-update` | `$env:CAVELON_UPDATE_AGENTS = '1'` / `'0'` | refresh or keep plugins and skills without asking |
@@ -151,7 +151,7 @@ the environment variable before the line:
 | `CAVELON_DOWNLOAD_URL=<url>` | `$env:CAVELON_DOWNLOAD_URL = '<url>'` | download from a folder holding the release's files instead of GitHub: a mirror's URL, or a local folder such as the [offline bundle](offline-bundle.md)'s `bin` |
 
 ```bash
-curl -fsSL https://github.com/goodguys-gmbh/cavelon-dev-kit/releases/latest/download/install.sh | sh -s -- --version 0.5.0
+curl -fsSL https://github.com/goodguys-gmbh/cavelon-dev-kit/releases/latest/download/install.sh | sh -s -- --version 0.6.0
 ```
 
 **Read it first.** To see what you run, download the script, read it, then
@@ -265,7 +265,7 @@ the system packages comes without npm; install the `npm` package too.
 
 Wherever the documentation says `cavelon`, write `npx -y @cavelon/cli`, and
 the same for a `cavelon …` command the CLI prints for you to run next. To stay
-on one release line, name it: `npx -y @cavelon/cli@0.5 whoami`. On Windows, if
+on one release line, name it: `npx -y @cavelon/cli@0.6 whoami`. On Windows, if
 PowerShell refuses `npx`, see [Windows](#windows).
 
 #### Type `cavelon` instead (optional)
@@ -419,8 +419,8 @@ Gemini CLI ([settings](https://geminicli.com/docs/reference/configuration),
 
 The MCP server starts as `cavelon mcp` when a `cavelon` is on your `PATH` (on
 Windows, the one-line install's `cavelon.exe`), and as
-`npx -y @cavelon/cli@0.5 mcp` otherwise; on
-native Windows that is `cmd /c npx -y @cavelon/cli@0.5 mcp`, because an agent
+`npx -y @cavelon/cli@0.6 mcp` otherwise; on
+native Windows that is `cmd /c npx -y @cavelon/cli@0.6 mcp`, because an agent
 starts its servers without a shell. On native Windows, Claude Code and Codex
 also get the server in their MCP file next to the plugin, since the plugin's
 own entry needs `sh` ([Windows](#windows)).
@@ -512,7 +512,7 @@ skills and the MCP server, write them into the repository with
 
 The plugin starts the MCP server through `sh`: `cavelon mcp` when a `cavelon`
 is on your `PATH` (the one-line install, Homebrew or `npm i -g`), and
-otherwise `npx -y @cavelon/cli@0.5 mcp`, the latest 0.5 release. The fallback
+otherwise `npx -y @cavelon/cli@0.6 mcp`, the latest 0.6 release. The fallback
 follows the plugin's release line, so a 0.3 plugin still starts
 `npx -y @cavelon/cli@0.3 mcp` until you update it. When a local executable
 is available, the plugin uses the installed version.
@@ -574,7 +574,7 @@ own files it changes only the block between its `cavelon:begin` and
 blocks and files after you update `cavelon`. Commit them, so everyone on the
 repository gets the same.
 
-The MCP entry it writes starts `npx -y @cavelon/cli@0.5 mcp`, which needs
+The MCP entry it writes starts `npx -y @cavelon/cli@0.6 mcp`, which needs
 Node.js on every machine that uses it. If your team installs `cavelon` with
 the one-line install instead, change the entry to start it directly,
 `{ "command": "cavelon", "args": ["mcp"] }` (in `.codex/config.toml`,
@@ -711,24 +711,28 @@ cavelon init --update                                   # in a solution set up w
 ```
 
 Through `npx`, `cavelon` needs no update: `npx -y @cavelon/cli` looks up the
-newest release each time it starts (`@cavelon/cli@0.5`: the newest 0.5
+newest release each time it starts (`@cavelon/cli@0.6`: the newest 0.6
 release). `cavelon --version` shows which one runs.
 
 ### Moving to a new minor version
 
+Check that your registry or installer offers 0.6.0 before changing pins.
+Keep the 0.5 pins until then.
+
 While the kit is in 0.x, a new minor version may change behaviour, so the
 plugin, `setup` and `init --agents` entries pin the minor version they came
-with. To move from 0.4 to 0.5, update the CLI and refresh the plugin. Run
+with. To move from 0.5 to 0.6, update the CLI and refresh the plugin. Run
 `cavelon setup` to refresh user settings, then run `cavelon init --update`
 in each solution with generated entries. Move manual pins and
-[CI ranges](install/cloud-and-ci.md#update) to 0.5. For an offline install,
+[CI ranges](install/cloud-and-ci.md#update) to 0.6. For an offline install,
 refresh the local files from the new
 [offline bundle](offline-bundle.md).
 
-Version 0.5.0 targets the ChatFlow 2026.12.10 source for the full feature set.
+Version 0.6.0 targets the ChatFlow 2026.12.13 source for the full feature set.
 On older instances, the kit uses the published contracts and reports
-unavailable operations. The [upgrade notes](../CHANGELOG.md#upgrading-from-040)
-cover the changes to exit codes, confirmation tokens and `init`.
+unavailable operations. The [upgrade notes](../CHANGELOG.md#upgrading-from-050)
+explain how to check old files for rounded integers. Update the CLI and MCP
+server together and restart agents before working in those folders.
 
 ## Uninstalling
 
@@ -812,12 +816,12 @@ npm package with Node.js, and each standalone executable on its own platform.
   on native Windows `npx` is `npx.cmd`, which runs only through one:
 
   ```powershell
-  claude mcp add --scope user cavelon -- cmd /c npx -y @cavelon/cli@0.5 mcp
-  codex mcp add cavelon -- cmd /c npx -y @cavelon/cli@0.5 mcp
+  claude mcp add --scope user cavelon -- cmd /c npx -y @cavelon/cli@0.6 mcp
+  codex mcp add cavelon -- cmd /c npx -y @cavelon/cli@0.6 mcp
   ```
 
 - `cavelon init --agents` run on Windows therefore writes the entry as
-  `cmd /c npx -y @cavelon/cli@0.5 mcp`. In a repository people also use on
+  `cmd /c npx -y @cavelon/cli@0.6 mcp`. In a repository people also use on
   macOS or Linux, the entry stays in the form it was first written in, and
   `init --update` keeps it: whoever is on the other system adds the server
   for themselves (above).

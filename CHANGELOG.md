@@ -5,113 +5,121 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/): one version for the
 CLI, the skills and the plugin.
 
-## [Unreleased]
+## [0.6.0] - 2027-01-01
+
+The full feature set targets ChatFlow 2026.12.13. The kit checks the
+contracts published by each instance.
+
+### Upgrading from 0.5.0
+
+- **Update the CLI and MCP server together.** Refresh the plugin, run
+  `cavelon setup --update` and run `cavelon init --update` in each solution
+  with generated files. Move custom MCP pins and CI ranges to 0.6. Restart
+  your agents. An old process writing to the same folder can undo the new
+  protection for local edits.
+- **Check large integers before importing.** Version 0.5.0 may have rounded
+  digits. Back up your edits. Compare flagged fields with a fresh pull of
+  the same instance, tenant, solution and shared sections in a separate
+  folder. If the instance also has rounded values, use a trusted original.
+  Restore the digits without quotes, validate and preview again. An upgrade
+  cannot recover missing digits. See the [recovery steps](docs/getting-started.md).
+- A checksum from 0.5.0 or earlier may cover edits the import skipped.
+  If `pull` stops with exit 4, review the files it names, including ignored
+  files and comments. Keep local work and leave `.cavelon/` intact. The
+  JSON or MCP error lists all paths even when terminal output is shortened.
 
 ### Added
 
-- Show skipped graph connections as warnings in both the `apply` preview
-  and the import result, including the endpoints, reason and suggested fix.
-- Refresh the contract snapshots and offline Framework examples for
-  Cavelon 2026.12.13. Cover Graph Check and runtime options as read-only
-  POSTs in `api` when the instance marks them that way.
-
-- Compare test runs and save acceptance reports with `test compare` and
-  `test report` or the MCP tools `test_compare` and `test_report`. Both read
-  the instance. `test_report` can create a new local file. Only two
-  completed runs with evaluated results can be marked comparable. The
-  comparison uses returned steps first and flags conflicting stored counts.
-  A successful read gives no release verdict.
+- Follow the [Masterloop guide](docs/masterloop.md) and try the
+  [two-solution countdown](examples/masterloop/) without a Sandbox.
+  `docs search masterloop` finds the node reference. `validate` checks
+  portable iteration bindings and `apply` shows each resolved iteration
+  ID, flagging ambiguous loop names when the preview omits the solution.
+  `limits` separates caps from defaults. Unpublished limits may still apply.
+- Compare runs and save acceptance reports with `test compare` and
+  `test report` or MCP's `test_compare` and `test_report`. Both read the
+  instance. Reports can create a new local file. Only completed, evaluated
+  runs can be comparable. The comparison prefers returned steps and flags
+  conflicting stored counts. A successful read gives no release verdict.
+- Review skipped graph edges in the import preview and result, including
+  endpoints, the reason and a suggested fix. `api` runs Graph Check and
+  runtime options without confirmation when the instance explicitly
+  publishes these POSTs as read-only. Contract snapshots and offline
+  Framework examples track the target source.
+- `whoami` shows an API key's solution restriction when published. A
+  filtered list leaves an unseen default route unknown. Solution lookups
+  explain ambiguous access before suggesting a new draft.
 
 ### Fixed
 
-- Check portable Masterloop harness and Sandbox tokens against their
-  declarations. Keep local snapshots with UUIDs valid.
-- Explain reading pointer timeouts from search tool headers and retrieval
-  warnings in `trace` and `chat`. Ignore quoted messages in chat answers.
+#### Projects and imports
 
-- Keep integer digits through init, pull, fmt, validation, saved previews
-  and imports in YAML and JSON, including test suites. Reject colliding
-  YAML keys. Flag possible rounding even in renamed or reordered test
-  cases. Show file and field without disclosing target values. Unattended
-  imports stop with exit 4 on a match or a failed comparison. A new warning
-  requires a fresh preview. Personal confirmation commands omit `--json`.
-- Preserve large integer literals as numbers in API requests, database
-  tests (saved and draft), CLI and MCP output, quotas, traces, event streams,
-  profile snapshots and cached contracts. Clients using ordinary JavaScript
+- Keep decimal integer digits in YAML and JSON through initialization,
+  pull, formatting, validation, saved previews and imports, including test
+  suites. Reject colliding YAML keys. Rounding checks cover renamed or
+  reordered cases and identify the file and field without revealing remote
+  values. A possible match or failed comparison stops unattended imports
+  with exit 4. A changed warning requires a fresh preview. Personal
+  confirmation commands omit `--json`.
+- Preserve integer literals as numbers in API requests, saved and draft
+  database tests, CLI and MCP output, quotas, traces, event streams,
+  profile snapshots and cached contracts. Ordinary JavaScript
   `JSON.parse` can still round them. Fractions and exponents are unchanged.
-- Warn when KB order findings or previews use a possibly incomplete list.
-  Require fresh approval if the warning appears, changes or clears.
-  Explain how to retry a failed findings check and follow a preparation
-  interrupted by a source order on both newer and older instances.
-  Document file retries, corrected source details, model output limits and
-  incomplete list checks during a run.
-- Report missing limits as unpublished. The instance may still enforce them.
-- Keep separate pre-commit checks for solutions in one repository. Leave
-  non-shell hooks untouched. Refuse directories at installer destinations.
-  Resume interrupted Framework setup and accept CRLF invoice text.
-- Mark local exports as changing in MCP. Publish new downloads only after
-  writing all bytes where hard links are available. Otherwise create a new
-  file exclusively and leave a failed write for review. Check API output
-  with sibling files before sending and name any leftover probes.
-  Preserve Husky starters and mixed hook line endings.
-  Keep run IDs and known OAuth settings, and explain channel errors locally while
-  omitting raw bodies and echoed input from HTTP errors. Qualify name matches
-  in KB upload dry runs and number rows across split KB order tables.
-- `api --output` saves the response unchanged, including large integer IDs,
-  without automatically indenting JSON. Empty responses create empty files.
-  Recovery files use the same bytes. Client certificate reads still save
-  only public metadata.
-- Treat absent and empty agent solution names alike. Flag one-sided handoff
-  assignments for review. Count remembered test failures in direct waits.
-  Flag ambiguous loop names in apply previews that omit the solution.
+- Protect local edits during pull, including sections omitted on import.
+  Check export headers and file name collisions before writing. Retain
+  JSON tests and existing single-file suite lists.
+- Validate active edges, Trigger Start bindings and handoff solutions.
+  Check node lists against the selected instance, tenant and solution.
+  Prioritize errors in shortened output. Preview warns about endpoints
+  an import may skip or replace mode may remove, respecting shorter HTTP
+  timeouts. `schema` links node types to their published config schemas.
+- Check portable Masterloop solution and Sandbox tokens against declarations
+  while allowing UUIDs in local snapshots. Treat absent and empty agent
+  solution names alike and flag one-sided handoff assignments.
 
-- Protect local package edits during `pull`, including ignored files,
-  local comments and sections omitted by `apply`. Files recorded by 0.5.0
-  or earlier may need a one-time review when their contents cannot be
-  verified. Upgrade the CLI and MCP server together and restart old processes.
-  If 0.5.0 writes to the same folder again, the new protection does not apply.
-  Check export headers and file name collisions
-  before writing. Keep JSON test files and existing single-file suite lists.
-  A successful KB order profile save now preserves concurrent snapshot edits
-  and uses a link target's format.
-- Include the document processing guide beside the KB order skill in each
-  distribution. When pull abbreviates a conflict list, show how to read all paths
-  without forcing a second pull. JSON and MCP point to the list in the error.
-- Check active graph edges, Trigger Start bindings and handoff solutions in
-  `validate`. Verify node lists against the selected instance, tenant and
-  solution. Prioritize errors in truncated output. The `apply` preview flags
-  endpoints the import may skip or remove in replace mode and respects shorter
-  HTTP timeouts for this check. `schema` links orchestration node types to
-  their published config schemas.
-- Show which solutions an API key can use in `whoami` when the instance
-  publishes the restriction. A filtered solution list leaves an unseen default
-  route unknown. Solution lookups explain access ambiguity without assuming a
-  draft needs to be created.
-- Keep checking possible trace ID types after a type probe returns 403. If
-  there is no match, report the refusal. KB order and database commands keep
-  the instance's explanation when an API key's solution restriction applies.
-- After a 404, the CLI and MCP `api` calls point out a missing `harness_id`
-  where the published contract accepts it. Persona operations still use the
-  folder's solution when called there without an explicit ID.
-- Report unknown test verdicts in `wait`, `watch` and MCP, including
-  incomplete batches and contradictory evidence of success. Prefer reported
-  or inferred failure counts over rounded pass rates. Use the latest valid
-  verdict for each pass, keeping earlier failures when a later read times
-  out or omits the verdict.
-- Check up to five operations at once. After a positive wait timeout,
-  all open IDs share one final round of up to five seconds. Include it
-  in `waited_ms` and keep unchecked IDs in `resume`. Optional details
-  use only time left after verdict checks. `test run --wait` labels a
-  verdict still missing at the deadline as unknown.
-- Count cancellations in KB preparation batches and report when every member
-  was refused or cancelled. Explain known Framework delivery errors without
-  copying server messages.
-- Show Masterloop caps and defaults separately in `limits`. Missing limits
-  remain unknown and may still apply.
-- Find the node reference with `docs search masterloop`. Check exact portable
-  iteration bindings in `validate` and review each resolved iteration ID in
-  the `apply` preview. Follow the new Masterloop guide and two-solution
-  countdown example to bind and test a loop without a Sandbox.
+#### Runs, knowledge bases and access
+
+- Report unknown verdicts in waits, watches and MCP for incomplete batches
+  or conflicting success evidence. Prefer reported or inferred failures to
+  rounded pass rates. Keep the latest valid verdict per pass, including
+  failures remembered across timeouts and missing results in direct waits.
+  `test run --wait` labels a missing final verdict unknown.
+- Check up to five operations concurrently. After a positive wait timeout,
+  open IDs share one last round of up to five seconds, included in
+  `waited_ms`. Unchecked IDs remain in `resume`. Optional details use
+  only time left after verdict checks.
+- Warn about possibly incomplete lists in KB order findings and previews.
+  Any change to that warning requires fresh approval. Explain failed
+  findings checks, file retries, corrected source details, model output
+  limits and preparations interrupted by source orders on older and newer
+  instances. Include the document processing guide with the skill.
+- Preserve concurrent profile snapshot edits and respect a link target's
+  format. Count cancellations in KB preparation batches and identify
+  batches entirely refused or cancelled. Qualify name matches in KB upload
+  dry runs and number rows across split order tables.
+- Explain reading pointer timeouts in `trace` and `chat` using tool headers
+  and retrieval warnings, ignoring quoted messages in answers. Continue
+  trace ID checks after a 403 and report the refusal if no type matches.
+- Preserve solution restriction explanations in KB order and database
+  commands. After a 404, CLI and MCP `api` suggest a missing `harness_id`
+  where supported. Persona operations default to the folder's solution.
+
+#### Files, setup and diagnostics
+
+- Mark local exports as changing in MCP. Publish complete downloads via
+  hard links where available. Otherwise create a new file exclusively and
+  leave failed writes for review. Check API output destinations with
+  sibling files before sending and identify leftover probes.
+- `api --output` and recovery files keep original response bytes, including
+  integer IDs and empty bodies. Client certificate reads still save only
+  public metadata.
+- Keep separate pre-commit checks for solutions sharing a repository.
+  Preserve Husky starters, mixed line endings and non-shell hooks. Refuse
+  directories at installer destinations. Resume interrupted Framework
+  setup and accept CRLF invoice text.
+- Retain run IDs and known OAuth settings. Explain channel and Framework
+  delivery errors locally and omit raw bodies, echoed input and untrusted
+  delivery messages from errors.
 
 ## [0.5.0] - 2026-12-29
 
@@ -2813,7 +2821,7 @@ Cavelon solution from a repository with Claude Code or Codex.
   or revoked. The README's step 2 says the
   instance needs personal access tokens and the operations API turned on.
 
-[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.5.0...HEAD
+[0.6.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.0...v0.3.1
