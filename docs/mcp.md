@@ -311,6 +311,25 @@ approve, including in YOLO mode.
   The file is a snapshot to read and compare: `apply` does not read it, and
   the tool replaces only a snapshot it wrote. Read a fresh snapshot after
   `profile_conflict` and reapply your edit.
+- On instances publishing `profile_output_limit`, read `kb_order_profile`
+  and check `limits.warnings`. The advisory has empty `columns`. It can
+  reflect low settings or a visible open cut-off at any setting. If findings
+  could not be checked, completeness is unknown. Existing profiles keep
+  their limits. Reasoning and visible text share the limit. Around 4,096
+  tokens a reasoning model can exhaust it before any visible answer.
+  Raise the affected setting under `profile` if supported or choose a model
+  with more room. Use `metadata.other.agent.max_output_tokens`,
+  `reading.other.max_output_tokens`, `condensing.other.max_output_tokens`
+  (including group and collection summaries) or `merging.other.max_output_tokens`.
+  Edit the harness for a custom step. Preview with `kb_order_profile_save`,
+  review impact and `profile_warnings`, then confirm. Saving leaves finished
+  collections unchanged. Only prepare affected collections again on request
+  with separate approval. It costs model calls.
+  On instances with automatic limits, omit `max_output_tokens` on new
+  managed steps. The instance picks a value that follows model switches.
+  An explicit value stops tracking. Set one if a self-hosted endpoint
+  rejects the automatic choice because of an undeclared lower maximum.
+  Older instances can omit this advice and use fixed settings.
 - Where published, `profile.fetch.prefix_plain_numbers` is a boolean.
   Read it in the document and in the create result. A save reports the
   effective choice as `prefix_plain_numbers`. Omit the field from the
@@ -497,7 +516,9 @@ approve, including in YOLO mode.
   For `superseded_by_source_order`, follow the collection with
   `kb_order_preparation` by external reference. Automatic continuation
   after the order uses a new ID. Older instances require a manual resume.
-  For `output_cut_off`, check the extractor and model endpoint output limits.
+  For `output_cut_off`, review the affected step with `kb_order_profile`.
+  Older catalogs can mention only metadata. Check `explain` for the
+  instance's `hint` and the kit's additional field paths in `kit_hint`.
   For `cleanup_incomplete` wait for cleanup storage. For
   `acl_reconciliation_pending` wait for permission updates to finish.
   Check `explain` for the instance's advice before a new approval.
@@ -549,6 +570,16 @@ approve, including in YOLO mode.
   identify a further part in `place.stored_part`. Judge and preparation
   previews include reported `place` and `counts`.
   [Repair a document with a missing stored part](document-processing.md#a-kb-order-document-has-a-missing-stored-part)
+
+  Even after `completed`, check `kb_order_status` for `completeness` and
+  read the findings. Check for `output_cut_off` in `detail.reason_code`
+  for sections, list continuations and document summaries, `detail.reasons`
+  for group and collection summaries, or `detail.reason` for metadata.
+  Keep all causes. Both previews show these fields directly on selected rows.
+  On newer instances hourly retries stop when every open failure at a
+  summary level is a cut-off and inputs are unchanged. Where supported,
+  a new preparation request gives that level one fresh attempt even on
+  the current profile. Resuming the same operation preserves the attempt.
 
   Read `summary` for section timeouts in `reading_incomplete` and list
   continuation timeouts in `reading_list_cut`. The optional

@@ -2247,7 +2247,7 @@ export async function startFakeServer(
     // KB order profiles published their offer with m3.
     if (!since(state.kbOrders, "m3")) delete caps.kb_order_profiles;
     else {
-      caps.kb_order_profiles.schema_version = kbOrderProfileSchema(state.kbOrders.release)["x-schema-version"];
+      caps.kb_order_profiles.schema_version = kbOrderProfileSchema(state.kbOrders.release, state.kbOrders.outputLimits)["x-schema-version"];
       caps.kb_order_profiles.preparation_enabled_for_tenant = state.tenantFlags.get(tenantId)?.get("KNOWLEDGE_BASE_ORDERS") === true;
     }
     const merged = { ...caps, ...structuredClone(state.capsPatch) } as Record<string, unknown> & { limits?: { values?: Array<Record<string, unknown>> } };

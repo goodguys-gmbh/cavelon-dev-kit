@@ -261,8 +261,10 @@ reading, and `reading_gaps` or `summary_missing` explains an incomplete
 summary. A disabled summary reports `not_started` and an existing summary
 finding closes on the next collection change. Use `--state closed` or MCP
 `state: "closed"` to review closed findings.
-Where present, `detail.reason_code` identifies the recorded cause. Use
-`--json` for the complete text and structured details. For budget-stopped
+For `output_cut_off`, check `detail.reason_code`, `detail.reasons` for group
+or collection summaries and `detail.reason` for metadata. Have the profile
+administrator [review the affected step](document-processing.md#review-output-limits).
+Use `--json` for the complete text and structured details. For budget-stopped
 reading or summaries, raise the budget or wait for its reset, then have
 an authorized operator preview and confirm `kb-order reprepare-findings`
 where supported. Resetting the budget alone schedules no preparation.

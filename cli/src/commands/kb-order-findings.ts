@@ -36,6 +36,7 @@ export const kbOrderFindings: CommandSpec = {
   summary: "Read a page of preparation findings for an ordered collection by external reference.",
   description:
     "Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor.\n" +
+    "Check detail.reason_code, detail.reason and detail.reasons. For output_cut_off, review the profile's step limit before retrying.\n" +
     "The instance closes findings when the underlying gap is resolved. Use --state closed to see them.\n" +
     findingCountHelp("counts") + "\nThe instance may refresh and store derived findings during this read.\n" +
     "Requires knowledge_bases.view (API key scope knowledge_bases.order).",
@@ -81,9 +82,9 @@ export const kbOrderFindings: CommandSpec = {
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
     const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
-    const display = page.findings.map(row => ({ ...row, reason_code: findingReason(row) }));
+    const display = page.findings.map(row => ({ ...row, ...findingReasons(row) }));
     const width = 160;
-    const rows = table(display, findingColumns(columns, display), width);
+    const rows = findingTable(display, columns, width);
     const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
@@ -124,6 +125,7 @@ export const kbOrderJudge: CommandSpec = {
 const REPREPARE_FINDINGS_EFFECT =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
   "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
+  "Where supported, a new run may retry a cut-off group or collection summary once. Check the step limit first. " +
   "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
@@ -156,29 +158,44 @@ type Finding = {
   place?: unknown;
   counts?: unknown;
   summary?: string;
-  detail?: { reason_code?: unknown } | null;
+  detail?: { reason_code?: unknown; reason?: unknown; reasons?: unknown } | null;
 };
 
-function findingReason(row: Finding) {
-  const reason = row.detail?.reason_code;
-  return typeof reason === "string" && reason.trim() ? reason : undefined;
+const namedReason = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
+
+// A summary can have several causes. Only the instance can assign a reason_code.
+function findingReasons({ detail }: Finding) {
+  const { reason_code, reason, reasons } = detail ?? {};
+  const names = Array.isArray(reasons) ? reasons.filter(namedReason) : [];
+  return {
+    ...(namedReason(reason_code) && { reason_code }),
+    ...(namedReason(reason) && { reason }),
+    ...(names.length > 0 && { reasons: names }),
+  };
 }
 
-function findingColumns(columns: string[], rows: Array<{ reason_code?: string; summary?: string }>) {
-  if (rows.some(row => row.reason_code)) columns.push("reason_code");
-  if (rows.some(row => row.summary)) columns.push("summary");
-  return columns;
+function findingTable(rows: Array<ReturnType<typeof findingReasons> & { summary?: string }>, columns: string[], width: number) {
+  for (const key of ["reason_code", "reason", "reasons", "summary"] as const) {
+    if (rows.some(row => row[key])) columns.push(key);
+  }
+  const display = rows.map(row => {
+    const reasons = row.reasons?.join(", ");
+    if (!reasons || reasons.length <= width || !row.reasons?.includes("output_cut_off")) return { ...row, reasons };
+    // Keep the cut-off visible even when the terminal clips a long list.
+    return { ...row, reasons: ["output_cut_off", ...row.reasons.filter(r => r !== "output_cut_off")].join(", ") };
+  });
+  const more = display.some(row => (row.reasons?.length ?? 0) > width) ? "\nUse --json for all reasons." : "";
+  return table(display, columns, width) + more;
 }
 
 function findingForReview(row: Finding, prepare: boolean) {
   const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place, place, counts } = row;
-  const reason = prepare ? findingReason(row) : undefined;
   return {
     id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
     ...(place !== undefined && { place }),
     ...(counts !== undefined && { counts }),
     ...(prepare && row.summary && { summary: row.summary }),
-    ...(reason && { reason_code: reason }),
+    ...findingReasons(row),
   };
 }
 
@@ -293,11 +310,11 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   });
   if (!gate.confirmed) {
     const confirm = gate.confirm(cavelonCommand(...words));
-    const columns = findingColumns(["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"], findings);
+    const columns = ["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"];
     return {
       data: { ...change, findings, unchecked_since: current.unchecked_since, ...(warning && { warnings: [warning] }),
         effect, sent: false, changed: false, confirm, ...gate.fields },
-      text: [what, table(findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
+      text: [what, findingTable(findings, columns, 160), gate.where, gate.mismatch,
         `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
       exitCode: gate.exitCode,
     };

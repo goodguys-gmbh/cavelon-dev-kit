@@ -95,13 +95,15 @@ export interface FakeOrder {
 
 export interface KbOrderState {
   release: KbOrderRelease;
+  /** Opt in to the advisory and its optional findings check beyond the pinned schema. */
+  outputLimits?: "checked" | "unchecked";
   /** Each tenant's `settings`, `kb_orders` among them, as the tenant PATCH merges them. */
   settings: Map<string, J>;
   /** Callback signing secrets set per tenant (`kb_order_callback:<target>`), by name, with when they changed. */
   callbackSecrets: Map<string, Map<string, string>>;
   profiles: Map<string, FakeProfile>;
   /** A step harness's single agent, as the profile shows it. */
-  agents: Map<string, { model: string | null; instruction: string | null }>;
+  agents: Map<string, { model: string | null; instruction: string | null; max_output_tokens?: number | null }>;
   /** Step harnesses a profile built and keeps: hidden from the lists and locked (m2). */
   managed: Map<string, { tenantId: string; slug: string; step: ProfileStep }>;
   graphAgentHarness: Map<string, string>;
@@ -308,7 +310,8 @@ function bindings(state: KbOrderState, profile: FakeProfile): Record<ProfileStep
 function stepView(state: KbOrderState, harnessId: string | null, harnesses: FakeHarness[]): J {
   const agent = harnessId ? state.agents.get(harnessId) : undefined;
   const custom = harnessId && !harnesses.some((h) => h.id === harnessId) ? { harness_id: harnessId, reasons: ["harness_missing"] } : null;
-  return { harness_id: harnessId, model: agent?.model ?? null, instruction: agent?.instruction ?? null, custom, other: {} };
+  const other = agent?.max_output_tokens === undefined ? {} : { max_output_tokens: agent.max_output_tokens };
+  return { harness_id: harnessId, model: agent?.model ?? null, instruction: agent?.instruction ?? null, custom, other };
 }
 
 function chatView(rc: KbOrderRoute, state: KbOrderState, entry: J): J {
@@ -369,6 +372,41 @@ function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
   return { list_sources: sources, ...(warnings.length && { warnings }) };
 }
 
+const OUTPUT_ADVICE = "Reasoning and visible text share the output limit. Choosing another model updates an automatic value. " +
+  "Editing the model entry leaves the step value unchanged. Check the step limit or choose a model with more room before preparing affected collections again.";
+
+function outputWarning(rc: KbOrderRoute, state: KbOrderState, doc: J) {
+  const kinds = new Set(collectionsOf(rc, state, doc.slug).flatMap(c => visibleFindings(rc, c))
+    .filter(f => openFinding(f) && (f.detail?.reason_code === "output_cut_off" || f.detail?.reason === "output_cut_off" ||
+      (Array.isArray(f.detail?.reasons) && f.detail.reasons.includes("output_cut_off"))))
+    .map(f => f.kind));
+  const notices = [];
+  for (const [step, causes] of [
+    ["metadata", ["metadata_incomplete"]], ["reading", ["reading_incomplete", "reading_list_cut"]],
+    ["condensing", ["summary_incomplete"]], ["merging", []],
+  ] as const) {
+    if (!doc[step].enabled) continue;
+    const path = step === "metadata" ? "metadata.other.agent" : `${step}.other`;
+    const value = (step === "metadata" ? doc.metadata.other.agent : doc[step].other).max_output_tokens;
+    const observed = state.outputLimits === "checked" && causes.some(kind => kinds.has(kind));
+    if (!observed && !(typeof value === "number" && value <= 4096)) continue;
+    const reason = observed ? "A preparation reached its output limit" : `The output limit of ${value.toLocaleString("en-US")} tokens may cut answers short`;
+    const location = doc[step].custom ? `the custom ${step} harness` : `${path}.max_output_tokens in the JSON tab`;
+    notices.push(`${reason}. Review ${location}.`);
+  }
+  if (notices.length) notices.push(OUTPUT_ADVICE);
+  if (state.outputLimits === "unchecked") notices.push("Findings could not be checked. Completeness is uncertain.");
+  if (notices.length) return { reason_code: "profile_output_limit", columns: [], message: notices.join(" ") };
+}
+
+function comparableLimits(state: KbOrderState, limits: J) {
+  if (!state.outputLimits || !Array.isArray(limits.warnings)) return limits;
+  const { warnings, ...rest } = limits;
+  const stable = warnings.filter((warning: J) => warning?.reason_code !== "profile_output_limit");
+  if (stable.length === warnings.length) return limits;
+  return stable.length ? { ...rest, warnings: stable } : rest;
+}
+
 function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): { profile: J; version: string; limits: J } {
   const entry = entries(state, rc.tenantId)[profile.slug]!;
   const body = profile.body;
@@ -381,7 +419,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
   const merging: J = { enabled: Boolean(bound.merging), ...stepView(state, bound.merging, rc.harnesses), max_calls: body.merging.max_calls };
   const matchInstruction = merging.instruction;
   delete merging.instruction;
-  if (bound.merging) merging.other = { instruction: matchInstruction };
+  if (bound.merging) merging.other.instruction = matchInstruction;
   const kb = rc.kbs.find((k) => k.id === profile.templateKbId);
   const doc: J = {
     slug: profile.slug,
@@ -443,7 +481,7 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
   const owned = Object.fromEntries(STEPS.map((step) => [step, Boolean(bound[step] && state.managed.get(bound[step]!)?.slug === profile.slug)]));
   const owners = templateFor(state, rc.tenantId, profile.templateKbId);
   const dedicated = owners.length > 0 && rc.documentCount(profile.templateKbId) === 0 && !state.collections.some((c) => c.knowledgeBaseId === profile.templateKbId);
-  const limits = {
+  const limits: J = {
     pages_per_document: 2000,
     largest_file_mb: 200,
     tenant_max_file_mb: 50,
@@ -459,6 +497,8 @@ function document(rc: KbOrderRoute, state: KbOrderState, profile: FakeProfile): 
     step_ownership: owned,
     ...(since(state, "238f049ae") && listLimits(state, doc.reading, doc.indexes)),
   };
+  const advisory = state.outputLimits && outputWarning(rc, state, doc);
+  if (advisory) limits.warnings = [...(limits.warnings ?? []), advisory];
   const agents = STEPS.map((step) => (bound[step] ? [bound[step], state.agents.get(bound[step]!) ?? null] : null));
   return { profile: doc, version: sha256(pyJson([doc, entry, agents])), limits };
 }
@@ -733,7 +773,9 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
   const priorSteps = since(state, "m5") ? targetSteps(state, profile) : undefined;
   if (body.version !== original.version) throw profileError("profile_conflict", "The stored profile has changed. Reload it.", 409);
   if ("limits" in body && body.limits === null) throw invalid("limits is read-only", "profile_readonly_field");
-  if (body.limits !== undefined && !same(body.limits, original.limits)) throw invalid("limits is read-only", "profile_readonly_field");
+  if (body.limits !== undefined && !same(comparableLimits(state, body.limits), comparableLimits(state, original.limits))) {
+    throw invalid("limits is read-only", "profile_readonly_field");
+  }
   const old = original.profile;
   const next = body.profile as J;
   for (const field of Object.keys(next)) if (!(field in old)) throw invalid(`profile.${field} is not a setting here`, "profile_unknown_field");
@@ -769,7 +811,11 @@ function saveProfile(rc: KbOrderRoute, state: KbOrderState, slug: string): J {
       steps[step] = null;
       continue;
     }
-    const agent = { model: wanted.model ?? null, instruction: (step === "merging" ? wanted.other?.instruction : wanted.instruction) ?? null };
+    const other = step === "metadata" ? wanted.other?.agent : wanted.other;
+    const agent = {
+      model: wanted.model ?? null, instruction: (step === "merging" ? wanted.other?.instruction : wanted.instruction) ?? null,
+      ...(other?.max_output_tokens !== undefined && { max_output_tokens: other.max_output_tokens }),
+    };
     const id = typeof wanted.harness_id === "string" ? wanted.harness_id : null;
     if (id && id === bound[step]) {
       // A managed step takes the instruction and model; a custom harness keeps its own configuration.
@@ -1820,7 +1866,7 @@ export function restoreSchema(schema: J, folder: string, name: string) {
   }
 }
 
-export function kbOrderProfileSchema(release: KbOrderRelease): J {
+export function kbOrderProfileSchema(release: KbOrderRelease, outputLimits?: KbOrderState["outputLimits"]): J {
   const contract = since({ release }, "d3172d898") ? "cavelon" : release === "238f049ae" ? "cavelon-238f049ae" : release === "m5" ? "cavelon-71f504ea2" : release === "m4" ? "cavelon-m4" : "cavelon-m3";
   const schema = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts", contract, "order-profile-schema.json"), "utf8"));
   if (contract === "cavelon" && release !== "main") {
@@ -1829,6 +1875,10 @@ export function kbOrderProfileSchema(release: KbOrderRelease): J {
     // Both cuts published the same profile schema.
     const revision = release === "e4fd4f90c" ? "d3172d898" : release;
     restoreSchema(schema, `cavelon-${revision}`, "order-profile-schema");
+  }
+  if (outputLimits) {
+    schema["x-warning-codes"].profile_output_limit = OUTPUT_ADVICE;
+    schema["x-schema-version"] = sha256(pyJson(schema));
   }
   return schema;
 }
@@ -1938,7 +1988,7 @@ function route(rc: KbOrderRoute, state: KbOrderState): [number, unknown, Record<
     if (slug === "schema" && tail === undefined && method === "GET" && since(state, "m3")) {
       need(rc, "settings.manage");
       needAdminKey(rc);
-      return [200, kbOrderProfileSchema(state.release)];
+      return [200, kbOrderProfileSchema(state.release, state.outputLimits)];
     }
     if (tail === "/document") {
       if (state.release === "m0") return [404, { detail: "Not Found" }];

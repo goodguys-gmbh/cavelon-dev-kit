@@ -526,6 +526,12 @@ their settings for running and pending work. If the pin differs from the
 profile, preview re-preparation where supported. For unpinned or unverified
 collections, wait until reading finishes even after order completion.
 
+Even after `completed`, check `completeness` in `kb-order status <external-ref>
+--json` and read the findings. For `profile_output_limit` or `output_cut_off`,
+use `cavelon explain <code>` to locate the setting. Reasoning and visible
+text share the limit. Check the step and review the save before requesting
+another preparation, which costs model calls.
+
 On instances with preparation administration, take the collection UUID from
 `kb-order collections <slug>` and run `kb-order reprepare <slug> <knowledge-base-id>`.
 Review the target, steps, document and page counts and previous costs. Use the
@@ -555,9 +561,11 @@ or use `harmless` or `unjudged`. Check the IDs and timestamps before confirming.
 A judgement starts no run. Separately, `kb-order reprepare-findings` requests
 preparation without judgement. The server sets the scope at acceptance and
 the preview shows no work plan. For a new run with a current profile,
-supporting instances may retry only selected, still-open failed reading
-sections or timed-out list windows, keeping confirmed results. A single
-ineligible finding or an instance without targeted repair results in
+supporting instances may retry selected, still-open failed reading
+sections or timed-out list windows, keeping confirmed results. Where
+supported, this also covers budget stops and group or collection
+summary cut-offs. A single ineligible finding or an instance without
+targeted repair results in
 `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
 added documents. This can spend tenant model budget.

@@ -1,6 +1,11 @@
 import type { CatalogEntry } from "./contracts.js";
 import { printMode } from "./printed.js";
 
+export const PROFILE_OUTPUT_HINT = "Reasoning and visible text share the limit. Read the profile and raise the affected setting if supported " +
+  "(metadata.other.agent.max_output_tokens, reading.other.max_output_tokens, condensing.other.max_output_tokens or merging.other.max_output_tokens), " +
+  "or choose a model with more room. For a custom step, edit its harness. Preview and confirm the save. " +
+  "Only prepare affected collections again on request. This costs model calls.";
+
 export const PULL_RECOVERY = "Commit the listed files in Git. Without Git, move each file to a backup outside the solution (copying alone leaves the conflict). Retry pull with the same scope without --force and compare with the backup.";
 
 /**
@@ -160,7 +165,9 @@ export const KIT_ERROR_CODES: CatalogEntry[] = [
   { code: "profile_catch_all_requires_list", area: "cli", message: "catch_all marks a reading list (an entry list), not a metadata column.", hint: "Move the marker to the list in reading.lists, or remove it from the column." },
   { code: "profile_rename_source_missing", area: "cli", message: "A rename names a column, list or field the stored profile does not have.", hint: "Name the stored name on the left of --rename old=new, as `cavelon kb-order profile <slug>` shows it." },
   { code: "profile_rename_target_missing", area: "cli", message: "A rename names a new name the saved file does not have once.", hint: "Name the new name on the right of --rename old=new as the file spells it, once." },
-  { code: "profile_readonly_field", area: "cli", message: "The save changes a field the profile only shows (slug, use.chat.name, use.also, limits, …).", hint: "Keep read-only fields as the profile read returned them, and leave limits out." },
+  { code: "profile_output_limit", area: "cli", message: "A step may run out of output tokens or findings could not be checked. Read the warning before assessing completeness.", hint: PROFILE_OUTPUT_HINT },
+  { code: "output_cut_off", area: "cli", message: "The model reached its output limit during preparation.", hint: PROFILE_OUTPUT_HINT },
+  { code: "profile_readonly_field", area: "cli", message: "The save changes a field the profile only shows (slug, use.chat.name, use.also, limits, …).", hint: "Keep read-only fields unchanged and leave limits out. Instances with profile_output_limit ignore only that warning when comparing limits." },
   { code: "profile_unknown_field", area: "cli", message: "The profile document has a field the instance does not know.", hint: "Compare it with what `cavelon kb-order profile <slug>` returns; the instance's profile schema lists every field." },
   { code: "profile_chat_binding_unavailable", area: "cli", message: "use.chat names no active chat solution of the tenant: a profile's managed step harness or an inactive one cannot answer.", hint: "Name an active chat solution's slug (`cavelon harness list`), or null for the tenant's default." },
   { code: "order_settings_answer_is_managed", area: "cli", message: "The default answer names a managed preparation step harness of a profile, which cannot answer.", hint: "Name an active chat solution (`cavelon harness list`); managed step harnesses are not listed there." },

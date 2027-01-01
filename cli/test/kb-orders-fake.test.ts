@@ -85,6 +85,34 @@ const stepHarness = async (slug: string, step: string) => (await read(slug)).pro
 const harnessIds = async () => ((await call("GET", "/api/v1/harnesses")).data as unknown as J[]).map((h) => h.id as string);
 
 describe("profiles", () => {
+  it("ignores only the output warning when comparing read-only limits on supporting instances", async () => {
+    const { version, profile, limits } = await create("manuals");
+    const warning = { reason_code: "profile_output_limit", columns: [], message: "Earlier advice." };
+    const [existing] = limits.warnings;
+    expect(existing.reason_code).toBe("profile_list_without_producer");
+    const echoed = { version, profile, limits: { ...limits, warnings: [existing, warning] } };
+    const refused = { status: 422, data: { error: { reason_code: "profile_readonly_field" } } };
+    expect(await save("manuals", echoed)).toMatchObject(refused);
+    server.state.kbOrders.outputLimits = "checked";
+    const saved = await save("manuals", echoed);
+    expect(saved.status).toBe(200);
+    expect(saved.data.limits).toEqual(limits);
+    server.state.kbOrders.outputLimits = "unchecked";
+    const current = await read("manuals");
+    expect(current.limits.warnings).toEqual([existing, { ...warning, message: "Findings could not be checked. Completeness is uncertain." }]);
+    for (const supplied of [limits, echoed.limits]) {
+      expect(await save("manuals", { ...echoed, limits: supplied })).toMatchObject({ status: 200, data: { limits: current.limits } });
+    }
+    const other = { ...existing, message: "Changed." };
+    expect(await save("manuals", { ...echoed, limits: { ...limits, warnings: [other, warning] } })).toMatchObject(refused);
+    expect(await save("manuals", { ...echoed, limits: { ...limits, pages_per_document: 1 } })).toMatchObject(refused);
+    const enabled = await save("manuals", withReading(current));
+    expect(enabled.data.limits.warnings).toEqual([current.limits.warnings[1]]);
+    server.state.kbOrders.outputLimits = "checked";
+    const snapshot = await read("manuals");
+    expect(await save("manuals", snapshot)).toMatchObject({ status: 200 });
+  });
+
   it("creates an empty profile with its own template, lists it and reads its document", async () => {
     expect(await ok("GET", PROFILES, PROFILES)).toEqual([]);
     const created = await create("contracts");

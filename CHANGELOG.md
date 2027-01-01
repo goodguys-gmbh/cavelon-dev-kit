@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/): one version for the
 CLI, the skills and the plugin.
 
+## [Unreleased]
+
+### Fixed
+
+- KB order findings and both selection previews now show metadata and
+  summary cut-offs alongside other causes in the CLI and MCP. Use
+  `explain profile_output_limit` or `explain output_cut_off` to find the
+  affected profile setting and review the fix before preparing again.
+
 ## [0.6.0] - 2027-01-01
 
 The full feature set targets ChatFlow 2026.12.13. The kit checks the
@@ -2821,6 +2830,7 @@ Cavelon solution from a repository with Claude Code or Codex.
   or revoked. The README's step 2 says the
   instance needs personal access tokens and the operations API turned on.
 
+[Unreleased]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.6.0...HEAD
 [0.6.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/goodguys-gmbh/cavelon-dev-kit/compare/v0.3.1...v0.4.0

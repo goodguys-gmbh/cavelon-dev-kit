@@ -360,6 +360,7 @@ export const kbOrderProfile: CommandSpec = {
     "returns the document, its version and the instance's limits. --output writes them to a .yaml or .json file inside the\n" +
     "solution folder: a snapshot to read and compare, not a file `apply` reads. It replaces only a snapshot the kit wrote.\n" +
     "Check limits.list_sources for each list's source and reason, and limits.warnings for advice where published.\n" +
+    "For profile_output_limit, review the named step. Reasoning and visible text share its limit. If findings could not be checked, completeness is uncertain.\n" +
     "Needs settings.manage (an API key: the admin scope). " +
     PROFILE_SAVE_GUIDANCE,
   readOnly: false,
@@ -578,7 +579,7 @@ export const kbOrderStatus: CommandSpec = {
   description:
     "The report the source system polls: state, progress, difference, failed items, completeness and, where the instance\n" +
     "reports it, reading and summary progress. A preparation_hold reports gaps in the published collection while deliveries continue.\n" +
-    "Use kb-order findings to inspect the gaps. On a 404, check the external reference first. If the reason is\n" +
+    "Even after completed, check completeness and use kb-order findings to inspect gaps. On a 404, check the external reference first. If the reason is\n" +
     "order_resource_disabled, also check the tenant's Knowledge base orders setting. Needs knowledge_bases.view (API key scope knowledge_bases.order).",
   readOnly: true,
   idempotent: true,
