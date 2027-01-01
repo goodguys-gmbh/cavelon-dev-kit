@@ -312,7 +312,8 @@ On instances with automatic limits, omit `max_output_tokens` when creating
 a managed step. The instance chooses a value and adjusts it when you switch
 models. Editing the same model's registry entry leaves the saved value
 unchanged. An explicit number or `null` at creation, or changing the saved
-value later, turns off tracking. Echoing the same value preserves it. If a
+value later, turns off tracking. Echoing the same value preserves it.
+Copies keep both the value and its tracking marker. If a
 self-hosted endpoint rejects the automatic value because its lower maximum
 is undeclared, set a supported value explicitly. Older instances can lack
 both the warning and automatic selection. Check their stored settings and
@@ -413,6 +414,13 @@ all its open failures are cut-offs. A concurrent transient failure keeps
 the usual retry policy. A new preparation request gives the affected level
 one fresh attempt, even on the same profile revision where supported.
 Resuming the same operation preserves that attempt.
+
+Before confirming `kb-order reprepare-findings`, check the scope. With
+a current profile, targeted reading repair covers only the selected
+matching reading gaps. Where supported, selecting a group or collection
+summary can also retry cut-off summaries for unselected groups and the
+collection. These extra model calls cost budget even with an unchanged
+profile. The preview has no work plan.
 
 `kb-order findings <external-ref>` and the `judge` and `reprepare-findings`
 previews warn when `unchecked_since` gives the time of the first failed

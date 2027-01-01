@@ -59,6 +59,9 @@ export interface FakeCollection {
   notReadCompletely?: string[];
   preparationHold?: { code: string; affected_documents: number };
   findings?: J[];
+  /** Seed the gaps that still match the stored reading or summary at acceptance. */
+  repairableReadingIds?: string[];
+  cutOffSummaries?: Array<{ level: "group" | "collection"; group_key: string }>;
   uncheckedSince?: string | null;
   progress?: J;
   batch?: J;
@@ -372,6 +375,8 @@ function listLimits(state: KbOrderState, reading: J, indexes: J[]): J {
   return { list_sources: sources, ...(warnings.length && { warnings }) };
 }
 
+// Fixtures use explicit limits. The fake has no model registry, automatic defaults,
+// tracking across model changes or exception for a low automatic model maximum.
 const OUTPUT_ADVICE = "Reasoning and visible text share the output limit. Choosing another model updates an automatic value. " +
   "Editing the model entry leaves the step value unchanged. Check the step limit or choose a model with more room before preparing affected collections again.";
 
@@ -1878,6 +1883,7 @@ export function kbOrderProfileSchema(release: KbOrderRelease, outputLimits?: KbO
   }
   if (outputLimits) {
     schema["x-warning-codes"].profile_output_limit = OUTPUT_ADVICE;
+    delete schema["x-schema-version"];
     schema["x-schema-version"] = sha256(pyJson(schema));
   }
   return schema;
@@ -2210,14 +2216,34 @@ function planItem(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection, batc
   };
 }
 
-function startRun(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection) {
+function matchingRepair(c: FakeCollection, finding: J) {
+  if (finding.kind === "reading_incomplete" || finding.kind === "reading_list_cut") {
+    return c.repairableReadingIds?.includes(finding.id);
+  }
+  const { level, group_key, reasons } = finding.detail ?? {};
+  return finding.kind === "summary_incomplete" && finding.stored_document_id == null &&
+    Array.isArray(reasons) && reasons.includes("output_cut_off") &&
+    c.cutOffSummaries?.some(gap => gap.level === level && gap.group_key === group_key);
+}
+
+function startRun(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection, selected: J[] = []) {
   const plan = planItem(rc, state, c, false);
-  if (plan.refusal) refused(plan.refusal);
+  let documents = c.documents;
+  if (plan.refusal) {
+    if (plan.refusal.code !== "collection_profile_current" || !selected.length || !selected.every(f => matchingRepair(c, f))) {
+      refused(plan.refusal);
+    }
+    // The selection controls admission. The fake has no worker to schedule individual groups.
+    const reading = selected.filter(f => f.kind !== "summary_incomplete");
+    plan.first_step = reading.length ? "reading" : "condensing";
+    plan.steps = [...(reading.length ? ["reading"] : []), ...(reading.length < selected.length ? ["condensing"] : [])];
+    documents = new Set(reading.map(f => f.stored_document_id ?? f.document_id)).size;
+  }
   const id = randomUUID();
   const first = plan.first_step;
   c.progress = c.progress?.status === "stopped" ? { ...c.progress, id, status: "running", reason: null } : {
     id, status: "running", reason: null, started_at: new Date().toISOString(), step: first, first_step: first, target_steps: targetOf(state, c),
-    documents: c.documents, completed_documents_by_step: Object.fromEntries(PREPARATION_STEPS.map((step) => [step, plan.steps.includes(step) ? 0 : c.documents])),
+    documents, completed_documents_by_step: Object.fromEntries(PREPARATION_STEPS.map((step) => [step, plan.steps.includes(step) ? 0 : documents])),
   };
   return id;
 }
@@ -2398,7 +2424,7 @@ function judge(rc: KbOrderRoute, state: KbOrderState, ref: string): Answer {
   if (selected.some((f) => f.lifecycle === "closed")) findingError("finding_closed", "Closed findings represent losses that no longer exist and cannot be judged.");
   if (expected && selected.some((f) => expected[f.id] !== f.updated_at)) findingError("finding_changed", "A selected finding has changed.");
   if (start) {
-    const operation_id = startRun(rc, state, c);
+    const operation_id = startRun(rc, state, c, selected);
     return [202, { ...findingResult(c, selected), ...(since(state, "238f049ae") && { operation_id }) }];
   }
   const now = new Date().toISOString();

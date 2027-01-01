@@ -561,12 +561,13 @@ or use `harmless` or `unjudged`. Check the IDs and timestamps before confirming.
 A judgement starts no run. Separately, `kb-order reprepare-findings` requests
 preparation without judgement. The server sets the scope at acceptance and
 the preview shows no work plan. For a new run with a current profile,
-supporting instances may retry selected, still-open failed reading
-sections or timed-out list windows, keeping confirmed results. Where
-supported, this also covers budget stops and group or collection
-summary cut-offs. A single ineligible finding or an instance without
-targeted repair results in
-`collection_profile_current`. With a changed profile or when resuming a
+targeted reading repair covers only the selected, still-open failed reading
+sections or timed-out list windows and keeps confirmed results. Supporting
+instances can also retry budget stops or cut-off group and collection
+summaries. Selecting a group or collection summary can trigger additional
+model calls for unselected groups with cut-offs and the collection summary.
+A single ineligible finding or an instance without targeted repair results
+in `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
 added documents. This can spend tenant model budget.
 

@@ -2269,6 +2269,17 @@ export const explain: CommandSpec = {
     const stepCap = entry.code.toUpperCase() === PROCESSING_STEP_CAP_CODE;
     const ingestionBudget = entry.code.toUpperCase() === "INGESTION_BUDGET_EXCEEDED";
     const outputLimit = entry.code === "profile_output_limit" || entry.code === "output_cut_off";
+    if (outputLimit && entry.kind === "cli") {
+      // These codes come from the profile and findings even when the error catalog omits them.
+      const data = { ...entry, kind: "platform_notice", area: "knowledge_base", explanation_source: "dev_kit", hint: spoken(PROFILE_OUTPUT_HINT) };
+      return {
+        data,
+        text: keyValues([
+          ["code", data.code], ["kind", "platform notice (explained by the dev-kit)"],
+          ["meaning", data.message], ["fix", data.hint],
+        ]),
+      };
+    }
     // A value above a platform ceiling: today's ceilings and who raises them.
     const ceiling = entry.code === LIMIT_ABOVE_CEILING;
     let kitText: string | undefined;
@@ -2276,7 +2287,7 @@ export const explain: CommandSpec = {
     else if (stepCap) kitText = processingStepCapHint(await readLimits(ctx).catch(() => undefined));
     else if (ceiling) kitText = ceilingHint(await readLimits(ctx).catch(() => undefined));
     else if (ingestionBudget) kitText = INGESTION_BUDGET_HINT;
-    else if (outputLimit && entry.kind !== "cli") kitText = PROFILE_OUTPUT_HINT;
+    else if (outputLimit) kitText = PROFILE_OUTPUT_HINT;
     else kitText = pairOrderPointer(entry.code) ?? confirmationPointer(entry.code);
     const kitHint = kitText ? spoken(kitText) : undefined;
     // The instance's own pages on capacity, where it lists them; an endpoint's limit is planned in the tutorial.

@@ -194,7 +194,9 @@ operation preserves that attempt.
 
 Where automatic selection is supported, omit `max_output_tokens` for a new
 managed step. The instance chooses a value and updates it on a model
-switch. An explicit setting disables tracking. If a self-hosted endpoint
+switch. A number or `null` at creation, or changing the saved value later,
+disables tracking. Sending back the same value preserves tracking. Copies
+retain the value and its tracking marker. If a self-hosted endpoint
 rejects the automatic value because its lower limit is undeclared, set a
 supported value explicitly. See [step limits](document-processing.md#review-output-limits).
 
@@ -289,10 +291,15 @@ Only on explicit request, preview `kb-order reprepare-findings <external-ref>
 --finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. This
 requests preparation without judgement. The server rechecks the findings
 and sets the scope at acceptance. The preview shows no work plan. For a
-new run with a current profile, supporting instances may retry only
-matching open reading gaps from the selection and keep confirmed results.
-Where supported, this also covers group and collection summary cut-offs
-and budget-stopped reading and summaries. For a budget stop, first
+new run with a current profile, targeted reading repair covers only
+matching open reading gaps from the selection and keeps confirmed results.
+Where supported, `kb_order_reprepare_findings` can retry a cut-off group
+or collection summary. Before asking for approval, explain that selecting
+a group or collection summary can also retry cut-off summaries for
+unselected groups and the collection. This costs extra model calls.
+
+Some instances also support retries for reading and summaries stopped
+by the ingestion budget. For a budget stop, first
 raise the ingestion budget or wait for its reset, then explicitly
 preview and confirm preparation again. The budget change alone schedules
 no work. Later processing, such as a new delivery, can pick up stopped work.

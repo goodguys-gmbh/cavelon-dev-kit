@@ -13,6 +13,8 @@ CLI, the skills and the plugin.
   summary cut-offs alongside other causes in the CLI and MCP. Use
   `explain profile_output_limit` or `explain output_cut_off` to find the
   affected profile setting and review the fix before preparing again.
+  Preparation previews warn that retrying group or collection summaries
+  can spend model budget on unselected groups and the collection.
 
 ## [0.6.0] - 2027-01-01
 

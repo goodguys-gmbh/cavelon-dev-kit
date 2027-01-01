@@ -929,8 +929,9 @@ const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
 const judgements = () => sent("POST", findingsPath + "/judge");
 const reprepareFindingsEffect =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
-  "Where supported, a new run may retry a cut-off group or collection summary once. Check the step limit first. " +
+  "On a current profile, targeted reading repair retries only matching open reading gaps from the selection. " +
+  "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget or give a cut-off group or collection summary one fresh attempt. " +
+  "Selecting a group or collection summary can also retry cut-off summaries for unselected groups and the collection, costing extra model calls. Check the step limit first. " +
   "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
@@ -1663,6 +1664,49 @@ describe("over MCP", () => {
     } finally { await client.close(); }
   });
 
+  it("uses only validated detail fields in tables and preserves the raw findings over JSON and MCP", async () => {
+    const { findings, prepare, judge } = await selectedFindings();
+    const extra = { reason_code: "outer_code", reason: "outer_reason", reasons: "outer_reasons" };
+    Object.assign(findings[0]!, extra, { detail: { reason_code: false, reason: {}, reasons: [null, 1, " "] } });
+    const list = ["kb-order", "findings", "AZ-1"];
+    const { client, body } = await connect();
+    try {
+      for (const command of [list, judge, prepare]) {
+        const shown = await cli(sb, command);
+        expect(shown.code).toBe(0);
+        expect(shown.stdout).not.toMatch(/outer_|REASON/);
+      }
+      for (const result of [(await run(list)).json<J>(), await body("kb_order_findings", { external_ref: "AZ-1" })]) {
+        expect(result.findings).toContainEqual(expect.objectContaining(extra));
+      }
+      const long = "x".repeat(220);
+      const narrow = { env: { COLUMNS: "32" } };
+      const baseline = (await cli(sb, list, narrow)).stdout.split("\n").find(line => line.startsWith(findings[0]!.id))!;
+      for (const detail of [{ reason_code: long }, { reason: long }, { reasons: [long, "output_cut_off"] }]) {
+        Object.assign(findings[0]!, { detail });
+        for (const command of [list, judge, prepare]) {
+          const shown = await cli(sb, command, narrow);
+          expect(shown.stdout).toContain("--json for all reasons");
+          expect(shown.stdout).not.toContain("x".repeat(60));
+          expect(shown.stdout).not.toContain("outer_");
+          if (command === list) expect(shown.stdout.split("\n")).toContain(baseline);
+          if (detail.reasons) expect(shown.stdout).toContain("output_cut_off");
+        }
+      }
+    } finally { await client.close(); }
+  });
+
+  it("keeps the existing no-instance refusal for output explanations", async () => {
+    const fresh = sandbox();
+    try {
+      for (const code of ["profile_output_limit", "output_cut_off"]) {
+        const result = await cli(fresh, ["explain", code, "--json"]);
+        expect(result.code).toBe(2);
+        expect(result.json()).toMatchObject({ error: { code: "no_instance" } });
+      }
+    } finally { fresh.cleanup(); }
+  });
+
   it("explains output limits alongside the instance's advice, including older metadata guidance", async () => {
     const { client, body } = await connect();
     const paths = ["metadata.other.agent", "reading.other", "condensing.other", "merging.other"];
@@ -1676,14 +1720,19 @@ describe("over MCP", () => {
       expect((await run(["explain", code])).json()).toMatchObject({ hint: expect.stringContaining("extractor"), kit_hint: expect.stringContaining("reading.other.max_output_tokens") });
       server.state.catalogWithout = [code];
       for (const name of [code, "profile_output_limit"]) {
-        expect((await run(["explain", name])).json()).toMatchObject({ code: name, hint: expect.stringContaining("custom") });
+        const fallback = { code: name, hint: expect.stringContaining("custom"), kind: "platform_notice", explanation_source: "dev_kit", area: "knowledge_base" };
+        expect((await run(["explain", name])).json()).toMatchObject(fallback);
+        expect(await body("explain", { code: name })).toMatchObject(fallback);
+        const plain = await cli(sb, ["explain", name]);
+        expect(plain.stdout).toContain("platform notice (explained by the dev-kit)");
+        expect(plain.stdout).not.toContain("raised by the CLI");
       }
       server.state.catalogCodes = [published];
       for (const name of [code, "profile_output_limit"]) {
         const text = await cli(sb, ["explain", name]);
         expect(text.code).toBe(0);
         for (const result of [(await run(["explain", name])).json<J>(), await body("explain", { code: name })]) {
-          if (name === code) expect(result).toMatchObject({ message: published.message, hint: published.hint });
+          if (name === code) expect(result).toMatchObject({ kind: "api", message: published.message, hint: published.hint });
           const advice = name === code ? result.kit_hint : result.hint;
           for (const path of paths) {
             expect(advice).toContain(path + ".max_output_tokens");
@@ -1752,6 +1801,7 @@ describe("over MCP", () => {
     const code = "profile_index_list_not_read";
     const explanation = {
       code,
+      kind: "cli",
       message: expect.stringContaining("does not read"),
       hint: expect.stringContaining("reading.lists_read"),
     };
@@ -1926,19 +1976,11 @@ describe("over MCP", () => {
   });
 
   it.each(["current", "older"] as const)("shows the same conditional scope in text, JSON, MCP and the dialog with profile comparison %s", async comparison => {
-    const { collection, findings, ids, versions, prepare } = await selectedFindings();
+    const { collection, ids, versions, prepare } = await selectedFindings();
     collection.profileComparison = comparison;
     if (comparison === "current") {
       collection.changedSteps = [];
-      // The pinned fake server predates targeted repair. Stub its accepted response.
-      acceptFindingPreparation = () => {
-        const id = crypto.randomUUID();
-        collection.progress = { id, status: "running", step: "reading", first_step: "reading", documents: 1 };
-        return {
-          external_ref: "AZ-1", knowledge_base_id: collection.knowledgeBaseId, operation_id: id,
-          findings, counts: { open: findings.length },
-        };
-      };
+      collection.repairableReadingIds = ids;
     }
     const { client, body } = await connect();
     const tool = "kb_order_reprepare_findings";
@@ -1986,6 +2028,41 @@ describe("over MCP", () => {
     } finally {
       await client.close();
     }
+  });
+
+  it.each(["group", "collection"] as const)("warns about extra model calls before confirming a current %s summary retry", async level => {
+    const { collection, findings, ids } = await selectedFindings();
+    collection.changedSteps = [];
+    const group_key = level === "collection" ? "collection" : "A";
+    const gap = { level, group_key };
+    const other = { level: "group" as const, group_key: "B" };
+    collection.cutOffSummaries = [gap, other];
+    for (const [index, target] of [gap, other].entries()) {
+      Object.assign(findings[index]!, { kind: "summary_incomplete", stored_document_id: null,
+        detail: { ...target, reasons: ["condense_failed", "output_cut_off"] } });
+    }
+    const command = ["kb-order", "reprepare-findings", "AZ-1", "--finding-id", ids[0]!];
+    const tool = "kb_order_reprepare_findings";
+    const args = { external_ref: "AZ-1", finding_id: [ids[0]] };
+    const { client, body } = await connect();
+    try {
+      const warning = "unselected groups and the collection, costing extra model calls";
+      expect((await cli(sb, command)).stdout).toContain(warning);
+      const preview = (await run(command)).json<J>();
+      expect(preview.effect).toContain(warning);
+      expect(await body(tool, args)).toMatchObject({ effect: preview.effect, sent: false });
+      expect(judgements()).toHaveLength(0);
+      expect(await body(tool, { ...args, confirm: preview.confirm_token })).toMatchObject({ sent: true, operation_id: expect.any(String) });
+      expect(client.asked[0]).toContain(warning);
+      expect(judgements()[0]!.body).toMatchObject({ finding_ids: [ids[0]] });
+      expect(collection.progress).toMatchObject({ first_step: "condensing" });
+      collection.progress = undefined;
+      collection.cutOffSummaries = [other];
+      const refused = await run([...command, "--confirm", preview.confirm_token]);
+      expect(refused.code).toBe(4);
+      expect(refused.json()).toMatchObject({ error: { code: "collection_profile_current", status: 409 } });
+      expect(collection.progress).toBeUndefined();
+    } finally { await client.close(); }
   });
 
   it("explains a current-profile refusal without repeating the request", async () => {

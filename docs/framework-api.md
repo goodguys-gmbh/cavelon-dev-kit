@@ -268,6 +268,9 @@ Use `--json` for the complete text and structured details. For budget-stopped
 reading or summaries, raise the budget or wait for its reset, then have
 an authorized operator preview and confirm `kb-order reprepare-findings`
 where supported. Resetting the budget alone schedules no preparation.
+When selecting group or collection summaries on supporting instances,
+allow for extra model calls. The run can also retry cut-off summaries for
+unselected groups and the collection, even on a current profile.
 
 ### Delivery references
 

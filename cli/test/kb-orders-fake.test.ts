@@ -730,6 +730,21 @@ describe("M5 contracts", () => {
     });
   });
 
+  it("requires every selected reading gap to match before starting targeted repair", async () => {
+    const c = collection();
+    c.changedSteps = [];
+    const section = finding();
+    const list = finding("reading_list_cut");
+    c.findings = [section, list];
+    c.repairableReadingIds = [section.id];
+    const request = { action: "prepare_again", finding_ids: [section.id, list.id] };
+    expect(await call("POST", judge, request)).toMatchObject({ status: 409, data: { reason: { code: "collection_profile_current" } } });
+    expect(c.progress).toBeUndefined();
+    c.repairableReadingIds.push(list.id);
+    const result = await ok("POST", judge, byRef + "/findings/judge", request, 202);
+    expect(c.progress).toMatchObject({ id: result.operation_id, first_step: "reading" });
+  });
+
   it("checks all selections before judging and returns a run ID only on prepare_again", async () => {
     const c = collection();
     c.changedSteps = ["reading"];

@@ -84,7 +84,7 @@ export const kbOrderFindings: CommandSpec = {
     const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
     const display = page.findings.map(row => ({ ...row, ...findingReasons(row) }));
     const width = 160;
-    const rows = findingTable(display, columns, width);
+    const rows = findingTable(ctx, display, columns, width);
     const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
@@ -124,8 +124,9 @@ export const kbOrderJudge: CommandSpec = {
 
 const REPREPARE_FINDINGS_EFFECT =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
-  "Where supported, a new run may retry a cut-off group or collection summary once. Check the step limit first. " +
+  "On a current profile, targeted reading repair retries only matching open reading gaps from the selection. " +
+  "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget or give a cut-off group or collection summary one fresh attempt. " +
+  "Selecting a group or collection summary can also retry cut-off summaries for unselected groups and the collection, costing extra model calls. Check the step limit first. " +
   "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
@@ -167,25 +168,50 @@ const namedReason = (value: unknown): value is string => typeof value === "strin
 function findingReasons({ detail }: Finding) {
   const { reason_code, reason, reasons } = detail ?? {};
   const names = Array.isArray(reasons) ? reasons.filter(namedReason) : [];
+  // Overwrite any unexpected top-level values in the display copy, even when detail is absent.
   return {
-    ...(namedReason(reason_code) && { reason_code }),
-    ...(namedReason(reason) && { reason }),
-    ...(names.length > 0 && { reasons: names }),
+    reason_code: namedReason(reason_code) ? reason_code : undefined,
+    reason: namedReason(reason) ? reason : undefined,
+    reasons: names.length ? names : undefined,
   };
 }
 
-function findingTable(rows: Array<ReturnType<typeof findingReasons> & { summary?: string }>, columns: string[], width: number) {
-  for (const key of ["reason_code", "reason", "reasons", "summary"] as const) {
-    if (rows.some(row => row[key])) columns.push(key);
+const REASON_FIELDS = ["reason_code", "reason", "reasons"] as const;
+
+function reasonList(names: string[] | undefined, width: number) {
+  const text = names?.join(", ");
+  if (!names || !text || text.length <= width || !names.includes("output_cut_off")) return text;
+  // Keep the cut-off visible without changing the order in JSON.
+  return ["output_cut_off", ...names.filter(r => r !== "output_cut_off")].join(", ");
+}
+
+function findingTable(ctx: Context, rows: Array<ReturnType<typeof findingReasons> & { summary?: string }>, columns: string[], width: number) {
+  const terminal = ctx.io.stdout.columns ?? Number(ctx.io.env.COLUMNS);
+  const reasonWidth = terminal > 0 ? Math.max(16, Math.min(60, terminal - "  reason_code: ".length)) : 60;
+  let clipped = false;
+  const cell = (value?: string) => {
+    if (!value || value.length <= reasonWidth) return value;
+    clipped = true;
+    return value.slice(0, reasonWidth - 1) + "…";
+  };
+  const display = rows.map(row => ({
+    ...row, reason_code: cell(row.reason_code), reason: cell(row.reason), reasons: cell(reasonList(row.reasons, reasonWidth)),
+  }));
+  const fields = REASON_FIELDS.filter(key => display.some(row => row[key]));
+  const summary = rows.some(row => row.summary) ? ["summary"] : [];
+  let text = table(display, [...columns, ...fields, ...summary], width);
+  if (terminal > 0 && fields.length && text.split("\n").some(line => line.length > terminal)) {
+    // The table already fills a narrow terminal. Keep each row's causes directly below it.
+    const lines = table(display, [...columns, ...summary], width).split("\n");
+    display.forEach((row, index) => {
+      for (const key of fields) {
+        const value = row[key];
+        if (value) lines[index + 1] += `\n  ${key}: ${value.replace(/\s+/g, " ")}`;
+      }
+    });
+    text = lines.join("\n");
   }
-  const display = rows.map(row => {
-    const reasons = row.reasons?.join(", ");
-    if (!reasons || reasons.length <= width || !row.reasons?.includes("output_cut_off")) return { ...row, reasons };
-    // Keep the cut-off visible even when the terminal clips a long list.
-    return { ...row, reasons: ["output_cut_off", ...row.reasons.filter(r => r !== "output_cut_off")].join(", ") };
-  });
-  const more = display.some(row => (row.reasons?.length ?? 0) > width) ? "\nUse --json for all reasons." : "";
-  return table(display, columns, width) + more;
+  return text + (clipped ? "\nUse --json for all reasons." : "");
 }
 
 function findingForReview(row: Finding, prepare: boolean) {
@@ -314,7 +340,7 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
     return {
       data: { ...change, findings, unchecked_since: current.unchecked_since, ...(warning && { warnings: [warning] }),
         effect, sent: false, changed: false, confirm, ...gate.fields },
-      text: [what, findingTable(findings, columns, 160), gate.where, gate.mismatch,
+      text: [what, findingTable(ctx, findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
         `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
       exitCode: gate.exitCode,
     };

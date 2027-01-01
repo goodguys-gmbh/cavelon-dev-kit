@@ -327,8 +327,11 @@ approve, including in YOLO mode.
   with separate approval. It costs model calls.
   On instances with automatic limits, omit `max_output_tokens` on new
   managed steps. The instance picks a value that follows model switches.
-  An explicit value stops tracking. Set one if a self-hosted endpoint
-  rejects the automatic choice because of an undeclared lower maximum.
+  A number or `null` at creation disables tracking, as does changing the
+  saved value later. Sending back the same value preserves tracking.
+  Copies retain both the value and its tracking marker. Set a supported
+  value explicitly if a self-hosted endpoint rejects the automatic choice
+  because of an undeclared lower maximum.
   Older instances can omit this advice and use fixed settings.
 - Where published, `profile.fetch.prefix_plain_numbers` is a boolean.
   Read it in the document and in the create result. A save reports the
@@ -519,6 +522,8 @@ approve, including in YOLO mode.
   For `output_cut_off`, review the affected step with `kb_order_profile`.
   Older catalogs can mention only metadata. Check `explain` for the
   instance's `hint` and the kit's additional field paths in `kit_hint`.
+  If the catalog omits `output_cut_off` or `profile_output_limit`, the
+  tool returns `kind: platform_notice` and `explanation_source: dev_kit`.
   For `cleanup_incomplete` wait for cleanup storage. For
   `acl_reconciliation_pending` wait for permission updates to finish.
   Check `explain` for the instance's advice before a new approval.
@@ -613,9 +618,15 @@ approve, including in YOLO mode.
   preparation without judgement. Supply the same `external_ref` and
   `finding_id` array. The server rechecks the findings and sets the scope
   at acceptance. The preview shows no work plan. For a new run with a
-  current profile, supporting instances may retry matching open reading
-  gaps and, where supported, reading and summaries stopped by the monthly
-  ingestion budget. Raise the budget or wait for the reset first, then
+  current profile, targeted reading repair covers only matching open
+  reading gaps in the selection. Where supported, `kb_order_reprepare_findings`
+  can also retry a cut-off group or collection summary. Before approval,
+  explain that selecting a group or collection summary can trigger extra
+  model calls for unselected groups with cut-offs and for the collection
+  summary. Check the step limit first.
+
+  Some instances also support retries for reading and summaries stopped
+  by the monthly ingestion budget. Raise the budget or wait for the reset first, then
   explicitly request preparation. The budget change alone schedules no work. An
   ineligible selection or an instance without targeted repair results in
   `collection_profile_current`. With a changed profile or when resuming a

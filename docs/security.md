@@ -387,8 +387,11 @@ tenant. Even clearing a judgement or marking a finding harmless requires
 personal approval. `kb-order reprepare-findings` separately requests
 preparation without judgement. The server rechecks the selected findings
 and sets the scope at acceptance. The preview shows no work plan. For a
-new run with a current profile, supporting instances may retry matching
-open reading gaps and, where supported, budget-stopped reading and
+new run with a current profile, targeted reading repair covers only
+matching open reading gaps in the selection. Where supported, selecting
+a group or collection summary can also retry cut-off summaries for
+unselected groups and the collection, costing extra model calls.
+Some instances also support retries for budget-stopped reading and
 summaries. Raise the budget or wait for its reset before requesting
 preparation again. An ineligible selection
 or an instance without targeted repair results in `collection_profile_current`.
