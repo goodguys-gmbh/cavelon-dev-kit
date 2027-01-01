@@ -566,6 +566,8 @@ sections or timed-out list windows and keeps confirmed results. Supporting
 instances can also retry budget stops or cut-off group and collection
 summaries. Selecting a group or collection summary can trigger additional
 model calls for unselected groups with cut-offs and the collection summary.
+If that group or collection hit the budget, the run can also retry other
+budget-stopped groups and the collection.
 A single ineligible finding or an instance without targeted repair results
 in `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly

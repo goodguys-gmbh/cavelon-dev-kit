@@ -296,7 +296,9 @@ matching open reading gaps from the selection and keeps confirmed results.
 Where supported, `kb_order_reprepare_findings` can retry a cut-off group
 or collection summary. Before asking for approval, explain that selecting
 a group or collection summary can also retry cut-off summaries for
-unselected groups and the collection. This costs extra model calls.
+unselected groups and the collection. If that group or collection hit
+the budget, the run can also retry other budget-stopped groups and the
+collection. These retries cost extra model calls.
 
 Some instances also support retries for reading and summaries stopped
 by the ingestion budget. For a budget stop, first

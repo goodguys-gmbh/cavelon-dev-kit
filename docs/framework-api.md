@@ -271,6 +271,8 @@ where supported. Resetting the budget alone schedules no preparation.
 When selecting group or collection summaries on supporting instances,
 allow for extra model calls. The run can also retry cut-off summaries for
 unselected groups and the collection, even on a current profile.
+If a selected group or collection hit the budget, the run can also
+retry other budget-stopped groups and the collection.
 
 ### Delivery references
 

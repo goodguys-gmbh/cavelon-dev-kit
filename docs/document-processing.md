@@ -418,8 +418,10 @@ Before confirming `kb-order reprepare-findings`, check the scope. With
 a current profile, targeted reading repair covers only the selected
 matching reading gaps. Where supported, selecting a group or collection
 summary can also retry cut-off summaries for unselected groups and the
-collection. These extra model calls cost budget even with an unchanged
-profile. The preview has no work plan.
+collection. If that group or collection hit the budget, the run can
+also retry other budget-stopped groups and the collection. These extra
+model calls cost budget even with an unchanged profile. The preview has
+no work plan.
 
 `kb-order findings <external-ref>` and the `judge` and `reprepare-findings`
 previews warn when `unchecked_since` gives the time of the first failed

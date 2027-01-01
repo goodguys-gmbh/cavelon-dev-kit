@@ -194,6 +194,7 @@ describe("cavelon mcp", () => {
     expect(description).toContain("the preview shows no work plan");
     expect(description).toContain("matching open reading gaps");
     expect(description).toContain("unselected groups and the collection, costing extra model calls");
+    expect(description).toContain("If a selected group or collection hit the budget, the run can also retry other budget-stopped groups and the collection.");
     expect(description).toContain("when resuming a stopped run, preparation can cover the whole collection");
     expect(description).toContain("stopped reading repair");
     expect(description).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);

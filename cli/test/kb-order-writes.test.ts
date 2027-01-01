@@ -930,8 +930,7 @@ const judgements = () => sent("POST", findingsPath + "/judge");
 const reprepareFindingsEffect =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
   "On a current profile, targeted reading repair retries only matching open reading gaps from the selection. " +
-  "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget or give a cut-off group or collection summary one fresh attempt. " +
-  "Selecting a group or collection summary can also retry cut-off summaries for unselected groups and the collection, costing extra model calls. Check the step limit first. " +
+  "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget. " +
   "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
@@ -1013,6 +1012,8 @@ describe("kb-order judge and reprepare-findings", () => {
     expect.soft(human.stdout).toContain(summary);
     expect.soft(human.stdout).toContain(reason);
     expect.soft(json.findings[0]).toMatchObject({ summary, reason_code: reason });
+    // Missing both the stored document ID and the summary level, so scope is uncertain.
+    expect(json.effect).toContain("unselected groups");
     expect(json.confirm_token).toBe(preview.confirm_token);
     expect(judgements()).toHaveLength(0);
 
@@ -1642,9 +1643,11 @@ describe("over MCP", () => {
       ] as const) {
         const text = await cli(sb, command);
         expect(text.code).toBe(0);
+        if (command === judge) expect(text.stdout).not.toContain("unselected groups");
         for (const cause of reasons) expect.soft(text.stdout).toContain(cause);
         for (const id of ids) expect.soft(text.stdout.split("\n").find(line => line.startsWith(id))).toContain(reason);
         for (const result of [(await run(command)).json<J>(), await body(tool, input)]) {
+          if (command === judge) expect(result.effect).not.toContain("unselected groups");
           const rows = result.findings as J[];
           for (const [id, evidence] of [[ids[0], { reasons }], [ids[1], { reason }]] as const) {
             const row = rows.find(f => f.id === id)!;
@@ -1975,8 +1978,17 @@ describe("over MCP", () => {
     }
   });
 
-  it.each(["current", "older"] as const)("shows the same conditional scope in text, JSON, MCP and the dialog with profile comparison %s", async comparison => {
-    const { collection, ids, versions, prepare } = await selectedFindings();
+  it.each(["current", "older", "document budget"] as const)("omits upper summary costs in text, JSON, MCP and the dialog for %s", async scenario => {
+    const { collection, findings, ids, versions, prepare } = await selectedFindings();
+    const comparison = scenario === "older" ? "older" : "current";
+    findings[1]!.kind = "reading_list_cut";
+    if (scenario === "document budget") {
+      collection.budgetStoppedDocumentIds = findings.map(() => crypto.randomUUID());
+      for (const [index, row] of findings.entries()) Object.assign(row, { kind: "summary_incomplete", stored_document_id: collection.budgetStoppedDocumentIds[index],
+        detail: { reason: "budget", reason_code: "ingestion_budget_exceeded" } });
+    }
+    collection.findings!.push({ ...findings[0], id: crypto.randomUUID(), kind: "summary_incomplete", stored_document_id: null,
+      detail: { level: "group", group_key: "B", reasons: ["budget"], reason_code: "ingestion_budget_exceeded" } });
     collection.profileComparison = comparison;
     if (comparison === "current") {
       collection.changedSteps = [];
@@ -2030,23 +2042,38 @@ describe("over MCP", () => {
     }
   });
 
-  it.each(["group", "collection"] as const)("warns about extra model calls before confirming a current %s summary retry", async level => {
+  it.each([
+    ["group", "cut-off"], ["collection", "cut-off"], ["group", "budget"], ["collection", "budget"],
+    ["group", "both causes"], ["collection", "with reading"],
+  ] as const)("warns about extra model calls before confirming a current %s summary retry (%s)", async (level, scenario) => {
     const { collection, findings, ids } = await selectedFindings();
     collection.changedSteps = [];
     const group_key = level === "collection" ? "collection" : "A";
     const gap = { level, group_key };
     const other = { level: "group" as const, group_key: "B" };
-    collection.cutOffSummaries = [gap, other];
+    const cutOff = scenario === "cut-off" || scenario === "both causes";
+    const budget = scenario !== "cut-off";
+    if (cutOff) collection.cutOffSummaries = [gap, other];
+    if (budget) collection.budgetStoppedSummaries = [gap, other];
+    const reasons = [...(budget ? ["budget"] : []), ...(cutOff ? ["condense_failed", "output_cut_off"] : [])];
     for (const [index, target] of [gap, other].entries()) {
       Object.assign(findings[index]!, { kind: "summary_incomplete", stored_document_id: null,
-        detail: { ...target, reasons: ["condense_failed", "output_cut_off"] } });
+        detail: { ...target, reasons, ...(budget && { reason_code: "ingestion_budget_exceeded" }) } });
     }
-    const command = ["kb-order", "reprepare-findings", "AZ-1", "--finding-id", ids[0]!];
+    const selected = [ids[0]!];
+    if (scenario === "with reading") {
+      const id = crypto.randomUUID();
+      collection.findings!.push({ ...findings[0], id, kind: "reading_incomplete", stored_document_id: crypto.randomUUID(), detail: {} });
+      collection.repairableReadingIds = [id];
+      selected.unshift(id);
+    }
+    const command = ["kb-order", "reprepare-findings", "AZ-1", ...selected.flatMap(id => ["--finding-id", id])];
     const tool = "kb_order_reprepare_findings";
-    const args = { external_ref: "AZ-1", finding_id: [ids[0]] };
+    const args = { external_ref: "AZ-1", finding_id: selected };
     const { client, body } = await connect();
     try {
-      const warning = "unselected groups and the collection, costing extra model calls";
+      const warning = "unselected groups and the collection, costing extra model calls. " +
+        "If a selected group or collection hit the budget, the run can also retry other budget-stopped groups and the collection.";
       expect((await cli(sb, command)).stdout).toContain(warning);
       const preview = (await run(command)).json<J>();
       expect(preview.effect).toContain(warning);
@@ -2054,10 +2081,11 @@ describe("over MCP", () => {
       expect(judgements()).toHaveLength(0);
       expect(await body(tool, { ...args, confirm: preview.confirm_token })).toMatchObject({ sent: true, operation_id: expect.any(String) });
       expect(client.asked[0]).toContain(warning);
-      expect(judgements()[0]!.body).toMatchObject({ finding_ids: [ids[0]] });
-      expect(collection.progress).toMatchObject({ first_step: "condensing" });
+      expect(judgements()[0]!.body).toMatchObject({ finding_ids: selected });
+      expect(collection.progress).toMatchObject({ first_step: scenario === "with reading" ? "reading" : "condensing" });
       collection.progress = undefined;
-      collection.cutOffSummaries = [other];
+      if (cutOff) collection.cutOffSummaries = [other];
+      else collection.budgetStoppedSummaries = [other];
       const refused = await run([...command, "--confirm", preview.confirm_token]);
       expect(refused.code).toBe(4);
       expect(refused.json()).toMatchObject({ error: { code: "collection_profile_current", status: 409 } });

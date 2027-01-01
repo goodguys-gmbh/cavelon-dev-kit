@@ -391,6 +391,8 @@ new run with a current profile, targeted reading repair covers only
 matching open reading gaps in the selection. Where supported, selecting
 a group or collection summary can also retry cut-off summaries for
 unselected groups and the collection, costing extra model calls.
+If that group or collection hit the budget, the run can also retry
+other budget-stopped groups and the collection.
 Some instances also support retries for budget-stopped reading and
 summaries. Raise the budget or wait for its reset before requesting
 preparation again. An ineligible selection

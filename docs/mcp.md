@@ -623,7 +623,9 @@ approve, including in YOLO mode.
   can also retry a cut-off group or collection summary. Before approval,
   explain that selecting a group or collection summary can trigger extra
   model calls for unselected groups with cut-offs and for the collection
-  summary. Check the step limit first.
+  summary. If that group or collection hit the budget, the run can also
+  retry other budget-stopped groups and the collection. Check the step
+  limit first.
 
   Some instances also support retries for reading and summaries stopped
   by the monthly ingestion budget. Raise the budget or wait for the reset first, then

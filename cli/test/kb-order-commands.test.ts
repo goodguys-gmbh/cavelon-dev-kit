@@ -476,6 +476,7 @@ describe("profile collections and preparations", () => {
     expect(help.stdout).toContain("the preview shows no work plan");
     expect(help.stdout).toContain("matching open reading gaps");
     expect(help.stdout).toContain("unselected groups and the collection, costing extra model calls");
+    expect(help.stdout).toContain("If a selected group or collection hit the budget, the run can also retry other budget-stopped groups and the collection.");
     expect(help.stdout).toContain("when resuming a stopped run, preparation can cover the whole collection");
     expect(help.stdout).toContain("stopped reading repair");
     expect(help.stdout).not.toMatch(/preparation of the whole collection|prepare or resume the whole collection/i);

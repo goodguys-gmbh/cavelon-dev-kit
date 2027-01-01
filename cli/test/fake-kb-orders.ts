@@ -38,6 +38,8 @@ export interface FakeProfile {
   extractorHarnessId: string | null;
 }
 
+type SummaryGap = { level: "group" | "collection"; group_key: string };
+
 export interface FakeCollection {
   tenantId: string;
   knowledgeBaseId: string;
@@ -61,7 +63,9 @@ export interface FakeCollection {
   findings?: J[];
   /** Seed the gaps that still match the stored reading or summary at acceptance. */
   repairableReadingIds?: string[];
-  cutOffSummaries?: Array<{ level: "group" | "collection"; group_key: string }>;
+  cutOffSummaries?: SummaryGap[];
+  budgetStoppedSummaries?: SummaryGap[];
+  budgetStoppedDocumentIds?: string[];
   uncheckedSince?: string | null;
   progress?: J;
   batch?: J;
@@ -2220,10 +2224,14 @@ function matchingRepair(c: FakeCollection, finding: J) {
   if (finding.kind === "reading_incomplete" || finding.kind === "reading_list_cut") {
     return c.repairableReadingIds?.includes(finding.id);
   }
-  const { level, group_key, reasons } = finding.detail ?? {};
-  return finding.kind === "summary_incomplete" && finding.stored_document_id == null &&
-    Array.isArray(reasons) && reasons.includes("output_cut_off") &&
-    c.cutOffSummaries?.some(gap => gap.level === level && gap.group_key === group_key);
+  if (finding.kind !== "summary_incomplete") return false;
+  const { level, group_key, reasons, reason_code } = finding.detail ?? {};
+  const budget = reason_code === "ingestion_budget_exceeded";
+  if (finding.stored_document_id != null) return budget && c.budgetStoppedDocumentIds?.includes(finding.stored_document_id);
+  // When both causes are present, admission checks the stored cut-off first.
+  const gaps = Array.isArray(reasons) && reasons.includes("output_cut_off") ? c.cutOffSummaries
+    : budget ? c.budgetStoppedSummaries : undefined;
+  return gaps?.some(gap => gap.level === level && gap.group_key === group_key);
 }
 
 function startRun(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection, selected: J[] = []) {
@@ -2237,7 +2245,8 @@ function startRun(rc: KbOrderRoute, state: KbOrderState, c: FakeCollection, sele
     const reading = selected.filter(f => f.kind !== "summary_incomplete");
     plan.first_step = reading.length ? "reading" : "condensing";
     plan.steps = [...(reading.length ? ["reading"] : []), ...(reading.length < selected.length ? ["condensing"] : [])];
-    documents = new Set(reading.map(f => f.stored_document_id ?? f.document_id)).size;
+    const docs = selected.filter(f => f.kind !== "summary_incomplete" || f.stored_document_id != null);
+    documents = new Set(docs.map(f => f.stored_document_id ?? f.document_id)).size;
   }
   const id = randomUUID();
   const first = plan.first_step;
