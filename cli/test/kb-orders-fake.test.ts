@@ -85,6 +85,34 @@ const stepHarness = async (slug: string, step: string) => (await read(slug)).pro
 const harnessIds = async () => ((await call("GET", "/api/v1/harnesses")).data as unknown as J[]).map((h) => h.id as string);
 
 describe("profiles", () => {
+  it("ignores only the output warning when comparing read-only limits on supporting instances", async () => {
+    const { version, profile, limits } = await create("manuals");
+    const warning = { reason_code: "profile_output_limit", columns: [], message: "Earlier advice." };
+    const [existing] = limits.warnings;
+    expect(existing.reason_code).toBe("profile_list_without_producer");
+    const echoed = { version, profile, limits: { ...limits, warnings: [existing, warning] } };
+    const refused = { status: 422, data: { error: { reason_code: "profile_readonly_field" } } };
+    expect(await save("manuals", echoed)).toMatchObject(refused);
+    server.state.kbOrders.outputLimits = "checked";
+    const saved = await save("manuals", echoed);
+    expect(saved.status).toBe(200);
+    expect(saved.data.limits).toEqual(limits);
+    server.state.kbOrders.outputLimits = "unchecked";
+    const current = await read("manuals");
+    expect(current.limits.warnings).toEqual([existing, { ...warning, message: "Findings could not be checked. Completeness is uncertain." }]);
+    for (const supplied of [limits, echoed.limits]) {
+      expect(await save("manuals", { ...echoed, limits: supplied })).toMatchObject({ status: 200, data: { limits: current.limits } });
+    }
+    const other = { ...existing, message: "Changed." };
+    expect(await save("manuals", { ...echoed, limits: { ...limits, warnings: [other, warning] } })).toMatchObject(refused);
+    expect(await save("manuals", { ...echoed, limits: { ...limits, pages_per_document: 1 } })).toMatchObject(refused);
+    const enabled = await save("manuals", withReading(current));
+    expect(enabled.data.limits.warnings).toEqual([current.limits.warnings[1]]);
+    server.state.kbOrders.outputLimits = "checked";
+    const snapshot = await read("manuals");
+    expect(await save("manuals", snapshot)).toMatchObject({ status: 200 });
+  });
+
   it("creates an empty profile with its own template, lists it and reads its document", async () => {
     expect(await ok("GET", PROFILES, PROFILES)).toEqual([]);
     const created = await create("contracts");
@@ -700,6 +728,21 @@ describe("M5 contracts", () => {
     expect(await call("POST", judge, { action: "prepare_again", finding_ids: [c.findings[0]!.id] })).toMatchObject({
       status: 404, data: { reason: { code: "ordered_collection_not_found" } },
     });
+  });
+
+  it("requires every selected reading gap to match before starting targeted repair", async () => {
+    const c = collection();
+    c.changedSteps = [];
+    const section = finding();
+    const list = finding("reading_list_cut");
+    c.findings = [section, list];
+    c.repairableReadingIds = [section.id];
+    const request = { action: "prepare_again", finding_ids: [section.id, list.id] };
+    expect(await call("POST", judge, request)).toMatchObject({ status: 409, data: { reason: { code: "collection_profile_current" } } });
+    expect(c.progress).toBeUndefined();
+    c.repairableReadingIds.push(list.id);
+    const result = await ok("POST", judge, byRef + "/findings/judge", request, 202);
+    expect(c.progress).toMatchObject({ id: result.operation_id, first_step: "reading" });
   });
 
   it("checks all selections before judging and returns a run ID only on prepare_again", async () => {

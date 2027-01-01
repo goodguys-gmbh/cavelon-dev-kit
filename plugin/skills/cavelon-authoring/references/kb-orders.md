@@ -137,8 +137,8 @@ guides published by the connected instance. Pass these page IDs to
 7. Check `cavelon kb-order status <external-ref>` for state and progress.
    Read `permanent` to decide whether a file has failed for good. On newer
    instances `attempts` includes platform waits and can exceed six.
-   Even after `completed`, check `completeness.items[].reading` and current
-   findings for reading gaps.
+   Even after `completed`, check `completeness`, including
+   `completeness.items[].reading`, and current findings for gaps.
    Where reported, `preparation_hold` names a gap in published preparation.
    Deliveries continue. For `ingestion_budget_exceeded`, the count covers
    distinct current documents identified in reading or summary gaps and can
@@ -160,8 +160,47 @@ guides published by the connected instance. Pass these page IDs to
 On supporting instances, corrected source titles, numbers and document
 types reach existing documents and affected summaries after the delivery
 response. No further order or callback is needed. Rewriting summaries
-uses model budget. A summary cut off at the output limit counts as a
-failure (`condense_failed`) and the instance retries it.
+uses model budget.
+
+### Output limits
+
+Older instances can report `output_cut_off` only for metadata and retry
+cut-off summaries as failed calls (`condense_failed`). Check the extractor
+and endpoint limits there. Where available, look for `output_cut_off` in
+`detail.reason_code` for sections, list continuations and document summaries,
+`detail.reasons` for group and collection summaries and `detail.reason` for
+metadata. Keep every cause. Both previews show the corresponding fields
+on each selected row. On newer instances hourly retries stop when all open
+failures at a summary level are cut-offs and inputs stay the same. A fresh
+preparation request gives the level one new attempt. Resuming the same
+operation preserves that attempt.
+
+1. Read `kb-order profile <slug> --output <file>` (`kb_order_profile`).
+   Existing profiles keep their values. Around 4,096 tokens, reasoning can
+   consume the entire allowance before visible text starts. Look for
+   `profile_output_limit` in `limits.warnings` where supported. Read the
+   message even with empty `columns`. A visible open cut-off can trigger
+   the warning at any limit. If findings could not be checked, say that
+   completeness is unknown.
+2. Recommend raising the affected setting under `profile` if supported or
+   choosing a model with more room. Check `metadata.other.agent.max_output_tokens`,
+   `reading.other.max_output_tokens`, `condensing.other.max_output_tokens`
+   (all summary levels) or `merging.other.max_output_tokens`. Edit the
+   harness for a custom step. Leave `limits` unchanged.
+3. Preview `kb-order profile save <slug> <file>` (`kb_order_profile_save`),
+   review impact and warnings, then confirm the save. Finished collections
+   stay unchanged. Only prepare affected collections again on explicit
+   request and with separate approval. This costs model calls.
+
+Where automatic selection is supported, omit `max_output_tokens` for a new
+managed step. The instance chooses a value and updates it on a model
+switch. A number or `null` at creation, or changing the saved value later,
+disables tracking. Sending back the same value preserves tracking. Copies
+retain the value and its tracking marker. If a self-hosted endpoint
+rejects the automatic value because its lower limit is undeclared, set a
+supported value explicitly. See [step limits](document-processing.md#review-output-limits).
+
+### Preparation evidence
 
 On instances that publish detail options, pass `--include documents` for source-attempt,
 conversion, ingestion, extraction, reading and summary-call evidence on
@@ -252,10 +291,18 @@ Only on explicit request, preview `kb-order reprepare-findings <external-ref>
 --finding-id <uuid>` (`kb_order_reprepare_findings`) where offered. This
 requests preparation without judgement. The server rechecks the findings
 and sets the scope at acceptance. The preview shows no work plan. For a
-new run with a current profile, supporting instances may retry only
-matching open reading gaps from the selection and keep confirmed results.
-Where supported, this also covers budget-stopped reading and summaries.
-First raise the ingestion budget or wait for its reset, then explicitly
+new run with a current profile, targeted reading repair covers only
+matching open reading gaps from the selection and keeps confirmed results.
+Where supported, `kb_order_reprepare_findings` can retry a cut-off group
+or collection summary. Before asking for approval, explain that selecting
+a group or collection summary can also retry cut-off summaries for
+unselected groups and the collection. If that group or collection hit
+the budget, the run can also retry other budget-stopped groups and the
+collection. These retries cost extra model calls.
+
+Some instances also support retries for reading and summaries stopped
+by the ingestion budget. For a budget stop, first
+raise the ingestion budget or wait for its reset, then explicitly
 preview and confirm preparation again. The budget change alone schedules
 no work. Later processing, such as a new delivery, can pick up stopped work.
 An ineligible selection or an instance without targeted repair results in
@@ -343,8 +390,7 @@ After an upgrade even earlier interruptions can restart and spend budget.
 Older instances require a manual resume after the order ends. If the
 message is unclear, check `cavelon explain superseded_by_source_order`.
 
-For `output_cut_off` at metadata extraction, check the extractor and model
-endpoint output limits before retrying.
+For `output_cut_off`, [review the step limit](#output-limits) before retrying.
 For `cleanup_incomplete` wait for cleanup storage. For
 `acl_reconciliation_pending` wait for permission updates to finish.
 Check `cavelon explain <code>` and get fresh approval to resume the accepted

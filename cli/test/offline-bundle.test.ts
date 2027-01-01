@@ -142,13 +142,13 @@ describe("the offline bundle", () => {
     expect(entries.filter((e) => e.type === "5").every((e) => e.mode === 0o755)).toBe(true);
   });
 
-  it("resolves both guide anchors inside each skill, including every separately unpacked archive", () => {
+  it("resolves all three guide anchors inside each skill, including every separately unpacked archive", () => {
     const source = "cavelon-authoring/references/kb-orders.md";
     const canonical = readFileSync(path.join(ROOT, "docs/document-processing.md"), "utf8");
     expect(file("docs/document-processing.md")?.content.toString()).toBe(canonical);
     const check = (label: string, read: (name: string) => string | undefined) => {
       const links = [...read(source)!.matchAll(/\]\(([^)#]*document-processing\.md)#([^)]+)\)/g)];
-      expect(links.map(link => link[2]), label).toEqual(["a-kb-order-document-has-a-missing-stored-part", "reader-access-on-kb-routes"]);
+      expect(links.map(link => link[2]), label).toEqual(["review-output-limits", "a-kb-order-document-has-a-missing-stored-part", "reader-access-on-kb-routes"]);
       for (const [, target, anchor] of links) {
         const name = path.posix.join(path.posix.dirname(source), target!);
         expect(name, label).toBe("cavelon-authoring/references/document-processing.md");

@@ -276,6 +276,48 @@ Read `cavelon docs get concepts/kb-orders` for the platform guide,
 `cavelon docs get administration/settings` for the Admin settings, and
 `cavelon docs get reference/kb-management-api` for the profile API.
 
+### Review output limits
+
+Existing profiles keep their values. Around 4,096 tokens, a model that
+reasons before answering can use the entire allowance before returning
+visible text. Reasoning and visible text share the limit.
+
+On instances listing `profile_output_limit` in the profile schema's
+`x-warning-codes`, check `limits.warnings` for that advisory. Its
+`columns` is empty. The message names enabled steps set to 4,096 tokens
+or less, except when an automatic value reflects a model maximum that low.
+A visible open cut-off finding can trigger it even after an increase. If it
+says findings could not be checked, completeness is uncertain. Check the
+findings again. Leave `limits` alone. Only this warning can change between
+read and save without affecting the instance's comparison of `limits`.
+
+1. Read a fresh snapshot with `cavelon kb-order profile <slug> --output <file>`.
+2. Under `profile`, raise the affected setting if the model supports it
+   or choose a model with more room. For a custom step, edit its harness.
+
+   | Managed step | Setting |
+   | --- | --- |
+   | Metadata | `metadata.other.agent.max_output_tokens` |
+   | Reading | `reading.other.max_output_tokens` |
+   | Document, group and collection summaries | `condensing.other.max_output_tokens` |
+   | Merging | `merging.other.max_output_tokens` |
+
+3. Preview with `cavelon kb-order profile save <slug> <file>`. Review the
+   impact and warnings, then confirm the save. Finished collections stay
+   as they are. Only prepare affected collections again on request, with
+   separate approval. This spends model budget.
+
+On instances with automatic limits, omit `max_output_tokens` when creating
+a managed step. The instance chooses a value and adjusts it when you switch
+models. Editing the same model's registry entry leaves the saved value
+unchanged. An explicit number or `null` at creation, or changing the saved
+value later, turns off tracking. Echoing the same value preserves it.
+Copies keep both the value and its tracking marker. If a
+self-hosted endpoint rejects the automatic value because its lower maximum
+is undeclared, set a supported value explicitly. Older instances can lack
+both the warning and automatic selection. Check their stored settings and
+endpoint limits.
+
 ## Ordering document revisions
 
 `cavelon api describe place_order` shows the order contract published by the
@@ -352,14 +394,34 @@ affected summaries spends model budget.
 
 ### Check findings and interrupted preparations
 
-Even after `completed`, check `completeness.items[].reading` in
-`kb-order status <external-ref> --json` and the current findings.
-Newer instances detect more answers cut off at the model's output limit.
-Existing preparations stay unchanged. Preparing again can mark a previously
-complete document as incomplete or failed. The instance retries cut-off
-summaries as failed calls (`condense_failed`). If metadata extraction
-stops with `output_cut_off` even after splitting the input, check the
-extractor and model endpoint output limits before retrying.
+An order can be `completed` with gaps. Check `completeness`, including
+`completeness.items[].reading`, in `kb-order status <external-ref> --json`
+and read the current findings. Newer instances detect more cut-offs.
+Preparing again can mark a previously complete document incomplete or failed.
+
+Look for `output_cut_off` in `detail.reason_code` for sections, list
+continuations and document summaries, `detail.reasons` for group and
+collection summaries, and `detail.reason` for metadata. Review all causes.
+The two finding previews show these fields directly on each selected row.
+Use `cavelon explain output_cut_off` and
+[review the step limit](#review-output-limits) before retrying.
+
+Older instances may describe only metadata cut-offs and retry cut-off
+summaries as failed calls (`condense_failed`). On newer instances, hourly
+retries stop for a group or collection level with unchanged inputs when
+all its open failures are cut-offs. A concurrent transient failure keeps
+the usual retry policy. A new preparation request gives the affected level
+one fresh attempt, even on the same profile revision where supported.
+Resuming the same operation preserves that attempt.
+
+Before confirming `kb-order reprepare-findings`, check the scope. With
+a current profile, targeted reading repair covers only the selected
+matching reading gaps. Where supported, selecting a group or collection
+summary can also retry cut-off summaries for unselected groups and the
+collection. If that group or collection hit the budget, the run can
+also retry other budget-stopped groups and the collection. These extra
+model calls cost budget even with an unchanged profile. The preview has
+no work plan.
 
 `kb-order findings <external-ref>` and the `judge` and `reprepare-findings`
 previews warn when `unchecked_since` gives the time of the first failed

@@ -6,6 +6,7 @@
 
 export interface OutStream {
   write(chunk: string): unknown;
+  readonly columns?: number;
   /** True only for an interactive terminal; decides colours and prompts. */
   isTTY?: boolean;
 }

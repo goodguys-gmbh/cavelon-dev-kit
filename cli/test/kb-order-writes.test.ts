@@ -71,6 +71,8 @@ beforeEach(async () => {
   refuseNewStep = false;
   duringSave = undefined;
   server.state.kbOrders = kbOrderState();
+  server.state.catalogWithout = [];
+  server.state.catalogCodes = [];
   server.state.serveOpenapi = true;
   server.state.interruptions = [];
   server.state.openapiEdit = null;
@@ -927,7 +929,8 @@ const findingsPath = "/api/v1/knowledge-bases/by-ref/AZ-1/findings";
 const judgements = () => sent("POST", findingsPath + "/judge");
 const reprepareFindingsEffect =
   "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
+  "On a current profile, targeted reading repair retries only matching open reading gaps from the selection. " +
+  "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget. " +
   "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
   "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
   "This can spend tenant model budget.";
@@ -1009,6 +1012,8 @@ describe("kb-order judge and reprepare-findings", () => {
     expect.soft(human.stdout).toContain(summary);
     expect.soft(human.stdout).toContain(reason);
     expect.soft(json.findings[0]).toMatchObject({ summary, reason_code: reason });
+    // Missing both the stored document ID and the summary level, so scope is uncertain.
+    expect(json.effect).toContain("unselected groups");
     expect(json.confirm_token).toBe(preview.confirm_token);
     expect(judgements()).toHaveLength(0);
 
@@ -1617,11 +1622,189 @@ describe("over MCP", () => {
     } finally { await client.close(); }
   });
 
+  it.each(["group", "collection"])("keeps all %s summary and metadata causes in findings and both previews", async level => {
+    const { findings, ids, judge, prepare } = await selectedFindings();
+    const reasons = ["condense_failed", "evidence_check_incomplete", "output_cut_off"];
+    const reason = "output_cut_off";
+    const list = ["kb-order", "findings", "AZ-1"];
+    const args = { external_ref: "AZ-1", finding_id: ids };
+    const { client, body } = await connect();
+    try {
+      for (const command of [judge, prepare]) {
+        const old = (await run(command)).json<J>();
+        for (const key of ["reason_code", "reason", "reasons"]) expect(old.findings[0]).not.toHaveProperty(key);
+      }
+      Object.assign(findings[0]!, { kind: "summary_incomplete", detail: { level, reasons } });
+      Object.assign(findings[1]!, { kind: "metadata_incomplete", detail: { reason } });
+      for (const [command, tool, input] of [
+        [list, "kb_order_findings", { external_ref: args.external_ref }],
+        [judge, "kb_order_judge", { ...args, action: "acknowledged" }],
+        [prepare, "kb_order_reprepare_findings", args],
+      ] as const) {
+        const text = await cli(sb, command);
+        expect(text.code).toBe(0);
+        if (command === judge) expect(text.stdout).not.toContain("unselected groups");
+        for (const cause of reasons) expect.soft(text.stdout).toContain(cause);
+        for (const id of ids) expect.soft(text.stdout.split("\n").find(line => line.startsWith(id))).toContain(reason);
+        for (const result of [(await run(command)).json<J>(), await body(tool, input)]) {
+          if (command === judge) expect(result.effect).not.toContain("unselected groups");
+          const rows = result.findings as J[];
+          for (const [id, evidence] of [[ids[0], { reasons }], [ids[1], { reason }]] as const) {
+            const row = rows.find(f => f.id === id)!;
+            expect.soft(command === list ? row.detail : row).toMatchObject(evidence);
+            expect(row).not.toHaveProperty("reason_code");
+          }
+        }
+      }
+      Object.assign(findings[0]!, { detail: { reason_code: "ingestion_budget_exceeded", reasons } });
+      expect((await run(prepare)).json<J>().findings[0]).toMatchObject({ reason_code: "ingestion_budget_exceeded", reasons });
+      reasons.unshift("a".repeat(165));
+      const clipped = await cli(sb, list);
+      expect(clipped.stdout).toContain("ingestion_budget_exceeded");
+      expect(clipped.stdout.match(/output_cut_off/g)).toHaveLength(2);
+      expect(clipped.stdout).toContain("--json for all reasons");
+      expect((await run(prepare)).json<J>().findings[0].reasons).toEqual(reasons);
+    } finally { await client.close(); }
+  });
+
+  it("uses only validated detail fields in tables and preserves the raw findings over JSON and MCP", async () => {
+    const { findings, prepare, judge } = await selectedFindings();
+    const extra = { reason_code: "outer_code", reason: "outer_reason", reasons: "outer_reasons" };
+    Object.assign(findings[0]!, extra, { detail: { reason_code: false, reason: {}, reasons: [null, 1, " "] } });
+    const list = ["kb-order", "findings", "AZ-1"];
+    const { client, body } = await connect();
+    try {
+      for (const command of [list, judge, prepare]) {
+        const shown = await cli(sb, command);
+        expect(shown.code).toBe(0);
+        expect(shown.stdout).not.toMatch(/outer_|REASON/);
+      }
+      for (const result of [(await run(list)).json<J>(), await body("kb_order_findings", { external_ref: "AZ-1" })]) {
+        expect(result.findings).toContainEqual(expect.objectContaining(extra));
+      }
+      const long = "x".repeat(220);
+      const narrow = { env: { COLUMNS: "32" } };
+      const baseline = (await cli(sb, list, narrow)).stdout.split("\n").find(line => line.startsWith(findings[0]!.id))!;
+      for (const detail of [{ reason_code: long }, { reason: long }, { reasons: [long, "output_cut_off"] }]) {
+        Object.assign(findings[0]!, { detail });
+        for (const command of [list, judge, prepare]) {
+          const shown = await cli(sb, command, narrow);
+          expect(shown.stdout).toContain("--json for all reasons");
+          expect(shown.stdout).not.toContain("x".repeat(60));
+          expect(shown.stdout).not.toContain("outer_");
+          if (command === list) expect(shown.stdout.split("\n")).toContain(baseline);
+          if (detail.reasons) expect(shown.stdout).toContain("output_cut_off");
+        }
+      }
+    } finally { await client.close(); }
+  });
+
+  it("keeps the existing no-instance refusal for output explanations", async () => {
+    const fresh = sandbox();
+    try {
+      for (const code of ["profile_output_limit", "output_cut_off"]) {
+        const result = await cli(fresh, ["explain", code, "--json"]);
+        expect(result.code).toBe(2);
+        expect(result.json()).toMatchObject({ error: { code: "no_instance" } });
+      }
+    } finally { fresh.cleanup(); }
+  });
+
+  it("explains output limits alongside the instance's advice, including older metadata guidance", async () => {
+    const { client, body } = await connect();
+    const paths = ["metadata.other.agent", "reading.other", "condensing.other", "merging.other"];
+    const code = "output_cut_off";
+    const published = {
+      code, area: "knowledge_base", message: "The model reached its output limit during preparation.",
+      hint: "Raise max_output_tokens for the affected step in the profile JSON or choose a model with more room, then retry preparation.",
+      docs: "/docs/reference/api-endpoints#errors-and-retries",
+    };
+    try {
+      expect((await run(["explain", code])).json()).toMatchObject({ hint: expect.stringContaining("extractor"), kit_hint: expect.stringContaining("reading.other.max_output_tokens") });
+      server.state.catalogWithout = [code];
+      for (const name of [code, "profile_output_limit"]) {
+        const fallback = { code: name, hint: expect.stringContaining("custom"), kind: "platform_notice", explanation_source: "dev_kit", area: "knowledge_base" };
+        expect((await run(["explain", name])).json()).toMatchObject(fallback);
+        expect(await body("explain", { code: name })).toMatchObject(fallback);
+        const plain = await cli(sb, ["explain", name]);
+        expect(plain.stdout).toContain("platform notice (explained by the dev-kit)");
+        expect(plain.stdout).not.toContain("raised by the CLI");
+      }
+      server.state.catalogCodes = [published];
+      for (const name of [code, "profile_output_limit"]) {
+        const text = await cli(sb, ["explain", name]);
+        expect(text.code).toBe(0);
+        for (const result of [(await run(["explain", name])).json<J>(), await body("explain", { code: name })]) {
+          if (name === code) expect(result).toMatchObject({ kind: "api", message: published.message, hint: published.hint });
+          const advice = name === code ? result.kit_hint : result.hint;
+          for (const path of paths) {
+            expect(advice).toContain(path + ".max_output_tokens");
+            expect(text.stdout).toContain(path + ".max_output_tokens");
+          }
+          expect(advice).toContain("harness");
+        }
+      }
+      expect((await run(["explain", "profile_readonly_field"])).json()).toMatchObject({ hint: expect.stringContaining("profile_output_limit") });
+      server.state.catalogCodes.push({ ...published, code: "profile_output_limit", hint: "Check the profile warning." });
+      expect(await body("explain", { code: "profile_output_limit" })).toMatchObject({
+        hint: "Check the profile warning.", kit_hint: expect.stringContaining("condensing.other.max_output_tokens"),
+      });
+    } finally { await client.close(); }
+  });
+
+  it.each(["appears", "clears"])("accepts a reviewed save when the output warning %s", async change => {
+    const { collection, findings } = await selectedFindings();
+    const path = PROFILES + "/court/document";
+    const { version, profile } = await call("GET", path);
+    Object.assign(profile.reading, { enabled: true, model: "gpt-test", instruction: "Read.", other: { max_output_tokens: 4096 } });
+    const old = await call("PUT", path, { version, profile });
+    expect(old.limits).not.toHaveProperty("warnings");
+    const oldSchema = await call("GET", PROFILES + "/schema");
+    expect(oldSchema["x-warning-codes"]).not.toHaveProperty("profile_output_limit");
+    server.state.kbOrders.outputLimits = "checked";
+    const schema = await call("GET", PROFILES + "/schema");
+    expect(schema["x-warning-codes"].profile_output_limit).toContain("Reasoning");
+    expect(schema["x-schema-version"]).not.toBe(oldSchema["x-schema-version"]);
+    expect((await call("GET", "/api/v1/meta/capabilities")).kb_order_profiles.schema_version).toBe(schema["x-schema-version"]);
+    const read = ["kb-order", "profile", "court"];
+    const warning = { reason_code: "profile_output_limit", columns: [], message: expect.stringContaining("4,096") };
+    expect((await run(read)).json()).toMatchObject({ version: old.version, limits: { warnings: [warning] } });
+    expect((await cli(sb, read)).stdout).toContain("Profile warning: profile_output_limit: The output limit");
+    server.state.kbOrders.outputLimits = "unchecked";
+    const { client, body } = await connect();
+    try {
+      const unchecked = await body("kb_order_profile", { slug: "court" });
+      expect(unchecked.limits.warnings).toMatchObject([warning]);
+      expect(unchecked.limits.warnings[0].message).toContain("Findings could not be checked. Completeness is uncertain.");
+      const file = await snapshot("court", doc => { doc.profile.reading.other.max_output_tokens = 8192; });
+      server.state.kbOrders.outputLimits = "checked";
+      const observed = { ...warning, message: expect.stringContaining("A preparation reached its output limit") };
+      const finding = { ...findings[0], detail: { reason_code: "output_cut_off" } };
+      const harmless = { ...finding, judgement: "harmless" };
+      collection.findings = change === "clears" ? [finding] : [harmless];
+      const args = { slug: "court", file };
+      const preview = await body("kb_order_profile_save", args);
+      expect(preview).toMatchObject({ sent: false, preview: "instance" });
+      if (change === "clears") expect(preview.profile_warnings).toMatchObject([observed]);
+      else expect(preview).not.toHaveProperty("profile_warnings");
+      // The dry run restores a private copy of the collections.
+      server.state.kbOrders.collections[0]!.findings = change === "appears" ? [finding] : [harmless];
+      const saved = await body("kb_order_profile_save", { ...args, confirm: preview.confirm_token });
+      expect(saved).toMatchObject({ sent: true, changed: true });
+      if (change === "appears") expect(saved.profile_warnings).toMatchObject([observed]);
+      else expect(saved).not.toHaveProperty("profile_warnings");
+      for (const request of sent("PUT", path).slice(-2)) expect(request.body).not.toHaveProperty("limits");
+      expect((await call("GET", path)).profile.reading.other.max_output_tokens).toBe(8192);
+      expect(judgements()).toHaveLength(0);
+    } finally { await client.close(); }
+  });
+
   it("explains an unread index source even on an instance that predates the warning", async () => {
     server.state.kbOrders.release = "2026.12.8";
     const code = "profile_index_list_not_read";
     const explanation = {
       code,
+      kind: "cli",
       message: expect.stringContaining("does not read"),
       hint: expect.stringContaining("reading.lists_read"),
     };
@@ -1795,20 +1978,21 @@ describe("over MCP", () => {
     }
   });
 
-  it.each(["current", "older"] as const)("shows the same conditional scope in text, JSON, MCP and the dialog with profile comparison %s", async comparison => {
+  it.each(["current", "older", "document budget"] as const)("omits upper summary costs in text, JSON, MCP and the dialog for %s", async scenario => {
     const { collection, findings, ids, versions, prepare } = await selectedFindings();
+    const comparison = scenario === "older" ? "older" : "current";
+    findings[1]!.kind = "reading_list_cut";
+    if (scenario === "document budget") {
+      collection.budgetStoppedDocumentIds = findings.map(() => crypto.randomUUID());
+      for (const [index, row] of findings.entries()) Object.assign(row, { kind: "summary_incomplete", stored_document_id: collection.budgetStoppedDocumentIds[index],
+        detail: { reason: "budget", reason_code: "ingestion_budget_exceeded" } });
+    }
+    collection.findings!.push({ ...findings[0], id: crypto.randomUUID(), kind: "summary_incomplete", stored_document_id: null,
+      detail: { level: "group", group_key: "B", reasons: ["budget"], reason_code: "ingestion_budget_exceeded" } });
     collection.profileComparison = comparison;
     if (comparison === "current") {
       collection.changedSteps = [];
-      // The pinned fake server predates targeted repair. Stub its accepted response.
-      acceptFindingPreparation = () => {
-        const id = crypto.randomUUID();
-        collection.progress = { id, status: "running", step: "reading", first_step: "reading", documents: 1 };
-        return {
-          external_ref: "AZ-1", knowledge_base_id: collection.knowledgeBaseId, operation_id: id,
-          findings, counts: { open: findings.length },
-        };
-      };
+      collection.repairableReadingIds = ids;
     }
     const { client, body } = await connect();
     const tool = "kb_order_reprepare_findings";
@@ -1856,6 +2040,57 @@ describe("over MCP", () => {
     } finally {
       await client.close();
     }
+  });
+
+  it.each([
+    ["group", "cut-off"], ["collection", "cut-off"], ["group", "budget"], ["collection", "budget"],
+    ["group", "both causes"], ["collection", "with reading"],
+  ] as const)("warns about extra model calls before confirming a current %s summary retry (%s)", async (level, scenario) => {
+    const { collection, findings, ids } = await selectedFindings();
+    collection.changedSteps = [];
+    const group_key = level === "collection" ? "collection" : "A";
+    const gap = { level, group_key };
+    const other = { level: "group" as const, group_key: "B" };
+    const cutOff = scenario === "cut-off" || scenario === "both causes";
+    const budget = scenario !== "cut-off";
+    if (cutOff) collection.cutOffSummaries = [gap, other];
+    if (budget) collection.budgetStoppedSummaries = [gap, other];
+    const reasons = [...(budget ? ["budget"] : []), ...(cutOff ? ["condense_failed", "output_cut_off"] : [])];
+    for (const [index, target] of [gap, other].entries()) {
+      Object.assign(findings[index]!, { kind: "summary_incomplete", stored_document_id: null,
+        detail: { ...target, reasons, ...(budget && { reason_code: "ingestion_budget_exceeded" }) } });
+    }
+    const selected = [ids[0]!];
+    if (scenario === "with reading") {
+      const id = crypto.randomUUID();
+      collection.findings!.push({ ...findings[0], id, kind: "reading_incomplete", stored_document_id: crypto.randomUUID(), detail: {} });
+      collection.repairableReadingIds = [id];
+      selected.unshift(id);
+    }
+    const command = ["kb-order", "reprepare-findings", "AZ-1", ...selected.flatMap(id => ["--finding-id", id])];
+    const tool = "kb_order_reprepare_findings";
+    const args = { external_ref: "AZ-1", finding_id: selected };
+    const { client, body } = await connect();
+    try {
+      const warning = "unselected groups and the collection, costing extra model calls. " +
+        "If a selected group or collection hit the budget, the run can also retry other budget-stopped groups and the collection.";
+      expect((await cli(sb, command)).stdout).toContain(warning);
+      const preview = (await run(command)).json<J>();
+      expect(preview.effect).toContain(warning);
+      expect(await body(tool, args)).toMatchObject({ effect: preview.effect, sent: false });
+      expect(judgements()).toHaveLength(0);
+      expect(await body(tool, { ...args, confirm: preview.confirm_token })).toMatchObject({ sent: true, operation_id: expect.any(String) });
+      expect(client.asked[0]).toContain(warning);
+      expect(judgements()[0]!.body).toMatchObject({ finding_ids: selected });
+      expect(collection.progress).toMatchObject({ first_step: scenario === "with reading" ? "reading" : "condensing" });
+      collection.progress = undefined;
+      if (cutOff) collection.cutOffSummaries = [other];
+      else collection.budgetStoppedSummaries = [other];
+      const refused = await run([...command, "--confirm", preview.confirm_token]);
+      expect(refused.code).toBe(4);
+      expect(refused.json()).toMatchObject({ error: { code: "collection_profile_current", status: 409 } });
+      expect(collection.progress).toBeUndefined();
+    } finally { await client.close(); }
   });
 
   it("explains a current-profile refusal without repeating the request", async () => {

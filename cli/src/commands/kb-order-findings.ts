@@ -36,6 +36,7 @@ export const kbOrderFindings: CommandSpec = {
   summary: "Read a page of preparation findings for an ordered collection by external reference.",
   description:
     "Counts cover the visible collection. Total counts matches across all pages. Continue with --cursor.\n" +
+    "Check detail.reason_code, detail.reason and detail.reasons. For output_cut_off, review the profile's step limit before retrying.\n" +
     "The instance closes findings when the underlying gap is resolved. Use --state closed to see them.\n" +
     findingCountHelp("counts") + "\nThe instance may refresh and store derived findings during this read.\n" +
     "Requires knowledge_bases.view (API key scope knowledge_bases.order).",
@@ -81,9 +82,9 @@ export const kbOrderFindings: CommandSpec = {
       ["External ref", page.external_ref], ["Counts (visible collection)", findingCounts(page.counts)], ["Total matching", page.total],
     ]);
     const columns = ["id", "kind", "category", "document_id", "short_place", "lifecycle", "judgement", "updated_at"];
-    const display = page.findings.map(row => ({ ...row, reason_code: findingReason(row) }));
+    const display = page.findings.map(row => ({ ...row, ...findingReasons(row) }));
     const width = 160;
-    const rows = table(display, findingColumns(columns, display), width);
+    const rows = findingTable(ctx, display, columns, width);
     const fullText = page.findings.some(row => row.summary && row.summary.length > width) ? "Use --json for full summaries." : "";
     const command = cavelonCommand("kb-order", "findings", ref, "--state", state,
       ...(kind ? ["--kind", kind] : []), ...(document ? ["--document", document] : []), "--limit", String(limit));
@@ -121,17 +122,23 @@ export const kbOrderJudge: CommandSpec = {
   run: (ctx, input) => reviewFindings(ctx, input, false),
 };
 
-const REPREPARE_FINDINGS_EFFECT =
-  "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
-  "A new run on a current profile may retry matching open reading gaps and, where supported, reading and summaries stopped by the monthly ingestion budget. " +
-  "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
-  "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
-  "This can spend tenant model budget.";
+function reprepareFindingsEffect(upperSummaries: boolean) {
+  const extra = "Where supported, a cut-off group or collection summary can get one fresh attempt. Check the step limit first. " +
+    "Selecting a group or collection summary can also retry cut-off summaries for unselected groups and the collection, costing extra model calls. " +
+    "If a selected group or collection hit the budget, the run can also retry other budget-stopped groups and the collection. ";
+  return "The server sets the scope of preparation without judgement at acceptance, and the preview shows no work plan. " +
+    "On a current profile, targeted reading repair retries only matching open reading gaps from the selection. " +
+    (upperSummaries ? extra : "") +
+    "Where supported, a new run can retry reading and summaries stopped by the monthly ingestion budget. " +
+    "For a budget stop, first raise the budget or wait for its reset, then explicitly prepare again. " +
+    "With a changed profile or when resuming a stopped run, preparation can cover the whole collection, including newly added documents. " +
+    "This can spend tenant model budget.";
+}
 
 export const kbOrderReprepareFindings: CommandSpec = {
   name: "kb-order reprepare-findings",
   summary: "Preview and confirm a preparation request from selected findings.",
-  description: "Available where the instance offers prepare_again. " + REPREPARE_FINDINGS_EFFECT + "\n" +
+  description: "Available where the instance offers prepare_again. " + reprepareFindingsEffect(true) + "\n" +
     "Matching gaps include failed reading sections and timed-out list windows still open in ready documents. Confirmed results are kept. A new run on a current profile is refused with collection_profile_current if any selected finding is ineligible or the instance lacks targeted repair.\n" +
     "Use kb-order reprepare to preview resuming saved work. From findings, a stopped reading repair is replanned for the selected remaining gaps on its saved target. The server refuses if the collection pin differs from that target. Other stopped runs resume on the saved target and reconcile the document set.\n" +
     "There is no retry key. Check kb-order preparations before retrying.\n" + REVIEW,
@@ -152,39 +159,87 @@ type Finding = {
   kind: string;
   category: string;
   document_id: string;
+  stored_document_id?: string | null;
   short_place: string;
   place?: unknown;
   counts?: unknown;
   summary?: string;
-  detail?: { reason_code?: unknown } | null;
+  detail?: { level?: unknown; reason_code?: unknown; reason?: unknown; reasons?: unknown } | null;
 };
 
-function findingReason(row: Finding) {
-  const reason = row.detail?.reason_code;
-  return typeof reason === "string" && reason.trim() ? reason : undefined;
+function mayRetryUpperSummaries({ kind, stored_document_id, detail }: Finding) {
+  if (kind === "reading_incomplete" || kind === "reading_list_cut") return false;
+  // Upper summaries can have a document_id too. Warn unless the stored document is clear.
+  if (detail?.level != null && detail.level !== "document") return true;
+  return typeof stored_document_id !== "string" || !isUuid(stored_document_id);
 }
 
-function findingColumns(columns: string[], rows: Array<{ reason_code?: string; summary?: string }>) {
-  if (rows.some(row => row.reason_code)) columns.push("reason_code");
-  if (rows.some(row => row.summary)) columns.push("summary");
-  return columns;
+const namedReason = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
+
+// A summary can have several causes. Only the instance can assign a reason_code.
+function findingReasons({ detail }: Finding) {
+  const { reason_code, reason, reasons } = detail ?? {};
+  const names = Array.isArray(reasons) ? reasons.filter(namedReason) : [];
+  // Overwrite any unexpected top-level values in the display copy, even when detail is absent.
+  return {
+    reason_code: namedReason(reason_code) ? reason_code : undefined,
+    reason: namedReason(reason) ? reason : undefined,
+    reasons: names.length ? names : undefined,
+  };
+}
+
+const REASON_FIELDS = ["reason_code", "reason", "reasons"] as const;
+
+function reasonList(names: string[] | undefined, width: number) {
+  const text = names?.join(", ");
+  if (!names || !text || text.length <= width || !names.includes("output_cut_off")) return text;
+  // Keep the cut-off visible without changing the order in JSON.
+  return ["output_cut_off", ...names.filter(r => r !== "output_cut_off")].join(", ");
+}
+
+function findingTable(ctx: Context, rows: Array<ReturnType<typeof findingReasons> & { summary?: string }>, columns: string[], width: number) {
+  const terminal = ctx.io.stdout.columns ?? Number(ctx.io.env.COLUMNS);
+  const reasonWidth = terminal > 0 ? Math.max(16, Math.min(60, terminal - "  reason_code: ".length)) : 60;
+  let clipped = false;
+  const cell = (value?: string) => {
+    if (!value || value.length <= reasonWidth) return value;
+    clipped = true;
+    return value.slice(0, reasonWidth - 1) + "…";
+  };
+  const display = rows.map(row => ({
+    ...row, reason_code: cell(row.reason_code), reason: cell(row.reason), reasons: cell(reasonList(row.reasons, reasonWidth)),
+  }));
+  const fields = REASON_FIELDS.filter(key => display.some(row => row[key]));
+  const summary = rows.some(row => row.summary) ? ["summary"] : [];
+  let text = table(display, [...columns, ...fields, ...summary], width);
+  if (terminal > 0 && fields.length && text.split("\n").some(line => line.length > terminal)) {
+    // The table already fills a narrow terminal. Keep each row's causes directly below it.
+    const lines = table(display, [...columns, ...summary], width).split("\n");
+    display.forEach((row, index) => {
+      for (const key of fields) {
+        const value = row[key];
+        if (value) lines[index + 1] += `\n  ${key}: ${value.replace(/\s+/g, " ")}`;
+      }
+    });
+    text = lines.join("\n");
+  }
+  return text + (clipped ? "\nUse --json for all reasons." : "");
 }
 
 function findingForReview(row: Finding, prepare: boolean) {
   const { id, updated_at, lifecycle, judgement, kind, category, document_id, short_place, place, counts } = row;
-  const reason = prepare ? findingReason(row) : undefined;
   return {
     id, updated_at, lifecycle, judgement, kind, category, document_id, short_place,
     ...(place !== undefined && { place }),
     ...(counts !== undefined && { counts }),
     ...(prepare && row.summary && { summary: row.summary }),
-    ...(reason && { reason_code: reason }),
+    ...findingReasons(row),
   };
 }
 
 /** Keep only the selected evidence and never combine pages from different collections. */
 async function readSelection(ctx: Context, ref: string, ids: string[], after?: string, prepare = false) {
-  const selected = new Map<string, ReturnType<typeof findingForReview>>();
+  const selected = new Map<string, Finding>();
   const wanted = new Set(ids);
   let kb: string | undefined;
   let unchecked_since: string | null | undefined;
@@ -198,12 +253,16 @@ async function readSelection(ctx: Context, ref: string, ids: string[], after?: s
     kb = current.knowledge_base_id;
     unchecked_since ??= current.unchecked_since;
     for (const row of current.findings) {
-      if (wanted.has(row.id)) selected.set(row.id, findingForReview(row, prepare));
+      if (wanted.has(row.id)) selected.set(row.id, row);
     }
     if (selected.size === wanted.size || !current.next_cursor) break;
     after = current.next_cursor;
   }
-  return { knowledge_base_id: kb!, findings: ids.flatMap(id => selected.get(id) ?? []), unchecked_since };
+  const rows = ids.flatMap(id => selected.get(id) ?? []);
+  return {
+    current: { knowledge_base_id: kb!, findings: rows.map(row => findingForReview(row, prepare)), unchecked_since },
+    upperSummaries: prepare && rows.some(mayRetryUpperSummaries),
+  };
 }
 
 async function judgementOffer(ctx: Context, ref: string, prepare: boolean) {
@@ -235,7 +294,7 @@ function selectionInput(input: Input, prepare: boolean, offer: NonNullable<KbOrd
   return { action, note, ids, cursor };
 }
 
-function selectedVersions(current: Awaited<ReturnType<typeof readSelection>>, count: number, list: string) {
+function selectedVersions(current: Awaited<ReturnType<typeof readSelection>>["current"], count: number, list: string) {
   const { findings } = current;
   const missing = findings.length !== count;
   const inactive = findings.some(f => f.lifecycle === "closed") ? "finding_closed" : "finding_changed";
@@ -260,10 +319,7 @@ async function statusProfile(ctx: Context, ref: string) {
   return slug;
 }
 
-function findingEffect(action: string, note?: string) {
-  if (action === "prepare_again") {
-    return REPREPARE_FINDINGS_EFFECT;
-  }
+function judgementEffect(action: string, note?: string) {
   const message = `Set the tenant-wide judgement to ${action}. No preparation will start.`;
   return note ? `${message} Note: ${JSON.stringify(note)}` : message;
 }
@@ -275,14 +331,14 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   const list = cavelonCommand("kb-order", "findings", ref, "--state", "all");
   const wait = prepare ? startOptions(ctx, input).wait : 0;
   const read = () => readSelection(ctx, ref, ids, cursor, prepare);
-  const current = await read();
+  const { current, upperSummaries } = await read();
   const { findings, knowledge_base_id: kb } = current;
   const expected_updated_at = selectedVersions(current, ids.length, list);
   const slug = prepare ? await statusProfile(ctx, ref) : undefined;
   const body = { action, finding_ids: ids, expected_updated_at, ...(note && { note }) };
   // The first failed check can change without any finding version changing. It belongs to approval only.
   const change = { external_ref: ref, knowledge_base_id: kb, slug, ...body, unchecked_since: current.unchecked_since ?? undefined };
-  const effect = findingEffect(action, note);
+  const effect = prepare ? reprepareFindingsEffect(upperSummaries) : judgementEffect(action, note);
   const warning = findingsWarning(current.unchecked_since);
   const what = [warning, `${ref} (${kb}). ${effect}`].filter(Boolean).join(" ");
   const command = prepare ? "reprepare-findings" : "judge";
@@ -293,11 +349,11 @@ async function reviewFindings(ctx: Context, input: Input, prepare: boolean) {
   });
   if (!gate.confirmed) {
     const confirm = gate.confirm(cavelonCommand(...words));
-    const columns = findingColumns(["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"], findings);
+    const columns = ["id", "kind", "category", "document_id", "short_place", "judgement", "updated_at"];
     return {
       data: { ...change, findings, unchecked_since: current.unchecked_since, ...(warning && { warnings: [warning] }),
         effect, sent: false, changed: false, confirm, ...gate.fields },
-      text: [what, table(findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
+      text: [what, findingTable(ctx, findings, columns, prepare ? 160 : 60), gate.where, gate.mismatch,
         `Nothing was changed. Confirm with: ${confirm}`].filter(Boolean).join("\n"),
       exitCode: gate.exitCode,
     };
@@ -319,7 +375,7 @@ async function submitFindings(
     throw new CavelonError(ExitCode.conflict, {
       code: error.code, message: error.message, status: 409,
       hint: `Review ${list} and present a fresh preview for approval. Do not retry automatically.`,
-      details: { reason_code: reason, current: latest },
+      details: { reason_code: reason, current: latest?.current },
     });
   }
 }

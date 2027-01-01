@@ -526,6 +526,12 @@ their settings for running and pending work. If the pin differs from the
 profile, preview re-preparation where supported. For unpinned or unverified
 collections, wait until reading finishes even after order completion.
 
+Even after `completed`, check `completeness` in `kb-order status <external-ref>
+--json` and read the findings. For `profile_output_limit` or `output_cut_off`,
+use `cavelon explain <code>` to locate the setting. Reasoning and visible
+text share the limit. Check the step and review the save before requesting
+another preparation, which costs model calls.
+
 On instances with preparation administration, take the collection UUID from
 `kb-order collections <slug>` and run `kb-order reprepare <slug> <knowledge-base-id>`.
 Review the target, steps, document and page counts and previous costs. Use the
@@ -555,10 +561,15 @@ or use `harmless` or `unjudged`. Check the IDs and timestamps before confirming.
 A judgement starts no run. Separately, `kb-order reprepare-findings` requests
 preparation without judgement. The server sets the scope at acceptance and
 the preview shows no work plan. For a new run with a current profile,
-supporting instances may retry only selected, still-open failed reading
-sections or timed-out list windows, keeping confirmed results. A single
-ineligible finding or an instance without targeted repair results in
-`collection_profile_current`. With a changed profile or when resuming a
+targeted reading repair covers only the selected, still-open failed reading
+sections or timed-out list windows and keeps confirmed results. Supporting
+instances can also retry budget stops or cut-off group and collection
+summaries. Selecting a group or collection summary can trigger additional
+model calls for unselected groups with cut-offs and the collection summary.
+If that group or collection hit the budget, the run can also retry other
+budget-stopped groups and the collection.
+A single ineligible finding or an instance without targeted repair results
+in `collection_profile_current`. With a changed profile or when resuming a
 stopped run, preparation can cover the whole collection, including newly
 added documents. This can spend tenant model budget.
 
