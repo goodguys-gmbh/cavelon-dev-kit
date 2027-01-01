@@ -2268,17 +2268,16 @@ export const explain: CommandSpec = {
     const capacity = capacityCodeIn(entry.code);
     const stepCap = entry.code.toUpperCase() === PROCESSING_STEP_CAP_CODE;
     const ingestionBudget = entry.code.toUpperCase() === "INGESTION_BUDGET_EXCEEDED";
-    const outputAdvice = entry.kind !== "cli" && (entry.code === "profile_output_limit" || entry.code === "output_cut_off")
-      ? PROFILE_OUTPUT_HINT : undefined;
+    const outputLimit = entry.code === "profile_output_limit" || entry.code === "output_cut_off";
     // A value above a platform ceiling: today's ceilings and who raises them.
     const ceiling = entry.code === LIMIT_ABOVE_CEILING;
-    const kitText = capacity
-      ? capacityHint(capacity, await readLimits(ctx).catch(() => undefined))
-      : stepCap
-        ? processingStepCapHint(await readLimits(ctx).catch(() => undefined))
-        : ceiling
-          ? ceilingHint(await readLimits(ctx).catch(() => undefined))
-          : (ingestionBudget ? INGESTION_BUDGET_HINT : outputAdvice ?? pairOrderPointer(entry.code) ?? confirmationPointer(entry.code));
+    let kitText: string | undefined;
+    if (capacity) kitText = capacityHint(capacity, await readLimits(ctx).catch(() => undefined));
+    else if (stepCap) kitText = processingStepCapHint(await readLimits(ctx).catch(() => undefined));
+    else if (ceiling) kitText = ceilingHint(await readLimits(ctx).catch(() => undefined));
+    else if (ingestionBudget) kitText = INGESTION_BUDGET_HINT;
+    else if (outputLimit && entry.kind !== "cli") kitText = PROFILE_OUTPUT_HINT;
+    else kitText = pairOrderPointer(entry.code) ?? confirmationPointer(entry.code);
     const kitHint = kitText ? spoken(kitText) : undefined;
     // The instance's own pages on capacity, where it lists them; an endpoint's limit is planned in the tutorial.
     const pages = capacity === MODEL_ENDPOINT_BUSY ? [CAPACITY_TUTORIAL_PAGE, CAPACITY_CONCEPT_PAGE] : [CAPACITY_CONCEPT_PAGE, CAPACITY_TUTORIAL_PAGE];
