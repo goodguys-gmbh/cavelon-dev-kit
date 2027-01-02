@@ -25,7 +25,7 @@ async function checkJobs(run, api) {
     if (!jobs.length || !Number.isSafeInteger(total_count) || seen > total_count) {
       throw new Error(`Incomplete CI jobs for ${run.html_url}. Check the run before retrying Release.`);
     }
-    if (seen === total_count) return seen;
+    if (seen === total_count) return;
   }
 }
 
@@ -44,8 +44,8 @@ export async function requireCI(sha, api = get, wait = sleep) {
     if (!run) throw new Error(`No main push CI for ${sha}. Check the push in Actions or tag a commit with successful main CI. Manual runs do not count.`);
     if (run.status === "completed") {
       if (run.conclusion !== "success") throw new Error(`CI for ${sha}: ${run.conclusion} (${run.html_url}). ${retry}`);
-      const count = await checkJobs(run, api);
-      console.log(`CI passed for ${sha}: all ${count} jobs succeeded.`);
+      await checkJobs(run, api);
+      console.log(`All main push CI jobs passed for ${sha}.`);
       return;
     }
     if (Date.now() >= deadline) throw new Error(`CI still pending after 40 minutes (${run.html_url}). Re-run Release once CI passes.`);
