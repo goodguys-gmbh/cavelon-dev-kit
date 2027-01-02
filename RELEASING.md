@@ -54,7 +54,10 @@ The CLI, the skills and the plugin share one version.
    git fetch origin && git log -1 --format='%H %s' origin/main
    ```
 
-3. **Tag that commit.** Only repository admins may create `v*` tags:
+3. **Wait for CI on the push to `main`, then tag that commit.** The stable
+   check to require on `main` is **CI passed**. It checks every CI job on
+   pull requests and pushes, so changing a matrix needs no ruleset update.
+   Only repository admins may create `v*` tags:
 
    ```bash
    git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z
@@ -62,7 +65,18 @@ The CLI, the skills and the plugin share one version.
 
    The tag must equal `v` + `cli/package.json`'s version; the workflow stops
    otherwise.
-4. **Watch the Release workflow.** `verify` runs typecheck, lint, tests and the
+4. **Watch the Release workflow.** Before any publishing or signing,
+   `require-ci` checks that the tagged commit is on `main` and that its exact
+   `ci.yml` push run and every job succeeded. A pull request or manual WinGet
+   run cannot qualify. It waits up to 40 minutes for pending CI and stops
+   immediately for missing, failed, cancelled or skipped checks.
+
+   If CI was still running, re-run Release once it passes. For a transient
+   failure, re-run the original push CI first. Only the latest result counts.
+   If the run is missing, check the push in Actions. If a fix or a new push
+   is needed, merge it and tag a new version after CI passes.
+
+   `verify` runs typecheck, lint, tests and the
    build on the tagged commit; `stage-npm` (environment `release`) runs
    `npm stage publish --access public`. Then `executables` builds each
    executable on its platform, signs it where signing is configured, and

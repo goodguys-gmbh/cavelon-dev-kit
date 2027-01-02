@@ -1,0 +1,61 @@
+import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+function get(path) {
+  return JSON.parse(execFileSync("gh", ["api", `repos/${process.env.GITHUB_REPOSITORY}/${path}`], {
+    encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+  }));
+}
+
+const retry = "For a transient failure, re-run the main push CI, then re-run Release after CI passes. Otherwise fix it on main and tag a new version.";
+
+// A successful run can include skipped jobs. The latest filter excludes
+// superseded failures when a maintainer re-runs CI.
+function checkJobs(run, api) {
+  let seen = 0;
+  for (let page = 1; ; page++) {
+    const { jobs, total_count } = api(`actions/runs/${run.id}/jobs?filter=latest&per_page=100&page=${page}`);
+    const failed = jobs.find(job => job.status !== "completed" || job.conclusion !== "success");
+    if (failed) throw new Error(`${failed.name}: ${failed.conclusion ?? failed.status} (${run.html_url}). ${retry}`);
+    seen += jobs.length;
+    if (!jobs.length || !Number.isSafeInteger(total_count) || seen > total_count) {
+      throw new Error(`Incomplete CI jobs for ${run.html_url}. Check the run before retrying Release.`);
+    }
+    if (seen === total_count) return seen;
+  }
+}
+
+export async function requireCI(sha, api = get, wait = sleep) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Expected the full commit SHA of the release tag.");
+  const { status } = api(`compare/${sha}...refs/heads/main?per_page=1`);
+  if (status !== "ahead" && status !== "identical") {
+    throw new Error(`${sha} is not on main. Tag a commit on main with successful CI.`);
+  }
+
+  const deadline = Date.now() + 40 * 60_000;
+  for (;;) {
+    const { workflow_runs } = api(`actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}`);
+    const run = workflow_runs.find(r => r.head_sha === sha && r.head_branch === "main"
+      && r.event === "push" && r.path === ".github/workflows/ci.yml");
+    if (!run) throw new Error(`No main push CI for ${sha}. Check the push in Actions or tag a commit with successful main CI. Manual runs do not count.`);
+    if (run.status === "completed") {
+      if (run.conclusion !== "success") throw new Error(`CI for ${sha}: ${run.conclusion} (${run.html_url}). ${retry}`);
+      const count = checkJobs(run, api);
+      console.log(`CI passed for ${sha}: ${count} jobs, attempt ${run.run_attempt} (${run.html_url}).`);
+      return;
+    }
+    if (Date.now() >= deadline) throw new Error(`CI still pending after 40 minutes (${run.html_url}). Re-run Release once CI passes.`);
+    console.log(`Waiting for CI (${run.status}): ${run.html_url}`);
+    await wait(30_000);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    await requireCI(process.env.GITHUB_SHA);
+  } catch (error) {
+    console.error(`::error::${error.message}`);
+    process.exitCode = 1;
+  }
+}
