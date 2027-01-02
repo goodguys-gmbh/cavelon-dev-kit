@@ -32,8 +32,31 @@ permissions:
   contents: read
 
 jobs:
+  # Both publishing paths depend on verify. Block them before any release
+  # credentials are available. For a transient failure, re-run the main push
+  # CI to success, then re-run Release. A manual WinGet run cannot qualify.
+  require-ci:
+    name: require successful main CI for the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check the tagged commit and its CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/require-ci.mjs
+
   verify:
     name: verify the tagged CLI
+    needs: require-ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
