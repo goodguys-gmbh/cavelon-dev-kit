@@ -45,11 +45,11 @@ export async function requireCI(sha, api = get, wait = sleep) {
     if (run.status === "completed") {
       if (run.conclusion !== "success") throw new Error(`CI for ${sha}: ${run.conclusion} (${run.html_url}). ${retry}`);
       const count = await checkJobs(run, api);
-      console.log(`CI passed for ${sha}: ${count} jobs, attempt ${run.run_attempt} (${run.html_url}).`);
+      console.log(`CI passed for ${sha}: all ${count} jobs succeeded.`);
       return;
     }
     if (Date.now() >= deadline) throw new Error(`CI still pending after 40 minutes (${run.html_url}). Re-run Release once CI passes.`);
-    console.log(`Waiting for CI (${run.status}): ${run.html_url}`);
+    console.log(`Waiting for main push CI for ${sha}.`);
     await wait(30_000);
   }
 }
@@ -58,7 +58,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     await requireCI(process.env.GITHUB_SHA);
   } catch (error) {
-    console.error(`::error::${error.message}`);
+    // Keep job names and other API text inside a single Actions annotation.
+    const message = error.message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+    console.error(`::error::${message}`);
     process.exitCode = 1;
   }
 }
